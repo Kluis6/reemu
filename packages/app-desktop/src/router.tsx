@@ -50,6 +50,7 @@ export const router = createHashRouter([
               { path: 'rom/:romId', lazy: page(() => import('./screens/RomDetail'), (m) => m.RomDetail) },
               { path: 'conquistas', lazy: page(() => import('./screens/Achievements'), (m) => m.Achievements) },
               { path: 'rede', lazy: page(() => import('./screens/Network'), (m) => m.Network) },
+              { path: 'radar', lazy: page(() => import('./screens/CreatorRadar'), (m) => m.CreatorRadar) },
               { path: 'perfil', lazy: page(() => import('./screens/ProfilePage'), (m) => m.ProfilePage) },
               {
                 path: 'settings',

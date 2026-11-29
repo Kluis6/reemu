@@ -808,6 +808,7 @@ pub fn refresh_on_start(app: &AppHandle) {
         home::refresh_home_on_start(&app).await;
         crate::presence::spawn_on_start(app.clone());
         crate::catalog::spawn_on_start(app.clone());
+        crate::radar::spawn_on_start(app.clone());
         // O cloud save começa depois: a primeira passada usa o par que a
         // renovação deixou.
         crate::sync::engine::run_on_start(app).await;
@@ -839,6 +840,7 @@ fn allowed_extra_scope(s: &str) -> Option<&'static str> {
         config::SCOPE_FRIENDS_READ => Some(config::SCOPE_FRIENDS_READ),
         config::SCOPE_ACHIEVEMENTS_READ => Some(config::SCOPE_ACHIEVEMENTS_READ),
         config::SCOPE_GAMELOG => Some(config::SCOPE_GAMELOG),
+        config::SCOPE_ROSTER => Some(config::SCOPE_ROSTER),
         _ => None,
     }
 }
@@ -879,6 +881,7 @@ pub async fn alvanista_connect(
     if res.is_ok() {
         crate::presence::notify_connected(&app);
         crate::catalog::trigger_in_background(&app, crate::catalog::PassScope::All);
+        crate::radar::notify_connected(&app);
     }
     res
 }

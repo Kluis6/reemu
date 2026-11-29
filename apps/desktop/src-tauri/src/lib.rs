@@ -30,6 +30,7 @@ mod play_clock;
 pub mod presence;
 mod profile;
 mod ra;
+mod radar;
 mod shader_failure;
 mod shader_pack;
 mod social;
@@ -85,6 +86,7 @@ pub fn run() {
         .manage(gas::GasState::default())
         .manage(presence::ActivityCoordinator::new())
         .manage(background::BackgroundRuntime::new())
+        .manage(radar::RadarState::default())
         .setup(|app| {
             shader_failure::init(app.handle().clone());
             gpu::set_shader_failure_hook(|source, error| {
@@ -505,6 +507,15 @@ pub fn run() {
             updates::update_check,
             updates::update_install,
             background::background_status,
+            radar::alvanista_radar_feed,
+            radar::alvanista_radar_community_episodes,
+            radar::alvanista_radar_resolve_media,
+            radar::alvanista_radar_mark_seen,
+            radar::alvanista_radar_save_progress,
+            radar::alvanista_radar_track_events,
+            radar::alvanista_radar_report_listen,
+            radar::alvanista_radar_open_external,
+            radar::podcast_set_playback_state,
             system::get_system_settings,
             commands::get_hardware_info,
             commands::shader_preview_source,

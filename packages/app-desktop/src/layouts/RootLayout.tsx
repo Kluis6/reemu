@@ -6,6 +6,7 @@ import { BindingCapture } from '../components/BindingCapture'
 import { OnScreenKeyboard } from '../components/OnScreenKeyboard'
 import { Splash, SPLASH_EXIT_MS } from '../components/Splash'
 import { FilePicker } from '../components/FilePicker'
+import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
 import { useFullscreenSync } from '../hooks/useFullscreen'
 import { useGamepadStatus } from '../hooks/useGamepadStatus'
@@ -70,6 +71,7 @@ export function RootLayout() {
       {!splashGone && <Splash leaving={ready} onExited={() => setSplashGone(true)} />}
 
       <BindingCapture />
+      <PodcastDockPlayer />
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />
