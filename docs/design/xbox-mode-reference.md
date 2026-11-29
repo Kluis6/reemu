@@ -23,6 +23,9 @@ documento descreve o que cada padrão deve ser).
 - `/library` → **Meus jogos** (`screens/Library`): biblioteca completa, grade
   vertical por sistema, busca (Y), adicionar/remover ROMs e remover uma
   biblioteca inteira (`list_rom_sources`/`remove_rom_source`/`clear_library`).
+- Telas secundárias e hubs (`Minha Rede`, `Conquistas`, `Radar de Criadores`,
+  etc.) seguem o template canônico em [`console-hub-ux.md`](console-hub-ux.md)
+  e `packages/app-desktop/src/styles/consoleHub.ts`.
 
 ---
 

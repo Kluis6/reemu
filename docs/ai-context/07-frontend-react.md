@@ -66,7 +66,9 @@ além do escopo original deste doc. Em `packages/app-desktop/src/`:
 - Estilo: Fluent 2 + Griffel obrigatórios; medidas fluidas com `clamp()`.
   Temas de cor com modo claro/escuro (`styles/themes.ts`, `useThemeStore`),
   salvos no `localStorage`; papel de parede da tela inicial salvo pelo Rust
-  (`appearance.rs`).
+  (`appearance.rs`). Para hubs e telas secundárias, siga o template opaco e
+  navegável por controle em `docs/design/console-hub-ux.md`
+  (`styles/consoleHub.ts`).
 
 **Falta**: tela de erro bloqueante dedicada (hoje os erros viram toast); tema
 de alto contraste; persistir o tema no lado Rust (hoje só `localStorage`).

@@ -12,6 +12,7 @@ import {
   navigateBack,
   pageFocus,
   toggleRailFocus,
+  topmostModalSurface,
   topmostOverlay,
   type NavDir,
 } from '../lib/focusNav'
@@ -98,12 +99,33 @@ export function useMenuNav() {
     const launchAsk = () => document.querySelector('[data-launch-ask]') !== null
     const onPlayIdle = () =>
       locRef.current.startsWith('/play/') && focusRef.current !== 'MenuFocused' && !launchAsk()
+    const findLocalSearchInput = (): HTMLInputElement | null => {
+      const root: ParentNode = topmostModalSurface() ?? document
+      const el = root.querySelector<HTMLInputElement>(
+        'input[data-local-search]:not([disabled]), [data-local-search] input:not([disabled])',
+      )
+      if (!el) return null
+      const style = getComputedStyle(el)
+      if (style.display === 'none' || style.visibility === 'hidden') return null
+      return el
+    }
     const openSearch = () => {
+      const local = findLocalSearchInput()
+      if (local) {
+        local.focus()
+        return
+      }
       navigate('/library')
       setSearchOpen(true)
     }
     // Pelo controle (Y): além do campo, abre o teclado na tela.
     const openSearchPad = () => {
+      const local = findLocalSearchInput()
+      if (local) {
+        local.focus()
+        useSearchStore.getState().openKeyboardFor(local)
+        return
+      }
       navigate('/library')
       useSearchStore.getState().setKeyboard(true)
     }
