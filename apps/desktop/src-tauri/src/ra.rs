@@ -2661,12 +2661,13 @@ pub async fn ra_game_leaderboard_entries(
     };
 
     let http = ra_state.http_client();
+    let base_ua = ra_state.base_user_agent();
     let mut client = AchievementClient::new();
     client.set_spectator(true);
     client
         .begin_login_with_token(&username, &token)
         .map_err(|e| AppError::from(e.to_string()))?;
-    drive_client_requests(&http, &mut client).await;
+    drive_client_requests(&http, &base_ua, &mut client).await;
 
     let mut logged_in_display: Option<String> = None;
     let mut auth_rejected = false;
@@ -2700,7 +2701,7 @@ pub async fn ra_game_leaderboard_entries(
             .begin_fetch_leaderboard_entries(leaderboard_id, 1, clamped_count)
             .map_err(|e| AppError::from(e.to_string()))?;
     }
-    drive_client_requests(&http, &mut client).await;
+    drive_client_requests(&http, &base_ua, &mut client).await;
 
     let mut outcome = None;
     for o in client.take_outcomes() {
