@@ -360,6 +360,7 @@ impl LiveRuntime {
                         .warnings
                         .push(format!("RetroAchievements (jogo): {e}"));
                 }
+                AsyncOutcome::LeaderboardEntries(_) => {}
             }
         }
 

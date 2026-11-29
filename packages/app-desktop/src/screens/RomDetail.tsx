@@ -48,6 +48,7 @@ import { EmptyState, LoadingState } from "../components/EmptyState";
 import { CheatsPanel } from "../components/CheatsPanel";
 import { GameAchievementsPanel } from "../components/GameAchievementsPanel";
 import { GameLogPanel } from "../components/GameLogPanel";
+import { GameRankingsPanel } from "../components/GameRankingsPanel";
 import { SaveStateThumb } from "../components/SaveStateThumb";
 import { LocalStateNote } from "../components/sync/LocalStateNote";
 import {
@@ -105,6 +106,7 @@ import {
 import { conflictFor } from "../hooks/useSync";
 import { useCatalogStatus } from "../hooks/useCatalog";
 import { useAlvanistaCollectionItem } from "../hooks/useCollection";
+import { useCompetitiveStatus } from "../hooks/useRankings";
 import { formatPlayTime } from "../lib/playTime";
 import { useModalButtonStyles } from "../styles/buttons";
 import { useDetailStyles, useTabStyles } from "../styles/xbox";
@@ -301,14 +303,20 @@ export function RomDetail() {
   const sourceText = providerLabel(meta.data?.providerSource);
   const releaseYear = meta.data?.releaseDate?.match(/^\d{4}/)?.[0] ?? null;
   // Dialog de tela cheia aberto; o conteúdo de Emulador fica na própria página.
+  const requestedPanel = (location.state as { openPanel?: string } | null)?.openPanel;
   const initialPanel =
-    (location.state as { openPanel?: string } | null)?.openPanel === "achievements"
+    requestedPanel === "achievements"
       ? "achievements"
-      : null;
-  const [panel, setPanel] = useState<"states" | "shader" | "cheats" | "achievements" | "gamelog" | "media" | null>(initialPanel);
+      : requestedPanel === "rankings"
+        ? "rankings"
+        : null;
+  const [panel, setPanel] = useState<
+    "states" | "shader" | "cheats" | "achievements" | "rankings" | "gamelog" | "media" | null
+  >(initialPanel);
   const hasShaderCfg = !!shaderInfo.data?.gpu;
   const gameUuid = meta.data?.gameUuid;
   const { connected, hasScope, itemQuery, needsAccess } = useAlvanistaCollectionItem(gameUuid);
+  const { canShowGameRankings } = useCompetitiveStatus();
   const inAlvanistaCollection =
     connected && hasScope && itemQuery.isSuccess && itemQuery.data?.inCollection === true;
   const catalog = meta.data?.gamekave;
@@ -347,6 +355,7 @@ export function RomDetail() {
     // cheats por código (doc 17): a lista é do jogo, vale ao abrir
     { key: "cheats", show: true },
     { key: "achievements", show: true },
+    { key: "rankings", show: canShowGameRankings },
     { key: "gamelog", show: true },
     { key: "media", show: hasMedia },
   ] as const;
@@ -1240,6 +1249,24 @@ export function RomDetail() {
                 if (nextId && nextId !== romId) {
                   navigate(`/rom/${nextId}`, { replace: true });
                 }
+              }}
+            />
+          )}
+          {panel === "rankings" && (
+            <GameRankingsPanel
+              romId={romId}
+              gameUuid={gameUuid}
+              onPickCatalogGame={
+                canPickFromCatalog
+                  ? () => {
+                      setPanel(null);
+                      setPickOpen(true);
+                    }
+                  : undefined
+              }
+              onNavigateSettings={() => {
+                setPanel(null);
+                navigate("/settings/perfil");
               }}
             />
           )}

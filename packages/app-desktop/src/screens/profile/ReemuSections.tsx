@@ -1,10 +1,11 @@
-import { Button, makeStyles, tokens } from '@fluentui/react-components'
+import { Button, Caption1, makeStyles, tokens } from '@fluentui/react-components'
 import { ClockRegular, GamesRegular, TrophyRegular } from '@fluentui/react-icons'
 import { useQueries } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { GameCard } from '../../components/GameCard'
 import { SectionHeader } from '../../components/SectionHeader'
+import { RANKING_PLATFORMS, useAlvanistaRankings } from '../../hooks/useRankings'
 import { raGameKey } from '../../hooks/useRetroAchievements'
 import { formatPlayTime } from '../../lib/playTime'
 import { platformLabel } from '../../lib/platform'
@@ -44,6 +45,18 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
   },
   statistic: { display: 'inline-flex', alignItems: 'center', gap: '6px' },
+  rankingChips: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '8px',
+    marginTop: '12px',
+  },
+  rankingHint: {
+    display: 'block',
+    color: tokens.colorNeutralForeground3,
+    marginTop: '10px',
+  },
   bars: { display: 'flex', flexDirection: 'column', rowGap: '8px' },
   bar: {
     '--colorBrandStroke1': tokens.colorNeutralForeground1,
@@ -211,6 +224,88 @@ export function ProfileAchievements({
           )}
         </div>
       )}
+    </section>
+  )
+}
+
+export function ProfileRankingsSection({ level }: { level?: number }) {
+  const { t, i18n } = useTranslation()
+  const s = useStyles()
+  const navigate = useNavigate()
+  const locale = i18n.resolvedLanguage ?? i18n.language
+  const globalQuery = useAlvanistaRankings({
+    scope: 'global',
+    window: 'alltime',
+    page: 1,
+    perPage: 5,
+  })
+  const pos = globalQuery.data?.yourPosition
+  const displayLevel = pos?.level ?? level
+  const rankText =
+    pos?.rank != null
+      ? pos.rankApproximate
+        ? t('rankings.yourRankApprox', { rank: pos.rank.toLocaleString(locale) })
+        : t('rankings.yourRankValue', { rank: pos.rank.toLocaleString(locale) })
+      : null
+
+  const quickFilters: { key: string; label: string; to: string }[] = [
+    { key: 'global', label: t('rankings.scopes.global'), to: '/rankings?scope=global&window=alltime' },
+    { key: 'monthly', label: t('rankings.windows.monthly'), to: '/rankings?scope=global&window=monthly' },
+    { key: 'friends', label: t('rankings.scopes.friends'), to: '/rankings?scope=friends&window=alltime' },
+    ...RANKING_PLATFORMS.map((platform) => ({
+      key: platform,
+      label: t(`rankings.platforms.${platform}`),
+      to: `/rankings?scope=platform&platform=${platform}&window=alltime`,
+    })),
+  ]
+
+  return (
+    <section data-testid="profile-rankings-section">
+      <SectionHeader
+        title={t('rankings.profileSectionTitle')}
+        titleClassName={s.achievementsTitle}
+        onCard
+        right={
+          <Button
+            appearance="secondary"
+            className={s.sectionAction}
+            onClick={() => navigate('/rankings')}
+          >
+            {t('rankings.profileOpenButton')}
+          </Button>
+        }
+      />
+      {(rankText || pos?.score != null || displayLevel != null) && (
+        <div className={s.summary}>
+          {rankText && (
+            <span className={s.statistic}>
+              <TrophyRegular aria-hidden />
+              {`${t('rankings.yourRankLabel')}: ${rankText}`}
+            </span>
+          )}
+          {pos?.score != null && (
+            <span>
+              {t('rankings.xpUnit', { score: pos.score.toLocaleString(locale) })}
+            </span>
+          )}
+          {displayLevel != null && (
+            <span>{t('rankings.levelPill', { level: displayLevel })}</span>
+          )}
+        </div>
+      )}
+      <Caption1 className={s.rankingHint}>{t('rankings.profileFiltersLabel')}</Caption1>
+      <div className={s.rankingChips}>
+        {quickFilters.map((chip) => (
+          <Button
+            key={chip.key}
+            size="small"
+            appearance="secondary"
+            onClick={() => navigate(chip.to)}
+          >
+            {chip.label}
+          </Button>
+        ))}
+      </div>
     </section>
   )
 }

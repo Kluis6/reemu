@@ -180,6 +180,23 @@ pub struct LeaderboardRankInfo {
     pub num_entries: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaderboardEntry {
+    pub user: String,
+    pub display: String,
+    pub submitted: i64,
+    pub rank: u32,
+    pub index: u32,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaderboardEntryList {
+    pub entries: Vec<LeaderboardEntry>,
+    pub total_entries: u32,
+    pub user_index: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum AchievementEvent {
     AchievementTriggered {
@@ -267,6 +284,7 @@ pub enum AchievementEvent {
 pub enum AsyncOutcome {
     Login(Result<LoggedInUser, RaError>),
     GameLoad(Result<LoadedGame, RaError>),
+    LeaderboardEntries(Result<LeaderboardEntryList, RaError>),
 }
 
 struct PendingHttpCallback {
@@ -645,6 +663,54 @@ impl AchievementClient {
         out
     }
 
+    /// Inicia a busca de entradas do placar `leaderboard_id` a partir de `first_entry` (base 1).
+    /// Exige sessão autenticada no `rc_client_t` (`user_info().is_some()`).
+    pub fn begin_fetch_leaderboard_entries(
+        &mut self,
+        leaderboard_id: u32,
+        first_entry: u32,
+        count: u32,
+    ) -> Result<(), RaError> {
+        if self.user_info().is_none() {
+            return Err(RaError::InvalidCredentials);
+        }
+        let first = first_entry.max(1);
+        let clamped_count = count.clamp(1, 200);
+        unsafe {
+            let _ = ffi::rc_client_begin_fetch_leaderboard_entries(
+                self.raw,
+                leaderboard_id,
+                first,
+                clamped_count,
+                Some(fetch_leaderboard_entries_callback_trampoline),
+                std::ptr::null_mut(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Inicia a busca de entradas do placar `leaderboard_id` em torno do usuário logado.
+    pub fn begin_fetch_leaderboard_entries_around_user(
+        &mut self,
+        leaderboard_id: u32,
+        count: u32,
+    ) -> Result<(), RaError> {
+        if self.user_info().is_none() {
+            return Err(RaError::InvalidCredentials);
+        }
+        let clamped_count = count.clamp(1, 200);
+        unsafe {
+            let _ = ffi::rc_client_begin_fetch_leaderboard_entries_around_user(
+                self.raw,
+                leaderboard_id,
+                clamped_count,
+                Some(fetch_leaderboard_entries_callback_trampoline),
+                std::ptr::null_mut(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn has_rich_presence(&self) -> bool {
         unsafe { ffi::rc_client_has_rich_presence(self.raw) != 0 }
     }
@@ -888,6 +954,72 @@ unsafe extern "C" fn load_game_callback_trampoline(
             .borrow_mut()
             .outcomes
             .push(AsyncOutcome::GameLoad(outcome));
+    }
+}
+
+unsafe extern "C" fn fetch_leaderboard_entries_callback_trampoline(
+    result: c_int,
+    error_message: *const c_char,
+    list: *mut ffi::rc_client_leaderboard_entry_list_t,
+    client: *mut ffi::rc_client_t,
+    _userdata: *mut c_void,
+) {
+    let outcome = if result == ffi::RC_OK {
+        if let Some(list_ref) = list.as_ref() {
+            let entries_slice = if list_ref.entries.is_null() || list_ref.num_entries == 0 {
+                &[][..]
+            } else {
+                std::slice::from_raw_parts(list_ref.entries, list_ref.num_entries as usize)
+            };
+            let mut entries = Vec::with_capacity(entries_slice.len());
+            for entry in entries_slice {
+                let mut img_buf = [0 as c_char; 256];
+                let avatar_url = if ffi::rc_client_leaderboard_entry_get_user_image_url(
+                    entry,
+                    img_buf.as_mut_ptr(),
+                    img_buf.len(),
+                ) == ffi::RC_OK
+                {
+                    let s = cstr_fixed(&img_buf);
+                    (!s.is_empty()).then_some(s)
+                } else {
+                    None
+                };
+                entries.push(LeaderboardEntry {
+                    user: cstr_or_empty(entry.user),
+                    display: cstr_fixed(&entry.display),
+                    submitted: entry.submitted,
+                    rank: entry.rank,
+                    index: entry.index,
+                    avatar_url,
+                });
+            }
+            let total_entries = list_ref.total_entries;
+            let user_index = (list_ref.user_index >= 0).then_some(list_ref.user_index as u32);
+            ffi::rc_client_destroy_leaderboard_entry_list(list);
+            Ok(LeaderboardEntryList {
+                entries,
+                total_entries,
+                user_index,
+            })
+        } else {
+            Ok(LeaderboardEntryList {
+                entries: Vec::new(),
+                total_entries: 0,
+                user_index: None,
+            })
+        }
+    } else {
+        if !list.is_null() {
+            ffi::rc_client_destroy_leaderboard_entry_list(list);
+        }
+        Err(RaError::from_rc(result, error_message))
+    };
+    if let Some(ctx) = callback_ctx(client) {
+        ctx.queues
+            .borrow_mut()
+            .outcomes
+            .push(AsyncOutcome::LeaderboardEntries(outcome));
     }
 }
 

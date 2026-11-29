@@ -206,6 +206,33 @@ pub struct rc_client_leaderboard_list_t {
 }
 
 #[repr(C)]
+pub struct rc_client_leaderboard_entry_t {
+    pub user: *const c_char,
+    pub display: [c_char; RC_CLIENT_LEADERBOARD_DISPLAY_SIZE],
+    pub submitted: c_time_t,
+    pub rank: u32,
+    pub index: u32,
+}
+
+#[repr(C)]
+pub struct rc_client_leaderboard_entry_list_t {
+    pub entries: *mut rc_client_leaderboard_entry_t,
+    pub num_entries: u32,
+    pub total_entries: u32,
+    pub user_index: i32,
+}
+
+pub type rc_client_fetch_leaderboard_entries_callback_t = Option<
+    unsafe extern "C" fn(
+        result: c_int,
+        error_message: *const c_char,
+        list: *mut rc_client_leaderboard_entry_list_t,
+        client: *mut rc_client_t,
+        callback_userdata: *mut c_void,
+    ),
+>;
+
+#[repr(C)]
 pub struct rc_client_leaderboard_scoreboard_entry_t {
     pub username: *const c_char,
     pub rank: u32,
@@ -535,6 +562,27 @@ extern "C" {
     ) -> *mut rc_client_leaderboard_list_t;
     pub fn rc_client_destroy_leaderboard_list(list: *mut rc_client_leaderboard_list_t);
     pub fn rc_client_has_leaderboards(client: *mut rc_client_t) -> c_int;
+    pub fn rc_client_begin_fetch_leaderboard_entries(
+        client: *mut rc_client_t,
+        leaderboard_id: u32,
+        first_entry: u32,
+        count: u32,
+        callback: rc_client_fetch_leaderboard_entries_callback_t,
+        callback_userdata: *mut c_void,
+    ) -> *mut rc_client_async_handle_t;
+    pub fn rc_client_begin_fetch_leaderboard_entries_around_user(
+        client: *mut rc_client_t,
+        leaderboard_id: u32,
+        count: u32,
+        callback: rc_client_fetch_leaderboard_entries_callback_t,
+        callback_userdata: *mut c_void,
+    ) -> *mut rc_client_async_handle_t;
+    pub fn rc_client_leaderboard_entry_get_user_image_url(
+        entry: *const rc_client_leaderboard_entry_t,
+        buffer: *mut c_char,
+        buffer_size: usize,
+    ) -> c_int;
+    pub fn rc_client_destroy_leaderboard_entry_list(list: *mut rc_client_leaderboard_entry_list_t);
 
     pub fn rc_client_has_rich_presence(client: *mut rc_client_t) -> c_int;
     pub fn rc_client_get_rich_presence_message(

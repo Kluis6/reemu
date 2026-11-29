@@ -15,9 +15,9 @@ mod runtime;
 pub use client::{
     is_incompatible_game_id, is_warning_achievement_id, AchievementClient, AchievementEntry,
     AchievementEvent, AchievementInfo, AchievementKind, AsyncOutcome, GameSummary,
-    LeaderboardFormat, LeaderboardInfo, LeaderboardRankInfo, LeaderboardState, LoadedGame,
-    LoggedInUser, OutboundHttpRequest, RaError, RaRuntimeWarnings, RA_INCOMPATIBLE_GAME_ID_BASE,
-    RC_CLIENT_ACHIEVEMENT_WARNING_ID,
+    LeaderboardEntry, LeaderboardEntryList, LeaderboardFormat, LeaderboardInfo,
+    LeaderboardRankInfo, LeaderboardState, LoadedGame, LoggedInUser, OutboundHttpRequest, RaError,
+    RaRuntimeWarnings, RA_INCOMPATIBLE_GAME_ID_BASE, RC_CLIENT_ACHIEVEMENT_WARNING_ID,
 };
 pub use console::{
     console_id_for_core, console_id_for_system, console_name, hash_buffer, hash_file,
@@ -518,6 +518,61 @@ mod tests {
         assert_eq!(
             client.rich_presence().as_deref(),
             Some("World 1-2 - 19 coins")
+        );
+
+        // 4) Consulta de entradas do placar (global e em torno do usuario logado).
+        let mut unauth = AchievementClient::new();
+        assert_eq!(
+            unauth.begin_fetch_leaderboard_entries(9001, 1, 10),
+            Err(RaError::InvalidCredentials)
+        );
+
+        client
+            .begin_fetch_leaderboard_entries_around_user(9001, 10)
+            .unwrap();
+        let info_reqs = client.take_http_requests();
+        assert_eq!(info_reqs.len(), 1);
+        let req_data = info_reqs[0]
+            .post_data
+            .as_deref()
+            .unwrap_or(&info_reqs[0].url);
+        assert!(req_data.contains("r=lbinfo"));
+        assert!(req_data.contains("i=9001"));
+        assert!(req_data.contains("u=edward"));
+        client.complete_http_request(
+            info_reqs[0].id,
+            200,
+            br#"{"Success":true,"LeaderboardData":{"LBID":9001,"LBFormat":"SCORE","LowerIsBetter":0,"LBTitle":"High Score","LBDesc":"Max points","LBMem":"STA:0xH0020=1::SUB:0xH0020=2::CAN:0xH0020=3::VAL:0x 0030","GameID":999,"LBAuthor":"dev","LBCreated":"2023-11-14 22:13:20","LBUpdated":"2023-11-14 22:13:20","TotalEntries":42,"Entries":[{"User":"champ","Score":300,"Rank":1,"Index":1,"DateSubmitted":1700000100},{"User":"edward","Score":250,"Rank":2,"Index":2,"DateSubmitted":1700000200}]}}"#,
+        );
+        let info_outcomes = client.take_outcomes();
+        assert_eq!(
+            info_outcomes,
+            vec![AsyncOutcome::LeaderboardEntries(Ok(LeaderboardEntryList {
+                entries: vec![
+                    LeaderboardEntry {
+                        user: "champ".into(),
+                        display: "000300".into(),
+                        submitted: 1_700_000_100,
+                        rank: 1,
+                        index: 1,
+                        avatar_url: Some(
+                            "https://media.retroachievements.org/UserPic/champ.png".into()
+                        ),
+                    },
+                    LeaderboardEntry {
+                        user: "edward".into(),
+                        display: "000250".into(),
+                        submitted: 1_700_000_200,
+                        rank: 2,
+                        index: 2,
+                        avatar_url: Some(
+                            "https://media.retroachievements.org/UserPic/edward.png".into()
+                        ),
+                    },
+                ],
+                total_entries: 42,
+                user_index: Some(1),
+            }))]
         );
     }
 }

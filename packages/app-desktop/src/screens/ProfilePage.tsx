@@ -6,6 +6,7 @@ import { LoadingState } from '../components/EmptyState'
 import { PAGE_PAD_B, PAGE_PAD_L, PAGE_TOP } from '../styles/metrics'
 import { ALVANISTA_STATUS_KEY, DISCONNECTED, useAlvanistaStatusSync } from '../hooks/useAlvanistaStatusSync'
 import { ALVANISTA_CACHED_KEY, useEffectiveProfile, type EffectiveProfile } from '../hooks/useEffectiveProfile'
+import { useCompetitiveStatus } from '../hooks/useRankings'
 import { RA_STATUS_KEY } from '../hooks/useRetroAchievements'
 import {
   alvanistaCachedStatus,
@@ -20,7 +21,13 @@ import { AlvanistaGalleries } from './profile/AlvanistaGalleries'
 import { MomentsRow } from './profile/MomentsRow'
 import { ProfileHero } from './profile/ProfileHero'
 import { mostPlayed, recentlyPlayed } from './profile/profileData'
-import { MostPlayedCard, ProfileAchievements, RecentRow, ReemuNumbers } from './profile/ReemuSections'
+import {
+  MostPlayedCard,
+  ProfileAchievements,
+  ProfileRankingsSection,
+  RecentRow,
+  ReemuNumbers,
+} from './profile/ReemuSections'
 
 const useStyles = makeStyles({
   page: {
@@ -78,6 +85,7 @@ export function ProfilePage() {
   const cached = useQuery({ queryKey: ALVANISTA_CACHED_KEY, queryFn: alvanistaCachedStatus, retry: false })
   const full = useQuery({ queryKey: ALVANISTA_STATUS_KEY, queryFn: alvanistaStatus, retry: false })
   const status = full.data ?? cached.data
+  const { canShowAlvanistaRankings, alvaShowAchievements } = useCompetitiveStatus(status)
   useAlvanistaStatusSync(status ?? DISCONNECTED, full.data, cached.data)
   // Sem perfil local (a leitura falhou, sem banco por exemplo) e sem a conta
   // do Alvanista: um topo mínimo, como o do drawer, em vez de girar para sempre.
@@ -117,7 +125,13 @@ export function ProfilePage() {
       />
       <div className={mergeClasses(s.cols, !hasSidebar && s.single)}>
         <div className={s.column}>
-          <ProfileAchievements trophies={card?.proofs?.trophies?.count} scores={scores} />
+          <ProfileAchievements
+            trophies={alvaShowAchievements ? card?.proofs?.trophies?.count : undefined}
+            scores={scores}
+          />
+          {canShowAlvanistaRankings && (
+            <ProfileRankingsSection level={card?.identity?.level} />
+          )}
           {most.length > 0 && <MostPlayedCard roms={most} achievementsConnected={scores !== undefined} />}
           <ReemuNumbers roms={all} failed={roms.isError} />
         </div>

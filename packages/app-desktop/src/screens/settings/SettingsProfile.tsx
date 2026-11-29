@@ -20,6 +20,7 @@ import { ProfileForm } from '../../components/ProfileForm'
 import { BlockGroup, ToggleBlock } from '../../components/SettingBlock'
 import { useAlvanistaHome, useSetAlvanistaHomeEnabled } from '../../hooks/useAlvanistaHome'
 import { ALVANISTA_CACHED_KEY } from '../../hooks/useEffectiveProfile'
+import { useCompetitiveStatus } from '../../hooks/useRankings'
 import {
   ALVANISTA_STATUS_KEY,
   DISCONNECTED,
@@ -104,10 +105,37 @@ export function SettingsProfile() {
   const { disconnect, disconnecting } = useAlvanistaDisconnect()
 
   const status = alva.data ?? cached.data ?? DISCONNECTED
+  const {
+    alvaParticipatesRankings,
+    reemuRankingsEnabled,
+    setRankingsEnabled,
+  } = useCompetitiveStatus(status)
 
   useAlvanistaStatusSync(status, alva.data, cached.data)
 
   if (profile.isLoading || (cached.isLoading && alva.isLoading)) return <LoadingState />
+
+  const rankingsDisabledByAlva = status.connected && !alvaParticipatesRankings
+  const competitiveToggle = (
+    <BlockGroup title={t('rankings.settingsGroupTitle')}>
+      <ToggleBlock
+        label={t('rankings.showInReemuToggle')}
+        description={
+          rankingsDisabledByAlva
+            ? t('rankings.disabledOnAlvanistaHint')
+            : t('rankings.showInReemuHint')
+        }
+        checked={rankingsDisabledByAlva ? false : reemuRankingsEnabled}
+        disabled={rankingsDisabledByAlva}
+        busy={setRankingsEnabled.isPending}
+        onChange={(on) =>
+          setRankingsEnabled.mutate(on, {
+            onError: (e) => push(errorToast(e, 'saveChanges')),
+          })
+        }
+      />
+    </BlockGroup>
+  )
 
   const homeToggle = homeHighlights.data ? (
     <BlockGroup>
@@ -161,6 +189,14 @@ export function SettingsProfile() {
           <Button appearance="secondary" onClick={() => void alvanistaOpenSite('edit').catch(() => {})}>
             {t('alvanista.editOnAlvanista')}
           </Button>
+          {rankingsDisabledByAlva && (
+            <Button
+              appearance="secondary"
+              onClick={() => void alvanistaOpenSite('privacy').catch(() => {})}
+            >
+              {t('rankings.manageOnAlvanista')}
+            </Button>
+          )}
           <Button
             appearance="outline"
             onClick={() => void disconnect()}
@@ -173,6 +209,7 @@ export function SettingsProfile() {
           </Button>
         </div>
         {homeToggle}
+        {competitiveToggle}
       </div>
     )
   }

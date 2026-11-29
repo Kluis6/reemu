@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import symbol from "../assets/alvanista-symbol.svg";
 import { ALVANISTA_CACHED_KEY } from "../hooks/useEffectiveProfile";
+import { useCompetitiveStatus } from "../hooks/useRankings";
 import { alvanistaCachedStatus, quitApp, type Profile } from "../lib/tauri";
 import { BadgeIcon } from "../screens/profile/AlvanistaCardBlock";
 import { tierAccent } from "../lib/tierRing";
@@ -163,6 +164,7 @@ export function ProfileDrawer({
     enabled: open,
   });
   const connected = !!alva.data?.connected;
+  const { canShowAlvanistaRankings } = useCompetitiveStatus(alva.data);
   const card = connected ? alva.data?.card : null;
   const level = card?.identity?.level;
   const tier = pickText(card?.identity?.tier?.name, i18n.language);
@@ -226,6 +228,7 @@ export function ProfileDrawer({
         <div className={s.list}>
           {item("/perfil", t("shell.myProfile"))}
           {item("/conquistas", t("nav.achievements"))}
+          {canShowAlvanistaRankings && item("/rankings", t("nav.rankings"))}
           {item("/rede", t("nav.network"))}
           <Button size="large" appearance="subtle" className={s.item} disabled>
             {t("shell.status")}

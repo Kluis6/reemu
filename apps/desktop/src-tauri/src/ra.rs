@@ -1667,6 +1667,37 @@ pub struct RaLiveUpdatedEventDto {
     pub rom_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RaLeaderboardEntry"))]
+pub struct RaLeaderboardEntryDto {
+    pub rank: u32,
+    pub index: u32,
+    pub user: String,
+    pub display: String,
+    pub submitted_at: Option<i64>,
+    pub avatar_url: Option<String>,
+    pub is_self: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export, rename = "RaLeaderboardEntriesView")
+)]
+pub struct RaLeaderboardEntriesViewDto {
+    #[cfg_attr(test, ts(type = "'not_connected' | 'loaded'"))]
+    pub status: String,
+    pub leaderboard_id: u32,
+    #[cfg_attr(test, ts(type = "'global' | 'around_user'"))]
+    pub scope: String,
+    pub total_entries: u32,
+    pub user_index: Option<u32>,
+    pub entries: Vec<RaLeaderboardEntryDto>,
+}
+
 fn db_pool(state: &AppState) -> Result<db::Db, AppError> {
     state
         .db
@@ -2147,6 +2178,142 @@ pub async fn ra_game_achievements(
     rewrite_view_badge_urls(&mut view, badges_dir.as_deref(), &mut pending_badges);
     ra_state.queue_badge_downloads(pending_badges);
     Ok(view)
+}
+
+#[tauri::command]
+pub async fn ra_game_leaderboard_entries(
+    state: State<'_, AppState>,
+    ra_state: State<'_, RaState>,
+    leaderboard_id: u32,
+    scope: Option<String>,
+    count: Option<u32>,
+) -> Result<RaLeaderboardEntriesViewDto, AppError> {
+    if leaderboard_id == 0 {
+        return Err(AppError::from("Placar inválido."));
+    }
+    let normalized_scope = match scope.as_deref().map(str::trim) {
+        Some("around_user") => "around_user",
+        _ => "global",
+    };
+    let clamped_count = count.unwrap_or(50).clamp(1, 100);
+
+    let pool = db_pool(&state)?;
+    let (cfg, Some(token)) = credentials::load_ra_session(&pool, &OsKeyring)
+        .await
+        .map_err(AppError::from)?
+    else {
+        return Ok(RaLeaderboardEntriesViewDto {
+            status: "not_connected".into(),
+            leaderboard_id,
+            scope: normalized_scope.into(),
+            total_entries: 0,
+            user_index: None,
+            entries: Vec::new(),
+        });
+    };
+    let Some(username) = cfg.username.clone() else {
+        return Ok(RaLeaderboardEntriesViewDto {
+            status: "not_connected".into(),
+            leaderboard_id,
+            scope: normalized_scope.into(),
+            total_entries: 0,
+            user_index: None,
+            entries: Vec::new(),
+        });
+    };
+
+    let http = ra_state.http_client();
+    let mut client = AchievementClient::new();
+    client.set_spectator(true);
+    client
+        .begin_login_with_token(&username, &token)
+        .map_err(|e| AppError::from(e.to_string()))?;
+    drive_client_requests(&http, &mut client).await;
+
+    let mut logged_in_display: Option<String> = None;
+    let mut auth_rejected = false;
+    for o in client.take_outcomes() {
+        match o {
+            AsyncOutcome::Login(Ok(u)) => logged_in_display = Some(u.display_name),
+            AsyncOutcome::Login(Err(RaError::InvalidCredentials | RaError::ExpiredToken)) => {
+                auth_rejected = true;
+            }
+            _ => {}
+        }
+    }
+    let Some(self_display) = logged_in_display else {
+        if auth_rejected {
+            return Err(AppError::from(
+                "Sessão expirada no RetroAchievements. Entre novamente em Configurações.",
+            ));
+        }
+        return Err(AppError::new(
+            ErrorCode::Offline,
+            "Sem conexão com o RetroAchievements no momento.",
+        ));
+    };
+
+    if normalized_scope == "around_user" {
+        client
+            .begin_fetch_leaderboard_entries_around_user(leaderboard_id, clamped_count)
+            .map_err(|e| AppError::from(e.to_string()))?;
+    } else {
+        client
+            .begin_fetch_leaderboard_entries(leaderboard_id, 1, clamped_count)
+            .map_err(|e| AppError::from(e.to_string()))?;
+    }
+    drive_client_requests(&http, &mut client).await;
+
+    let mut outcome = None;
+    for o in client.take_outcomes() {
+        if let AsyncOutcome::LeaderboardEntries(res) = o {
+            outcome = Some(res);
+        }
+    }
+    let list = match outcome {
+        Some(Ok(l)) => l,
+        Some(Err(RaError::InvalidCredentials | RaError::ExpiredToken)) => {
+            return Err(AppError::from(
+                "Sessão expirada no RetroAchievements. Entre novamente em Configurações.",
+            ));
+        }
+        Some(Err(e)) => return Err(AppError::new(ErrorCode::Offline, e.to_string())),
+        None => {
+            return Err(AppError::new(
+                ErrorCode::Offline,
+                "Sem resposta do RetroAchievements.",
+            ));
+        }
+    };
+
+    let entries = list
+        .entries
+        .into_iter()
+        .enumerate()
+        .map(|(idx, e)| {
+            let is_self = list.user_index == Some(idx as u32)
+                || e.user.eq_ignore_ascii_case(&self_display)
+                || e.user.eq_ignore_ascii_case(&username);
+            RaLeaderboardEntryDto {
+                rank: e.rank,
+                index: e.index,
+                user: e.user,
+                display: e.display,
+                submitted_at: (e.submitted > 0).then_some(e.submitted),
+                avatar_url: e.avatar_url,
+                is_self,
+            }
+        })
+        .collect();
+
+    Ok(RaLeaderboardEntriesViewDto {
+        status: "loaded".into(),
+        leaderboard_id,
+        scope: normalized_scope.into(),
+        total_entries: list.total_entries,
+        user_index: list.user_index,
+        entries,
+    })
 }
 
 #[cfg(test)]
