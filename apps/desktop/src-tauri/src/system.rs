@@ -1,32 +1,32 @@
 //! Opções de sistema (Configurações › Sistema): iniciar junto com o sistema,
-//! abrir em tela cheia e minimizar para a bandeja.
+//! abrir em tela cheia e execução em segundo plano no System Tray (minimizar,
+//! fechar para a bandeja e iniciar direto na bandeja).
 //!
 //! - Iniciar com o sistema: plugin oficial `tauri-plugin-autostart`
 //!   (v2.tauri.app/plugin/autostart). O estado mora no próprio sistema
 //!   (registro no Windows), então não é guardado aqui: lê com
 //!   `is_enabled()`, muda com `enable()`/`disable()`.
-//! - Tela cheia ao abrir e minimizar para a bandeja: `app-settings.json` na
-//!   pasta de dados. O Rust precisa delas antes da interface carregar (a
-//!   janela já abre em tela cheia; o minimizar é tratado no evento da
-//!   janela), por isso não ficam no `localStorage`.
-//! - Driver de controle (Configurações › Controles, só no Windows): também
-//!   no `app-settings.json` — o SDL precisa dele antes de iniciar
-//!   (`input_desktop::pad_source`).
-//! - Bandeja: `tauri::tray` com o recurso `tray-icon`
-//!   (v2.tauri.app/learn/system-tray). O ícone só existe enquanto a janela
-//!   está escondida nela; restaurar remove o ícone.
+//! - Preferências de janela e bandeja: `app-settings.json` na pasta de dados.
+//!   O Rust precisa delas antes de a interface carregar.
+//! - Bandeja: `tauri::tray` com o recurso `tray-icon`, integrada ao
+//!   [`crate::background::BackgroundRuntime`] para refletir cargas ativas
+//!   (sincronizações, downloads ou futuros recursos como player de podcasts)
+//!   de forma totalmente agnóstica ao subsistema em execução.
 
+use crate::background::{BackgroundRuntime, BackgroundStatusDto};
 use input_desktop::pad_source::{self, Driver};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_autostart::ManagerExt;
 
 const FILE: &str = "app-settings.json";
 const TRAY_ID: &str = "reemu-tray";
+pub const SYNC_TRAY_ACTION_ID: &str = "sync.run_now";
 
 /// O que fica no `app-settings.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -34,6 +34,10 @@ const TRAY_ID: &str = "reemu-tray";
 pub struct SystemPrefs {
     pub start_fullscreen: bool,
     pub minimize_to_tray: bool,
+    /// Botão X da janela / Alt+F4 mantém o ReEmu na bandeja em baixo consumo.
+    pub close_to_tray: bool,
+    /// Abre direto no System Tray ao iniciar o aplicativo (útil junto ao autostart).
+    pub start_in_tray: bool,
     /// Chave do `input_desktop::pad_source::Driver`; vazio/desconhecido =
     /// automático.
     pub controller_driver: String,
@@ -62,13 +66,15 @@ impl SystemPrefs {
     }
 }
 
-/// Rótulos do menu da bandeja, no idioma da interface (o frontend manda via
-/// `set_tray_labels` quando o idioma muda). Padrão em pt-BR, a língua de
-/// origem do app.
+/// Rótulos localizados do menu e tooltip do System Tray.
 #[derive(Debug, Clone)]
-struct TrayLabels {
-    open: String,
-    quit: String,
+pub struct TrayLabels {
+    pub open: String,
+    pub quit: String,
+    pub idle_status: String,
+    pub sync_now: String,
+    pub syncing_saves: String,
+    pub syncing_catalog: String,
 }
 
 impl Default for TrayLabels {
@@ -76,6 +82,10 @@ impl Default for TrayLabels {
         Self {
             open: "Abrir o ReEmu".into(),
             quit: "Sair".into(),
+            idle_status: "Em segundo plano (baixo consumo)".into(),
+            sync_now: "Sincronizar agora".into(),
+            syncing_saves: "Sincronizando saves na nuvem…".into(),
+            syncing_catalog: "Sincronizando catálogo…".into(),
         }
     }
 }
@@ -83,12 +93,21 @@ impl Default for TrayLabels {
 pub struct SystemState {
     prefs: Mutex<SystemPrefs>,
     labels: Mutex<TrayLabels>,
+    restore_fullscreen: AtomicBool,
+    explicit_exit: AtomicBool,
     path: PathBuf,
 }
 
 impl SystemState {
-    fn prefs(&self) -> SystemPrefs {
+    pub fn prefs(&self) -> SystemPrefs {
         self.prefs.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn labels(&self) -> TrayLabels {
+        self.labels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     pub fn rewind_prefs(&self) -> (bool, u32) {
@@ -115,9 +134,57 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, data_dir: &Path) -> SystemPrefs {
     app.manage(SystemState {
         prefs: Mutex::new(prefs.clone()),
         labels: Mutex::new(TrayLabels::default()),
+        restore_fullscreen: AtomicBool::new(false),
+        explicit_exit: AtomicBool::new(false),
         path,
     });
     prefs
+}
+
+/// Aplica o modo inicial da janela principal: bandeja silenciosa (`start_in_tray`)
+/// ou tela cheia (`start_fullscreen`). Se a criação do ícone de bandeja falhar no
+/// ambiente gráfico, mantém a janela visível para nunca deixar o app inacessível.
+pub fn apply_startup_window_mode(app: &AppHandle, prefs: &SystemPrefs) {
+    if prefs.start_in_tray {
+        if let Some(sys) = app.try_state::<SystemState>() {
+            sys.restore_fullscreen
+                .store(prefs.start_fullscreen, Ordering::Relaxed);
+        }
+        if hide_main_window_to_tray(app, false).is_ok() {
+            log::info!("iniciado em segundo plano no System Tray");
+            return;
+        }
+    }
+    if prefs.start_fullscreen {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_fullscreen(true);
+        }
+    }
+}
+
+/// Marca que o encerramento veio de uma ação explícita de sair (`quit_app` ou
+/// item "Sair" da bandeja), não devendo ser interceptado por `close_to_tray`.
+pub fn mark_explicit_exit<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(sys) = app.try_state::<SystemState>() {
+        sys.explicit_exit.store(true, Ordering::SeqCst);
+    }
+}
+
+pub fn is_explicit_exit<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<SystemState>()
+        .is_some_and(|s| s.explicit_exit.load(Ordering::SeqCst))
+}
+
+pub fn current_syncing_saves_label<R: Runtime>(app: &AppHandle<R>) -> String {
+    app.try_state::<SystemState>()
+        .map(|s| s.labels().syncing_saves)
+        .unwrap_or_else(|| TrayLabels::default().syncing_saves)
+}
+
+pub fn current_syncing_catalog_label<R: Runtime>(app: &AppHandle<R>) -> String {
+    app.try_state::<SystemState>()
+        .map(|s| s.labels().syncing_catalog)
+        .unwrap_or_else(|| TrayLabels::default().syncing_catalog)
 }
 
 /// Estado completo pra tela de Configurações.
@@ -128,6 +195,8 @@ pub struct SystemSettings {
     autostart: bool,
     start_fullscreen: bool,
     minimize_to_tray: bool,
+    close_to_tray: bool,
+    start_in_tray: bool,
 }
 
 #[tauri::command]
@@ -140,6 +209,8 @@ pub fn get_system_settings<R: Runtime>(
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         start_fullscreen: prefs.start_fullscreen,
         minimize_to_tray: prefs.minimize_to_tray,
+        close_to_tray: prefs.close_to_tray,
+        start_in_tray: prefs.start_in_tray,
     }
 }
 
@@ -162,6 +233,25 @@ pub fn set_start_fullscreen(state: State<'_, SystemState>, enabled: bool) -> Res
 #[tauri::command]
 pub fn set_minimize_to_tray(state: State<'_, SystemState>, enabled: bool) -> Result<(), String> {
     state.update(|p| p.minimize_to_tray = enabled)
+}
+
+#[tauri::command]
+pub fn set_close_to_tray(state: State<'_, SystemState>, enabled: bool) -> Result<(), String> {
+    state.update(|p| p.close_to_tray = enabled)
+}
+
+#[tauri::command]
+pub fn set_start_in_tray(state: State<'_, SystemState>, enabled: bool) -> Result<(), String> {
+    state.update(|p| p.start_in_tray = enabled)
+}
+
+/// Envia o ReEmu explicitamente para o System Tray (ex.: pelo menu de energia com
+/// controle). Se houver um jogo aberto, faz o unload limpo antes de recolher a
+/// janela, garantindo flush da `.srm` e sincronização na nuvem em segundo plano.
+#[tauri::command]
+pub async fn enter_tray(app: AppHandle) -> Result<(), String> {
+    unload_if_active(&app).await;
+    hide_main_window_to_tray(&app, true)
 }
 
 /// Preferências do Rewind em tempo real guardadas em `app-settings.json`.
@@ -265,8 +355,7 @@ pub fn get_controller_driver(state: State<'_, SystemState>) -> ControllerDriverS
 }
 
 /// Síncrono de propósito: "Commands without the async keyword are executed on
-/// the main thread" (v2.tauri.app/develop/calling-rust) — e o SDL só
-/// reinicia nela. Salva só se a troca deu certo.
+/// the main thread" (v2.tauri.app/develop/calling-rust) e o SDL só reinicia nela.
 #[tauri::command]
 pub fn set_controller_driver(state: State<'_, SystemState>, driver: String) -> Result<(), String> {
     let d = Driver::from_key(&driver).ok_or_else(|| format!("driver desconhecido: {driver}"))?;
@@ -275,13 +364,48 @@ pub fn set_controller_driver(state: State<'_, SystemState>, driver: String) -> R
 }
 
 #[tauri::command]
-pub fn set_tray_labels(state: State<'_, SystemState>, open: String, quit: String) {
-    *state.labels.lock().unwrap_or_else(|p| p.into_inner()) = TrayLabels { open, quit };
+#[allow(clippy::too_many_arguments)]
+pub fn set_tray_labels(
+    app: AppHandle,
+    state: State<'_, SystemState>,
+    open: String,
+    quit: String,
+    idle_status: Option<String>,
+    sync_now: Option<String>,
+    syncing_saves: Option<String>,
+    syncing_catalog: Option<String>,
+) {
+    let defaults = TrayLabels::default();
+    let sync_label = sync_now.unwrap_or(defaults.sync_now);
+    *state.labels.lock().unwrap_or_else(|p| p.into_inner()) = TrayLabels {
+        open,
+        quit,
+        idle_status: idle_status.unwrap_or(defaults.idle_status),
+        sync_now: sync_label.clone(),
+        syncing_saves: syncing_saves.unwrap_or(defaults.syncing_saves),
+        syncing_catalog: syncing_catalog.unwrap_or(defaults.syncing_catalog),
+    };
+    if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+        bg.set_tray_action_label(SYNC_TRAY_ACTION_ID, sync_label);
+        refresh_tray_if_visible(&app, &bg.status());
+    }
+}
+
+async fn unload_if_active(app: &AppHandle) {
+    let has_active_session = app
+        .try_state::<crate::commands::AppState>()
+        .is_some_and(|st| !matches!(st.session.state(), emu_session::SessionState::Idle));
+    if has_active_session {
+        if let Err(e) = crate::commands::unload_game(app.clone()).await {
+            log::warn!("bandeja: falha ao descarregar jogo ativo: {}", e.message);
+        }
+    }
 }
 
 /// Evento `Resized` da janela principal: com "minimizar para a bandeja"
-/// ligado, uma janela minimizada vai pra bandeja (some da barra de tarefas).
-pub fn on_main_resized<R: Runtime>(app: &AppHandle<R>) {
+/// ligado, uma janela minimizada vai pra bandeja (some da barra de tarefas) e
+/// estaciona os recursos de interface/GPU/controle.
+pub fn on_main_resized(app: &AppHandle) {
     let Some(state) = app.try_state::<SystemState>() else {
         return;
     };
@@ -294,37 +418,180 @@ pub fn on_main_resized<R: Runtime>(app: &AppHandle<R>) {
     if !win.is_minimized().unwrap_or(false) {
         return;
     }
-    // Sem ícone na bandeja, esconder a janela a deixaria inalcançável.
-    if let Err(e) = show_tray(app, &state) {
-        log::warn!("bandeja: não deu pra criar o ícone ({e}) — janela fica minimizada");
-        return;
+    // Se havia partida rodando ao minimizar pelo botao `_`, pausa a sessao para
+    // zerar consumo de CPU/audio mantendo o ponto da partida ao restaurar.
+    if let Some(app_state) = app.try_state::<crate::commands::AppState>() {
+        if matches!(
+            app_state.session.state(),
+            emu_session::SessionState::Running
+        ) {
+            app_state.session.set_paused(true);
+            if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+                bg.set_game_running(false);
+            }
+        }
     }
-    let _ = win.hide();
+    if let Err(e) = hide_main_window_to_tray(app, false) {
+        log::warn!("bandeja: não deu pra criar o ícone ({e}) - janela fica minimizada");
+    }
 }
 
-fn show_tray<R: Runtime>(app: &AppHandle<R>, state: &SystemState) -> tauri::Result<()> {
-    if app.tray_by_id(TRAY_ID).is_some() {
-        return Ok(());
+/// Evento `CloseRequested` da janela principal (`X` / `Alt+F4`): quando
+/// `close_to_tray` está ativo e não foi um `Sair` explícito, recolhe o app
+/// para o System Tray descarregando qualquer jogo aberto com segurança.
+pub fn on_main_close_requested(app: &AppHandle, api: &tauri::CloseRequestApi) {
+    if is_explicit_exit(app) {
+        return;
     }
-    let labels = state
-        .labels
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clone();
+    let Some(sys) = app.try_state::<SystemState>() else {
+        return;
+    };
+    if !sys.prefs().close_to_tray {
+        return;
+    }
+    if let Err(e) = show_or_update_tray(app, &sys) {
+        log::warn!(
+            "bandeja: ícone indisponível no fechamento ({e}) - seguindo encerramento normal"
+        );
+        return;
+    }
+    api.prevent_close();
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn(async move {
+        unload_if_active(&app_bg).await;
+        let _ = hide_main_window_to_tray(&app_bg, true);
+    });
+}
+
+fn hide_main_window_to_tray(app: &AppHandle, capture_fullscreen: bool) -> Result<(), String> {
+    let sys = app
+        .try_state::<SystemState>()
+        .ok_or_else(|| "estado de sistema indisponível".to_string())?;
+    show_or_update_tray(app, &sys).map_err(|e| e.to_string())?;
+
+    if let Some(win) = app.get_webview_window("main") {
+        if capture_fullscreen {
+            let was_fs = win.is_fullscreen().unwrap_or(false);
+            sys.restore_fullscreen.store(was_fs, Ordering::Relaxed);
+            if was_fs {
+                let _ = win.set_fullscreen(false);
+            }
+        }
+        let _ = win.hide();
+    }
+
+    crate::presence::on_main_window_hidden(app);
+    if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+        bg.set_in_tray(true);
+    }
+    Ok(())
+}
+
+/// Formata a linha de status do menu e o texto do tooltip da bandeja de maneira
+/// agnóstica aos módulos que estiverem segurando leases no `BackgroundRuntime`.
+pub fn format_tray_status_and_tooltip(
+    labels: &TrayLabels,
+    status: &BackgroundStatusDto,
+) -> (String, String) {
+    if status.workloads.is_empty() {
+        let line = labels.idle_status.clone();
+        let tooltip = format!("ReEmu · {line}");
+        return (line, tooltip);
+    }
+
+    let first = &status.workloads[0];
+    let first_text = match first.progress {
+        Some(pct) => format!("{} ({pct}%)", first.title),
+        None => first.title.clone(),
+    };
+    let line = if status.workloads.len() == 1 {
+        first_text
+    } else {
+        format!("{} (+{})", first_text, status.workloads.len() - 1)
+    };
+    let tooltip = format!("ReEmu · {line}");
+    (line, tooltip)
+}
+
+fn build_tray_menu(
+    app: &AppHandle,
+    labels: &TrayLabels,
+    status: &BackgroundStatusDto,
+) -> tauri::Result<(Menu<tauri::Wry>, String)> {
+    let (status_line, tooltip) = format_tray_status_and_tooltip(labels, status);
+    let status_item = MenuItem::with_id(app, "tray-status", &status_line, false, None::<&str>)?;
+
+    let dynamic_actions = app
+        .try_state::<BackgroundRuntime>()
+        .map(|bg| bg.list_tray_actions())
+        .unwrap_or_default();
+
+    let mut action_items: Vec<MenuItem<tauri::Wry>> = Vec::with_capacity(dynamic_actions.len());
+    for action in &dynamic_actions {
+        action_items.push(MenuItem::with_id(
+            app,
+            &action.id,
+            &action.label,
+            action.enabled,
+            None::<&str>,
+        )?);
+    }
+
+    let sep_top = PredefinedMenuItem::separator(app)?;
+    let sep_bottom = PredefinedMenuItem::separator(app)?;
     let open = MenuItem::with_id(app, "tray-open", &labels.open, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", &labels.quit, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+
+    let mut refs: Vec<&dyn IsMenuItem<tauri::Wry>> = Vec::new();
+    refs.push(&status_item);
+    if !action_items.is_empty() {
+        refs.push(&sep_top);
+        for item in &action_items {
+            refs.push(item);
+        }
+    }
+    refs.push(&sep_bottom);
+    refs.push(&open);
+    refs.push(&quit);
+
+    let menu = Menu::with_items(app, &refs)?;
+    Ok((menu, tooltip))
+}
+
+fn show_or_update_tray(app: &AppHandle, state: &SystemState) -> tauri::Result<()> {
+    let labels = state.labels();
+    let status = app
+        .try_state::<BackgroundRuntime>()
+        .map(|bg| bg.status())
+        .unwrap_or(BackgroundStatusDto {
+            in_tray: true,
+            webview_suspended: true,
+            active_capabilities: Vec::new(),
+            workloads: Vec::new(),
+        });
+    let (menu, tooltip) = build_tray_menu(app, &labels, &status)?;
+
+    if let Some(existing) = app.tray_by_id(TRAY_ID) {
+        let _ = existing.set_menu(Some(menu));
+        let _ = existing.set_tooltip(Some(&tooltip));
+        return Ok(());
+    }
+
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("ReEmu")
+        .tooltip(&tooltip)
         .menu(&menu)
-        // Clique esquerdo restaura; o menu fica no direito.
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "tray-open" => restore(app),
-            // Mesmo caminho do X da janela: o `ExitRequested` descarrega o
-            // jogo e grava a save RAM antes de sair.
-            "tray-quit" => app.exit(0),
-            _ => {}
+            "tray-quit" => {
+                mark_explicit_exit(app);
+                app.exit(0);
+            }
+            action_id => {
+                if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+                    let _ = bg.invoke_tray_action(action_id, app);
+                }
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -343,13 +610,99 @@ fn show_tray<R: Runtime>(app: &AppHandle<R>, state: &SystemState) -> tauri::Resu
     Ok(())
 }
 
-/// Traz a janela de volta da bandeja e remove o ícone.
-fn restore<R: Runtime>(app: &AppHandle<R>) {
+/// Atualiza o menu e tooltip da bandeja em tempo real quando cargas de trabalho
+/// começam, avançam ou terminam enquanto o ícone está visível.
+pub fn refresh_tray_if_visible(app: &AppHandle, status: &BackgroundStatusDto) {
+    if app.tray_by_id(TRAY_ID).is_none() {
+        return;
+    }
+    let Some(sys) = app.try_state::<SystemState>() else {
+        return;
+    };
+    let labels = sys.labels();
+    if let Ok((menu, tooltip)) = build_tray_menu(app, &labels, status) {
+        if let Some(tray) = app.tray_by_id(TRAY_ID) {
+            let _ = tray.set_menu(Some(menu));
+            let _ = tray.set_tooltip(Some(&tooltip));
+        }
+    }
+}
+
+/// Traz a janela de volta da bandeja, reativa os subsistemas estacionados e remove o ícone.
+pub fn restore(app: &AppHandle) {
+    let restore_fs = app
+        .try_state::<SystemState>()
+        .is_some_and(|s| s.restore_fullscreen.swap(false, Ordering::Relaxed));
+
+    if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+        let has_running_game = app
+            .try_state::<crate::commands::AppState>()
+            .is_some_and(|st| matches!(st.session.state(), emu_session::SessionState::Running));
+        bg.set_game_running(has_running_game);
+        bg.set_in_tray(false);
+    }
+
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
         let _ = win.unminimize();
+        if restore_fs {
+            let _ = win.set_fullscreen(true);
+        }
         let _ = win.set_focus();
     }
     let _ = app.remove_tray_by_id(TRAY_ID);
     crate::presence::on_main_window_restored(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::background::BackgroundWorkloadDto;
+
+    #[test]
+    fn system_prefs_defaults_keep_existing_json_compatible() {
+        let parsed: SystemPrefs = serde_json::from_str(r#"{"minimizeToTray":true}"#).unwrap();
+        assert!(parsed.minimize_to_tray);
+        assert!(!parsed.close_to_tray);
+        assert!(!parsed.start_in_tray);
+    }
+
+    #[test]
+    fn format_tray_status_reflects_idle_and_active_workloads() {
+        let labels = TrayLabels::default();
+        let idle = BackgroundStatusDto {
+            in_tray: true,
+            webview_suspended: true,
+            active_capabilities: vec![],
+            workloads: vec![],
+        };
+        let (line, tip) = format_tray_status_and_tooltip(&labels, &idle);
+        assert_eq!(line, labels.idle_status);
+        assert!(tip.starts_with("ReEmu · "));
+
+        let active = BackgroundStatusDto {
+            in_tray: true,
+            webview_suspended: true,
+            active_capabilities: vec!["audio_output".into(), "network_io".into()],
+            workloads: vec![
+                BackgroundWorkloadDto {
+                    id: 1,
+                    kind: "podcast_player".into(),
+                    title: "Podcast Retro #12".into(),
+                    capabilities: vec!["audio_output".into()],
+                    progress: Some(45),
+                },
+                BackgroundWorkloadDto {
+                    id: 2,
+                    kind: "cloud_sync".into(),
+                    title: "Sincronizando saves".into(),
+                    capabilities: vec!["network_io".into()],
+                    progress: None,
+                },
+            ],
+        };
+        let (active_line, active_tip) = format_tray_status_and_tooltip(&labels, &active);
+        assert_eq!(active_line, "Podcast Retro #12 (45%) (+1)");
+        assert_eq!(active_tip, "ReEmu · Podcast Retro #12 (45%) (+1)");
+    }
 }

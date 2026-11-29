@@ -889,10 +889,11 @@ pub fn pause_background(state: State<'_, AppState>) -> tauri::ipc::Response {
     tauri::ipc::Response::new(png.unwrap_or_default())
 }
 
-/// Fecha o app. O flush final da save RAM acontece no handler de
-/// `ExitRequested` (`lib.rs`), que cobre também o X da janela / Alt+F4.
+/// Fecha o app explicitamente. Marca `explicit_exit` para não ser interceptado
+/// por `close_to_tray`; o flush final da save RAM acontece em `ExitRequested`.
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
+    crate::system::mark_explicit_exit(&app);
     app.exit(0);
 }
 

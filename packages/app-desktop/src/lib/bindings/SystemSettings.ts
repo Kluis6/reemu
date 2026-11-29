@@ -3,4 +3,4 @@
 /**
  * Estado completo pra tela de Configurações.
  */
-export type SystemSettings = { autostart: boolean, startFullscreen: boolean, minimizeToTray: boolean, };
+export type SystemSettings = { autostart: boolean, startFullscreen: boolean, minimizeToTray: boolean, closeToTray: boolean, startInTray: boolean, };

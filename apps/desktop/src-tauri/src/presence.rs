@@ -869,6 +869,13 @@ pub fn on_main_window_restored<R: Runtime>(app: &AppHandle<R>) {
     coord.set_window_state(true, true);
 }
 
+pub fn on_main_window_hidden<R: Runtime>(app: &AppHandle<R>) {
+    let Some(coord) = app.try_state::<ActivityCoordinator>() else {
+        return;
+    };
+    coord.set_window_state(false, false);
+}
+
 pub fn on_main_window_focused<R: Runtime>(app: &AppHandle<R>, focused: bool) {
     let Some(coord) = app.try_state::<ActivityCoordinator>() else {
         return;
@@ -903,6 +910,9 @@ pub fn on_game_launched(
     game_title: Option<String>,
     platform: Option<String>,
 ) {
+    if let Some(bg) = app.try_state::<crate::background::BackgroundRuntime>() {
+        bg.set_game_running(true);
+    }
     let Some(coord) = app.try_state::<ActivityCoordinator>() else {
         return;
     };
@@ -921,6 +931,9 @@ pub fn on_game_title_fallback(app: &AppHandle, title: &str) {
 }
 
 pub fn on_game_unloaded(app: &AppHandle) {
+    if let Some(bg) = app.try_state::<crate::background::BackgroundRuntime>() {
+        bg.set_game_running(false);
+    }
     if let Some(coord) = app.try_state::<ActivityCoordinator>() {
         coord.set_game(None);
     }

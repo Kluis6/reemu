@@ -38,9 +38,11 @@ import {
   getSystemSettings,
   raStatus,
   setAutostart,
+  setCloseToTray,
   setMinimizeToTray,
   setRewindSettings,
   setStartFullscreen,
+  setStartInTray,
   type SystemSettings,
 } from "../../lib/tauri";
 import { formatDiagnostics } from "../../lib/diagnostics";
@@ -137,6 +139,8 @@ const SAVE: Record<Key, (enabled: boolean) => Promise<void>> = {
   autostart: setAutostart,
   startFullscreen: setStartFullscreen,
   minimizeToTray: setMinimizeToTray,
+  closeToTray: setCloseToTray,
+  startInTray: setStartInTray,
 };
 
 /** Configurações › Sistema: idioma, tamanho da interface, inicialização
@@ -362,8 +366,10 @@ export function SettingsSystem({
 
           <BlockGroup title={t("system.general")}>
             {toggle("autostart", t("system.autostart"), t("system.autostartHint"))}
+            {toggle("startInTray", t("system.startInTray"), t("system.startInTrayHint"))}
             {toggle("startFullscreen", t("system.startFullscreen"), t("system.startFullscreenHint"))}
             {toggle("minimizeToTray", t("system.minimizeToTray"), t("system.minimizeToTrayHint"))}
+            {toggle("closeToTray", t("system.closeToTray"), t("system.closeToTrayHint"))}
           </BlockGroup>
 
           <BlockGroup title={t("system.feedback")}>

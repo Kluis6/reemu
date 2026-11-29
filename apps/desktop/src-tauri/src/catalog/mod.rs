@@ -12,11 +12,22 @@ pub use pass::{
 
 use crate::alvanista::Alvanista;
 use crate::app_error::AppError;
+use crate::background::{BackgroundRuntime, ResourceCaps, WorkloadGuard, WorkloadSpec};
 use crate::commands::GameMetadataDto;
 use domain::metadata::ResolutionState;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
+
+fn acquire_catalog_lease(app: &AppHandle) -> Option<WorkloadGuard> {
+    let bg = app.try_state::<BackgroundRuntime>()?;
+    let label = crate::system::current_syncing_catalog_label(app);
+    Some(bg.acquire(WorkloadSpec::new(
+        "catalog_sync",
+        label,
+        ResourceCaps::NETWORK_IO,
+    )))
+}
 
 pub const CATALOG_EVENT: &str = "catalog";
 
@@ -69,6 +80,7 @@ pub fn spawn_on_start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Some((engine, alva)) = parts(&app) {
             if !engine.is_playing() {
+                let _lease = acquire_catalog_lease(&app);
                 log_pass(
                     "abertura",
                     engine.run_pass(&alva, PassScope::All, None).await,
@@ -100,6 +112,7 @@ pub fn spawn_on_start(app: AppHandle) {
             if !engine.has_follow_up().await {
                 continue;
             }
+            let _lease = acquire_catalog_lease(&app);
             log_pass(
                 "periódica",
                 engine.run_pass(&alva, PassScope::All, None).await,
@@ -115,6 +128,7 @@ pub fn trigger_in_background(app: &AppHandle, scope: PassScope) {
         let Some((engine, alva)) = parts(&app) else {
             return;
         };
+        let _lease = acquire_catalog_lease(&app);
         log_pass("segundo plano", engine.run_pass(&alva, scope, None).await);
     });
 }

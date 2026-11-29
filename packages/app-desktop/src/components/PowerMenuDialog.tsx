@@ -11,12 +11,13 @@ import {
 import {
   ArrowClockwiseRegular,
   ArrowExitRegular,
+  ArrowMinimizeRegular,
   DismissRegular,
   PowerRegular,
 } from "@fluentui/react-icons";
 import { useMutation } from "@tanstack/react-query";
 import { DIALOG_FADE_ONLY } from "../lib/motion";
-import { quitApp, restartSystem, shutdownSystem } from "../lib/tauri";
+import { enterTray, quitApp, restartSystem, shutdownSystem } from "../lib/tauri";
 import { errorToast } from "../lib/toast";
 import { useToastStore } from "../stores/useToastStore";
 import { useTranslation } from "react-i18next";
@@ -51,6 +52,11 @@ export function PowerMenuDialog({
   const s = useStyles();
   const push = useToastStore((st) => st.push);
 
+  const sendToTray = useMutation({
+    mutationFn: enterTray,
+    onSuccess: () => onOpenChange(false),
+    onError: (e) => push(errorToast(e, "enterTray")),
+  });
   const shutdown = useMutation({
     mutationFn: shutdownSystem,
     onError: (e) => push(errorToast(e, "shutdownComputer")),
@@ -60,7 +66,7 @@ export function PowerMenuDialog({
     onError: (e) => push(errorToast(e, "restartComputer")),
   });
 
-  const busy = shutdown.isPending || restart.isPending;
+  const busy = sendToTray.isPending || shutdown.isPending || restart.isPending;
 
   return (
     <Dialog
@@ -72,6 +78,16 @@ export function PowerMenuDialog({
         <DialogBody>
           <DialogTitle>{t("shell2.power")}</DialogTitle>
           <DialogContent className={s.content}>
+            <Button
+              size="large"
+              appearance="subtle"
+              className={s.row}
+              icon={<ArrowMinimizeRegular />}
+              disabled={busy}
+              onClick={() => sendToTray.mutate()}
+            >
+              {t("system.traySendToBackground")}
+            </Button>
             <Button
               size="large"
               appearance="subtle"
