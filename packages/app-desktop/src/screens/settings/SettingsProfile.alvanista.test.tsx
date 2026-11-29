@@ -18,6 +18,9 @@ const api = vi.hoisted(() => ({
   alvanistaOpenSite: vi.fn(),
   alvanistaHomeHighlights: vi.fn(),
   alvanistaSetHomeHighlightsEnabled: vi.fn(),
+  alvanistaRankingsEnabled: vi.fn(),
+  alvanistaSetRankingsEnabled: vi.fn(),
+  onAlvanistaRankingsPrefs: vi.fn(),
   getProfile: vi.fn(),
 }))
 
@@ -93,6 +96,9 @@ beforeEach(() => {
   api.alvanistaDisconnect.mockResolvedValue(undefined)
   api.alvanistaHomeHighlights.mockResolvedValue({ enabled: true, items: [] })
   api.alvanistaSetHomeHighlightsEnabled.mockResolvedValue(undefined)
+  api.alvanistaRankingsEnabled.mockResolvedValue(true)
+  api.alvanistaSetRankingsEnabled.mockImplementation(async (on: boolean) => on)
+  api.onAlvanistaRankingsPrefs.mockResolvedValue(() => {})
   useToastStore.setState({ queue: [] })
 })
 afterEach(async () => {
@@ -309,5 +315,33 @@ describe('SettingsProfile with Alvanista', () => {
     await act(async () => swConnected.click())
     await settle()
     expect(api.alvanistaSetHomeHighlightsEnabled).toHaveBeenCalledWith(true)
+  })
+
+  it('toggles optional ReEmu rankings when Alvanista competitiveness is active and disables it when opted out', async () => {
+    api.alvanistaStatus.mockResolvedValue({
+      ...ON,
+      card: { competitive: { participate_rankings: true, show_achievements: true } },
+    })
+    await mount()
+    const switches = host.querySelectorAll<HTMLInputElement>('input[role="switch"]')
+    const rankingsSwitch = switches[switches.length - 1]!
+    expect(rankingsSwitch.disabled).toBe(false)
+    expect(rankingsSwitch.checked).toBe(true)
+    await act(async () => rankingsSwitch.click())
+    await settle()
+    expect(api.alvanistaSetRankingsEnabled).toHaveBeenCalledWith(false)
+
+    await unmount()
+    api.alvanistaStatus.mockResolvedValue({
+      ...ON,
+      card: { competitive: { participate_rankings: false, show_achievements: true } },
+    })
+    await mount()
+    const switchesDisabled = host.querySelectorAll<HTMLInputElement>('input[role="switch"]')
+    const disabledSwitch = switchesDisabled[switchesDisabled.length - 1]!
+    expect(disabledSwitch.disabled).toBe(true)
+    expect(disabledSwitch.checked).toBe(false)
+    await act(async () => byText('Gerenciar Competitividade no Alvanista')!.click())
+    expect(api.alvanistaOpenSite).toHaveBeenCalledWith('privacy')
   })
 })

@@ -75,6 +75,8 @@ export function useAlvanistaConnect({
         void qc.invalidateQueries({ queryKey: ['alvanista-friends'] })
         void qc.invalidateQueries({ queryKey: ['alvanista-achievements'] })
         void qc.invalidateQueries({ queryKey: ['alvanista-radar'] })
+        void qc.invalidateQueries({ queryKey: ['alvanista-rankings'] })
+        void qc.invalidateQueries({ queryKey: ['alvanista-game-rankings'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-state'] })

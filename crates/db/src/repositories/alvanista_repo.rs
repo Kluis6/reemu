@@ -141,6 +141,24 @@ impl AlvanistaRepo {
             .await
     }
 
+    /// Chave opcional "Mostrar rankings no ReEmu" (ligada por padrão quando a
+    /// Competitividade do perfil no Alvanista estiver ativa).
+    pub async fn rankings_enabled(&self) -> Result<bool, RepoError> {
+        Ok(self
+            .state_get("competitive.rankings_enabled")
+            .await?
+            .as_deref()
+            != Some("0"))
+    }
+
+    pub async fn set_rankings_enabled(&self, enabled: bool) -> Result<(), RepoError> {
+        self.state_set(
+            "competitive.rankings_enabled",
+            if enabled { "1" } else { "0" },
+        )
+        .await
+    }
+
     /// Instante Unix (segundos) da última busca bem-sucedida das novidades para `lang`.
     pub async fn home_feed_fetched_at(&self, lang: &str) -> Result<Option<i64>, RepoError> {
         let state_ts = self
@@ -281,6 +299,12 @@ mod tests {
         assert!(!repo.home_highlights_enabled().await.unwrap());
         repo.set_home_highlights_enabled(true).await.unwrap();
         assert!(repo.home_highlights_enabled().await.unwrap());
+
+        assert!(repo.rankings_enabled().await.unwrap());
+        repo.set_rankings_enabled(false).await.unwrap();
+        assert!(!repo.rankings_enabled().await.unwrap());
+        repo.set_rankings_enabled(true).await.unwrap();
+        assert!(repo.rankings_enabled().await.unwrap());
     }
 
     #[tokio::test]

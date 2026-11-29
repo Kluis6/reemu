@@ -158,6 +158,10 @@ impl Alvanista {
         self.client.store()
     }
 
+    pub(crate) fn repo(&self) -> db::AlvanistaRepo {
+        db::AlvanistaRepo::new(self.store().db().clone())
+    }
+
     /// O par de tokens da sessão, para o sync pedir o aparelho em nome da
     /// conta. `None` sem sessão (e sem tocar o chaveiro nem a rede).
     pub(crate) async fn session_tokens(&self) -> Result<Option<Tokens>, String> {
@@ -925,15 +929,20 @@ pub async fn alvanista_open_profile(app: AppHandle) -> Result<(), String> {
 /// A página do site para cada nome que a tela conhece. Qualquer outro nome é
 /// recusado: a tela escolhe a página, nunca a URL.
 fn site_page_url(page: &str) -> Option<String> {
-    let path = match page {
-        "edit" => "/settings/profile",
-        "apps" => "/settings/apps",
-        "sync" => "/sync",
-        "plans" => "/plans",
-        "collection" => "/collection",
-        "checkins" => "/checkins",
-        _ => return None,
-    };
+    fn site_page_url_inner(page: &str) -> Option<&'static str> {
+        match page {
+            "edit" => Some("/settings/profile"),
+            "privacy" => Some("/settings/privacy"),
+            "apps" => Some("/settings/apps"),
+            "sync" => Some("/sync"),
+            "plans" => Some("/plans"),
+            "collection" => Some("/collection"),
+            "checkins" => Some("/checkins"),
+            "rankings" => Some("/rankings"),
+            _ => None,
+        }
+    }
+    let path = site_page_url_inner(page)?;
     Some(format!("{}{path}", config::base_urls().0))
 }
 

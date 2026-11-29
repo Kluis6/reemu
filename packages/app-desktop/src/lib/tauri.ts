@@ -89,12 +89,20 @@ import type { RaGameLoadedEvent } from './bindings/RaGameLoadedEvent'
 import type { RaGameView } from './bindings/RaGameView'
 import type { RaHardcoreNoticeEvent } from './bindings/RaHardcoreNoticeEvent'
 import type { RaLeaderboard } from './bindings/RaLeaderboard'
+import type { RaLeaderboardEntriesView } from './bindings/RaLeaderboardEntriesView'
+import type { RaLeaderboardEntry } from './bindings/RaLeaderboardEntry'
 import type { RaLeaderboardEvent } from './bindings/RaLeaderboardEvent'
 import type { RaLiveUpdatedEvent } from './bindings/RaLiveUpdatedEvent'
 import type { RaPauseBlockedEvent } from './bindings/RaPauseBlockedEvent'
 import type { RaStatus } from './bindings/RaStatus'
 import type { RaTracker } from './bindings/RaTracker'
 import type { RaUnlockEvent } from './bindings/RaUnlockEvent'
+import type { PartnerGameRankingEntry } from './bindings/PartnerGameRankingEntry'
+import type { PartnerGameRankings } from './bindings/PartnerGameRankings'
+import type { PartnerGameRankingYourPosition } from './bindings/PartnerGameRankingYourPosition'
+import type { PartnerRankingEntry } from './bindings/PartnerRankingEntry'
+import type { PartnerRankingsPage } from './bindings/PartnerRankingsPage'
+import type { PartnerRankingYourPosition } from './bindings/PartnerRankingYourPosition'
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -682,6 +690,10 @@ export interface AlvanistaCard {
   ledger?: { hours?: number; finished?: number; checkins?: number; gamers?: number }
   badges?: { count: number; recent: { name: string; icon_url: string; names?: Record<string, string> }[] }
   playing_now?: { title: string; cover_url?: string }
+  competitive?: {
+    participate_rankings?: boolean
+    show_achievements?: boolean
+  }
   partial?: string[]
   computed_at?: string
 }
@@ -733,7 +745,9 @@ export const alvanistaDisconnect = () => invoke<void>('alvanista_disconnect')
 export const alvanistaOpenProfile = () => invoke<void>('alvanista_open_profile')
 /** Abre uma página do site do Alvanista: editar perfil, apps conectados, os
  *  aparelhos do sync ou os planos. */
-export const alvanistaOpenSite = (page: 'edit' | 'apps' | 'sync' | 'plans' | 'collection' | 'checkins') =>
+export const alvanistaOpenSite = (
+  page: 'edit' | 'privacy' | 'apps' | 'sync' | 'plans' | 'collection' | 'checkins' | 'rankings',
+) =>
   invoke<void>('alvanista_open_site', { page })
 export const alvanistaOpenGame = (gameId: string) => invoke<void>('alvanista_open_game', { gameId })
 /** Abre o perfil público de um Gamer conectado no navegador do sistema. */
@@ -804,6 +818,65 @@ export interface PartnerAchievements {
 export const alvanistaFriends = () => invoke<PartnerFriend[]>('alvanista_friends')
 export const alvanistaAchievements = () =>
   invoke<PartnerAchievements>('alvanista_achievements')
+
+export type {
+  PartnerGameRankingEntry,
+  PartnerGameRankings,
+  PartnerGameRankingYourPosition,
+  PartnerRankingEntry,
+  PartnerRankingsPage,
+  PartnerRankingYourPosition,
+}
+
+export type AlvanistaRankingScope = 'global' | 'friends' | 'platform'
+export type AlvanistaRankingWindow = 'alltime' | 'monthly'
+export type AlvanistaRankingPlatform =
+  | 'retroachievements'
+  | 'steam'
+  | 'psn'
+  | 'xbox'
+  | 'gog'
+  | 'epic'
+
+export const alvanistaRankingsEnabled = () => invoke<boolean>('alvanista_rankings_enabled')
+export const alvanistaSetRankingsEnabled = (enabled: boolean) =>
+  invoke<boolean>('alvanista_set_rankings_enabled', { enabled })
+
+export async function onAlvanistaRankingsPrefs(
+  cb: (enabled: boolean) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<boolean>('alvanista-rankings-prefs', (e) => cb(e.payload))
+}
+
+export const alvanistaRankings = (args: {
+  scope: AlvanistaRankingScope
+  window: AlvanistaRankingWindow
+  platform?: AlvanistaRankingPlatform | string | null
+  page?: number
+  perPage?: number
+}) =>
+  invoke<PartnerRankingsPage>('alvanista_rankings', {
+    scope: args.scope,
+    window: args.window,
+    platform: args.platform ?? null,
+    page: args.page ?? 1,
+    perPage: args.perPage ?? 50,
+  })
+
+export const alvanistaGameRankings = (args: {
+  gameId: string
+  scope: 'global' | 'friends'
+  platform?: AlvanistaRankingPlatform | string | null
+  limit?: number
+}) =>
+  invoke<PartnerGameRankings>('alvanista_game_rankings', {
+    gameId: args.gameId,
+    scope: args.scope,
+    platform: args.platform ?? null,
+    limit: args.limit ?? 50,
+  })
 
 export interface AlvanistaProfileCheckin {
   id: string
@@ -1419,6 +1492,8 @@ export type {
   RaGameView,
   RaHardcoreNoticeEvent,
   RaLeaderboard,
+  RaLeaderboardEntriesView,
+  RaLeaderboardEntry,
   RaLeaderboardEvent,
   RaLiveUpdatedEvent,
   RaPauseBlockedEvent,
@@ -1449,6 +1524,17 @@ export const raSetPreferences = (prefs: {
 
 export const raGameAchievements = (romId: string) =>
   invoke<RaGameView>('ra_game_achievements', { romId })
+
+export const raGameLeaderboardEntries = (
+  leaderboardId: number,
+  scope: 'global' | 'around_user' = 'global',
+  count = 50,
+) =>
+  invoke<RaLeaderboardEntriesView>('ra_game_leaderboard_entries', {
+    leaderboardId,
+    scope,
+    count,
+  })
 
 export async function onRaStatusChanged(cb: (st: RaStatus) => void): Promise<() => void> {
   if (!inTauri) return () => {}
