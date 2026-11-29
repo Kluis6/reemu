@@ -30,6 +30,28 @@ impl FocusController {
         }
     }
 
+    /// Tenta alternar `GameFocused <-> MenuFocused`, respeitando o intervalo
+    /// anti-pause-spam do RetroAchievements (`rc_client_can_pause`) em modo
+    /// Hardcore. Devolve `Err(frames_remaining)` mantendo `GameFocused` quando
+    /// a pausa foi recusada.
+    pub fn try_toggle(&mut self) -> Result<InputFocus, u32> {
+        match self.focus {
+            InputFocus::GameFocused => {
+                self.session.try_set_paused(true)?;
+                self.focus = InputFocus::MenuFocused;
+                self.session.set_game_focused(false);
+                crate::retropad().clear();
+                input_desktop::held::clear();
+                Ok(InputFocus::MenuFocused)
+            }
+            InputFocus::MenuFocused => {
+                self.focus = InputFocus::GameFocused;
+                self.apply();
+                Ok(InputFocus::GameFocused)
+            }
+        }
+    }
+
     fn apply(&self) {
         let menu = self.focus == InputFocus::MenuFocused;
         self.session.set_paused(menu);
@@ -47,10 +69,6 @@ impl FocusManager for FocusController {
     }
 
     fn toggle(&mut self) {
-        self.focus = match self.focus {
-            InputFocus::GameFocused => InputFocus::MenuFocused,
-            InputFocus::MenuFocused => InputFocus::GameFocused,
-        };
-        self.apply();
+        let _ = self.try_toggle();
     }
 }

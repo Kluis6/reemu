@@ -270,6 +270,23 @@ pub(crate) async fn reapply_rewind_if_running(app: &AppHandle) {
     apply_rewind_for_session(app, hardcore, rom_id.as_deref(), &core_id).await;
 }
 
+/// Reaplica em tempo de execucao os bloqueios de cheats e rewind da partida atual
+/// quando a sessao do RetroAchievements sai do modo Hardcore (ex.: jogo sem conjunto
+/// de conquistas, dump incompativel ou core restrito a Softcore).
+pub(crate) async fn reapply_session_hardcore_locks(app: &AppHandle, hardcore_active: bool) {
+    let state = app.state::<AppState>();
+    let Some(core_id) = state.session.loaded_core() else {
+        return;
+    };
+    let rom_id = state
+        .current_rom
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    cheats::apply_cheats(&state, hardcore_active, rom_id.as_deref()).await;
+    apply_rewind_for_session(app, hardcore_active, rom_id.as_deref(), &core_id).await;
+}
+
 /// Resolve as hotkeys de sistema a partir do conjunto segurado (teclado +
 /// gamepad) e dispara a ação **uma vez por aperto** (exceto `Rewind`, que é de
 /// segurar). Chamado a cada frame pelo loop de eventos e em `input_key`.
@@ -450,16 +467,23 @@ pub(crate) fn focus_str(f: domain::focus::InputFocus) -> &'static str {
 }
 
 /// Alterna o foco e emite `focus-changed`. Usado pelo comando `toggle_focus`,
-/// pela hotkey de teclado e pelo botão de menu do gamepad.
+/// pela hotkey de teclado e pelo botão de menu do gamepad. Respeita o limite
+/// anti-pause-spam do RetroAchievements (`rc_client_can_pause`) em modo Hardcore.
 pub(crate) fn toggle_and_emit<R: tauri::Runtime>(app: &AppHandle<R>) -> &'static str {
-    use domain::focus::{FocusManager, InputFocus};
-    stop_rewinding_if_active(app);
+    use domain::focus::InputFocus;
     let state = app.state::<AppState>();
-    let now = {
+    let outcome = {
         let mut fc = state.focus.lock().unwrap_or_else(|p| p.into_inner());
-        fc.toggle();
-        fc.current()
+        fc.try_toggle()
     };
+    let now = match outcome {
+        Ok(focus) => focus,
+        Err(frames_remaining) => {
+            crate::ra::emit_pause_blocked(app, frames_remaining);
+            return "GameFocused";
+        }
+    };
+    stop_rewinding_if_active(app);
     // Vídeo nativo: dispara a coreografia da subsurface (capturar + esconder ao
     // abrir o menu; segurar escondida na saída). No modo canvas é inócuo.
     {

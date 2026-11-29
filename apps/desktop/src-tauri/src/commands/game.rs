@@ -65,7 +65,7 @@ pub async fn load_game(
     // Valores de opção salvos — o filho os aplica já durante o load (ele
     // pede via `GET_VARIABLE`), mandados junto no `EmuSession::load`. Cascata:
     // valores por core, com os overrides deste jogo por cima.
-    let initial_option_values = match state.db.clone() {
+    let mut initial_option_values = match state.db.clone() {
         Some(pool) => {
             let repo = db::CoreOptionsRepo::new(pool.clone());
             let mut v = repo.values_for(&core_id).await.unwrap_or_default();
@@ -95,6 +95,15 @@ pub async fn load_game(
         }
         None => Default::default(),
     };
+
+    let pre_adjusted_options = crate::ra::prepare_core_options_for_launch(
+        &app,
+        &core_id,
+        rom_id.as_deref(),
+        &rom_path,
+        &mut initial_option_values,
+    )
+    .await;
 
     // Cloud save: antes de o core abrir, o save deste jogo vem da nuvem se lá
     // estiver mais novo (no máximo 5 s; passado isso, abre com o local). Um
@@ -186,9 +195,15 @@ pub async fn load_game(
     }
 
     // RetroAchievements: liga o cliente na memória do core. Em modo Hardcore,
-    // cheats, rewind e carregamento de save states ficam desativados nesta sessão.
-    let hardcore_ra =
-        crate::ra::on_game_launched(&app, Some(&core_id), rom_id.as_deref(), &rom_path).await;
+    // cheats, rewind, opções proibidas e carregamento de save states ficam bloqueados.
+    let hardcore_ra = crate::ra::on_game_launched(
+        &app,
+        Some(&core_id),
+        rom_id.as_deref(),
+        &rom_path,
+        pre_adjusted_options,
+    )
+    .await;
 
     // Cheats deste jogo (doc 17): em Hardcore manda lista vazia (`reset`).
     super::cheats::apply_cheats(&state, hardcore_ra, rom_id.as_deref()).await;

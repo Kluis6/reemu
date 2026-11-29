@@ -1749,6 +1749,10 @@ const en: Messages = {
     toastLeaderboardBestScore: '{{title}} · Best: {{best}}',
     toastLeaderboardSubmittedSoftcore: 'Leaderboard completed in Softcore: {{score}}',
     toastLeaderboardFailed: 'Attempt canceled: {{title}}',
+    toastPauseCooldown: 'Pause temporarily on cooldown in Hardcore mode (wait {{seconds}} s).',
+    toastHardcoreCoreSystemUnsupported: 'Core {{core}} does not support Hardcore mode on {{console}}; session started in Softcore.',
+    toastHardcoreSettingsAdjusted: '{{core}} core options adjusted for Hardcore mode ({{keys}}).',
+    toastHardcoreSettingNotAllowed: 'Option {{key}} in {{core}} prevents Hardcore mode; session started in Softcore.',
   },
   network: {
     openProfileSettings: 'Connect Alvanista account',

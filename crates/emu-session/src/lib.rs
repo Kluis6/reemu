@@ -32,4 +32,6 @@ pub use session::{analog, keyboard_analog, keyboard_pad, retropad};
 /// Descoberta de cores instalados (`<dados>/cores/*_libretro.<suf>`) — probe
 /// leve (dlopen sem `retro_init`), roda neste processo sem conflitar com o
 /// core carregado no filho.
-pub use core_loader_desktop::{core_version, discover_cores, installed_core_ids, DiscoveredCore};
+pub use core_loader_desktop::{
+    core_info, core_version, discover_cores, installed_core_ids, DiscoveredCore,
+};

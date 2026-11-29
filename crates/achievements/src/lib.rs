@@ -9,6 +9,7 @@ mod client;
 pub mod console;
 pub mod disc_io;
 pub mod ffi;
+pub mod libretro;
 mod memory;
 mod runtime;
 
@@ -24,6 +25,9 @@ pub use console::{
     is_disc_console,
 };
 pub use disc_io::{hash_path_for_console, is_disc_like_path, resolve_console_and_hash};
+pub use libretro::{
+    is_setting_allowed_for_core, is_system_allowed_for_core, pick_allowed_option_value,
+};
 pub use memory::{LibretroMemory, MemoryDescriptorInput};
 pub use runtime::{
     pack_state_with_progress, unpack_state_with_progress, LiveRuntime, RaLoadedSnapshot,

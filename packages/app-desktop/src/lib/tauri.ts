@@ -74,9 +74,11 @@ import type { RaAchievement } from './bindings/RaAchievement'
 import type { RaChallenge } from './bindings/RaChallenge'
 import type { RaGameLoadedEvent } from './bindings/RaGameLoadedEvent'
 import type { RaGameView } from './bindings/RaGameView'
+import type { RaHardcoreNoticeEvent } from './bindings/RaHardcoreNoticeEvent'
 import type { RaLeaderboard } from './bindings/RaLeaderboard'
 import type { RaLeaderboardEvent } from './bindings/RaLeaderboardEvent'
 import type { RaLiveUpdatedEvent } from './bindings/RaLiveUpdatedEvent'
+import type { RaPauseBlockedEvent } from './bindings/RaPauseBlockedEvent'
 import type { RaStatus } from './bindings/RaStatus'
 import type { RaTracker } from './bindings/RaTracker'
 import type { RaUnlockEvent } from './bindings/RaUnlockEvent'
@@ -1373,9 +1375,11 @@ export type {
   RaChallenge,
   RaGameLoadedEvent,
   RaGameView,
+  RaHardcoreNoticeEvent,
   RaLeaderboard,
   RaLeaderboardEvent,
   RaLiveUpdatedEvent,
+  RaPauseBlockedEvent,
   RaStatus,
   RaTracker,
   RaUnlockEvent,
@@ -1434,6 +1438,22 @@ export async function onRaLiveUpdated(cb: (ev: RaLiveUpdatedEvent) => void): Pro
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
   return listen<RaLiveUpdatedEvent>('ra-live-updated', (e) => cb(e.payload))
+}
+
+export async function onRaPauseBlocked(
+  cb: (ev: RaPauseBlockedEvent) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RaPauseBlockedEvent>('ra-pause-blocked', (e) => cb(e.payload))
+}
+
+export async function onRaHardcoreNotice(
+  cb: (ev: RaHardcoreNoticeEvent) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RaHardcoreNoticeEvent>('ra-hardcore-notice', (e) => cb(e.payload))
 }
 
 // --- Meu Log + thread automatica de check-in da sessao (`gamelog.rs`) -----

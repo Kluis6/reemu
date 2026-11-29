@@ -122,14 +122,20 @@ fn peek_cached(path: &Path) -> Option<DiscoveredCore> {
     found
 }
 
-/// `library_version` do core `core_id` instalado em `dir` (espiado uma vez
-/// por arquivo, como em [`discover_cores`]). `None` se não está instalado ou
-/// não declara versão.
-pub fn core_version(dir: &Path, core_id: &str) -> Option<String> {
+/// Metadados (`library_name`, `library_version`, extensoes) do core `core_id`
+/// instalado em `dir`, lidos uma unica vez por arquivo via [`peek_cached`].
+pub fn core_info(dir: &Path, core_id: &str) -> Option<DiscoveredCore> {
     core_files(dir)
         .iter()
         .find(|p| core_id_of(p).as_deref() == Some(core_id))
         .and_then(|p| peek_cached(p))
+}
+
+/// `library_version` do core `core_id` instalado em `dir` (espiado uma vez
+/// por arquivo, como em [`discover_cores`]). `None` se não está instalado ou
+/// não declara versão.
+pub fn core_version(dir: &Path, core_id: &str) -> Option<String> {
+    core_info(dir, core_id)
         .map(|c| c.library_version)
         .filter(|v| !v.trim().is_empty())
 }

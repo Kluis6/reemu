@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next'
 import {
   onRaAchievementUnlocked,
   onRaGameLoaded,
+  onRaHardcoreNotice,
   onRaLeaderboardEvent,
   onRaLiveUpdated,
+  onRaPauseBlocked,
   onRaStatusChanged,
 } from '../lib/tauri'
 import { sysToast } from '../lib/toast'
@@ -166,6 +168,65 @@ export function useRaEvents() {
           durationMs: 5500,
           source: 'System',
         })
+      }),
+    )
+
+    register(
+      onRaPauseBlocked((ev) => {
+        const toastId = 'ra-pause-cooldown'
+        const message = t('achievements.toastPauseCooldown', {
+          seconds: Math.max(1, ev.secondsRemaining),
+        })
+        const exists = useToastStore.getState().queue.some((item) => item.id === toastId)
+        if (exists) {
+          update(toastId, { message, variant: 'Warning' })
+        } else {
+          push({
+            ...sysToast(message, 'Warning'),
+            id: toastId,
+            durationMs: 2800,
+          })
+        }
+      }),
+    )
+
+    register(
+      onRaHardcoreNotice((ev) => {
+        if (ev.kind === 'core_system_not_allowed') {
+          push(
+            sysToast(
+              t('achievements.toastHardcoreCoreSystemUnsupported', {
+                core: ev.coreName,
+                console: ev.consoleName,
+              }),
+              'Warning',
+            ),
+          )
+          return
+        }
+        if (ev.kind === 'setting_not_allowed') {
+          push(
+            sysToast(
+              t('achievements.toastHardcoreSettingNotAllowed', {
+                core: ev.coreName,
+                key: ev.keys[0] ?? '',
+              }),
+              'Warning',
+            ),
+          )
+          return
+        }
+        if (ev.kind === 'settings_adjusted' && ev.keys.length > 0) {
+          push(
+            sysToast(
+              t('achievements.toastHardcoreSettingsAdjusted', {
+                core: ev.coreName,
+                keys: ev.keys.join(', '),
+              }),
+              'Info',
+            ),
+          )
+        }
       }),
     )
 

@@ -167,28 +167,33 @@ Cada fase termina com algo testável e que pode ir para uma release.
       o que já foi desbloqueado. O mesmo no menu de pausa.
 - [ ] Emblemas vêm do servidor de mídia do RA, com cache local como as capas.
 
-### Fase 5 — Hardcore
-- [ ] Bloquear carregar save state no hardcore, avisando o jogador.
-- [ ] Respeitar as opções de core proibidas e os sistemas não permitidos
-      (`rc_libretro_*`).
-- [ ] Limitar a pausa com o `rc_client_can_pause`.
-- [ ] Ao ligar o hardcore no meio do jogo: reiniciar o jogo, porque o
+### Fase 5 - Hardcore
+- [x] Bloquear carregar save state, cheats e rewind no hardcore, avisando o jogador.
+- [x] Respeitar as opções de core proibidas e os sistemas não permitidos
+      (`rc_libretro_*`), com ajuste automático ao abrir o jogo e bloqueio em runtime.
+- [x] Limitar a pausa com o `rc_client_can_pause`.
+- [x] Desativar temporariamente as travas de Hardcore na sessão quando o jogo
+      carregado não possui lógica ativa (`!rc_client_is_processing_required`),
+      preservando a preferência do jogador para o próximo jogo.
+- [x] Ao ligar o hardcore no meio do jogo: reiniciar o jogo, porque o
       `rc_client` dispara um `RESET`.
 
-### Fase 6 — O resto do RA
-- [ ] Placares: rastreador na tela, aviso de envio e de falha.
-- [ ] Indicadores de desafio e de progresso.
-- [ ] Rich presence: o `rc_client` envia sozinho, e o app só mantém a sessão.
-- [ ] CHD (leitor no `rc_hash`) e jogos com vários discos (`m3u`).
+### Fase 6 - O resto do RA
+- [x] Placares: rastreador na tela, aviso de envio e de falha.
+- [x] Indicadores de desafio e de progresso.
+- [x] Rich presence: o `rc_client` envia sozinho, e o app só mantém a sessão.
+- [x] CHD (leitor no `rc_hash`) e jogos com vários discos (`m3u`).
 - [ ] Na biblioteca, mostrar quais jogos têm conquistas
       (`rc_client_begin_fetch_hash_library` ou equivalente; conferir na doc
       quando chegar aqui).
 
-### Fase 7 — Validação com o RA
-- [ ] Testar os sistemas e cores que o ReEmu usa contra a lista de
-      emuladores e cores sem suporte.
-- [ ] Mandar o ReEmu para a validação do hardcore com o User-Agent
-      registrado na fase 0.
+### Fase 7 - Validação com o RA
+- [x] Anexar `<core_id>/<core_version>` sem espaços ao `User-Agent` durante
+      partidas ativas (`ReEmu/<versão> (<SO> <arq>) <core>_libretro/<versão> rcheevos/<versão>`).
+- [x] Testar os sistemas e cores que o ReEmu usa contra `rc_libretro` e a lista
+      de emuladores e cores sem suporte.
+- [ ] Mandar o ReEmu (após publicar a Release com estas travas) para a
+      validação do hardcore com o `RAdmin`.
 
 ## Riscos e pontos em aberto
 

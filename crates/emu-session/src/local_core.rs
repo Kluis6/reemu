@@ -261,7 +261,16 @@ impl LocalCore {
         Some(drain)
     }
 
-    pub(crate) fn set_paused(&mut self, paused: bool) {
+    pub(crate) fn try_set_paused(
+        &mut self,
+        paused: bool,
+        currently_paused: bool,
+    ) -> Result<(), u32> {
+        if paused && !currently_paused {
+            if let Some(rt) = self.ra.as_mut() {
+                rt.check_can_pause()?;
+            }
+        }
         if paused {
             self.rewind.set_rewinding(false);
         }
@@ -269,6 +278,7 @@ impl LocalCore {
         if !paused {
             self.pacer.reset();
         }
+        Ok(())
     }
 
     pub(crate) fn serialize_state(&mut self) -> Option<Vec<u8>> {

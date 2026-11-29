@@ -438,6 +438,12 @@ pub struct rc_hash_iterator_t {
     pub callbacks: rc_hash_callbacks_t,
 }
 
+#[repr(C)]
+pub struct rc_disallowed_setting_t {
+    pub setting: *const c_char,
+    pub value: *const c_char,
+}
+
 extern "C" {
     pub fn rc_error_str(ret: c_int) -> *const c_char;
     pub fn rc_console_name(console_id: u32) -> *const c_char;
@@ -546,6 +552,7 @@ extern "C" {
     pub fn rc_client_is_processing_required(client: *mut rc_client_t) -> c_int;
     pub fn rc_client_do_frame(client: *mut rc_client_t);
     pub fn rc_client_idle(client: *mut rc_client_t);
+    pub fn rc_client_can_pause(client: *mut rc_client_t, frames_remaining: *mut u32) -> c_int;
     pub fn rc_client_reset(client: *mut rc_client_t);
 
     pub fn rc_client_progress_size(client: *mut rc_client_t) -> usize;
@@ -559,6 +566,20 @@ extern "C" {
         serialized: *const u8,
         serialized_size: usize,
     ) -> c_int;
+
+    pub fn rc_libretro_get_disallowed_settings(
+        library_name: *const c_char,
+    ) -> *const rc_disallowed_setting_t;
+    pub fn rc_libretro_get_disallowed_settings_for_system(
+        library_name: *const c_char,
+        system_id: u32,
+    ) -> *const rc_disallowed_setting_t;
+    pub fn rc_libretro_is_setting_allowed(
+        disallowed_settings: *const rc_disallowed_setting_t,
+        setting: *const c_char,
+        value: *const c_char,
+    ) -> c_int;
+    pub fn rc_libretro_is_system_allowed(library_name: *const c_char, system_id: u32) -> c_int;
 
     pub fn rc_libretro_memory_init(
         regions: *mut rc_libretro_memory_regions_t,

@@ -12,11 +12,12 @@ use crate::commands::AppState;
 use crate::credentials::{self, OsKeyring, RaConfig};
 use achievements::{
     console::{RC_CONSOLE_ARCADE, RC_CONSOLE_ARDUBOY, RC_CONSOLE_MS_DOS},
-    console_id_for_core, console_id_for_system, hash_buffer, is_disc_console, is_disc_like_path,
-    is_incompatible_game_id, is_warning_achievement_id, resolve_console_and_hash,
-    AchievementClient, AchievementEntry, AchievementEvent, AchievementKind, AsyncOutcome,
-    GameSummary, LeaderboardFormat, LeaderboardInfo, LeaderboardState, OutboundHttpRequest,
-    RaError, RaLoadedSnapshot, RaSessionConfig,
+    console_id_for_core, console_id_for_system, console_name, hash_buffer, is_disc_console,
+    is_disc_like_path, is_incompatible_game_id, is_setting_allowed_for_core,
+    is_system_allowed_for_core, is_warning_achievement_id, pick_allowed_option_value,
+    resolve_console_and_hash, AchievementClient, AchievementEntry, AchievementEvent,
+    AchievementKind, AsyncOutcome, GameSummary, LeaderboardFormat, LeaderboardInfo,
+    LeaderboardState, OutboundHttpRequest, RaError, RaLoadedSnapshot, RaSessionConfig,
 };
 use domain::library::RomRepository as _;
 use emu_session::RaHostMessage;
@@ -418,6 +419,7 @@ async fn resolve_rom_console_and_hash(
 
 pub struct RaState {
     http: Mutex<Option<reqwest::Client>>,
+    rcheevos_clause: std::sync::OnceLock<String>,
     /// `(console_id, hash)` RA por `(rom_id, file_path)` para nao reler a midia ao reabrir a aba.
     rom_hashes: Mutex<HashMap<(String, String), (u32, String)>>,
     disk_hashes_loaded: AtomicBool,
@@ -426,6 +428,12 @@ pub struct RaState {
     active_rom_id: Mutex<Option<String>>,
     /// Hash RA da partida aberta agora, para gravar cache offline em `ra-badges/views/`.
     active_rom_hash: Mutex<Option<String>>,
+    /// Clausula `<core>_libretro/<versao>` do core em execucao, anexada ao `User-Agent` da partida.
+    active_core_ua: Mutex<Option<String>>,
+    /// `retro_system_info.library_name` do core em execucao (para validar `rc_libretro_*`).
+    active_core_library_name: Mutex<Option<String>>,
+    /// `RC_CONSOLE_*` da partida aberta agora.
+    active_console_id: Mutex<Option<u32>>,
     /// `true` enquanto o jogo aberto iniciou uma sessao de conquistas em modo Hardcore.
     hardcore_active: AtomicBool,
     /// Estado vivo da partida aberta agora.
@@ -439,11 +447,15 @@ impl Default for RaState {
     fn default() -> Self {
         Self {
             http: Mutex::new(None),
+            rcheevos_clause: std::sync::OnceLock::new(),
             rom_hashes: Mutex::new(HashMap::new()),
             disk_hashes_loaded: AtomicBool::new(false),
             disk_hashes: Mutex::new(HashMap::new()),
             active_rom_id: Mutex::new(None),
             active_rom_hash: Mutex::new(None),
+            active_core_ua: Mutex::new(None),
+            active_core_library_name: Mutex::new(None),
+            active_console_id: Mutex::new(None),
             hardcore_active: AtomicBool::new(false),
             live: Mutex::new(None),
             in_flight_badges: Arc::new(Mutex::new(HashSet::new())),
@@ -480,20 +492,103 @@ fn host_system_clause() -> &'static str {
     }
 }
 
+fn sanitize_ua_token(raw: &str, strip_slashes: bool) -> String {
+    raw.trim()
+        .chars()
+        .map(|ch| {
+            if ch.is_whitespace() || ch.is_control() || (strip_slashes && matches!(ch, '/' | '\\'))
+            {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
+/// Formata `<core_id>/<versao>` sem espacos para o parser `UserAgentService` do `RAWeb`.
+/// Quando o core nao declara `library_version`, usa `"0.0"` para nunca colidir com o
+/// token seguinte (`rcheevos/<versao>`).
+pub fn format_core_ua_clause(core_id: &str, core_version: Option<&str>) -> Option<String> {
+    let file_part = core_id.rsplit(['/', '\\']).next().unwrap_or(core_id).trim();
+    let stem = file_part
+        .strip_suffix(".dll")
+        .or_else(|| file_part.strip_suffix(".so"))
+        .or_else(|| file_part.strip_suffix(".dylib"))
+        .unwrap_or(file_part);
+    let clean_core = sanitize_ua_token(stem, true);
+    if clean_core.is_empty() {
+        return None;
+    }
+    let clean_ver = core_version
+        .map(|v| sanitize_ua_token(v, false))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "0.0".to_owned());
+    Some(format!("{clean_core}/{clean_ver}"))
+}
+
+/// Monta o cabecalho oficial `User-Agent` esperado pelo RetroAchievements:
+/// `ReEmu/<versao>[-debug] (<SO> <arquitetura>) [<core>_libretro/<versao> ]rcheevos/<versao>`.
+pub fn build_ra_user_agent(
+    app_version: &str,
+    debug_build: bool,
+    os: &str,
+    arch: &str,
+    core_clause: Option<&str>,
+    rcheevos_clause: &str,
+) -> String {
+    let clean_app_ver = sanitize_ua_token(app_version, true);
+    let version = if debug_build && !clean_app_ver.contains('-') {
+        format!("{clean_app_ver}-debug")
+    } else {
+        clean_app_ver
+    };
+    match core_clause.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(core) => format!("ReEmu/{version} ({os} {arch}) {core} {rcheevos_clause}"),
+        None => format!("ReEmu/{version} ({os} {arch}) {rcheevos_clause}"),
+    }
+}
+
 impl RaState {
+    fn rcheevos_user_agent_clause(&self) -> &str {
+        self.rcheevos_clause
+            .get_or_init(|| AchievementClient::new().user_agent_clause())
+            .as_str()
+    }
+
+    pub fn base_user_agent(&self) -> String {
+        build_ra_user_agent(
+            env!("CARGO_PKG_VERSION"),
+            cfg!(debug_assertions),
+            host_system_clause(),
+            std::env::consts::ARCH,
+            None,
+            self.rcheevos_user_agent_clause(),
+        )
+    }
+
+    pub fn session_user_agent(&self) -> String {
+        let core_clause = self
+            .active_core_ua
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        build_ra_user_agent(
+            env!("CARGO_PKG_VERSION"),
+            cfg!(debug_assertions),
+            host_system_clause(),
+            std::env::consts::ARCH,
+            core_clause.as_deref(),
+            self.rcheevos_user_agent_clause(),
+        )
+    }
+
     pub fn http_client(&self) -> reqwest::Client {
         let mut guard = self.http.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(c) = guard.as_ref() {
             return c.clone();
         }
-        let mut tmp = AchievementClient::new();
-        let ua = format!(
-            "ReEmu/{} ({} {}) {}",
-            env!("CARGO_PKG_VERSION"),
-            host_system_clause(),
-            std::env::consts::ARCH,
-            tmp.user_agent_clause()
-        );
+        let ua = self.base_user_agent();
         let client = reqwest::Client::builder()
             .user_agent(ua)
             .timeout(HTTP_TIMEOUT)
@@ -509,6 +604,57 @@ impl RaState {
 
     pub fn set_hardcore_active(&self, active: bool) {
         self.hardcore_active.store(active, Ordering::Release);
+    }
+
+    pub fn swap_hardcore_active(&self, active: bool) -> bool {
+        self.hardcore_active.swap(active, Ordering::AcqRel)
+    }
+
+    pub fn set_active_core_context(
+        &self,
+        core_ua: Option<String>,
+        library_name: Option<String>,
+        console_id: Option<u32>,
+    ) {
+        *self
+            .active_core_ua
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = core_ua;
+        *self
+            .active_core_library_name
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = library_name;
+        *self
+            .active_console_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = console_id;
+    }
+
+    pub fn ensure_live_option_allowed(
+        &self,
+        key: &str,
+        effective_value: &str,
+    ) -> Result<(), AppError> {
+        if !self.is_hardcore_active() {
+            return Ok(());
+        }
+        let lib_name = self
+            .active_core_library_name
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let console_id = *self
+            .active_console_id
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some(lib) = lib_name.as_deref() {
+            if !is_setting_allowed_for_core(lib, console_id, key, effective_value) {
+                return Err(AppError::from(format!(
+                    "Modo Hardcore ativo: o valor '{effective_value}' da opção '{key}' não é permitido nas conquistas Hardcore."
+                )));
+            }
+        }
+        Ok(())
     }
 
     pub fn set_active_rom(&self, rom_id: Option<String>) {
@@ -704,11 +850,12 @@ impl RaState {
     }
 }
 
-/// Executa um pedido HTTP construído pelo `rcheevos` (`dorequest.php` ou mídia).
-/// Usado tanto pelos comandos deste módulo quanto pelo proxy IPC do core.
+/// Executa um pedido HTTP construído pelo `rcheevos` (`dorequest.php` ou mídia)
+/// anexando explicitamente o `User-Agent` exigido pelo servidor.
 pub async fn execute_rcheevos_http(
     http: &reqwest::Client,
     req: &OutboundHttpRequest,
+    user_agent: &str,
 ) -> (i32, Vec<u8>) {
     let builder = if let Some(post) = &req.post_data {
         let ct = req
@@ -716,10 +863,12 @@ pub async fn execute_rcheevos_http(
             .as_deref()
             .unwrap_or("application/x-www-form-urlencoded");
         http.post(&req.url)
+            .header(reqwest::header::USER_AGENT, user_agent)
             .header(reqwest::header::CONTENT_TYPE, ct)
             .body(post.clone())
     } else {
         http.get(&req.url)
+            .header(reqwest::header::USER_AGENT, user_agent)
     };
 
     match builder.send().await {
@@ -740,16 +889,30 @@ pub async fn execute_rcheevos_http(
     }
 }
 
-async fn drive_client_requests(http: &reqwest::Client, client: &mut AchievementClient) {
+async fn drive_client_requests(
+    http: &reqwest::Client,
+    user_agent: &str,
+    client: &mut AchievementClient,
+) {
     loop {
         let batch = client.take_http_requests();
         if batch.is_empty() {
             break;
         }
         for req in batch {
-            let (status, body) = execute_rcheevos_http(http, &req).await;
+            let (status, body) = execute_rcheevos_http(http, &req, user_agent).await;
             client.complete_http_request(req.id, status, &body);
         }
+    }
+}
+
+fn release_hardcore_locks_if_needed(app: &AppHandle) {
+    let ra_state = app.state::<RaState>();
+    if ra_state.swap_hardcore_active(false) {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::commands::reapply_session_hardcore_locks(&app_c, false).await;
+        });
     }
 }
 
@@ -761,8 +924,10 @@ pub fn install_session_bridge(app: &AppHandle) {
         RaHostMessage::HttpRequest { session_gen, req } => {
             let app_h = app_handle.clone();
             tauri::async_runtime::spawn(async move {
-                let http = app_h.state::<RaState>().http_client();
-                let (status, body) = execute_rcheevos_http(&http, &req).await;
+                let ra_state = app_h.state::<RaState>();
+                let http = ra_state.http_client();
+                let ua = ra_state.session_user_agent();
+                let (status, body) = execute_rcheevos_http(&http, &req, &ua).await;
                 app_h.state::<AppState>().session.deliver_ra_http_response(
                     session_gen,
                     req.id,
@@ -776,6 +941,9 @@ pub fn install_session_bridge(app: &AppHandle) {
         }
         RaHostMessage::Event { event, .. } => {
             handle_runtime_event(&app_handle, event);
+        }
+        RaHostMessage::SessionInactive { .. } => {
+            release_hardcore_locks_if_needed(&app_handle);
         }
     }));
 }
@@ -926,8 +1094,8 @@ fn handle_game_loaded(app: &AppHandle, snapshot: RaLoadedSnapshot) {
     let rom_id = ra_state.active_rom();
     let rom_hash = ra_state.active_rom_hash();
     let badges_dir = app_badges_dir(app);
-    if snapshot.hardcore_downgraded || snapshot.incompatible_version {
-        ra_state.set_hardcore_active(false);
+    if !snapshot.hardcore {
+        release_hardcore_locks_if_needed(app);
     }
     if !snapshot.incompatible_version {
         crate::gas::on_ra_game_loaded(app, rom_id.clone(), snapshot.game_id, snapshot.hardcore);
@@ -1243,21 +1411,29 @@ fn handle_runtime_event(app: &AppHandle, event: AchievementEvent) {
             };
             let _ = app.emit("ra-live-updated", RaLiveUpdatedEventDto { rom_id });
         }
-        AchievementEvent::RuntimeWarning { title, .. } => {
+        AchievementEvent::RuntimeWarning {
+            title, description, ..
+        } => {
             let lower = title.to_ascii_lowercase();
+            let desc_lower = description.to_ascii_lowercase();
             let mut notify_dto = None;
+            let mut downgraded_now = false;
             {
                 let mut guard = ra_state.live.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(live) = guard.as_mut() {
-                    if lower.contains("unknown emulator") {
+                    if lower.contains("unknown emulator")
+                        || lower.contains("unsupported emulator")
+                        || lower.contains("outdated")
+                        || desc_lower.contains("hardcore unlocks cannot be earned")
+                    {
                         live.hardcore = false;
                         live.hardcore_downgraded = true;
-                        ra_state.set_hardcore_active(false);
+                        downgraded_now = true;
                     }
                     if lower.contains("unsupported game version") {
                         live.hardcore = false;
                         live.incompatible_version = true;
-                        ra_state.set_hardcore_active(false);
+                        downgraded_now = true;
                     }
                     let mut pending = Vec::new();
                     let icon = resolve_badge_url_for_ui(
@@ -1277,6 +1453,9 @@ fn handle_runtime_event(app: &AppHandle, event: AchievementEvent) {
                         total_points: live.summary.points_core,
                     });
                 }
+            }
+            if downgraded_now {
+                release_hardcore_locks_if_needed(app);
             }
             if let Some(dto) = notify_dto {
                 let _ = app.emit("ra-game-loaded", dto);
@@ -1316,13 +1495,128 @@ fn handle_runtime_event(app: &AppHandle, event: AchievementEvent) {
     }
 }
 
+fn option_choices_for_definition(def: &domain::core_options::CoreOptionDefinition) -> Vec<String> {
+    match &def.option_type {
+        domain::core_options::CoreOptionType::Combo { choices } => choices.clone(),
+        domain::core_options::CoreOptionType::Bool => {
+            vec!["disabled".to_owned(), "enabled".to_owned()]
+        }
+        domain::core_options::CoreOptionType::Range { .. } => Vec::new(),
+    }
+}
+
+fn resolve_core_metadata(
+    cores_dir: &Path,
+    core_id: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let Some(cid) = core_id else {
+        return (None, None);
+    };
+    if let Some(info) = emu_session::core_info(cores_dir, cid) {
+        let lib_name = (!info.library_name.trim().is_empty())
+            .then_some(info.library_name)
+            .or_else(|| core_catalog::find(cid).map(|c| c.name.to_owned()));
+        let lib_ver = (!info.library_version.trim().is_empty()).then_some(info.library_version);
+        return (lib_name, lib_ver);
+    }
+    (core_catalog::find(cid).map(|c| c.name.to_owned()), None)
+}
+
+/// Sanitiza em memoria `initial_option_values` antes de abrir o core quando o
+/// jogador esta com Hardcore habilitado, evitando subir um core em regiao PAL
+/// ou com cheats internos ativados sem sobrescrever as preferencias do banco.
+/// Devolve a lista de chaves ajustadas para notificacao na abertura da partida.
+pub async fn prepare_core_options_for_launch(
+    app: &AppHandle,
+    core_id: &str,
+    rom_id: Option<&str>,
+    rom_path: &str,
+    initial_option_values: &mut HashMap<String, String>,
+) -> Vec<String> {
+    use domain::core_options::CoreOptionsStore as _;
+
+    if initial_option_values.is_empty() {
+        return Vec::new();
+    }
+    let state = app.state::<AppState>();
+    let Some(pool) = state.db.clone() else {
+        return Vec::new();
+    };
+    let Ok((cfg, Some(_))) = credentials::load_ra_session(&pool, &OsKeyring).await else {
+        return Vec::new();
+    };
+    if !cfg.connected || !cfg.enabled || !cfg.hardcore {
+        return Vec::new();
+    }
+
+    let system_id = match rom_id {
+        Some(rid) => db::RomsRepo::new(pool.clone())
+            .get(rid)
+            .await
+            .ok()
+            .flatten()
+            .map(|r| r.system_id)
+            .unwrap_or_default(),
+        None => String::new(),
+    };
+    let preferred_console =
+        console_id_for_system(&system_id).or_else(|| console_id_for_core(core_id));
+    if !can_attempt_ra(&system_id, preferred_console, Path::new(rom_path)) {
+        return Vec::new();
+    }
+
+    let (Some(lib_name), _) = resolve_core_metadata(&state.cores_dir, Some(core_id)) else {
+        return Vec::new();
+    };
+    if let Some(cid) = preferred_console {
+        if !is_system_allowed_for_core(&lib_name, cid) {
+            return Vec::new();
+        }
+    }
+
+    let schema = db::CoreOptionsRepo::new(pool)
+        .schema_for(core_id)
+        .await
+        .unwrap_or_default();
+
+    let keys: Vec<String> = initial_option_values.keys().cloned().collect();
+    let mut adjusted = Vec::new();
+    for key in keys {
+        let Some(cur_val) = initial_option_values.get(&key).cloned() else {
+            continue;
+        };
+        if is_setting_allowed_for_core(&lib_name, preferred_console, &key, &cur_val) {
+            continue;
+        }
+        adjusted.push(key.clone());
+        if let Some(def) = schema.iter().find(|d| d.option_key == key) {
+            let choices = option_choices_for_definition(def);
+            if let Some(allowed) = pick_allowed_option_value(
+                &lib_name,
+                preferred_console,
+                &key,
+                &def.default_value,
+                &choices,
+            ) {
+                initial_option_values.insert(key, allowed.to_owned());
+            } else {
+                initial_option_values.remove(&key);
+            }
+        } else {
+            initial_option_values.remove(&key);
+        }
+    }
+    adjusted
+}
+
 /// Chamado em `load_game` logo depois de abrir o core. Devolve `true` quando o
-/// modo Hardcore esta ativo para esta partida (desabilitando cheats e load state).
+/// modo Hardcore esta ativo para esta partida (desabilitando cheats, rewind e load state).
 pub async fn on_game_launched(
     app: &AppHandle,
     core_id: Option<&str>,
     rom_id: Option<&str>,
     rom_path: &str,
+    pre_adjusted_options: Vec<String>,
 ) -> bool {
     let ra_state = app.state::<RaState>();
     ra_state.set_live(None);
@@ -1331,6 +1625,22 @@ pub async fn on_game_launched(
     ra_state.set_active_rom_hash(None);
 
     let state = app.state::<AppState>();
+    let (lib_name, mut lib_version) = resolve_core_metadata(&state.cores_dir, core_id);
+    if lib_version.is_none() {
+        if let (Some(pool), Some(cid)) = (state.db.clone(), core_id) {
+            use domain::core_loader::InstalledCoreRepository as _;
+            lib_version = db::InstalledCoresRepo::new(pool)
+                .get(cid)
+                .await
+                .ok()
+                .flatten()
+                .map(|c| c.version)
+                .filter(|v| !v.trim().is_empty());
+        }
+    }
+    let core_ua = core_id.and_then(|cid| format_core_ua_clause(cid, lib_version.as_deref()));
+    ra_state.set_active_core_context(core_ua, lib_name.clone(), None);
+
     let Some(pool) = state.db.clone() else {
         return false;
     };
@@ -1380,19 +1690,100 @@ pub async fn on_game_launched(
     };
 
     ra_state.set_active_rom_hash(rom_hash.clone());
-    let hardcore_active = cfg.hardcore && rom_hash.is_some();
-    ra_state.set_hardcore_active(hardcore_active);
+    ra_state.set_active_core_context(
+        core_id.and_then(|cid| format_core_ua_clause(cid, lib_version.as_deref())),
+        lib_name.clone(),
+        Some(console_id),
+    );
+
+    let mut session_hardcore = cfg.hardcore;
+    if session_hardcore {
+        if let Some(lib) = lib_name.as_deref() {
+            if !is_system_allowed_for_core(lib, console_id) {
+                session_hardcore = false;
+                let _ = app.emit(
+                    "ra-hardcore-notice",
+                    RaHardcoreNoticeEventDto {
+                        kind: "core_system_not_allowed".into(),
+                        core_name: lib.to_owned(),
+                        console_name: console_name(console_id),
+                        keys: Vec::new(),
+                    },
+                );
+            } else {
+                let (live_defs, live_vals) = state.session.core_options();
+                let mut adjusted = pre_adjusted_options;
+                let mut unfixable: Option<String> = None;
+                for (key, val) in &live_vals {
+                    if is_setting_allowed_for_core(lib, Some(console_id), key, val) {
+                        continue;
+                    }
+                    let allowed_opt =
+                        live_defs
+                            .iter()
+                            .find(|d| &d.option_key == key)
+                            .and_then(|def| {
+                                let choices = option_choices_for_definition(def);
+                                pick_allowed_option_value(
+                                    lib,
+                                    Some(console_id),
+                                    key,
+                                    &def.default_value,
+                                    &choices,
+                                )
+                                .map(str::to_owned)
+                            });
+                    match allowed_opt {
+                        Some(allowed) if state.session.set_core_option(key, &allowed) => {
+                            if !adjusted.contains(key) {
+                                adjusted.push(key.clone());
+                            }
+                        }
+                        _ => {
+                            unfixable = Some(key.clone());
+                            break;
+                        }
+                    }
+                }
+                if let Some(bad_key) = unfixable {
+                    session_hardcore = false;
+                    let _ = app.emit(
+                        "ra-hardcore-notice",
+                        RaHardcoreNoticeEventDto {
+                            kind: "setting_not_allowed".into(),
+                            core_name: lib.to_owned(),
+                            console_name: console_name(console_id),
+                            keys: vec![bad_key],
+                        },
+                    );
+                } else if !adjusted.is_empty() {
+                    adjusted.sort();
+                    let _ = app.emit(
+                        "ra-hardcore-notice",
+                        RaHardcoreNoticeEventDto {
+                            kind: "settings_adjusted".into(),
+                            core_name: lib.to_owned(),
+                            console_name: console_name(console_id),
+                            keys: adjusted,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    ra_state.set_hardcore_active(session_hardcore);
     state.session.init_achievements(RaSessionConfig {
         console_id,
         rom_path: rom_path.to_owned(),
         rom_hash,
         username,
         token,
-        hardcore: cfg.hardcore,
+        hardcore: session_hardcore,
         unofficial: cfg.unofficial,
         encore: cfg.encore,
     });
-    hardcore_active
+    session_hardcore
 }
 
 pub fn on_game_unloaded(app: &AppHandle) {
@@ -1400,7 +1791,19 @@ pub fn on_game_unloaded(app: &AppHandle) {
     ra_state.set_hardcore_active(false);
     ra_state.set_active_rom(None);
     ra_state.set_active_rom_hash(None);
+    ra_state.set_active_core_context(None, None, None);
     ra_state.set_live(None);
+}
+
+pub fn emit_pause_blocked<R: Runtime>(app: &AppHandle<R>, frames_remaining: u32) {
+    let seconds_remaining = frames_remaining.div_ceil(60).max(1);
+    let _ = app.emit(
+        "ra-pause-blocked",
+        RaPauseBlockedEventDto {
+            frames_remaining,
+            seconds_remaining,
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1667,6 +2070,28 @@ pub struct RaLiveUpdatedEventDto {
     pub rom_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RaPauseBlockedEvent"))]
+pub struct RaPauseBlockedEventDto {
+    pub frames_remaining: u32,
+    pub seconds_remaining: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RaHardcoreNoticeEvent"))]
+pub struct RaHardcoreNoticeEventDto {
+    #[cfg_attr(
+        test,
+        ts(type = "'core_system_not_allowed' | 'settings_adjusted' | 'setting_not_allowed'")
+    )]
+    pub kind: String,
+    pub core_name: String,
+    pub console_name: String,
+    pub keys: Vec<String>,
+}
+
 fn db_pool(state: &AppState) -> Result<db::Db, AppError> {
     state
         .db
@@ -1703,6 +2128,7 @@ pub async fn ra_login(
     }
     let pool = db_pool(&state)?;
     let http = ra_state.http_client();
+    let base_ua = ra_state.base_user_agent();
 
     let user = {
         let mut client = AchievementClient::new();
@@ -1712,7 +2138,7 @@ pub async fn ra_login(
         // A senha já foi copiada para o payload temporário do `r=login2`; daqui
         // em diante só o `connect_token` devolvido pelo servidor é mantido.
         drop(password);
-        drive_client_requests(&http, &mut client).await;
+        drive_client_requests(&http, &base_ua, &mut client).await;
 
         let mut outcome = None;
         for o in client.take_outcomes() {
@@ -1803,6 +2229,7 @@ struct UnlocksReply {
 
 async fn fetch_unlocks_set(
     http: &reqwest::Client,
+    user_agent: &str,
     username: &str,
     token: &str,
     game_id: u32,
@@ -1821,7 +2248,7 @@ async fn fetch_unlocks_set(
         post_data: Some(body),
         content_type: Some("application/x-www-form-urlencoded".into()),
     };
-    let (status, bytes) = execute_rcheevos_http(http, &req).await;
+    let (status, bytes) = execute_rcheevos_http(http, &req, user_agent).await;
     if status != 200 {
         return HashSet::new();
     }
@@ -1840,7 +2267,11 @@ struct GameIdReply {
     game_id: u32,
 }
 
-async fn lookup_ra_game_id_by_hash(http: &reqwest::Client, hash: &str) -> Option<u32> {
+async fn lookup_ra_game_id_by_hash(
+    http: &reqwest::Client,
+    user_agent: &str,
+    hash: &str,
+) -> Option<u32> {
     let url = format!("https://retroachievements.org/dorequest.php?r=gameid&m={hash}");
     let req = OutboundHttpRequest {
         id: 0,
@@ -1848,7 +2279,7 @@ async fn lookup_ra_game_id_by_hash(http: &reqwest::Client, hash: &str) -> Option
         post_data: None,
         content_type: None,
     };
-    let (status, bytes) = execute_rcheevos_http(http, &req).await;
+    let (status, bytes) = execute_rcheevos_http(http, &req, user_agent).await;
     if status != 200 {
         return None;
     }
@@ -1860,6 +2291,7 @@ async fn find_compatible_sibling_rom_id(
     pool: &db::Db,
     ra_state: &RaState,
     http: &reqwest::Client,
+    user_agent: &str,
     cache_file: Option<&Path>,
     current: &domain::library::Rom,
     preferred_console: Option<u32>,
@@ -1903,7 +2335,7 @@ async fn find_compatible_sibling_rom_id(
         else {
             continue;
         };
-        if let Some(gid) = lookup_ra_game_id_by_hash(http, &sib_hash).await {
+        if let Some(gid) = lookup_ra_game_id_by_hash(http, user_agent, &sib_hash).await {
             if !is_incompatible_game_id(gid) {
                 return Some(sib.id);
             }
@@ -1933,6 +2365,7 @@ pub async fn ra_game_achievements(
     let cache_file = app_hash_cache_file(&app);
     let badges_dir = app_badges_dir(&app);
     let http = ra_state.http_client();
+    let base_ua = ra_state.base_user_agent();
 
     // Se este mesmo jogo está rodando agora, o snapshot vivo já traz os
     // desbloqueios da sessão atual sem nova ida à rede.
@@ -1945,6 +2378,7 @@ pub async fn ra_game_achievements(
                         &pool,
                         &ra_state,
                         &http,
+                        &base_ua,
                         cache_file.as_deref(),
                         &cur_rom,
                         pref,
@@ -1999,7 +2433,7 @@ pub async fn ra_game_achievements(
         client
             .begin_login_with_token(&username, &token)
             .map_err(|e| AppError::from(e.to_string()))?;
-        drive_client_requests(&http, &mut client).await;
+        drive_client_requests(&http, &base_ua, &mut client).await;
 
         let mut logged_in = false;
         let mut auth_rejected = false;
@@ -2033,7 +2467,7 @@ pub async fn ra_game_achievements(
         client
             .begin_load_game_by_hash(&hash)
             .map_err(|e| AppError::from(e.to_string()))?;
-        drive_client_requests(&http, &mut client).await;
+        drive_client_requests(&http, &base_ua, &mut client).await;
 
         let game_load_outcomes = client.take_outcomes();
         let load_network_error = game_load_outcomes.iter().any(|o| {
@@ -2056,6 +2490,7 @@ pub async fn ra_game_achievements(
                 &pool,
                 &ra_state,
                 &http,
+                &base_ua,
                 cache_file.as_deref(),
                 &rom,
                 preferred_console,
@@ -2076,6 +2511,7 @@ pub async fn ra_game_achievements(
             &pool,
             &ra_state,
             &http,
+            &base_ua,
             cache_file.as_deref(),
             &rom,
             preferred_console,
@@ -2088,17 +2524,19 @@ pub async fn ra_game_achievements(
     }
 
     let soft_task = {
-        let (http, u, t, gid) = (
+        let (http, ua, u, t, gid) = (
             http.clone(),
+            base_ua.clone(),
             username.clone(),
             token.clone(),
             loaded_game.id,
         );
-        tauri::async_runtime::spawn(
-            async move { fetch_unlocks_set(&http, &u, &t, gid, false).await },
-        )
+        tauri::async_runtime::spawn(async move {
+            fetch_unlocks_set(&http, &ua, &u, &t, gid, false).await
+        })
     };
-    let hard_unlocks = fetch_unlocks_set(&http, &username, &token, loaded_game.id, true).await;
+    let hard_unlocks =
+        fetch_unlocks_set(&http, &base_ua, &username, &token, loaded_game.id, true).await;
     let soft_unlocks = soft_task.await.unwrap_or_default();
 
     let mut unlocked_count = 0u32;
@@ -2484,5 +2922,85 @@ mod tests {
         assert!(offline_view.active_trackers.is_empty());
         assert_eq!(offline_view.badge_url, Some(rabadge_url("game_001234.png")));
         assert_eq!(offline_view.leaderboards.len(), 1);
+    }
+
+    #[test]
+    fn formats_official_user_agent_and_enforces_live_hardcore_option_guards() {
+        assert_eq!(
+            format_core_ua_clause("snes9x_libretro.dll", Some("1.62.3")),
+            Some("snes9x_libretro/1.62.3".into())
+        );
+        // Espacos na versao do core viram `_` e versao ausente cai em `0.0`
+        // para nunca engolir a clausula `rcheevos/<versao>` no parser do RAWeb.
+        assert_eq!(
+            format_core_ua_clause("/cores/picodrive_libretro.so", Some("1.99 462f305")),
+            Some("picodrive_libretro/1.99_462f305".into())
+        );
+        assert_eq!(
+            format_core_ua_clause("fceumm_libretro", Some("   ")),
+            Some("fceumm_libretro/0.0".into())
+        );
+
+        assert_eq!(
+            build_ra_user_agent(
+                "0.1.19",
+                false,
+                "Windows",
+                "x86_64",
+                None,
+                "rcheevos/12.5.0"
+            ),
+            "ReEmu/0.1.19 (Windows x86_64) rcheevos/12.5.0"
+        );
+        assert_eq!(
+            build_ra_user_agent(
+                "0.1.19",
+                false,
+                "Windows",
+                "x86_64",
+                Some("snes9x_libretro/1.62.3"),
+                "rcheevos/12.5.0",
+            ),
+            "ReEmu/0.1.19 (Windows x86_64) snes9x_libretro/1.62.3 rcheevos/12.5.0"
+        );
+        assert_eq!(
+            build_ra_user_agent(
+                "0.1.19",
+                true,
+                "Linux",
+                "x86_64",
+                Some("mgba_libretro/0.10.3"),
+                "rcheevos/12.5.0",
+            ),
+            "ReEmu/0.1.19-debug (Linux x86_64) mgba_libretro/0.10.3 rcheevos/12.5.0"
+        );
+
+        let state = RaState::default();
+        assert!(state.base_user_agent().starts_with("ReEmu/"));
+        assert!(state.base_user_agent().contains("rcheevos/"));
+
+        state.set_active_core_context(
+            format_core_ua_clause("snes9x_libretro", Some("1.62.3")),
+            Some("Snes9x".into()),
+            console_id_for_system("snes"),
+        );
+        assert!(state
+            .session_user_agent()
+            .contains("snes9x_libretro/1.62.3 rcheevos/"));
+
+        // Em Softcore a troca e livre; em Hardcore bloqueia opcoes proibidas pelo `rc_libretro`.
+        assert!(state
+            .ensure_live_option_allowed("snes9x_region", "pal")
+            .is_ok());
+        state.set_hardcore_active(true);
+        assert!(state
+            .ensure_live_option_allowed("snes9x_region", "pal")
+            .is_err());
+        assert!(state
+            .ensure_live_option_allowed("snes9x_layer_2", "disabled")
+            .is_err());
+        assert!(state
+            .ensure_live_option_allowed("snes9x_region", "auto")
+            .is_ok());
     }
 }
