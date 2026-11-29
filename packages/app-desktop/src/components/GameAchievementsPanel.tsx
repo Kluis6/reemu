@@ -6,12 +6,13 @@ import {
   MessageBar,
   MessageBarBody,
   ProgressBar,
+  SearchBox,
   Text,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkCircleFilled, LockClosedRegular, TrophyRegular } from '@fluentui/react-icons'
+import { CheckmarkCircleFilled, LockClosedRegular, TrophyFilled, TrophyRegular } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -31,7 +32,12 @@ const useStyles = makeStyles({
     gap: tokens.spacingVerticalS,
     padding: tokens.spacingHorizontalL,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuControlFill)',
+    backgroundColor: 'var(--reemuSurface1)',
+    backgroundImage:
+      'linear-gradient(135deg, color-mix(in srgb, var(--reemuSurface1), var(--reemuBrandAccent) 16%) 0%, var(--reemuSurface1) 62%)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
+    ['--colorNeutralBackground2' as string]: 'var(--reemuSurface2)',
+    ['--colorNeutralBackground3' as string]: 'var(--reemuSurface3)',
   },
   summaryCompact: {
     padding: tokens.spacingHorizontalM,
@@ -42,16 +48,21 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalM,
   },
   gameBadge: {
-    width: '48px',
-    height: '48px',
-    borderRadius: tokens.borderRadiusSmall,
+    width: '56px',
+    height: '56px',
+    borderRadius: tokens.borderRadiusMedium,
     objectFit: 'cover',
     flexShrink: 0,
+    backgroundColor: 'var(--reemuSurface2)',
+  },
+  gameBadgeCompact: {
+    width: '44px',
+    height: '44px',
   },
   summaryMeta: {
     display: 'flex',
     flexDirection: 'column',
-    gap: '2px',
+    gap: '4px',
     minWidth: 0,
     flexGrow: 1,
   },
@@ -60,6 +71,18 @@ const useStyles = makeStyles({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalS,
+  },
+  progressMetaRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalM,
+    flexWrap: 'wrap',
+  },
+  percentLabel: {
+    fontVariantNumeric: 'tabular-nums',
+    fontWeight: tokens.fontWeightSemibold,
+    color: tokens.colorNeutralForeground1,
   },
   richPresenceRow: {
     display: 'flex',
@@ -78,9 +101,10 @@ const useStyles = makeStyles({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: tokens.spacingHorizontalS,
-    padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
+    padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuControlFill)',
+    backgroundColor: 'var(--reemuSurface1)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
     flexWrap: 'wrap',
   },
   liveItemMain: {
@@ -101,6 +125,9 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
   },
   dim: {
+    color: tokens.colorNeutralForeground2,
+  },
+  subtle: {
     color: tokens.colorNeutralForeground3,
   },
   sections: {
@@ -108,10 +135,22 @@ const useStyles = makeStyles({
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalXS,
   },
+  toolbarRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
+  },
   filters: {
     display: 'flex',
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalXS,
+  },
+  searchBox: {
+    minWidth: '220px',
+    maxWidth: '320px',
+    flexGrow: 1,
   },
   list: {
     display: 'flex',
@@ -124,18 +163,22 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalM,
     padding: tokens.spacingHorizontalM,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuControlFill)',
+    backgroundColor: 'var(--reemuSurface1)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
   },
-  rowLocked: {
-    opacity: 0.86,
+  rowUnlocked: {
+    boxShadow: 'inset 3px 0 0 0 var(--reemuBrandAccent), inset 0 0 0 1px var(--reemuCardStroke)',
   },
   achBadge: {
-    width: '48px',
-    height: '48px',
+    width: '52px',
+    height: '52px',
     borderRadius: tokens.borderRadiusSmall,
     objectFit: 'cover',
     flexShrink: 0,
-    backgroundColor: tokens.colorNeutralBackground4,
+    backgroundColor: 'var(--reemuSurface2)',
+  },
+  achBadgeLocked: {
+    opacity: 0.72,
   },
   achBadgeCompact: {
     width: '40px',
@@ -191,10 +234,10 @@ function kindBadgeMeta(kind: RaAchievement['kind']): {
 
 function leaderboardStateMeta(state: RaLeaderboard['state']): {
   key:
-    | 'achievements.leaderboardTracking'
-    | 'achievements.leaderboardActive'
-    | 'achievements.badgeUnsupported'
-    | 'achievements.leaderboardInactive'
+  | 'achievements.leaderboardTracking'
+  | 'achievements.leaderboardActive'
+  | 'achievements.badgeUnsupported'
+  | 'achievements.leaderboardInactive'
   color: 'warning' | 'informative' | 'danger' | 'subtle'
 } {
   if (state === 'tracking') {
@@ -231,10 +274,11 @@ export function GameAchievementsPanel({
   onNavigateSettings?: () => void
   onSelectRom?: (nextRomId: string) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const s = useStyles()
   const [filter, setFilter] = useState<FilterMode>('all')
   const [section, setSection] = useState<SectionMode>('achievements')
+  const [searchText, setSearchText] = useState('')
 
   const query = useQuery({
     queryKey: raGameKey(romId),
@@ -256,11 +300,18 @@ export function GameAchievementsPanel({
   )
   const unlockedCount = useMemo(() => items.filter((a) => a.unlocked).length, [items])
   const lockedCount = items.length - unlockedCount
+  const normalizedSearch = searchText.trim().toLowerCase()
   const filtered = useMemo(() => {
-    if (filter === 'unlocked') return items.filter((a) => a.unlocked)
-    if (filter === 'locked') return items.filter((a) => !a.unlocked)
-    return items
-  }, [filter, items])
+    let base = items
+    if (filter === 'unlocked') base = items.filter((a) => a.unlocked)
+    else if (filter === 'locked') base = items.filter((a) => !a.unlocked)
+    if (!normalizedSearch) return base
+    return base.filter(
+      (a) =>
+        a.title.toLowerCase().includes(normalizedSearch) ||
+        a.description.toLowerCase().includes(normalizedSearch),
+    )
+  }, [filter, items, normalizedSearch])
 
   if (query.isLoading) return <LoadingState />
   if (query.isError) {
@@ -339,6 +390,11 @@ export function GameAchievementsPanel({
   }
 
   const ratio = view.totalAchievements > 0 ? view.unlockedAchievements / view.totalAchievements : 0
+  const mastered = view.totalAchievements > 0 && view.unlockedAchievements >= view.totalAchievements
+  const locale = i18n.resolvedLanguage ?? i18n.language
+  const percentText = new Intl.NumberFormat(locale, { style: 'percent' }).format(
+    Math.min(1, Math.max(0, ratio)),
+  )
   const effectiveSection: SectionMode =
     leaderboards.length === 0 ? 'achievements' : section
 
@@ -351,22 +407,41 @@ export function GameAchievementsPanel({
       )}
       <div className={mergeClasses(s.summaryCard, compact && s.summaryCompact)}>
         <div className={s.summaryTop}>
-          {view.badgeUrl && <img className={s.gameBadge} src={view.badgeUrl} alt="" loading="lazy" />}
+          {view.badgeUrl && (
+            <img
+              className={mergeClasses(s.gameBadge, compact && s.gameBadgeCompact)}
+              src={view.badgeUrl}
+              alt=""
+              loading="lazy"
+            />
+          )}
           <div className={s.summaryMeta}>
             <div className={s.titleRow}>
-              <Text weight="semibold">{view.title ?? t('game.tabs.achievements')}</Text>
+              <Text weight="semibold" size={400}>
+                {view.title ?? t('game.tabs.achievements')}
+              </Text>
               <Badge appearance="tint" color={view.hardcore ? 'warning' : 'brand'}>
                 {view.hardcore ? t('achievements.badgeHardcore') : t('achievements.badgeSoftcore')}
               </Badge>
+              {mastered && (
+                <Badge appearance="filled" color="warning" icon={<TrophyFilled />}>
+                  {t('achievementsHub.masteredBadge')}
+                </Badge>
+              )}
             </div>
-            <Caption1 className={s.dim}>
-              {t('achievements.progressSummary', {
-                unlocked: view.unlockedAchievements,
-                total: view.totalAchievements,
-                unlockedPoints: view.unlockedPoints,
-                totalPoints: view.totalPoints,
-              })}
-            </Caption1>
+            <div className={s.progressMetaRow}>
+              <Caption1 className={s.dim}>
+                {t('achievements.progressSummary', {
+                  unlocked: view.unlockedAchievements,
+                  total: view.totalAchievements,
+                  unlockedPoints: view.unlockedPoints,
+                  totalPoints: view.totalPoints,
+                })}
+              </Caption1>
+              {view.totalAchievements > 0 && (
+                <Caption1 className={s.percentLabel}>{percentText}</Caption1>
+              )}
+            </div>
             {view.playingLive && view.richPresence && (
               <div className={s.richPresenceRow} data-testid="ra-rich-presence">
                 <Badge appearance="tint" color="success">
@@ -421,14 +496,14 @@ export function GameAchievementsPanel({
         <div className={s.sections}>
           <Button
             size="small"
-            appearance={effectiveSection === 'achievements' ? 'primary' : 'subtle'}
+            appearance={effectiveSection === 'achievements' ? 'primary' : 'secondary'}
             onClick={() => setSection('achievements')}
           >
             {t('achievements.sectionAchievements', { count: items.length })}
           </Button>
           <Button
             size="small"
-            appearance={effectiveSection === 'leaderboards' ? 'primary' : 'subtle'}
+            appearance={effectiveSection === 'leaderboards' ? 'primary' : 'secondary'}
             onClick={() => setSection('leaderboards')}
           >
             {t('achievements.sectionLeaderboards', { count: leaderboards.length })}
@@ -483,102 +558,125 @@ export function GameAchievementsPanel({
         <Caption1 className={s.dim}>{t('achievements.emptySet')}</Caption1>
       ) : (
         <>
-          <div className={s.filters}>
-            {(
-              [
-                { id: 'all', label: t('achievements.filterAll', { count: items.length }) },
-                { id: 'locked', label: t('achievements.filterLocked', { count: lockedCount }) },
-                { id: 'unlocked', label: t('achievements.filterUnlocked', { count: unlockedCount }) },
-              ] as const
-            ).map((f) => (
-              <Button
-                key={f.id}
+          <div className={s.toolbarRow}>
+            <div className={s.filters}>
+              {(
+                [
+                  { id: 'all', label: t('achievements.filterAll', { count: items.length }) },
+                  { id: 'locked', label: t('achievements.filterLocked', { count: lockedCount }) },
+                  { id: 'unlocked', label: t('achievements.filterUnlocked', { count: unlockedCount }) },
+                ] as const
+              ).map((f) => (
+                <Button
+                  key={f.id}
+                  size="small"
+                  appearance={filter === f.id ? 'primary' : 'secondary'}
+                  onClick={() => setFilter(f.id)}
+                >
+                  {f.label}
+                </Button>
+              ))}
+            </div>
+            {!compact && items.length >= 6 && (
+              <SearchBox
+                appearance="filled-darker"
                 size="small"
-                appearance={filter === f.id ? 'primary' : 'subtle'}
-                onClick={() => setFilter(f.id)}
-              >
-                {f.label}
-              </Button>
-            ))}
+                className={mergeClasses('reemu-list-search', s.searchBox)}
+                value={searchText}
+                placeholder={t('achievementsHub.searchAchievementsPlaceholder')}
+                onChange={(_, d) => setSearchText(d.value)}
+              />
+            )}
           </div>
 
-          <div className={s.list}>
-            {filtered.map((ach) => {
-              const badgeSrc = ach.unlocked ? ach.badgeUrl : (ach.badgeLockedUrl ?? ach.badgeUrl)
-              const kindBadge = kindBadgeMeta(ach.kind)
-              return (
-                <div key={ach.id} className={mergeClasses(s.row, !ach.unlocked && s.rowLocked)}>
-                  {badgeSrc ? (
-                    <img
-                      className={mergeClasses(s.achBadge, compact && s.achBadgeCompact)}
-                      src={badgeSrc}
-                      alt=""
-                      loading="lazy"
-                    />
-                  ) : (
-                    <span
-                      className={mergeClasses(
-                        s.achBadge,
-                        compact && s.achBadgeCompact,
-                        s.achPlaceholder,
-                      )}
-                      aria-hidden
-                    >
-                      {ach.unlocked ? <CheckmarkCircleFilled /> : <LockClosedRegular />}
-                    </span>
-                  )}
-
-                  <div className={s.achBody}>
-                    <div className={s.achHeader}>
-                      <Body1>
-                        <Text weight="semibold">{ach.title}</Text>
-                      </Body1>
-                      <div className={s.pills}>
-                        {!ach.unlocked && ach.measuredProgress && (
-                          <Badge appearance="tint" color="brand">
-                            {ach.measuredProgress}
-                          </Badge>
+          {filtered.length === 0 ? (
+            <Caption1 className={s.subtle}>{t('achievementsHub.noAchievementsFilterMatch')}</Caption1>
+          ) : (
+            <div className={s.list}>
+              {filtered.map((ach) => {
+                const badgeSrc = ach.unlocked ? ach.badgeUrl : (ach.badgeLockedUrl ?? ach.badgeUrl)
+                const kindBadge = kindBadgeMeta(ach.kind)
+                return (
+                  <div
+                    key={ach.id}
+                    className={mergeClasses(s.row, ach.unlocked && s.rowUnlocked)}
+                  >
+                    {badgeSrc ? (
+                      <img
+                        className={mergeClasses(
+                          s.achBadge,
+                          !ach.unlocked && s.achBadgeLocked,
+                          compact && s.achBadgeCompact,
                         )}
-                        <Badge appearance="tint" color={ach.unlocked ? 'success' : 'subtle'}>
-                          {t('achievements.pointsShort', { points: ach.points })}
-                        </Badge>
-                        {ach.unlockedHardcore && (
-                          <Badge appearance="tint" color="warning">
-                            {t('achievements.badgeHardcore')}
-                          </Badge>
+                        src={badgeSrc}
+                        alt=""
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span
+                        className={mergeClasses(
+                          s.achBadge,
+                          compact && s.achBadgeCompact,
+                          s.achPlaceholder,
                         )}
-                        {kindBadge && (
-                          <Badge appearance="tint" color={kindBadge.color}>
-                            {t(kindBadge.key)}
-                          </Badge>
-                        )}
-                        {ach.unofficial && (
-                          <Badge appearance="outline" color="subtle">
-                            {t('achievements.badgeUnofficial')}
-                          </Badge>
-                        )}
-                        {ach.unsupported && (
-                          <Badge appearance="tint" color="danger">
-                            {t('achievements.badgeUnsupported')}
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    <Caption1 className={s.dim}>{ach.description}</Caption1>
-                    {!ach.unlocked && ach.measuredProgress && (
-                      <div className={s.measuredRow}>
-                        <ProgressBar
-                          style={{ flexGrow: 1 }}
-                          value={Math.min(1, Math.max(0, ach.measuredPercent / 100))}
-                        />
-                        <Caption1 className={s.dim}>{ach.measuredProgress}</Caption1>
-                      </div>
+                        aria-hidden
+                      >
+                        {ach.unlocked ? <CheckmarkCircleFilled /> : <LockClosedRegular />}
+                      </span>
                     )}
+
+                    <div className={s.achBody}>
+                      <div className={s.achHeader}>
+                        <Body1>
+                          <Text weight="semibold">{ach.title}</Text>
+                        </Body1>
+                        <div className={s.pills}>
+                          {!ach.unlocked && ach.measuredProgress && (
+                            <Badge appearance="tint" color="brand">
+                              {ach.measuredProgress}
+                            </Badge>
+                          )}
+                          <Badge appearance="tint" color={ach.unlocked ? 'success' : 'subtle'}>
+                            {t('achievements.pointsShort', { points: ach.points })}
+                          </Badge>
+                          {ach.unlockedHardcore && (
+                            <Badge appearance="tint" color="warning">
+                              {t('achievements.badgeHardcore')}
+                            </Badge>
+                          )}
+                          {kindBadge && (
+                            <Badge appearance="tint" color={kindBadge.color}>
+                              {t(kindBadge.key)}
+                            </Badge>
+                          )}
+                          {ach.unofficial && (
+                            <Badge appearance="outline" color="subtle">
+                              {t('achievements.badgeUnofficial')}
+                            </Badge>
+                          )}
+                          {ach.unsupported && (
+                            <Badge appearance="tint" color="danger">
+                              {t('achievements.badgeUnsupported')}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <Caption1 className={s.dim}>{ach.description}</Caption1>
+                      {!ach.unlocked && ach.measuredProgress && (
+                        <div className={s.measuredRow}>
+                          <ProgressBar
+                            style={{ flexGrow: 1 }}
+                            value={Math.min(1, Math.max(0, ach.measuredPercent / 100))}
+                          />
+                          <Caption1 className={s.dim}>{ach.measuredProgress}</Caption1>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          )}
         </>
       )}
     </div>
