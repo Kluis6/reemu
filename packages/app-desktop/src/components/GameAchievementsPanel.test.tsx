@@ -156,4 +156,64 @@ describe('GameAchievementsPanel', () => {
 
     await unmount()
   })
+
+  it('displays mastered badge and filters large achievement sets by search text', async () => {
+    const sixAchievements = Array.from({ length: 6 }, (_, i) => ({
+      id: 100 + i,
+      title: i === 5 ? 'Secret Chozo Statue' : `Stage Clear ${i + 1}`,
+      description: i === 5 ? 'Discover the hidden shrine' : `Finish area ${i + 1}`,
+      points: 10,
+      unlocked: true,
+      unlockedHardcore: true,
+      unlockTime: 1700000000 + i,
+      badgeUrl: null,
+      badgeLockedUrl: null,
+      measuredProgress: null,
+      measuredPercent: 100,
+      rarity: 50,
+      rarityHardcore: 40,
+      kind: 'standard' as const,
+      unofficial: false,
+      unsupported: false,
+    }))
+
+    mocks.raGameAchievements.mockResolvedValue({
+      status: 'loaded',
+      gameId: 77,
+      title: 'Zero Mission',
+      badgeUrl: null,
+      hardcore: true,
+      hardcoreDowngraded: false,
+      compatibleRomId: null,
+      totalAchievements: 6,
+      unlockedAchievements: 6,
+      totalPoints: 60,
+      unlockedPoints: 60,
+      playingLive: false,
+      richPresence: null,
+      activeChallenges: [],
+      activeTrackers: [],
+      achievements: sixAchievements,
+      leaderboards: [],
+    })
+
+    const { host, unmount } = await renderPanel('rom-mastered')
+    expect(host.textContent).toContain('100%')
+
+    const searchInput = host.querySelector('input') as HTMLInputElement | null
+    expect(searchInput).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )?.set
+      setter?.call(searchInput, 'Chozo')
+      searchInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      searchInput!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    expect(host.textContent).toContain('Secret Chozo Statue')
+    expect(host.textContent).not.toContain('Stage Clear 1')
+    await unmount()
+  })
 })
