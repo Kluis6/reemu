@@ -193,4 +193,3 @@ O ReEmu suporta operação contínua em segundo plano no System Tray (`src/backg
     - `ResourceCaps::CONTROLLER_INPUT` / `ResourceCaps::VIDEO_SURFACE`: acordam os respectivos barramentos apenas se explicitamente exigidos pela carga ativa.
 - **Ações dinâmicas na bandeja (`register_tray_action`):**
   - Subsistemas registram ações contextuais no menu do System Tray sem tocar em `system.rs` (hoje `sync.run_now` para Cloud Save; futuramente `podcast.toggle`, `podcast.next`, fila de downloads etc.).
-
