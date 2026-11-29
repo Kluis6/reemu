@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   gamelogStopVideoRecording: vi.fn(),
   gamelogCreateNote: vi.fn(),
   gamelogSetPrefs: vi.fn(),
+  gamelogListLocalScreenshots: vi.fn(),
+  gamelogLocalScreenshotUrl: vi.fn(),
+  gamelogUploadLocalScreenshots: vi.fn(),
   listSystemHotkeys: vi.fn(),
   getRomMetadata: vi.fn(),
 }))
@@ -40,6 +43,9 @@ vi.mock('../lib/tauri', async (importOriginal) => {
     gamelogStopVideoRecording: mocks.gamelogStopVideoRecording,
     gamelogCreateNote: mocks.gamelogCreateNote,
     gamelogSetPrefs: mocks.gamelogSetPrefs,
+    gamelogListLocalScreenshots: mocks.gamelogListLocalScreenshots,
+    gamelogLocalScreenshotUrl: mocks.gamelogLocalScreenshotUrl,
+    gamelogUploadLocalScreenshots: mocks.gamelogUploadLocalScreenshots,
     listSystemHotkeys: mocks.listSystemHotkeys,
     getRomMetadata: mocks.getRomMetadata,
     onGamelogStateChanged: () => Promise.resolve(() => {}),
@@ -143,6 +149,13 @@ describe('GameLogPanel', () => {
       attachedPostId: 'post_sess_1',
       warning: null,
     })
+    mocks.gamelogListLocalScreenshots.mockResolvedValue([])
+    mocks.gamelogLocalScreenshotUrl.mockResolvedValue(null)
+    mocks.gamelogUploadLocalScreenshots.mockResolvedValue({
+      uploaded: [],
+      failedCount: 0,
+      lastError: null,
+    })
   })
 
   it('exibe controles em jogo, itens do Meu Log e dispara captura anexada na sessao', async () => {
@@ -182,6 +195,65 @@ describe('GameLogPanel', () => {
     })
 
     expect(view.host.querySelector('[data-testid="gamelog-consent-prompt"]')).toBeTruthy()
+    await view.unmount()
+  })
+
+  it('lista screenshots locais do jogo ao abrir Meu Log fora de partida e envia selecionadas/pendentes ao jogo associado', async () => {
+    mocks.gamelogListLocalScreenshots.mockResolvedValue([
+      {
+        relPath: 'rom-1/shot-1700000009000.png',
+        fileName: 'shot-1700000009000.png',
+        romId: 'rom-1',
+        sizeBytes: 180 * 1024,
+        capturedAtMs: 1_700_000_009_000,
+        uploadedItemId: null,
+      },
+      {
+        relPath: 'rom-1/shot-1700000005000.png',
+        fileName: 'shot-1700000005000.png',
+        romId: 'rom-1',
+        sizeBytes: 150 * 1024,
+        capturedAtMs: 1_700_000_005_000,
+        uploadedItemId: 'item-1',
+      },
+    ])
+    mocks.gamelogUploadLocalScreenshots.mockResolvedValue({
+      uploaded: [{ id: 'item-uploaded-local' }],
+      failedCount: 0,
+      lastError: null,
+    })
+
+    const view = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: false,
+    })
+
+    const section = view.host.querySelector('[data-testid="gamelog-local-screenshots"]')
+    expect(section).toBeTruthy()
+    expect(section!.textContent).toContain('180 KB')
+
+    const topUploadBtn = Array.from(view.host.querySelectorAll('button')).find((b) =>
+      /Subir screenshots locais \(1\)|Upload local screenshots \(1\)/i.test(
+        b.textContent ?? '',
+      ),
+    )
+    expect(topUploadBtn).toBeTruthy()
+
+    await act(async () => {
+      topUploadBtn!.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    expect(mocks.gamelogUploadLocalScreenshots).toHaveBeenCalledTimes(1)
+    expect(mocks.gamelogUploadLocalScreenshots).toHaveBeenCalledWith({
+      gameId: '11111111-2222-3333-4444-555555555555',
+      romId: 'rom-1',
+      relPaths: ['rom-1/shot-1700000009000.png'],
+      caption: null,
+      visibility: 'friends',
+    })
+
     await view.unmount()
   })
 })
