@@ -80,35 +80,49 @@ pub fn spawn(app: tauri::AppHandle) {
     std::thread::Builder::new()
         .name("reemu-play-clock".into())
         .spawn(move || {
+            let gate = app
+                .try_state::<crate::background::BackgroundRuntime>()
+                .map(|bg| bg.play_clock_gate());
             let mut last = Instant::now();
             loop {
-                std::thread::sleep(TICK);
-                let now = Instant::now();
-                let dt = now - last;
-                last = now;
-                let state = app.state::<AppState>();
-                let current = state
-                    .current_rom
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone();
-                let running = matches!(state.session.state(), emu_session::SessionState::Running);
-                let flush = state
-                    .play_clock
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .tick(current.as_deref(), running, dt);
-                if let (Some((rom, secs)), Some(pool)) = (flush, state.db.clone()) {
-                    let r = tauri::async_runtime::block_on(
-                        db::RomsRepo::new(pool).add_play_time(&rom, secs),
-                    );
-                    if let Err(e) = r {
-                        log::warn!("tempo de jogo: não gravou {secs}s de {rom}: {e}");
+                if let Some(g) = gate.as_ref() {
+                    if !g.is_open() {
+                        // Faz o flush de eventuais segundos residuais antes de estacionar.
+                        flush_once(&app, Instant::now().saturating_duration_since(last));
+                        if g.wait_until_open() {
+                            last = Instant::now();
+                        }
                     }
                 }
+                std::thread::sleep(TICK);
+                let now = Instant::now();
+                let dt = now.saturating_duration_since(last);
+                last = now;
+                flush_once(&app, dt);
             }
         })
         .expect("spawn reemu-play-clock");
+}
+
+fn flush_once(app: &tauri::AppHandle, dt: Duration) {
+    let state = app.state::<AppState>();
+    let current = state
+        .current_rom
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let running = matches!(state.session.state(), emu_session::SessionState::Running);
+    let flush = state
+        .play_clock
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .tick(current.as_deref(), running, dt);
+    if let (Some((rom, secs)), Some(pool)) = (flush, state.db.clone()) {
+        let r = tauri::async_runtime::block_on(db::RomsRepo::new(pool).add_play_time(&rom, secs));
+        if let Err(e) = r {
+            log::warn!("tempo de jogo: não gravou {secs}s de {rom}: {e}");
+        }
+    }
 }
 
 /// Tempo total de jogo da ROM: o que está no banco + o que o relógio ainda

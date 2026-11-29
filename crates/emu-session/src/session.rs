@@ -124,6 +124,9 @@ struct Shared {
     menu_requested: AtomicBool,
     /// Sinaliza a thread de gamepad pra encerrar.
     gamepad_stop: AtomicBool,
+    /// Estaciona a leitura de controles em segundo plano (bandeja sem jogo/carga que use input).
+    gamepad_suspended: AtomicBool,
+    gamepad_wake: (Mutex<()>, Condvar),
     /// Eventos brutos capturados pela thread de gamepad em modo de binding —
     /// o shell drena e repassa pro frontend.
     captured_inputs: Mutex<Vec<domain::input::RawInputEvent>>,
@@ -341,6 +344,8 @@ impl EmuSession {
             game_focused: AtomicBool::new(true),
             menu_requested: AtomicBool::new(false),
             gamepad_stop: AtomicBool::new(false),
+            gamepad_suspended: AtomicBool::new(false),
+            gamepad_wake: (Mutex::new(()), Condvar::new()),
             captured_inputs: Mutex::new(Vec::new()),
             gamepads: Mutex::new(Vec::new()),
             gamepad_connected: Mutex::new(Vec::new()),
@@ -974,11 +979,41 @@ impl EmuSession {
     pub fn drain_audio(&self) -> Vec<i16> {
         std::mem::take(&mut *self.shared.audio.lock().unwrap_or_else(|p| p.into_inner()))
     }
+
+    /// Suspende ou retoma o polling continuo de controles fisicos (`emu-gamepad`).
+    pub fn set_gamepad_suspended(&self, suspended: bool) {
+        let _guard = self
+            .shared
+            .gamepad_wake
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let prev = self
+            .shared
+            .gamepad_suspended
+            .swap(suspended, Ordering::Release);
+        if prev && !suspended {
+            self.shared.gamepad_wake.1.notify_all();
+        }
+    }
+
+    pub fn is_gamepad_suspended(&self) -> bool {
+        self.shared.gamepad_suspended.load(Ordering::Acquire)
+    }
 }
 
 impl Drop for EmuSession {
     fn drop(&mut self) {
-        self.shared.gamepad_stop.store(true, Ordering::Relaxed);
+        self.shared.gamepad_stop.store(true, Ordering::Release);
+        {
+            let _guard = self
+                .shared
+                .gamepad_wake
+                .0
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            self.shared.gamepad_wake.1.notify_all();
+        }
         let _ = self.tx.send(Command::Shutdown);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -1202,7 +1237,30 @@ fn gamepad_loop(shared: Arc<Shared>) {
             return;
         }
     };
-    while !shared.gamepad_stop.load(Ordering::Relaxed) {
+    while !shared.gamepad_stop.load(Ordering::Acquire) {
+        if shared.gamepad_suspended.load(Ordering::Acquire) {
+            PARENT_PAD.clear();
+            KEYBOARD_PAD.clear();
+            KEYBOARD_ANALOG.clear();
+            input_desktop::keymap::release_sticks();
+            let mut guard = shared
+                .gamepad_wake
+                .0
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            while shared.gamepad_suspended.load(Ordering::Acquire)
+                && !shared.gamepad_stop.load(Ordering::Acquire)
+            {
+                guard = shared
+                    .gamepad_wake
+                    .1
+                    .wait(guard)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            if shared.gamepad_stop.load(Ordering::Acquire) {
+                break;
+            }
+        }
         let outcome = poller.poll(&PARENT_PAD, &PARENT_ANALOG);
         if outcome.menu_pressed {
             shared.menu_requested.store(true, Ordering::Relaxed);
@@ -2965,5 +3023,19 @@ mod input_merge_tests {
         );
         KEYBOARD_PAD.clear();
         PARENT_PAD.clear();
+    }
+
+    #[test]
+    fn suspending_gamepad_toggles_flag_and_drops_without_deadlock() {
+        let mut cfg = SessionConfig::new(PathBuf::new(), PathBuf::new(), PathBuf::new());
+        cfg.enable_gamepad = false;
+        let session = EmuSession::spawn(cfg);
+        assert!(!session.is_gamepad_suspended());
+        session.set_gamepad_suspended(true);
+        assert!(session.is_gamepad_suspended());
+        session.set_gamepad_suspended(false);
+        assert!(!session.is_gamepad_suspended());
+        session.set_gamepad_suspended(true);
+        drop(session);
     }
 }

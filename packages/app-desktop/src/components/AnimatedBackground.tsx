@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { wallpaperPresetId, wallpaperUrl } from '../lib/tauri'
 import { CAN_ANIMATE_WALLPAPER } from '../lib/wallpapers'
+import { useBackgroundStore } from '../hooks/useBackgroundRuntime'
 import { useWallpaperStore } from '../stores/useWallpaperStore'
 import { WallpaperVideo } from './WallpaperVideo'
 
@@ -107,7 +108,9 @@ function useWindowIdle(): boolean {
 
 export function AnimatedBackground({ showWallpaper = false }: { showWallpaper?: boolean }) {
   const s = useStyles()
-  const idle = useWindowIdle()
+  const windowIdle = useWindowIdle()
+  const suspended = useBackgroundStore((st) => st.webviewSuspended)
+  const idle = windowIdle || suspended
   const motion = useWallpaperStore((state) => state.themeBackgroundMotion)
   const animated = CAN_ANIMATE_WALLPAPER && motion === 'animated'
   const glowClass = (position: string, path?: string) =>

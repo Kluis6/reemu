@@ -47,6 +47,7 @@ import { useAlvanistaHomeEvents } from "../hooks/useAlvanistaHome";
 import { useCatalogEvents } from "../hooks/useCatalog";
 import { useSyncEvents } from "../hooks/useSync";
 import { useFullscreen } from "../hooks/useFullscreen";
+import { useBackgroundRuntimeSync } from "../hooks/useBackgroundRuntime";
 import { useUiActivitySync } from "../hooks/useUiActivitySync";
 import { useUpdateCheck } from "../hooks/useUpdateCheck";
 import { RailIconBadge } from "../components/RailIconBadge";
@@ -129,6 +130,7 @@ export function AppShell() {
   useCoreUpdates();
   usePackUpdates();
   useUiActivitySync();
+  useBackgroundRuntimeSync();
   const countForSettings = useSettingsBadges();
   const settingsCount = SETTINGS_SECTIONS.filter(({ key }) => countForSettings("/settings/" + key) > 0).length;
 

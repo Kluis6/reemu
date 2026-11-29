@@ -1,6 +1,7 @@
 mod alvanista;
 mod app_error;
 mod appearance;
+pub mod background;
 mod bezel_pack;
 mod bios;
 mod bundled_shaders;
@@ -83,6 +84,7 @@ pub fn run() {
         .manage(ra::RaState::default())
         .manage(gas::GasState::default())
         .manage(presence::ActivityCoordinator::new())
+        .manage(background::BackgroundRuntime::new())
         .setup(|app| {
             shader_failure::init(app.handle().clone());
             gpu::set_shader_failure_hook(|source, error| {
@@ -104,14 +106,10 @@ pub fn run() {
             }
             let base = data_dir(app.handle());
             log::info!("dados: {}", base.display());
-            // Configurações › Sistema. Tela cheia antes de a surface de vídeo
-            // nascer, pra ela já sair no tamanho certo.
+            // Configurações › Sistema: lido antes do restante do setup. A janela
+            // aplica tela cheia ou bandeja inicial logo após `AppState` nascer,
+            // ainda antes da surface nativa de vídeo.
             let system_prefs = system::init(app.handle(), &base);
-            if system_prefs.start_fullscreen {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.set_fullscreen(true);
-                }
-            }
             let db = open_db(&base);
             let audio_config = db
                 .as_ref()
@@ -173,7 +171,12 @@ pub fn run() {
             }
             let sync_pool = db.clone();
             app.manage(AppState::new(base.clone(), db, audio_config, hotkeys));
+            background::install_app_bridge(
+                app.handle(),
+                app.state::<background::BackgroundRuntime>().inner(),
+            );
             presence::install_session_probe(app.handle());
+            system::apply_startup_window_mode(app.handle(), &system_prefs);
             presence::sync_from_main_window(app.handle());
             ra::install_session_bridge(app.handle());
             let sync_service = app
@@ -501,6 +504,7 @@ pub fn run() {
             commands::decoration_image,
             updates::update_check,
             updates::update_install,
+            background::background_status,
             system::get_system_settings,
             commands::get_hardware_info,
             commands::shader_preview_source,
@@ -508,6 +512,9 @@ pub fn run() {
             system::set_autostart,
             system::set_start_fullscreen,
             system::set_minimize_to_tray,
+            system::set_close_to_tray,
+            system::set_start_in_tray,
+            system::enter_tray,
             system::get_rewind_settings,
             system::set_rewind_settings,
             system::get_controller_driver,
@@ -624,6 +631,13 @@ pub fn run() {
         }
         tauri::RunEvent::WindowEvent {
             label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" => {
+            system::on_main_close_requested(app_handle, &api);
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
             event: tauri::WindowEvent::Destroyed,
             ..
         } if label == "main" => {
@@ -691,7 +705,29 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                 .then(|| perf::PumpDiag::new(app.state::<AppState>().session.frame_seq()));
             // Último envio do período do monitor ao core-host (tarefa A4).
             let mut last_period_report: Option<std::time::Instant> = None;
+            let video_gate = app
+                .try_state::<background::BackgroundRuntime>()
+                .map(|bg| bg.video_pump_gate());
             loop {
+                if let Some(gate) = video_gate.as_ref() {
+                    if !gate.is_open() {
+                        if !hidden {
+                            let state = app.state::<AppState>();
+                            if let Some(vs) = state
+                                .video
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .as_ref()
+                            {
+                                vs.set_hidden(true);
+                            }
+                            hidden = true;
+                            presents_while_hidden = 0;
+                        }
+                        let _ = gate.wait_until_open();
+                        continue;
+                    }
+                }
                 let state = app.state::<AppState>();
                 if let Some(d) = diag.as_mut() {
                     d.tick();
@@ -1005,39 +1041,47 @@ fn spawn_video_pump(app: tauri::AppHandle) {
 fn spawn_input_bridge(app: tauri::AppHandle) {
     std::thread::Builder::new()
         .name("reemu-input-bridge".into())
-        .spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_millis(16));
-            let state = app.state::<AppState>();
+        .spawn(move || {
+            let input_gate = app
+                .try_state::<background::BackgroundRuntime>()
+                .map(|bg| bg.input_bridge_gate());
+            loop {
+                if let Some(gate) = input_gate.as_ref() {
+                    let _ = gate.wait_until_open();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(16));
+                let state = app.state::<AppState>();
 
-            // Botão de menu do gamepad (`Mode`) → alterna o foco (= Escape).
-            if state.session.take_menu_request() {
-                commands::toggle_and_emit(&app);
-            }
+                // Botão de menu do gamepad (`Mode`) -> alterna o foco (= Escape).
+                if state.session.take_menu_request() {
+                    commands::toggle_and_emit(&app);
+                }
 
-            // Eventos brutos capturados em modo de binding → frontend.
-            for ev in state.session.take_captured_inputs() {
-                let _ = app.emit("raw-input-captured", &ev);
-            }
+                // Eventos brutos capturados em modo de binding -> frontend.
+                for ev in state.session.take_captured_inputs() {
+                    let _ = app.emit("raw-input-captured", &ev);
+                }
 
-            // Navegação de menu pelo gamepad → frontend (a Gamepad API do
-            // WebKitGTK não enxerga o controle). O frontend (`useMenuNav`)
-            // decide o contexto: no `/play` só age com o jogo pausado, então
-            // durante a partida o d-pad vai só pro RetroPad. Emitir sempre
-            // evita depender do timing do `SessionState`.
-            for pulse in state.session.take_nav_pulses() {
-                let _ = app.emit("menu-nav", commands::nav_pulse_name(pulse));
-            }
+                // Navegação de menu pelo gamepad -> frontend (a Gamepad API do
+                // WebKitGTK não enxerga o controle). O frontend (`useMenuNav`)
+                // decide o contexto: no `/play` só age com o jogo pausado, então
+                // durante a partida o d-pad vai só pro RetroPad. Emitir sempre
+                // evita depender do timing do `SessionState`.
+                for pulse in state.session.take_nav_pulses() {
+                    let _ = app.emit("menu-nav", commands::nav_pulse_name(pulse));
+                }
 
-            // Controle plugado/desligado → toast + ícone na topbar.
-            for (guid, name) in state.session.take_gamepad_connected() {
-                let _ = app.emit("gamepad-connected", commands::GamepadDto { guid, name });
-            }
-            for guid in state.session.take_gamepad_disconnected() {
-                let _ = app.emit("gamepad-disconnected", &guid);
-            }
+                // Controle plugado/desligado -> toast + ícone na topbar.
+                for (guid, name) in state.session.take_gamepad_connected() {
+                    let _ = app.emit("gamepad-connected", commands::GamepadDto { guid, name });
+                }
+                for guid in state.session.take_gamepad_disconnected() {
+                    let _ = app.emit("gamepad-disconnected", &guid);
+                }
 
-            // Hotkeys de sistema (teclado + gamepad).
-            commands::poll_hotkeys(&app);
+                // Hotkeys de sistema (teclado + gamepad).
+                commands::poll_hotkeys(&app);
+            }
         })
         .expect("spawn reemu-input-bridge");
 }

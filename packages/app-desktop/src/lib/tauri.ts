@@ -66,6 +66,8 @@ import type { ShaderParam } from './bindings/ShaderParam'
 import type { SlangpEntry } from './bindings/SlangpEntry'
 import type { RewindSettings } from './bindings/RewindSettings'
 import type { SystemSettings } from './bindings/SystemSettings'
+import type { BackgroundStatus } from './bindings/BackgroundStatus'
+import type { BackgroundWorkload } from './bindings/BackgroundWorkload'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { VideoConfig } from './bindings/VideoConfig'
 import type { InstalledCore } from './bindings/InstalledCore'
@@ -133,9 +135,17 @@ export const nativeVideoActive = () => invoke<boolean>('native_video_active')
  *  o menu de pausa fica por cima do jogo, sem print de fundo. */
 export const nativeVideoOverlay = () => invoke<boolean>('native_video_overlay')
 
-// Configurações › Sistema (src-tauri/src/system.rs).
-export type { RewindSettings, SystemSettings }
+// Configurações › Sistema (src-tauri/src/system.rs) e segundo plano (`background.rs`).
+export type { BackgroundStatus, BackgroundWorkload, RewindSettings, SystemSettings }
 export const getSystemSettings = () => invoke<SystemSettings>('get_system_settings')
+export const getBackgroundStatus = () => invoke<BackgroundStatus>('background_status')
+export async function onBackgroundState(
+  cb: (status: BackgroundStatus) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<BackgroundStatus>('background-state', (e) => cb(e.payload))
+}
 export const getRewindSettings = () => invoke<RewindSettings>('get_rewind_settings')
 export const setRewindSettings = (enabled: boolean, budgetMb: number) =>
   invoke<RewindSettings>('set_rewind_settings', { enabled, budgetMb })
@@ -161,6 +171,11 @@ export const setStartFullscreen = (enabled: boolean) =>
   invoke<void>('set_start_fullscreen', { enabled })
 export const setMinimizeToTray = (enabled: boolean) =>
   invoke<void>('set_minimize_to_tray', { enabled })
+export const setCloseToTray = (enabled: boolean) =>
+  invoke<void>('set_close_to_tray', { enabled })
+export const setStartInTray = (enabled: boolean) =>
+  invoke<void>('set_start_in_tray', { enabled })
+export const enterTray = () => invoke<void>('enter_tray')
 
 /** Driver de controle do SDL (Configurações › Controles, só no Windows —
  *  `input_desktop::pad_source::Driver`). */
@@ -172,9 +187,25 @@ export const getControllerDriver = () =>
 /** Troca na hora (reinicia só a leitura dos controles) e salva. */
 export const setControllerDriver = (driver: ControllerDriver) =>
   invoke<void>('set_controller_driver', { driver })
-/** Rótulos do menu do ícone da bandeja, no idioma da interface. */
-export const setTrayLabels = (open: string, quit: string) =>
-  invoke<void>('set_tray_labels', { open, quit })
+/** Rótulos localizados do menu e status do ícone da bandeja. */
+export const setTrayLabels = (
+  open: string,
+  quit: string,
+  extra?: {
+    idleStatus?: string
+    syncNow?: string
+    syncingSaves?: string
+    syncingCatalog?: string
+  },
+) =>
+  invoke<void>('set_tray_labels', {
+    open,
+    quit,
+    idleStatus: extra?.idleStatus ?? null,
+    syncNow: extra?.syncNow ?? null,
+    syncingSaves: extra?.syncingSaves ?? null,
+    syncingCatalog: extra?.syncingCatalog ?? null,
+  })
 
 export type { AudioConfig }
 export const getAudioConfig = () => invoke<AudioConfig>('get_audio_config')

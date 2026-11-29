@@ -6,6 +6,17 @@
 
 use super::*;
 use crate::app_error::{AppError, ErrorCode};
+use crate::background::{BackgroundRuntime, ResourceCaps, WorkloadGuard, WorkloadSpec};
+
+fn acquire_sync_lease<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<WorkloadGuard> {
+    let bg = app.try_state::<BackgroundRuntime>()?;
+    let label = crate::system::current_syncing_saves_label(app);
+    Some(bg.acquire(WorkloadSpec::new(
+        "cloud_sync",
+        label,
+        ResourceCaps::NETWORK_IO,
+    )))
+}
 
 /// O motor no estado do Tauri: o que está rodando vem do `AppState`, e os
 /// eventos vão para a tela no canal `sync`.
@@ -39,6 +50,7 @@ pub fn install(app: &AppHandle, sync: Arc<SyncService>, db: db::Db, dirs: Dirs) 
             let Some((engine, alva)) = parts(&app) else {
                 return;
             };
+            let _lease = acquire_sync_lease(&app);
             log_pass("passada ao ligar", engine.pass(&alva, PassScope::All).await);
         });
     }));
@@ -71,6 +83,25 @@ pub fn install(app: &AppHandle, sync: Arc<SyncService>, db: db::Db, dirs: Dirs) 
         });
     }));
     app.manage(engine);
+
+    if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+        let label = app
+            .try_state::<crate::system::SystemState>()
+            .map(|s| s.labels().sync_now)
+            .unwrap_or_else(|| crate::system::TrayLabels::default().sync_now);
+        bg.register_tray_action(
+            crate::system::SYNC_TRAY_ACTION_ID,
+            label,
+            10,
+            true,
+            Arc::new(|app_handle| {
+                let handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    scheduled_pass(&handle).await;
+                });
+            }),
+        );
+    }
 }
 
 /// O que está rodando, pelo estado da sessão. Com um load em andamento e um
@@ -125,6 +156,7 @@ pub(super) async fn scheduled_pass(app: &AppHandle) {
     if engine.playing() != Playing::Idle {
         return;
     }
+    let _lease = acquire_sync_lease(app);
     log_pass("passada", engine.pass(&alva, PassScope::All).await);
 }
 
@@ -184,6 +216,7 @@ pub fn after_state_saved<R: tauri::Runtime>(app: &AppHandle<R>, rom_id: String) 
         let Some(alva) = app.try_state::<Alvanista>() else {
             return;
         };
+        let _lease = acquire_sync_lease(&app);
         log_pass(
             "passada dos states",
             engine.pass(&alva, PassScope::State(rom_id)).await,
@@ -199,6 +232,7 @@ pub fn spawn_state_pass(app: &AppHandle) {
         let Some((engine, alva)) = parts(&app) else {
             return;
         };
+        let _lease = acquire_sync_lease(&app);
         log_pass(
             "passada dos states",
             engine.pass(&alva, PassScope::States).await,
@@ -213,6 +247,7 @@ pub fn after_unload(app: &AppHandle, rom_id: String) {
         let Some((engine, alva)) = parts(&app) else {
             return;
         };
+        let _lease = acquire_sync_lease(&app);
         let (saves, states) = engine.after_close(&alva, &rom_id).await;
         log_pass("passada depois do jogo", saves);
         log_pass("passada dos states depois do jogo", states);

@@ -175,3 +175,22 @@ produzindo frames.
 Follow-up (não bloqueia): posição da subsurface no rect exato da área de jogo
 em janela com CSD (hoje best-effort); verificar o caminho nativo em
 Windows/macOS quando houver máquina; medir latência nativo vs. canvas.
+
+## Modo Segundo Plano (System Tray) e `BackgroundRuntime` Agnóstico
+
+O ReEmu suporta operação contínua em segundo plano no System Tray (`src/background.rs` + `src/system.rs`) com consumo proporcional exclusivamente ao que estiver em execução:
+
+- **Preferências e entradas (`SystemPrefs`):**
+  - `minimize_to_tray`: recolhe para a bandeja ao minimizar (`_`).
+  - `close_to_tray`: intercepta o fechamento da janela (`X` / `Alt+F4`), descarrega qualquer partida aberta com flush seguro de `.srm` + upload assíncrono no Cloud Save e mantém o processo na bandeja; `quit_app` e o item `Sair` da bandeja marcam `explicit_exit` para encerrar de fato.
+  - `start_in_tray`: inicia silenciosamente na bandeja (ideal junto ao `autostart`).
+  - `enter_tray`: comando Tauri exposto no menu de energia (`PowerMenuDialog`) para enviar o app ao segundo plano usando apenas o controle.
+- **Orçamento proporcional via leases RAII (`WorkloadGuard` + `ResourceCaps`):**
+  - Nenhum módulo é acoplado a `system.rs`. Qualquer subsistema adquire um lease `bg.acquire(WorkloadSpec::new(kind, title, caps))` declarando apenas as capacidades necessárias:
+    - `ResourceCaps::NONE` (repouso): `emu-gamepad`, `reemu-input-bridge`, `reemu-video-pump` (com surface nativa oculta) e `reemu-play-clock` ficam estacionados em `Condvar` (**0 wakeups/s**), e a WebView suspende timers/animações via evento `background-state`.
+    - `ResourceCaps::NETWORK_IO` (ex.: passadas de Cloud Save e Catálogo): utiliza apenas tarefas assíncronas do Tokio; GPU, vídeo e controles permanecem estacionados.
+    - `ResourceCaps::AUDIO_OUTPUT` (ex.: futuro player de podcasts ou trilha sonora): mantém apenas o pipeline de áudio e controles de mídia ativos na bandeja, com GPU e controles estacionados.
+    - `ResourceCaps::CONTROLLER_INPUT` / `ResourceCaps::VIDEO_SURFACE`: acordam os respectivos barramentos apenas se explicitamente exigidos pela carga ativa.
+- **Ações dinâmicas na bandeja (`register_tray_action`):**
+  - Subsistemas registram ações contextuais no menu do System Tray sem tocar em `system.rs` (hoje `sync.run_now` para Cloud Save; futuramente `podcast.toggle`, `podcast.next`, fila de downloads etc.).
+
