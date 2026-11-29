@@ -553,7 +553,12 @@ impl AchievementClient {
                             continue;
                         }
                         let title_lower = cstr_or_empty(ach.title).to_ascii_lowercase();
-                        if title_lower.contains("unknown emulator") {
+                        let desc_lower = cstr_or_empty(ach.description).to_ascii_lowercase();
+                        if title_lower.contains("unknown emulator")
+                            || title_lower.contains("unsupported emulator")
+                            || title_lower.contains("outdated")
+                            || desc_lower.contains("hardcore unlocks cannot be earned")
+                        {
                             warnings.unknown_emulator = true;
                         }
                         if title_lower.contains("unsupported game version") {
@@ -680,6 +685,20 @@ impl AchievementClient {
 
     pub fn idle(&mut self) {
         unsafe { ffi::rc_client_idle(self.raw) };
+    }
+
+    /// Verifica se a pausa e permitida agora (`rc_client_can_pause`).
+    /// Deve ser chamado somente na tentativa de pausar. Devolve `Ok(())` quando
+    /// permitido ou `Err(frames_remaining)` quando o intervalo anti-spam ainda
+    /// nao expirou no modo Hardcore.
+    pub fn check_can_pause(&mut self) -> Result<(), u32> {
+        let mut frames_remaining: u32 = 0;
+        let allowed = unsafe { ffi::rc_client_can_pause(self.raw, &mut frames_remaining) };
+        if allowed != 0 {
+            Ok(())
+        } else {
+            Err(frames_remaining.max(1))
+        }
     }
 
     pub fn reset(&mut self) {

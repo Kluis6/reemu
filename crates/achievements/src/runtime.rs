@@ -81,12 +81,18 @@ pub struct RaLoadedSnapshot {
     pub hardcore_downgraded: bool,
     #[serde(default)]
     pub incompatible_version: bool,
+    #[serde(default = "default_true")]
+    pub processing_required: bool,
     pub summary: GameSummary,
     pub achievements: Vec<AchievementEntry>,
     #[serde(default)]
     pub leaderboards: Vec<LeaderboardInfo>,
     #[serde(default)]
     pub rich_presence: Option<String>,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Default)]
@@ -96,6 +102,7 @@ pub struct RuntimeDrain {
     pub events: Vec<AchievementEvent>,
     pub warnings: Vec<String>,
     pub reset_core: bool,
+    pub session_inactive: bool,
 }
 
 enum Phase {
@@ -243,6 +250,15 @@ impl LiveRuntime {
         }
     }
 
+    /// Confere o controle anti-pause-spam do `rcheevos` (`rc_client_can_pause`).
+    /// Fora de uma partida Hardcore ativa, pausar e sempre permitido.
+    pub fn check_can_pause(&mut self) -> Result<(), u32> {
+        if !matches!(self.phase, Phase::Active) || !self.hardcore {
+            return Ok(());
+        }
+        self.client.check_can_pause()
+    }
+
     fn current_rich_presence(&self) -> Option<String> {
         if self.client.has_rich_presence() {
             self.client.rich_presence()
@@ -307,12 +323,14 @@ impl LiveRuntime {
                         };
                         if let Err(e) = begin {
                             self.phase = Phase::Inactive;
+                            drain.session_inactive = true;
                             drain.warnings.push(format!("RetroAchievements: {e}"));
                         }
                     }
                 }
                 AsyncOutcome::Login(Err(e)) => {
                     self.phase = Phase::Inactive;
+                    drain.session_inactive = true;
                     drain
                         .warnings
                         .push(format!("RetroAchievements (login): {e}"));
@@ -322,9 +340,16 @@ impl LiveRuntime {
                     let warnings = self.client.runtime_warnings();
                     let incompatible_version =
                         is_incompatible_game_id(game.id) || warnings.unsupported_version;
+                    let processing_required =
+                        !incompatible_version && self.client.is_processing_required();
                     let hardcore_downgraded = self.hardcore && warnings.unknown_emulator;
-                    let effective_hardcore =
-                        self.hardcore && !hardcore_downgraded && !incompatible_version;
+                    let effective_hardcore = self.hardcore
+                        && !hardcore_downgraded
+                        && !incompatible_version
+                        && processing_required;
+                    if self.hardcore && !effective_hardcore {
+                        self.client.set_hardcore(false);
+                    }
                     self.hardcore = effective_hardcore;
                     // Os memrefs do Rich Presence so sao populados no 1o `do_frame`,
                     // entao agendamos a 1a amostragem para logo apos o 1o quadro ativo.
@@ -338,6 +363,7 @@ impl LiveRuntime {
                         hardcore: effective_hardcore,
                         hardcore_downgraded,
                         incompatible_version,
+                        processing_required,
                         summary: game.summary,
                         achievements: self.client.achievements(self.unofficial),
                         leaderboards: if incompatible_version {
@@ -353,9 +379,11 @@ impl LiveRuntime {
                 {
                     // Jogo sem conjunto cadastrado no RetroAchievements: caso comum.
                     self.phase = Phase::Inactive;
+                    drain.session_inactive = true;
                 }
                 AsyncOutcome::GameLoad(Err(e)) => {
                     self.phase = Phase::Inactive;
+                    drain.session_inactive = true;
                     drain
                         .warnings
                         .push(format!("RetroAchievements (jogo): {e}"));
@@ -516,5 +544,133 @@ mod tests {
                 "Marble Zone | 42 rings".into()
             ))]
         );
+    }
+
+    #[test]
+    fn hardcore_enforces_pause_spam_cooldown_and_auto_disables_when_no_processing_required() {
+        // 1) Partida Hardcore com conquista ativa aplica o limite anti-pause-spam (`rc_client_can_pause`).
+        let cfg = RaSessionConfig {
+            console_id: crate::console::RC_CONSOLE_SUPER_NINTENDO,
+            rom_path: "dummy.sfc".into(),
+            rom_hash: Some("0123456789abcdef0123456789abcdef".into()),
+            username: "edward".into(),
+            token: "tok_123".into(),
+            hardcore: true,
+            unofficial: false,
+            encore: false,
+        };
+        let (mut rt, mut drain) =
+            LiveRuntime::start_with_test_memory(cfg, vec![0u8; 4096]).unwrap();
+        while !drain.http_requests.is_empty() {
+            let batch = std::mem::take(&mut drain.http_requests);
+            for req in batch {
+                let body = req.post_data.as_deref().unwrap_or(&req.url);
+                let reply: &[u8] = if body.contains("r=login2") {
+                    br#"{"Success":true,"User":"edward","Token":"tok_123","Score":100,"SoftcoreScore":50,"Messages":0}"#
+                } else if body.contains("r=gameid") {
+                    br#"{"Success":true,"GameID":999}"#
+                } else if body.contains("r=achievementsets") {
+                    br#"{"Success":true,"GameId":999,"Title":"Pause Test","ConsoleId":3,"ImageIconUrl":"https://media.retroachievements.org/Images/001234.png","RichPresenceGameId":999,"RichPresencePatch":"","Sets":[{"AchievementSetId":1111,"GameId":999,"Title":null,"Type":"core","ImageIconUrl":"https://media.retroachievements.org/Images/001234.png","Achievements":[{"ID":501,"MemAddr":"0xH0010=42","Title":"First Step","Description":"Reach 42","Points":10,"Author":"tester","Modified":1700000000,"Created":1700000000,"BadgeName":"12345","Flags":3,"Type":"progression"}],"Leaderboards":[]}]}"#
+                } else if body.contains("r=startsession") {
+                    br#"{"Success":true,"HardcoreUnlocks":[],"Unlocks":[],"ServerNow":1700000100}"#
+                } else {
+                    br#"{"Success":true}"#
+                };
+                let step = rt.on_http_response(req.id, 200, reply);
+                if step.loaded.is_some() {
+                    drain.loaded = step.loaded;
+                }
+                drain.http_requests.extend(step.http_requests);
+            }
+        }
+        let loaded = drain.loaded.expect("loaded");
+        assert!(loaded.hardcore);
+        assert!(loaded.processing_required);
+
+        for _ in 0..30 {
+            let _ = rt.do_frame();
+        }
+        // Primeira pausa: permitida.
+        assert_eq!(rt.check_can_pause(), Ok(()));
+        // Retoma por apenas 1 quadro e tenta pausar de novo (spam): recusado com `frames_remaining > 0`.
+        let _ = rt.do_frame();
+        let blocked = rt.check_can_pause();
+        assert!(
+            matches!(blocked, Err(rem) if rem > 0),
+            "esperava bloqueio anti-pause-spam, veio {blocked:?}"
+        );
+
+        // 2) Jogo catalogado mas sem conquistas, placares nem Rich Presence (`!is_processing_required`)
+        //    libera automaticamente o Hardcore nesta sessao.
+        let cfg_empty = RaSessionConfig {
+            console_id: crate::console::RC_CONSOLE_SUPER_NINTENDO,
+            rom_path: "empty.sfc".into(),
+            rom_hash: Some("abcdef0123456789abcdef0123456789".into()),
+            username: "edward".into(),
+            token: "tok_123".into(),
+            hardcore: true,
+            unofficial: false,
+            encore: false,
+        };
+        let (mut rt_empty, mut d_empty) =
+            LiveRuntime::start_with_test_memory(cfg_empty, vec![0u8; 4096]).unwrap();
+        while !d_empty.http_requests.is_empty() {
+            let batch = std::mem::take(&mut d_empty.http_requests);
+            for req in batch {
+                let body = req.post_data.as_deref().unwrap_or(&req.url);
+                let reply: &[u8] = if body.contains("r=login2") {
+                    br#"{"Success":true,"User":"edward","Token":"tok_123","Score":100,"SoftcoreScore":50,"Messages":0}"#
+                } else if body.contains("r=gameid") {
+                    br#"{"Success":true,"GameID":888}"#
+                } else if body.contains("r=achievementsets") {
+                    br#"{"Success":true,"GameId":888,"Title":"Empty Set Game","ConsoleId":3,"ImageIconUrl":"https://media.retroachievements.org/Images/001234.png","RichPresenceGameId":888,"RichPresencePatch":"","Sets":[{"AchievementSetId":1112,"GameId":888,"Title":null,"Type":"core","ImageIconUrl":"https://media.retroachievements.org/Images/001234.png","Achievements":[],"Leaderboards":[]}]}"#
+                } else {
+                    br#"{"Success":true}"#
+                };
+                let step = rt_empty.on_http_response(req.id, 200, reply);
+                if step.loaded.is_some() {
+                    d_empty.loaded = step.loaded;
+                }
+                d_empty.http_requests.extend(step.http_requests);
+            }
+        }
+        let empty_loaded = d_empty.loaded.expect("empty game loaded");
+        assert!(!empty_loaded.processing_required);
+        assert!(!empty_loaded.hardcore);
+        assert_eq!(rt_empty.check_can_pause(), Ok(()));
+        let _ = rt_empty.do_frame();
+        assert_eq!(rt_empty.check_can_pause(), Ok(()));
+
+        // 3) ROM sem cadastro no RA (`GameID: 0` -> `RC_NO_GAME_LOADED`) sinaliza `session_inactive`.
+        let cfg_unmapped = RaSessionConfig {
+            console_id: crate::console::RC_CONSOLE_SUPER_NINTENDO,
+            rom_path: "homebrew.sfc".into(),
+            rom_hash: Some("11111111111111111111111111111111".into()),
+            username: "edward".into(),
+            token: "tok_123".into(),
+            hardcore: true,
+            unofficial: false,
+            encore: false,
+        };
+        let (mut rt_none, mut d_none) =
+            LiveRuntime::start_with_test_memory(cfg_unmapped, vec![0u8; 4096]).unwrap();
+        let mut saw_inactive = false;
+        while !d_none.http_requests.is_empty() {
+            let batch = std::mem::take(&mut d_none.http_requests);
+            for req in batch {
+                let body = req.post_data.as_deref().unwrap_or(&req.url);
+                let reply: &[u8] = if body.contains("r=login2") {
+                    br#"{"Success":true,"User":"edward","Token":"tok_123","Score":100,"SoftcoreScore":50,"Messages":0}"#
+                } else if body.contains("r=gameid") {
+                    br#"{"Success":true,"GameID":0}"#
+                } else {
+                    br#"{"Success":true}"#
+                };
+                let step = rt_none.on_http_response(req.id, 200, reply);
+                saw_inactive |= step.session_inactive;
+                d_none.http_requests.extend(step.http_requests);
+            }
+        }
+        assert!(saw_inactive, "esperava session_inactive para GameID=0");
     }
 }

@@ -174,6 +174,7 @@ pub async fn get_core_options(
 #[tauri::command]
 pub async fn set_core_option(
     state: State<'_, AppState>,
+    ra: State<'_, crate::ra::RaState>,
     core_id: String,
     key: String,
     value: String,
@@ -193,6 +194,36 @@ pub async fn set_core_option(
             (Some(rid), Some(lr)) => rid == lr,
             _ => false,
         };
+    if live && ra.is_hardcore_active() {
+        let effective = if !clear {
+            Some(value.clone())
+        } else {
+            let (defs, _) = state.session.core_options();
+            let core_fallback = if rom_id.is_some() {
+                match state.db.clone() {
+                    Some(pool) => db::CoreOptionsRepo::new(pool)
+                        .values_for(&core_id)
+                        .await
+                        .ok()
+                        .and_then(|m| m.get(&key).cloned()),
+                    None => None,
+                }
+            } else {
+                None
+            };
+            core_fallback.or_else(|| {
+                defs.into_iter()
+                    .find(|d| d.option_key == key)
+                    .map(|d| d.default_value)
+            })
+        };
+        if let Some(eff) = effective {
+            ra.ensure_live_option_allowed(&key, &eff)?;
+            if clear {
+                let _ = state.session.set_core_option(&key, &eff);
+            }
+        }
+    }
     if live && !clear && !state.session.set_core_option(&key, &value) {
         return Err("opção ou valor inválido pro core carregado".into());
     }

@@ -78,7 +78,7 @@ enum Command {
         Sender<Result<SystemAvInfo, CoreLoadError>>,
     ),
     Unload(Sender<()>),
-    SetPaused(bool, Sender<()>),
+    SetPaused(bool, Sender<Result<(), u32>>),
     SaveState(Sender<Option<Vec<u8>>>),
     RestoreState(Vec<u8>, Sender<bool>),
     /// Troca o `AudioSink` em runtime (mudou o device / sample rate nas configs).
@@ -636,7 +636,14 @@ impl EmuSession {
 
     /// Bloqueia até a thread aplicar (round-trip curto, <= 1 frame).
     pub fn set_paused(&self, paused: bool) {
-        let _ = self.call(|reply| Command::SetPaused(paused, reply));
+        let _ = self.try_set_paused(paused);
+    }
+
+    /// Solicita pausa/retomada respeitando `rc_client_can_pause` no modo Hardcore.
+    /// Devolve `Err(frames_remaining)` quando o intervalo anti-pause-spam recusou.
+    pub fn try_set_paused(&self, paused: bool) -> Result<(), u32> {
+        self.call(|reply| Command::SetPaused(paused, reply))
+            .unwrap_or(Ok(()))
     }
 
     /// Serializa o estado do core (chamado entre frames pela thread).
@@ -1581,6 +1588,14 @@ fn handle_event(
                 },
             );
         }
+        ToParent::RaSessionInactive => {
+            emit_ra_message(
+                shared,
+                RaHostMessage::SessionInactive {
+                    session_gen: shared.ra_gen.load(Ordering::Acquire),
+                },
+            );
+        }
         other => log::debug!("evento do core-host fora de um round-trip: {other:?}"),
     }
 }
@@ -1598,6 +1613,9 @@ pub enum RaHostMessage {
     Event {
         session_gen: u64,
         event: achievements::AchievementEvent,
+    },
+    SessionInactive {
+        session_gen: u64,
     },
 }
 
@@ -1626,6 +1644,9 @@ fn dispatch_ra_drain(shared: &Shared, session_gen: u64, drain: achievements::Run
                 snapshot,
             },
         );
+    }
+    if drain.session_inactive {
+        emit_ra_message(shared, RaHostMessage::SessionInactive { session_gen });
     }
     for event in drain.events {
         emit_ra_message(shared, RaHostMessage::Event { session_gen, event });
@@ -2491,11 +2512,9 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 let _ = reply.send(());
             }
             Command::SetPaused(want_paused, reply) => {
-                if want_paused {
-                    shared.rewinding.store(false, Ordering::Release);
-                }
                 let vk_active = shared.vk_local_active.load(Ordering::Acquire);
                 let have_core = proc.is_some() || vk_active;
+                let mut pause_outcome: Result<(), u32> = Ok(());
                 // Ida e volta: espera o filho confirmar. Sem isso o
                 // `set_paused(true)` retornava com um `FrameReady` do frame em
                 // andamento ainda a caminho, e ele chegava DEPOIS (o frame
@@ -2509,40 +2528,57 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         &mut sink,
                         &mut ring,
                         |ev| match ev.msg {
-                            ToParent::PausedAck => Ok(()),
+                            ToParent::PausedAck {
+                                applied,
+                                frames_remaining,
+                            } => Ok((applied, frames_remaining)),
                             _ => Err(ev),
                         },
                     );
-                    if acked.is_none() {
-                        log::warn!("core-host não confirmou o SetPaused({want_paused}) em 2s");
+                    match acked {
+                        Some((false, frames_remaining)) => {
+                            pause_outcome = Err(frames_remaining.max(1));
+                        }
+                        Some((true, _)) => {}
+                        None => {
+                            log::warn!("core-host não confirmou o SetPaused({want_paused}) em 2s");
+                        }
                     }
                 }
-                if vk_active {
-                    shared.vk_local_paused.store(want_paused, Ordering::Release);
+                if vk_active && pause_outcome.is_ok() {
+                    let currently_paused = shared.vk_local_paused.load(Ordering::Acquire);
                     if let Some(lc) = shared
                         .vk_local
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
                         .as_mut()
                     {
-                        lc.set_paused(want_paused);
+                        pause_outcome = lc.try_set_paused(want_paused, currently_paused);
+                    }
+                    if pause_outcome.is_ok() {
+                        shared.vk_local_paused.store(want_paused, Ordering::Release);
                     }
                 }
-                if have_core {
-                    if let Some(s) = sink.as_mut() {
-                        if want_paused {
-                            s.pause();
-                        } else {
-                            s.resume();
+                if pause_outcome.is_ok() {
+                    if want_paused {
+                        shared.rewinding.store(false, Ordering::Release);
+                    }
+                    if have_core {
+                        if let Some(s) = sink.as_mut() {
+                            if want_paused {
+                                s.pause();
+                            } else {
+                                s.resume();
+                            }
                         }
+                        shared.set_state(if want_paused {
+                            SessionState::Paused
+                        } else {
+                            SessionState::Running
+                        });
                     }
-                    shared.set_state(if want_paused {
-                        SessionState::Paused
-                    } else {
-                        SessionState::Running
-                    });
                 }
-                let _ = reply.send(());
+                let _ = reply.send(pause_outcome);
             }
             Command::SaveState(reply) => {
                 let bytes = if shared.vk_local_active.load(Ordering::Acquire) {

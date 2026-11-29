@@ -166,8 +166,13 @@ pub enum ToParent {
     /// Confirmação do `SetPaused`, mandada DEPOIS de aplicar. Tudo que o
     /// filho mandou antes (um `FrameReady` do frame que estava rodando) chega
     /// antes dela no canal — o pai espera por ela, então quando o
-    /// `set_paused(true)` retorna não chega mais frame nenhum.
-    PausedAck,
+    /// `set_paused(true)` retorna não chega mais frame nenhum. Quando `applied`
+    /// é `false`, o intervalo anti-pause-spam do `rcheevos` (`rc_client_can_pause`)
+    /// recusou a pausa em modo Hardcore pelos próximos `frames_remaining` quadros.
+    PausedAck {
+        applied: bool,
+        frames_remaining: u32,
+    },
     /// Erro fatal que não impede o processo de seguir vivo (loga no pai).
     Warn(String),
     /// O contexto GL do filho é compatível com o Vulkan do pai e o interop
@@ -198,6 +203,8 @@ pub enum ToParent {
     RaGameLoaded(Box<achievements::RaLoadedSnapshot>),
     /// Evento em tempo real disparado pelo `rcheevos` (`AchievementTriggered`, etc.).
     RaEvent(Box<achievements::AchievementEvent>),
+    /// Sessão de conquistas encerrada sem jogo ativo (`RC_NO_GAME_LOADED` ou erro).
+    RaSessionInactive,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -1750,6 +1750,10 @@ const ptBR = {
     toastLeaderboardBestScore: '{{title}} · Recorde: {{best}}',
     toastLeaderboardSubmittedSoftcore: 'Placar concluído em Softcore: {{score}}',
     toastLeaderboardFailed: 'Tentativa cancelada: {{title}}',
+    toastPauseCooldown: 'Pausa temporariamente bloqueada no modo Hardcore (aguarde {{seconds}} s).',
+    toastHardcoreCoreSystemUnsupported: 'O core {{core}} não suporta modo Hardcore em {{console}}; partida iniciada em Softcore.',
+    toastHardcoreSettingsAdjusted: 'Opções do core {{core}} ajustadas para o modo Hardcore ({{keys}}).',
+    toastHardcoreSettingNotAllowed: 'A opção {{key}} do core {{core}} impede o modo Hardcore; partida iniciada em Softcore.',
   },
   network: {
     openProfileSettings: 'Conectar conta Alvanista',

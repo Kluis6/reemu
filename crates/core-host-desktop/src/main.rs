@@ -625,6 +625,19 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 }
             }
             ToChild::SetPaused(p) => {
+                if p && !paused {
+                    if let Some(Err(frames_remaining)) = ra.as_mut().map(|rt| rt.check_can_pause())
+                    {
+                        let _ = channel.send(
+                            &ToParent::PausedAck {
+                                applied: false,
+                                frames_remaining,
+                            },
+                            &[],
+                        );
+                        continue;
+                    }
+                }
                 if p {
                     rewind.set_rewinding(false);
                 }
@@ -637,7 +650,13 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 if !p {
                     pacer.reset();
                 }
-                let _ = channel.send(&ToParent::PausedAck, &[]);
+                let _ = channel.send(
+                    &ToParent::PausedAck {
+                        applied: true,
+                        frames_remaining: 0,
+                    },
+                    &[],
+                );
             }
             ToChild::SetCheats(cheats) => {
                 if let Some(c) = core.as_mut() {
@@ -1088,6 +1107,9 @@ fn flush_ra_drain(
     }
     if let Some(loaded) = drain.loaded {
         let _ = channel.send(&ToParent::RaGameLoaded(Box::new(loaded)), &[]);
+    }
+    if drain.session_inactive {
+        let _ = channel.send(&ToParent::RaSessionInactive, &[]);
     }
     for ev in drain.events {
         let _ = channel.send(&ToParent::RaEvent(Box::new(ev)), &[]);
