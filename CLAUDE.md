@@ -73,3 +73,21 @@ Texto que aparece para o usuário no frontend passa por `useTranslation()` →
   "nav.home"`) e traduzem na renderização.
 - Idioma: preferência em Configurações › Aparência (`reemu.language`:
   idioma ou `auto`); `auto` segue o sistema; sem correspondência, pt-BR.
+
+## Diretrizes obrigatórias de UX para telas e painéis (Modo Console)
+
+Ao criar ou alterar telas secundárias, hubs ou diálogos (`Minha Rede`,
+`Conquistas`, `Radar de Criadores` e futuras rotas sob `AppShell`), siga
+sempre [`docs/design/console-hub-ux.md`](docs/design/console-hub-ux.md) e
+reutilize `useConsoleHubStyles` (`packages/app-desktop/src/styles/consoleHub.ts`):
+
+- **Superfícies opacas sobre papéis de parede:** nunca use `var(--reemuControlFill)`
+  (`8%` de alfa) nem `var(--reemuFillWeak)` direto sobre o fundo da página.
+  Use `var(--reemuSurface1)` nos painéis, barras de filtros e cartões, subindo
+  para `var(--reemuSurface2)` / `var(--reemuSurface3)` nos elementos internos.
+- **Sem padding duplicado:** `AppShell` (`.scroll`) já aplica as margens de TV
+  (`PAGE_TOP`, `PAGE_PAD_L`, `SCROLL_PAD_R`, `PAGE_PAD_B`).
+- **Retorno e alvos de controle:** toda tela secundária e todo `FullscreenDialog`
+  precisam de botão explícito `Voltar` além do `(B)` / `Esc`. Cada cartão de grade
+  deve ser um único `<button type="button">` (`interactiveCard`), e buscas locais
+  devem marcar `data-local-search=""` no `<SearchBox>` para responder ao `(Y) Buscar`.
