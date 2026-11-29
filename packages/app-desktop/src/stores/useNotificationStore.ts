@@ -1,14 +1,18 @@
 import { create } from "zustand";
-import type { ShaderFailure, UpdateInfo } from "../lib/tauri";
+import type { RadarNotification, ShaderFailure, UpdateInfo } from "../lib/tauri";
 
 /**
- * Central de notificações do sino da barra lateral — avisos do próprio
- * sistema (versão nova disponível, novidades depois de atualizar). Diferente
- * dos toasts, que somem sozinhos: aqui fica até o usuário abrir.
+ * Central de notificações do sino da barra lateral: avisos do sistema e do
+ * Radar de Criadores (lives, novos vídeos e novos episódios de podcast).
  */
 /** `shaderFailed`: shader que impediu o jogo de aparecer e saiu da
  *  atribuição (`hooks/useShaderFailures.ts`). */
-export type NotificationKind = "update" | "whatsNew" | "shaderFailed" | "notice";
+export type NotificationKind =
+  | "update"
+  | "whatsNew"
+  | "shaderFailed"
+  | "notice"
+  | "creatorRadar";
 
 interface NotificationBase {
   id: string;
@@ -23,7 +27,8 @@ export type AppNotification =
   | (NotificationBase & { kind: "update" | "whatsNew"; update: UpdateInfo })
   | (NotificationBase & { kind: "shaderFailed"; shader: ShaderFailure })
   // aviso simples: o texto basta, sem modal; `route` = tela que abre ao clicar
-  | (NotificationBase & { kind: "notice"; route?: string; count?: number });
+  | (NotificationBase & { kind: "notice"; route?: string; count?: number })
+  | (NotificationBase & { kind: "creatorRadar"; radar: RadarNotification; route: string });
 
 /** O que o modal mostra: oferecer a atualização ou só as novidades. */
 export interface UpdateDialogState {

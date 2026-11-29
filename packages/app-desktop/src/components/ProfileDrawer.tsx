@@ -227,6 +227,7 @@ export function ProfileDrawer({
           {item("/perfil", t("shell.myProfile"))}
           {item("/conquistas", t("nav.achievements"))}
           {item("/rede", t("nav.network"))}
+          {item("/radar", t("nav.creatorRadar"))}
           <Button size="large" appearance="subtle" className={s.item} disabled>
             {t("shell.status")}
             <ChevronRightRegular className={s.chevron} aria-hidden />

@@ -6,6 +6,8 @@ import {
   HomeRegular,
   LibraryFilled,
   LibraryRegular,
+  LiveFilled,
+  LiveRegular,
   PowerRegular,
   SettingsFilled,
   SettingsRegular,
@@ -45,7 +47,10 @@ import { useShaderFailures } from "../hooks/useShaderFailures";
 import { useAlvanistaStatusEvents, useEffectiveProfile } from "../hooks/useEffectiveProfile";
 import { useAlvanistaHomeEvents } from "../hooks/useAlvanistaHome";
 import { useCatalogEvents } from "../hooks/useCatalog";
+import { useCreatorRadarEvents, useCreatorRadarFeed } from "../hooks/useCreatorRadar";
 import { useSyncEvents } from "../hooks/useSync";
+import { isLiveKind } from "../lib/creatorRadarCatalog";
+import { usePodcastPlayerStore } from "../stores/usePodcastPlayerStore";
 import { useFullscreen } from "../hooks/useFullscreen";
 import { useBackgroundRuntimeSync } from "../hooks/useBackgroundRuntime";
 import { useUiActivitySync } from "../hooks/useUiActivitySync";
@@ -75,6 +80,9 @@ const useLocalStyles = makeStyles({
       border: `1px solid ${tokens.colorNeutralBackground2Hover} !important`,
     },
   },
+  scrollWithPodcastDock: {
+    paddingBottom: "calc(var(--reemuScrollPadB, 40px) + 92px) !important",
+  },
 });
 
 // Presença/status do perfil ainda não existe — o badge e o anel do avatar
@@ -98,6 +106,13 @@ const RAIL = [
     icon: <LibraryRegular />,
     activeIcon: <LibraryFilled />,
     label: "nav.library",
+  },
+  {
+    to: "/radar",
+    end: true,
+    icon: <LiveRegular />,
+    activeIcon: <LiveFilled />,
+    label: "nav.creatorRadar",
   },
   {
     to: "/settings",
@@ -140,7 +155,13 @@ export function AppShell() {
   useAlvanistaStatusEvents();
   useAlvanistaHomeEvents();
   useCatalogEvents();
+  useCreatorRadarEvents();
   useSyncEvents();
+  const radarFeed = useCreatorRadarFeed();
+  const radarBadgeCount = (radarFeed.data?.items ?? []).filter(
+    (it) => isLiveKind(it.kind) || it.unseen,
+  ).length;
+  const hasPodcastDock = usePodcastPlayerStore((st) => st.track !== null);
   const search = useSearchStore();
   const searchRef = useRef<HTMLInputElement>(null);
   // Rolagem por wheel é NATIVA (o WebKitGTK já entrega inércia/suavidade
@@ -193,10 +214,16 @@ export function AppShell() {
         </Button>
 
         {RAIL.map((it) => {
-          const count = it.to === "/settings" ? settingsCount : 0;
-          const label = count > 0
-            ? t("shell.settingsUpdates", { label: t(it.label), count })
-            : t(it.label);
+          const count =
+            it.to === "/settings"
+              ? settingsCount
+              : it.to === "/radar"
+                ? radarBadgeCount
+                : 0;
+          const label =
+            it.to === "/settings" && count > 0
+              ? t("shell.settingsUpdates", { label: t(it.label), count })
+              : t(it.label);
           return (
             <Tooltip key={it.to} positioning={TOOLTIP_POSITION} content={label} relationship="label">
               <NavLink
@@ -304,7 +331,11 @@ export function AppShell() {
             <Clock />
           </span>
         </div>
-        <div className={s.scroll} ref={scrollRef} data-nav-content={pathname.startsWith("/rom/") ? "bleed" : ""}>
+        <div
+          className={mergeClasses(s.scroll, hasPodcastDock && l.scrollWithPodcastDock)}
+          ref={scrollRef}
+          data-nav-content={pathname.startsWith("/rom/") ? "bleed" : ""}
+        >
           <RouteTransition
             routeKey={pathname.startsWith("/settings") ? "/settings" : pathname}
           >

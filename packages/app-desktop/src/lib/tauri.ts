@@ -68,6 +68,17 @@ import type { RewindSettings } from './bindings/RewindSettings'
 import type { SystemSettings } from './bindings/SystemSettings'
 import type { BackgroundStatus } from './bindings/BackgroundStatus'
 import type { BackgroundWorkload } from './bindings/BackgroundWorkload'
+import type { RadarCommunity } from './bindings/RadarCommunity'
+import type { RadarEpisode } from './bindings/RadarEpisode'
+import type { RadarEpisodesPage } from './bindings/RadarEpisodesPage'
+import type { RadarEventInput } from './bindings/RadarEventInput'
+import type { RadarFeed } from './bindings/RadarFeed'
+import type { RadarItem } from './bindings/RadarItem'
+import type { RadarListenReportInput } from './bindings/RadarListenReportInput'
+import type { RadarMedia } from './bindings/RadarMedia'
+import type { RadarNotification } from './bindings/RadarNotification'
+import type { RadarPodcastSummary } from './bindings/RadarPodcastSummary'
+import type { RadarPublisher } from './bindings/RadarPublisher'
 import type { UpdateInfo } from './bindings/UpdateInfo'
 import type { VideoConfig } from './bindings/VideoConfig'
 import type { InstalledCore } from './bindings/InstalledCore'
@@ -1716,4 +1727,94 @@ export async function onGamelogUpdated(
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
   return listen<{ gameId: string | null }>('gamelog-updated', (e) => cb(e.payload))
+}
+
+// --- Radar de Criadores & Podcast Player (Alvanista Partner `roster`) ----
+
+export type {
+  RadarCommunity,
+  RadarEpisode,
+  RadarEpisodesPage,
+  RadarEventInput,
+  RadarFeed,
+  RadarItem,
+  RadarListenReportInput,
+  RadarMedia,
+  RadarNotification,
+  RadarPodcastSummary,
+  RadarPublisher,
+}
+
+export const alvanistaRadarFeed = () => invoke<RadarFeed>('alvanista_radar_feed')
+
+export const alvanistaRadarCommunityEpisodes = (communityId: string, page: number) =>
+  invoke<RadarEpisodesPage>('alvanista_radar_community_episodes', { communityId, page })
+
+export const alvanistaRadarResolveMedia = (
+  kind: 'podcast_episode' | 'youtube_video',
+  communityId: string,
+  itemId: string,
+) => invoke<string>('alvanista_radar_resolve_media', { kind, communityId, itemId })
+
+export const alvanistaRadarMarkSeen = (seenAt?: string | null) =>
+  invoke<void>('alvanista_radar_mark_seen', { seenAt: seenAt ?? null })
+
+export const alvanistaRadarSaveProgress = (
+  postId: string,
+  positionMs: number,
+  durationMs: number,
+  completed: boolean,
+) =>
+  invoke<void>('alvanista_radar_save_progress', {
+    postId,
+    positionMs,
+    durationMs,
+    completed,
+  })
+
+export const alvanistaRadarTrackEvents = (events: RadarEventInput[]) =>
+  invoke<void>('alvanista_radar_track_events', { events })
+
+export const alvanistaRadarReportListen = (report: RadarListenReportInput) =>
+  invoke<void>('alvanista_radar_report_listen', { report })
+
+export const alvanistaRadarOpenExternal = (url: string) =>
+  invoke<void>('alvanista_radar_open_external', { url })
+
+export const podcastSetPlaybackState = (args: {
+  loaded: boolean
+  playing: boolean
+  title: string | null
+  progressPct: number | null
+  toggleLabel: string
+  forwardLabel: string
+  stopLabel: string
+}) => invoke<void>('podcast_set_playback_state', args)
+
+export async function onCreatorRadarFeed(cb: (feed: RadarFeed) => void): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RadarFeed>('creator-radar-feed', (e) => cb(e.payload))
+}
+
+export async function onCreatorRadarNotification(
+  cb: (notif: RadarNotification) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RadarNotification>('creator-radar-notification', (e) => cb(e.payload))
+}
+
+export type PodcastTrayCommand = 'toggle' | 'forward' | 'stop'
+
+export async function onPodcastTrayCommand(
+  cb: (cmd: PodcastTrayCommand) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<string>('podcast-tray-command', (e) => {
+    if (e.payload === 'toggle' || e.payload === 'forward' || e.payload === 'stop') {
+      cb(e.payload)
+    }
+  })
 }

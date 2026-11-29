@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sysToast } from '../lib/toast'
 import { alvanistaCancel, alvanistaConnect, alvanistaDisconnect } from '../lib/tauri'
+import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useToastStore } from '../stores/useToastStore'
 import { ALVANISTA_STATUS_KEY, DISCONNECTED } from './useAlvanistaStatusSync'
 import { CATALOG_STATUS_KEY } from './useCatalog'
@@ -73,6 +74,7 @@ export function useAlvanistaConnect({
         void qc.invalidateQueries({ queryKey: ['alvanista-collection'] })
         void qc.invalidateQueries({ queryKey: ['alvanista-friends'] })
         void qc.invalidateQueries({ queryKey: ['alvanista-achievements'] })
+        void qc.invalidateQueries({ queryKey: ['alvanista-radar'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-state'] })
@@ -109,6 +111,7 @@ export function useAlvanistaDisconnect() {
     ref.current = true
     setDisconnecting(true)
     try {
+      usePodcastPlayerStore.getState().stop()
       await alvanistaDisconnect()
       // Um status em voo ainda veria a sessão antiga: descarta.
       await qc.cancelQueries({ queryKey: ALVANISTA_STATUS_KEY })
@@ -117,6 +120,7 @@ export function useAlvanistaDisconnect() {
       qc.setQueryData(ALVANISTA_CACHED_KEY, DISCONNECTED)
       void qc.invalidateQueries({ queryKey: ALVANISTA_CACHED_KEY })
       void qc.invalidateQueries({ queryKey: CATALOG_STATUS_KEY })
+      void qc.invalidateQueries({ queryKey: ['alvanista-radar'] })
       push(sysToast(t('alvanista.disconnected'), 'Success'))
     } catch {
       push(sysToast(t('alvanista.disconnectFailed'), 'Error'))

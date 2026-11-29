@@ -14,7 +14,10 @@ import {
 import {
   AlertRegular,
   ArrowCircleUpRegular,
+  HeadphonesRegular,
+  LiveRegular,
   SparkleRegular,
+  VideoRegular,
   WarningRegular,
 } from "@fluentui/react-icons";
 import { useRef, useState } from "react";
@@ -104,6 +107,13 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorBrandBackground,
     color: tokens.colorNeutralForegroundOnBrand,
     fontSize: "26px",
+    overflow: "hidden",
+  },
+  thumbImg: {
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    display: "block",
   },
   itemText: { display: "flex", flexDirection: "column", rowGap: "2px", minWidth: 0 },
   // título e tempo na mesma linha
@@ -163,7 +173,7 @@ export function NotificationBell({ className }: { className?: string }) {
 
   const select = (n: AppNotification) => {
     close();
-    if (n.kind === "notice") {
+    if (n.kind === "notice" || n.kind === "creatorRadar") {
       if (n.route) navigate(n.route);
       return;
     }
@@ -219,7 +229,17 @@ export function NotificationBell({ className }: { className?: string }) {
                   onClick={() => select(n)}
                 >
                   <span className={s.thumb} aria-hidden>
-                    {n.kind === "update" ? (
+                    {n.kind === "creatorRadar" ? (
+                      n.radar.artworkUrl ? (
+                        <img src={n.radar.artworkUrl} alt="" className={s.thumbImg} draggable={false} />
+                      ) : n.radar.kind === "live_stream" ? (
+                        <LiveRegular />
+                      ) : n.radar.kind === "podcast_episode" ? (
+                        <HeadphonesRegular />
+                      ) : (
+                        <VideoRegular />
+                      )
+                    ) : n.kind === "update" ? (
                       <ArrowCircleUpRegular />
                     ) : n.kind === "shaderFailed" || n.kind === "notice" ? (
                       <WarningRegular />
