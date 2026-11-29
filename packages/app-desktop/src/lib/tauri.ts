@@ -1504,6 +1504,21 @@ export interface GamelogCaptureResult {
   warning: string | null
 }
 
+export interface LocalGameScreenshot {
+  relPath: string
+  fileName: string
+  romId: string
+  sizeBytes: number
+  capturedAtMs: number
+  uploadedItemId: string | null
+}
+
+export interface LocalScreenshotsUploadReport {
+  uploaded: GamelogItem[]
+  failedCount: number
+  lastError: string | null
+}
+
 export const gamelogState = () => invoke<GamelogRuntimeState>('gamelog_state')
 
 export const gamelogSetPrefs = (prefs: {
@@ -1648,6 +1663,51 @@ export const gamelogOpenCapturesDir = (romId?: string | null) =>
 
 export const gamelogOpenSessionPost = (postId: string) =>
   invoke<void>('gamelog_open_session_post', { postId })
+
+export const gamelogListLocalScreenshots = (romId: string, gameId?: string | null) =>
+  inTauri
+    ? invoke<LocalGameScreenshot[]>('gamelog_list_local_screenshots', {
+        romId,
+        gameId: gameId ?? null,
+      })
+    : Promise.resolve<LocalGameScreenshot[]>([])
+
+export async function gamelogLocalScreenshotUrl(relPath: string): Promise<string | null> {
+  if (!inTauri) return null
+  try {
+    const buf = await invoke<ArrayBuffer>('gamelog_read_local_screenshot', { relPath })
+    if (buf.byteLength === 0) return null
+    const ext = relPath.split('.').pop()?.toLowerCase() ?? 'png'
+    const mime =
+      ext === 'jpg' || ext === 'jpeg'
+        ? 'image/jpeg'
+        : ext === 'webp'
+          ? 'image/webp'
+          : ext === 'gif'
+            ? 'image/gif'
+            : 'image/png'
+    return URL.createObjectURL(new Blob([buf], { type: mime }))
+  } catch {
+    return null
+  }
+}
+
+export const gamelogUploadLocalScreenshots = (args: {
+  gameId: string
+  romId?: string | null
+  relPaths: string[]
+  caption?: string | null
+  visibility?: GamelogVisibility
+  attachToSession?: boolean
+}) =>
+  invoke<LocalScreenshotsUploadReport>('gamelog_upload_local_screenshots', {
+    gameId: args.gameId,
+    romId: args.romId ?? null,
+    relPaths: args.relPaths,
+    caption: args.caption ?? null,
+    visibility: args.visibility ?? null,
+    attachToSession: args.attachToSession ?? null,
+  })
 
 export function pickGamelogMediaFile(title = i18n.t('gamelog.pickMediaTitle')): Promise<string | null> {
   return pickPath({

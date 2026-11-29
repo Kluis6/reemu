@@ -28,6 +28,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
 const PREFS_FILE: &str = "gamelog_prefs.json";
+const LOCAL_UPLOADS_LEDGER_FILE: &str = "gamelog_local_uploads.json";
+const MAX_LOCAL_SCREENSHOT_BYTES: u64 = 25 * 1024 * 1024;
 /// Limite de nota de audio no GameKave e 15 min (900_000 ms). Paramos com folga.
 const MAX_AUDIO_NOTE_DURATION: Duration = Duration::from_secs(895);
 /// Intervalo entre amostras de quadro durante gravacao de video (~30 fps).
@@ -365,7 +367,92 @@ pub struct GamelogState {
     session: Mutex<ActivePlaySession>,
     mic: Mutex<Option<ActiveMicNote>>,
     video: Mutex<Option<ActiveVideoCapture>>,
+    uploads_ledger_lock: Mutex<()>,
     sync_lock: tokio::sync::Mutex<()>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalUploadsLedger {
+    #[serde(default)]
+    items: HashMap<String, String>,
+}
+
+fn is_safe_screenshot_segment(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 180
+        || trimmed.starts_with('.')
+        || trimmed == ".."
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, '/' | '\\' | ':' | '\0'))
+    {
+        return false;
+    }
+    let mut comps = Path::new(trimmed).components();
+    matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn extract_screenshot_timestamp_ms(path: &Path, meta: &std::fs::Metadata) -> i64 {
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        if let Some(rest) = stem.strip_prefix("shot-") {
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(parsed) = digits.parse::<i64>() {
+                if parsed > 0 {
+                    return parsed;
+                }
+            }
+        }
+    }
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn rfc3339_from_epoch_ms(ms: i64) -> Option<String> {
+    if ms <= 0 {
+        return None;
+    }
+    chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms)
+        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+fn resolve_local_screenshot_file(
+    data_dir: &Path,
+    rel_path: &str,
+) -> Result<(String, String, &'static str, PathBuf), String> {
+    let normalized = rel_path.trim().replace('\\', "/");
+    let mut parts = normalized.split('/');
+    let (Some(folder), Some(file_name), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err("invalid_request".into());
+    };
+    if !is_safe_screenshot_segment(folder) || !is_safe_screenshot_segment(file_name) {
+        return Err("invalid_request".into());
+    }
+    let (kind, mime) = infer_media_kind_and_mime(Path::new(file_name), None)?;
+    if kind != "screenshot" {
+        return Err("unsupported_media".into());
+    }
+    let full = data_dir.join("screenshots").join(folder).join(file_name);
+    let meta = std::fs::metadata(&full).map_err(|_| "not_found".to_owned())?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_LOCAL_SCREENSHOT_BYTES {
+        return Err("not_found".into());
+    }
+    Ok((folder.to_owned(), file_name.to_owned(), mime, full))
 }
 
 impl GamelogState {
@@ -384,8 +471,150 @@ impl GamelogState {
             session: Mutex::new(ActivePlaySession::default()),
             mic: Mutex::new(None),
             video: Mutex::new(None),
+            uploads_ledger_lock: Mutex::new(()),
             sync_lock: tokio::sync::Mutex::new(()),
         }
+    }
+
+    fn read_uploads_ledger(&self) -> LocalUploadsLedger {
+        let path = self.data_dir.join(LOCAL_UPLOADS_LEDGER_FILE);
+        std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<LocalUploadsLedger>(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_uploads_ledger(&self, ledger: &LocalUploadsLedger) {
+        let path = self.data_dir.join(LOCAL_UPLOADS_LEDGER_FILE);
+        if let Ok(bytes) = serde_json::to_vec_pretty(ledger) {
+            let _ = std::fs::write(path, bytes);
+        }
+    }
+
+    pub fn record_local_upload(
+        &self,
+        game_id: &str,
+        rel_path: Option<&str>,
+        bytes: &[u8],
+        item_id: &str,
+    ) {
+        let clean_gid = game_id.trim().to_ascii_lowercase();
+        let clean_item = item_id.trim();
+        if !is_valid_uuid(&clean_gid) || clean_item.is_empty() || bytes.is_empty() {
+            return;
+        }
+        let hash = sha256_hex(bytes);
+        let _guard = self
+            .uploads_ledger_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut ledger = self.read_uploads_ledger();
+        ledger
+            .items
+            .insert(format!("{clean_gid}:sha256:{hash}"), clean_item.to_owned());
+        if let Some(rp) = rel_path.map(str::trim).filter(|s| !s.is_empty()) {
+            ledger
+                .items
+                .insert(format!("{clean_gid}:path:{rp}"), clean_item.to_owned());
+        }
+        self.write_uploads_ledger(&ledger);
+    }
+
+    pub fn forget_uploaded_item(&self, item_id: &str) {
+        let target = item_id.trim();
+        if target.is_empty() {
+            return;
+        }
+        let _guard = self
+            .uploads_ledger_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut ledger = self.read_uploads_ledger();
+        let before = ledger.items.len();
+        ledger.items.retain(|_, v| v != target);
+        if ledger.items.len() != before {
+            self.write_uploads_ledger(&ledger);
+        }
+    }
+
+    pub fn list_local_screenshots_for_folders(
+        &self,
+        folders: &[String],
+        game_id: Option<&str>,
+    ) -> Vec<LocalGameScreenshotDto> {
+        let clean_gid = game_id
+            .map(|g| g.trim().to_ascii_lowercase())
+            .filter(|g| is_valid_uuid(g));
+        let ledger = if clean_gid.is_some() {
+            let _guard = self
+                .uploads_ledger_lock
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            self.read_uploads_ledger()
+        } else {
+            LocalUploadsLedger::default()
+        };
+
+        let mut seen_folders = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let shots_root = self.data_dir.join("screenshots");
+
+        for raw_folder in folders {
+            let folder = raw_folder.trim();
+            if !is_safe_screenshot_segment(folder) || !seen_folders.insert(folder.to_owned()) {
+                continue;
+            }
+            let dir = shots_root.join(folder);
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !is_safe_screenshot_segment(file_name) {
+                    continue;
+                }
+                let Ok(("screenshot", _)) = infer_media_kind_and_mime(&path, None) else {
+                    continue;
+                };
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_LOCAL_SCREENSHOT_BYTES {
+                    continue;
+                }
+                let rel_path = format!("{folder}/{file_name}");
+                let captured_at_ms = extract_screenshot_timestamp_ms(&path, &meta);
+                let uploaded_item_id = clean_gid.as_deref().and_then(|gid| {
+                    if let Some(by_path) = ledger.items.get(&format!("{gid}:path:{rel_path}")) {
+                        return Some(by_path.clone());
+                    }
+                    if ledger.items.is_empty() {
+                        return None;
+                    }
+                    let bytes = std::fs::read(&path).ok()?;
+                    let hash = sha256_hex(&bytes);
+                    ledger.items.get(&format!("{gid}:sha256:{hash}")).cloned()
+                });
+                out.push(LocalGameScreenshotDto {
+                    rel_path,
+                    file_name: file_name.to_owned(),
+                    rom_id: folder.to_owned(),
+                    size_bytes: meta.len(),
+                    captured_at_ms,
+                    uploaded_item_id,
+                });
+            }
+        }
+
+        out.sort_by(|a, b| {
+            b.captured_at_ms
+                .cmp(&a.captured_at_ms)
+                .then_with(|| b.file_name.cmp(&a.file_name))
+        });
+        out
     }
 
     fn ensure_ffmpeg(&self) -> Option<PathBuf> {
@@ -511,6 +740,25 @@ pub struct GamelogCaptureResultDto {
     pub uploaded_item: Option<GamelogItemDto>,
     pub attached_post_id: Option<String>,
     pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalGameScreenshotDto {
+    pub rel_path: String,
+    pub file_name: String,
+    pub rom_id: String,
+    pub size_bytes: u64,
+    pub captured_at_ms: i64,
+    pub uploaded_item_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalScreenshotsUploadReportDto {
+    pub uploaded: Vec<GamelogItemDto>,
+    pub failed_count: u32,
+    pub last_error: Option<String>,
 }
 
 // --- Wire structs do backend Alvanista / GameKave --------------------------
@@ -1393,6 +1641,7 @@ async fn upload_and_maybe_attach<R: tauri::Runtime>(
     title: Option<&str>,
     caption: Option<&str>,
     visibility: Option<&str>,
+    taken_at_override: Option<&str>,
     attach_override: Option<bool>,
     filename: &str,
     mime_type: &str,
@@ -1418,7 +1667,11 @@ async fn upload_and_maybe_attach<R: tauri::Runtime>(
     let vis = normalize_visibility(visibility, &prefs.visibility);
     // A API de anexos gera uma cópia da mídia para o post da sessão.
     let should_attach = vis != "private" && attach_override.unwrap_or(prefs.auto_attach_captures);
-    let taken_at = now_rfc3339();
+    let fallback_now = now_rfc3339();
+    let taken_at = taken_at_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&fallback_now);
     let meta = UploadMeta {
         game_id: gid,
         kind,
@@ -1426,7 +1679,7 @@ async fn upload_and_maybe_attach<R: tauri::Runtime>(
         body: caption,
         platform_id: system_id,
         visibility: &vis,
-        taken_at: Some(&taken_at),
+        taken_at: Some(taken_at),
     };
 
     let uploaded = if kind == "video" {
@@ -1470,11 +1723,17 @@ async fn capture_screenshot_inner<R: tauri::Runtime>(
     let png_bytes = encode_png_rgba(w, h, &rgba)?;
 
     let sess = gl.session.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    let folder = sess
+    let fallback_rom = state
+        .current_rom
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let active_rom = sess
         .rom_id
         .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("avulsas");
+        .or(fallback_rom.as_deref())
+        .filter(|s| !s.is_empty() && is_safe_screenshot_segment(s));
+    let folder = active_rom.unwrap_or("avulsas");
     let shots_dir = gl.data_dir.join("screenshots").join(folder);
     std::fs::create_dir_all(&shots_dir)
         .map_err(|e| format!("nao foi possivel criar pasta de capturas: {e}"))?;
@@ -1483,6 +1742,8 @@ async fn capture_screenshot_inner<R: tauri::Runtime>(
     let local_file = shots_dir.join(&filename);
     std::fs::write(&local_file, &png_bytes)
         .map_err(|e| format!("nao foi possivel salvar captura: {e}"))?;
+    let rel_path = format!("{folder}/{filename}");
+    let png_for_ledger = png_bytes.clone();
 
     let (uploaded_item, attached_post_id, warning) = upload_and_maybe_attach(
         app,
@@ -1492,12 +1753,17 @@ async fn capture_screenshot_inner<R: tauri::Runtime>(
         None,
         caption.as_deref(),
         None,
+        None,
         attach_to_session,
         &filename,
         "image/png",
         png_bytes,
     )
     .await;
+
+    if let (Some(gid), Some(it)) = (sess.game_id.as_deref(), uploaded_item.as_ref()) {
+        gl.record_local_upload(gid, Some(&rel_path), &png_for_ledger, &it.id);
+    }
 
     Ok(GamelogCaptureResultDto {
         local_path: local_file.to_string_lossy().into_owned(),
@@ -1606,6 +1872,7 @@ async fn stop_audio_note_inner<R: tauri::Runtime>(
         "audio",
         final_title.as_deref(),
         final_caption.as_deref(),
+        None,
         None,
         attach,
         &filename,
@@ -1883,6 +2150,7 @@ async fn stop_video_recording_inner<R: tauri::Runtime>(
         "video",
         None,
         final_caption.as_deref(),
+        None,
         None,
         attach,
         &filename,
@@ -2245,6 +2513,15 @@ pub async fn gamelog_upload_file(
     let path = PathBuf::from(&file_path);
     let (resolved_kind, mime_type) = infer_media_kind_and_mime(&path, kind.as_deref())?;
     let bytes = std::fs::read(&path).map_err(|_| "not_found".to_owned())?;
+    let bytes_for_ledger = if resolved_kind == "screenshot" {
+        bytes.clone()
+    } else {
+        Vec::new()
+    };
+    let taken_at_override = std::fs::metadata(&path)
+        .ok()
+        .map(|m| extract_screenshot_timestamp_ms(&path, &m))
+        .and_then(rfc3339_from_epoch_ms);
     let filename = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -2275,6 +2552,7 @@ pub async fn gamelog_upload_file(
         title.as_deref(),
         caption.as_deref(),
         visibility.as_deref(),
+        taken_at_override.as_deref(),
         attach,
         &filename,
         mime_type,
@@ -2283,7 +2561,14 @@ pub async fn gamelog_upload_file(
     .await;
 
     match item {
-        Some(it) => Ok(it),
+        Some(it) => {
+            if resolved_kind == "screenshot" {
+                if let Some(gl) = app.try_state::<Arc<GamelogState>>() {
+                    gl.record_local_upload(&clean_gid, None, &bytes_for_ledger, &it.id);
+                }
+            }
+            Ok(it)
+        }
         None => Err(warn.unwrap_or_else(|| "failed".into())),
     }
 }
@@ -2353,6 +2638,9 @@ pub async fn gamelog_delete_item(app: AppHandle, item_id: String) -> Result<(), 
         .map_err(map_client_error)?;
     if !(200..300).contains(&status) {
         return Err(map_non_success(status, &val));
+    }
+    if let Some(gl) = app.try_state::<Arc<GamelogState>>() {
+        gl.forget_uploaded_item(clean_id);
     }
     emit_items_updated(&app, None);
     Ok(())
@@ -2477,9 +2765,461 @@ pub fn gamelog_open_session_post(post_id: String) -> Result<(), String> {
     crate::alvanista::open_in_browser(&url)
 }
 
+async fn collect_screenshot_folders_for_game(
+    data_dir: &Path,
+    pool: Option<&db::Db>,
+    rom_id: &str,
+    explicit_game_id: Option<&str>,
+) -> (Vec<String>, Option<String>) {
+    let clean_rom = rom_id.trim();
+    let mut folders = Vec::new();
+    if is_safe_screenshot_segment(clean_rom) {
+        folders.push(clean_rom.to_owned());
+    }
+
+    let mut eff_gid = explicit_game_id
+        .map(|g| g.trim().to_ascii_lowercase())
+        .filter(|g| is_valid_uuid(g));
+
+    if eff_gid.is_none() {
+        if let (Some(p), false) = (pool, clean_rom.is_empty()) {
+            eff_gid = resolve_rom_mapping(p, clean_rom).await.0;
+        }
+    }
+
+    if let (Some(p), Some(gid)) = (pool, eff_gid.as_deref()) {
+        if let Ok(entries) = std::fs::read_dir(data_dir.join("screenshots")) {
+            for entry in entries.flatten() {
+                if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                if !is_safe_screenshot_segment(&name) || name == clean_rom || name == "avulsas" {
+                    continue;
+                }
+                if resolve_rom_mapping(p, &name).await.0.as_deref() == Some(gid) {
+                    folders.push(name);
+                }
+            }
+        }
+    }
+
+    (folders, eff_gid)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upload_local_screenshots_batch(
+    gl: &GamelogState,
+    alva: &Alvanista,
+    pool: Option<&db::Db>,
+    game_id: &str,
+    fallback_rom_id: Option<&str>,
+    rel_paths: &[String],
+    caption: Option<&str>,
+    visibility: Option<&str>,
+) -> Result<(LocalScreenshotsUploadReportDto, String), String> {
+    let clean_gid = game_id.trim().to_ascii_lowercase();
+    if !is_valid_uuid(&clean_gid) {
+        return Err("game_not_mapped".into());
+    }
+    if rel_paths.is_empty() {
+        return Err("invalid_request".into());
+    }
+    if !alva.has_session().await {
+        return Err("no_account".into());
+    }
+    if !has_gamelog_scope(alva).await {
+        return Err("needs_consent".into());
+    }
+
+    let prefs = gl.prefs_snapshot();
+    let vis = normalize_visibility(visibility, &prefs.visibility);
+
+    let mut fallback_sys: Option<String> = None;
+    if let (Some(p), Some(rid)) = (
+        pool,
+        fallback_rom_id.map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        fallback_sys = resolve_rom_mapping(p, rid).await.2;
+    }
+
+    let mut platform_cache: HashMap<String, Option<String>> = HashMap::new();
+    let mut seen_rel = std::collections::HashSet::new();
+    let mut uploaded = Vec::new();
+    let mut failed_count: u32 = 0;
+    let mut last_error: Option<String> = None;
+
+    for raw_rel in rel_paths {
+        let (folder, file_name, mime_type, full_path) =
+            match resolve_local_screenshot_file(&gl.data_dir, raw_rel) {
+                Ok(v) => v,
+                Err(e) => {
+                    failed_count += 1;
+                    last_error = Some(e);
+                    continue;
+                }
+            };
+        let canonical_rel = format!("{folder}/{file_name}");
+        if !seen_rel.insert(canonical_rel.clone()) {
+            continue;
+        }
+
+        let Ok(meta_fs) = std::fs::metadata(&full_path) else {
+            failed_count += 1;
+            last_error = Some("not_found".into());
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&full_path) else {
+            failed_count += 1;
+            last_error = Some("not_found".into());
+            continue;
+        };
+
+        let captured_ms = extract_screenshot_timestamp_ms(&full_path, &meta_fs);
+        let taken_at = rfc3339_from_epoch_ms(captured_ms).unwrap_or_else(now_rfc3339);
+
+        let sys_id = if let Some(cached) = platform_cache.get(&folder) {
+            cached.clone()
+        } else {
+            let resolved = if let Some(p) = pool {
+                resolve_rom_mapping(p, &folder).await.2
+            } else {
+                None
+            };
+            let chosen = resolved.or_else(|| fallback_sys.clone());
+            platform_cache.insert(folder.clone(), chosen.clone());
+            chosen
+        };
+
+        let bytes_for_ledger = bytes.clone();
+        let meta = UploadMeta {
+            game_id: &clean_gid,
+            kind: "screenshot",
+            title: None,
+            body: caption,
+            platform_id: sys_id.as_deref(),
+            visibility: &vis,
+            taken_at: Some(&taken_at),
+        };
+
+        match upload_multipart_item(alva, &meta, &file_name, mime_type, bytes).await {
+            Ok(item) => {
+                gl.record_local_upload(
+                    &clean_gid,
+                    Some(&canonical_rel),
+                    &bytes_for_ledger,
+                    &item.id,
+                );
+                uploaded.push(item);
+            }
+            Err(err) => {
+                failed_count += 1;
+                let fatal = matches!(
+                    err.as_str(),
+                    "no_account" | "needs_consent" | "quota_exceeded"
+                );
+                last_error = Some(err);
+                if fatal {
+                    break;
+                }
+            }
+        }
+    }
+
+    if uploaded.is_empty() {
+        return Err(last_error.unwrap_or_else(|| "invalid_request".into()));
+    }
+
+    Ok((
+        LocalScreenshotsUploadReportDto {
+            uploaded,
+            failed_count,
+            last_error,
+        },
+        vis,
+    ))
+}
+
+#[tauri::command]
+pub async fn gamelog_list_local_screenshots(
+    state: tauri::State<'_, AppState>,
+    gl: tauri::State<'_, Arc<GamelogState>>,
+    rom_id: String,
+    game_id: Option<String>,
+) -> Result<Vec<LocalGameScreenshotDto>, AppError> {
+    let (folders, eff_gid) = collect_screenshot_folders_for_game(
+        &gl.data_dir,
+        state.db.as_ref(),
+        &rom_id,
+        game_id.as_deref(),
+    )
+    .await;
+    Ok(gl.list_local_screenshots_for_folders(&folders, eff_gid.as_deref()))
+}
+
+#[tauri::command]
+pub fn gamelog_read_local_screenshot(
+    gl: tauri::State<'_, Arc<GamelogState>>,
+    rel_path: String,
+) -> Result<tauri::ipc::Response, AppError> {
+    let (_, _, _, full_path) =
+        resolve_local_screenshot_file(&gl.data_dir, &rel_path).map_err(AppError::from)?;
+    let bytes = std::fs::read(full_path).map_err(|e| AppError::from(e.to_string()))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn gamelog_upload_local_screenshots(
+    app: AppHandle,
+    game_id: String,
+    rom_id: Option<String>,
+    rel_paths: Vec<String>,
+    caption: Option<String>,
+    visibility: Option<String>,
+    attach_to_session: Option<bool>,
+) -> Result<LocalScreenshotsUploadReportDto, String> {
+    let clean_gid = game_id.trim().to_ascii_lowercase();
+    let gl = app
+        .try_state::<Arc<GamelogState>>()
+        .ok_or_else(|| "failed".to_owned())?;
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let state = app.state::<AppState>();
+
+    let (report, vis) = upload_local_screenshots_batch(
+        &gl,
+        &alva,
+        state.db.as_ref(),
+        &clean_gid,
+        rom_id.as_deref(),
+        &rel_paths,
+        caption.as_deref(),
+        visibility.as_deref(),
+    )
+    .await?;
+
+    emit_items_updated(&app, Some(&clean_gid));
+
+    let prefs = gl.prefs_snapshot();
+    let same_active_game = gl
+        .session
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .game_id
+        .as_deref()
+        == Some(clean_gid.as_str());
+    let should_attach = vis != "private"
+        && attach_to_session.unwrap_or(same_active_game && prefs.auto_attach_captures);
+    if should_attach {
+        for item in &report.uploaded {
+            let _ = attach_item_to_active_session(
+                &app,
+                &item.id,
+                Some(&clean_gid),
+                caption.as_deref(),
+                Some(&vis),
+            )
+            .await;
+        }
+    }
+
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_screenshots_discovery_path_guard_and_ledger_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let rom_dir = tmp.path().join("screenshots").join("rom_alpha");
+        let sibling_dir = tmp.path().join("screenshots").join("rom_alpha_rev1");
+        std::fs::create_dir_all(&rom_dir).unwrap();
+        std::fs::create_dir_all(&sibling_dir).unwrap();
+
+        let rgba = vec![200u8; 2 * 2 * 4];
+        let png_older = encode_png_rgba(2, 2, &rgba).unwrap();
+        let mut rgba2 = rgba.clone();
+        rgba2[0] = 42;
+        let png_newer = encode_png_rgba(2, 2, &rgba2).unwrap();
+
+        std::fs::write(rom_dir.join("shot-1700000001000.png"), &png_older).unwrap();
+        std::fs::write(sibling_dir.join("shot-1700000005000.png"), &png_newer).unwrap();
+        std::fs::write(rom_dir.join("notes.txt"), b"ignorar").unwrap();
+
+        let gid = "11111111-2222-3333-4444-555555555555";
+        let listed = gl.list_local_screenshots_for_folders(
+            &["rom_alpha".to_owned(), "rom_alpha_rev1".to_owned()],
+            Some(gid),
+        );
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].rel_path, "rom_alpha_rev1/shot-1700000005000.png");
+        assert_eq!(listed[0].captured_at_ms, 1_700_000_005_000);
+        assert!(listed[0].uploaded_item_id.is_none());
+        assert_eq!(listed[1].rel_path, "rom_alpha/shot-1700000001000.png");
+
+        // Rejeita path traversal ou formatos fora de screenshots.
+        assert!(
+            resolve_local_screenshot_file(tmp.path(), "../rom_alpha/shot-1700000001000.png")
+                .is_err()
+        );
+        assert!(
+            resolve_local_screenshot_file(tmp.path(), "rom_alpha/../shot-1700000001000.png")
+                .is_err()
+        );
+        assert!(resolve_local_screenshot_file(tmp.path(), "rom_alpha/notes.txt").is_err());
+        assert!(
+            resolve_local_screenshot_file(tmp.path(), "rom_alpha/shot-1700000001000.png").is_ok()
+        );
+
+        // Registrar upload marca a captura como enviada e esquecer ao deletar libera novamente.
+        gl.record_local_upload(
+            gid,
+            Some("rom_alpha_rev1/shot-1700000005000.png"),
+            &png_newer,
+            "item_uploaded_1",
+        );
+        let after_upload = gl.list_local_screenshots_for_folders(
+            &["rom_alpha".to_owned(), "rom_alpha_rev1".to_owned()],
+            Some(gid),
+        );
+        assert_eq!(
+            after_upload[0].uploaded_item_id.as_deref(),
+            Some("item_uploaded_1")
+        );
+        assert!(after_upload[1].uploaded_item_id.is_none());
+
+        gl.forget_uploaded_item("item_uploaded_1");
+        let after_delete = gl.list_local_screenshots_for_folders(
+            &["rom_alpha".to_owned(), "rom_alpha_rev1".to_owned()],
+            Some(gid),
+        );
+        assert!(after_delete[0].uploaded_item_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn batch_upload_local_screenshots_preserves_taken_at_and_marks_ledger() {
+        use crate::alvanista::client::Client;
+        use crate::alvanista::store::test_support::{store_with, tokens, MemSecrets, SERIAL};
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let _serial = SERIAL.lock().await;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let captured_bodies = Arc::new(Mutex::new(Vec::<String>::new()));
+        let bodies_srv = Arc::clone(&captured_bodies);
+
+        std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(15);
+            let mut seq = 0usize;
+            while Instant::now() < until {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if let Some(hdr_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let hdr_str = String::from_utf8_lossy(&buf[..hdr_end]);
+                                let content_len = hdr_str
+                                    .lines()
+                                    .find_map(|l| {
+                                        let (k, v) = l.split_once(':')?;
+                                        k.trim()
+                                            .eq_ignore_ascii_case("content-length")
+                                            .then(|| v.trim().parse::<usize>().ok())
+                                            .flatten()
+                                    })
+                                    .unwrap_or(0);
+                                if buf.len() >= hdr_end + 4 + content_len {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                bodies_srv
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf).into_owned());
+                seq += 1;
+                let resp = format!(
+                    r#"{{"id":"item_local_{seq}","game_id":"11111111-2222-3333-4444-555555555555","kind":"screenshot","body":" Lote ","visibility":"public","state":"ready","created_at":"2026-11-29T12:00:00Z","updated_at":"2026-11-29T12:00:00Z","media":[{{"key":"k{seq}","url":"https://cdn/s{seq}.png","mime_type":"image/png","size_bytes":64}}]}}"#
+                );
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}",
+                    resp.len()
+                );
+                if seq >= 2 {
+                    break;
+                }
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let rom_dir = tmp.path().join("screenshots").join("rom_snes_1");
+        std::fs::create_dir_all(&rom_dir).unwrap();
+        let png1 = encode_png_rgba(2, 2, &[10u8; 16]).unwrap();
+        let png2 = encode_png_rgba(2, 2, &[20u8; 16]).unwrap();
+        std::fs::write(rom_dir.join("shot-1700000000000.png"), &png1).unwrap();
+        std::fs::write(rom_dir.join("shot-1700003600000.png"), &png2).unwrap();
+
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let alva = Alvanista::new(Client::with_api(base, store));
+        alva.store()
+            .start_session(&tokens("gl_batch"), &["profile:read", "gamelog"])
+            .await
+            .unwrap();
+
+        let gid = "11111111-2222-3333-4444-555555555555";
+        let rels = vec![
+            "rom_snes_1/shot-1700000000000.png".to_owned(),
+            "rom_snes_1/shot-1700003600000.png".to_owned(),
+        ];
+        let (report, vis) = upload_local_screenshots_batch(
+            &gl,
+            &alva,
+            None,
+            gid,
+            Some("rom_snes_1"),
+            &rels,
+            Some("Boss final"),
+            Some("public"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(vis, "public");
+        assert_eq!(report.uploaded.len(), 2);
+        assert_eq!(report.failed_count, 0);
+
+        let raw_reqs = captured_bodies.lock().unwrap().clone();
+        assert_eq!(raw_reqs.len(), 2);
+        assert!(raw_reqs[0].contains("2023-11-14T22:13:20Z"));
+        assert!(raw_reqs[1].contains("2023-11-14T23:13:20Z"));
+        assert!(raw_reqs[0].contains("Boss final"));
+
+        let listed = gl.list_local_screenshots_for_folders(&["rom_snes_1".to_owned()], Some(gid));
+        assert_eq!(listed[0].uploaded_item_id.as_deref(), Some("item_local_2"));
+        assert_eq!(listed[1].uploaded_item_id.as_deref(), Some("item_local_1"));
+    }
 
     #[test]
     fn recording_dimensions_are_even_and_bounded() {

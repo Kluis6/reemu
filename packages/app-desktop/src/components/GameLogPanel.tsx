@@ -3,6 +3,7 @@ import {
   Body1,
   Button,
   Caption1,
+  Checkbox,
   Field,
   Input,
   makeStyles,
@@ -17,8 +18,10 @@ import {
   ArrowUploadRegular,
   BookRegular,
   CameraRegular,
+  CheckmarkCircleRegular,
   DeleteRegular,
   FolderOpenRegular,
+  ImageMultipleRegular,
   MicRegular,
   NoteAddRegular,
   OpenRegular,
@@ -27,7 +30,7 @@ import {
   VideoRegular,
 } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
@@ -40,6 +43,8 @@ import {
   gamelogCreateNote,
   gamelogDeleteItem,
   gamelogListItems,
+  gamelogListLocalScreenshots,
+  gamelogLocalScreenshotUrl,
   gamelogOpenCapturesDir,
   gamelogOpenSessionPost,
   gamelogPatchItem,
@@ -50,6 +55,7 @@ import {
   gamelogStopAudioNote,
   gamelogStopVideoRecording,
   gamelogUploadFile,
+  gamelogUploadLocalScreenshots,
   gamelogUsage,
   getRomMetadata,
   listSystemHotkeys,
@@ -58,6 +64,7 @@ import {
   pickGamelogMediaFile,
   type GamelogItem,
   type GamelogVisibility,
+  type LocalGameScreenshot,
   type SystemActionKey,
 } from '../lib/tauri'
 import { errorToast, sysToast } from '../lib/toast'
@@ -67,9 +74,42 @@ const VISIBILITY_OPTIONS: GamelogVisibility[] = ['friends', 'public', 'private']
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 MB'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   const mb = bytes / (1024 * 1024)
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
   return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`
+}
+
+function LocalScreenshotThumb({
+  relPath,
+  className,
+}: {
+  relPath: string
+  className?: string
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let dead = false
+    let made: string | null = null
+    void gamelogLocalScreenshotUrl(relPath).then((u) => {
+      if (dead) {
+        if (u) URL.revokeObjectURL(u)
+      } else {
+        made = u
+        setUrl(u)
+      }
+    })
+    return () => {
+      dead = true
+      if (made) URL.revokeObjectURL(made)
+    }
+  }, [relPath])
+
+  if (!url) {
+    return <div className={className} aria-hidden />
+  }
+  return <img className={className} src={url} alt="" loading="lazy" />
 }
 
 function formatDurationMs(ms: number | null | undefined): string {
@@ -155,6 +195,30 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground2,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
   },
+  localShotsGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+    gap: tokens.spacingHorizontalS,
+  },
+  localShotCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalXS,
+    padding: tokens.spacingHorizontalS,
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorNeutralBackground1,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  localShotSelected: {
+    border: `1px solid ${tokens.colorBrandStroke1}`,
+  },
+  localThumb: {
+    width: '100%',
+    aspectRatio: '16 / 10',
+    objectFit: 'cover',
+    borderRadius: tokens.borderRadiusSmall,
+    backgroundColor: tokens.colorNeutralBackground3,
+  },
 })
 
 export function GameLogPanel({
@@ -178,6 +242,8 @@ export function GameLogPanel({
   const [noteBody, setNoteBody] = useState('')
   const [captureCaption, setCaptureCaption] = useState('')
   const [tickNow, setTickNow] = useState(0)
+  const [localFilter, setLocalFilter] = useState<'pending' | 'all'>('pending')
+  const [selectedRelPaths, setSelectedRelPaths] = useState<string[]>([])
 
   const metaQuery = useQuery({
     queryKey: ['rom-metadata', romId, i18n.resolvedLanguage ?? i18n.language],
@@ -232,6 +298,52 @@ export function GameLogPanel({
     retry: false,
   })
 
+  const localShotsQuery = useQuery({
+    queryKey: ['gamelog-local-screenshots', romId, effectiveGameUuid ?? ''],
+    queryFn: () => gamelogListLocalScreenshots(romId, effectiveGameUuid),
+    enabled: Boolean(romId),
+    retry: false,
+  })
+
+  const localShots = useMemo(
+    () => localShotsQuery.data ?? [],
+    [localShotsQuery.data],
+  )
+  const remoteItemIds = useMemo(
+    () => new Set((itemsQuery.data?.items ?? []).map((it) => it.id)),
+    [itemsQuery.data?.items],
+  )
+  const enrichedLocalShots = useMemo(
+    () =>
+      localShots.map((shot: LocalGameScreenshot) => ({
+        ...shot,
+        isUploaded: Boolean(
+          shot.uploadedItemId &&
+            (!itemsQuery.isSuccess || remoteItemIds.has(shot.uploadedItemId)),
+        ),
+      })),
+    [localShots, itemsQuery.isSuccess, remoteItemIds],
+  )
+  const pendingLocalShots = useMemo(
+    () => enrichedLocalShots.filter((sh) => !sh.isUploaded),
+    [enrichedLocalShots],
+  )
+  const effectiveLocalFilter: 'pending' | 'all' =
+    pendingLocalShots.length === 0 ? 'all' : localFilter
+  const visibleLocalShots = useMemo(
+    () =>
+      effectiveLocalFilter === 'pending' ? pendingLocalShots : enrichedLocalShots,
+    [effectiveLocalFilter, pendingLocalShots, enrichedLocalShots],
+  )
+  const validSelectedPaths = useMemo(() => {
+    const existing = new Set(enrichedLocalShots.map((sh) => sh.relPath))
+    return selectedRelPaths.filter((p) => existing.has(p))
+  }, [enrichedLocalShots, selectedRelPaths])
+  const validSelectedSet = useMemo(
+    () => new Set(validSelectedPaths),
+    [validSelectedPaths],
+  )
+
   // Escuta mudancas de gravacao e novos envios vindos de atalhos em tempo real
   useEffect(() => {
     let offState: (() => void) | undefined
@@ -246,6 +358,7 @@ export function GameLogPanel({
     void onGamelogUpdated(() => {
       void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
       void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-local-screenshots'] })
     }).then((fn) => {
       if (alive) offUpd = fn
       else fn()
@@ -309,6 +422,7 @@ export function GameLogPanel({
       void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
       void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
       void qc.invalidateQueries({ queryKey: ['gamelog-state'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-local-screenshots'] })
       notifyCaptureOutcome('screenshot', res.attachedPostId, Boolean(res.uploadedItem), res.warning)
     },
     onError: (e) => push(errorToast(e, 'gamelogAction')),
@@ -411,7 +525,56 @@ export function GameLogPanel({
       setCaptureCaption('')
       void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
       void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-local-screenshots'] })
       push(sysToast(t('gamelog.toast.fileUploaded'), 'Success'))
+    },
+    onError: (e) => push(errorToast(e, 'gamelogAction')),
+  })
+
+  const prefs = runtime?.prefs
+  const currentVis: GamelogVisibility = VISIBILITY_OPTIONS.includes(
+    (prefs?.visibility ?? 'friends') as GamelogVisibility,
+  )
+    ? ((prefs?.visibility ?? 'friends') as GamelogVisibility)
+    : 'friends'
+
+  const uploadLocalMut = useMutation({
+    mutationFn: (relPaths: string[]) =>
+      gamelogUploadLocalScreenshots({
+        gameId: effectiveGameUuid!,
+        romId: romId || null,
+        relPaths,
+        caption: captureCaption.trim() || null,
+        visibility: currentVis,
+      }),
+    onSuccess: (report, sentPaths) => {
+      setCaptureCaption('')
+      const sentSet = new Set(sentPaths)
+      setSelectedRelPaths((prev) => prev.filter((p) => !sentSet.has(p)))
+      void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-local-screenshots'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-state'] })
+      if (report.failedCount > 0) {
+        push(
+          sysToast(
+            t('gamelog.toast.localShotsPartialError', {
+              uploaded: report.uploaded.length,
+              failed: report.failedCount,
+            }),
+            'Warning',
+          ),
+        )
+      } else {
+        push(
+          sysToast(
+            t('gamelog.toast.localShotsUploaded', {
+              count: report.uploaded.length,
+            }),
+            'Success',
+          ),
+        )
+      }
     },
     onError: (e) => push(errorToast(e, 'gamelogAction')),
   })
@@ -443,17 +606,11 @@ export function GameLogPanel({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
       void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
+      void qc.invalidateQueries({ queryKey: ['gamelog-local-screenshots'] })
       push(sysToast(t('gamelog.toast.itemDeleted'), 'Success'))
     },
     onError: (e) => push(errorToast(e, 'gamelogAction')),
   })
-
-  const prefs = runtime?.prefs
-  const currentVis: GamelogVisibility = VISIBILITY_OPTIONS.includes(
-    (prefs?.visibility ?? 'friends') as GamelogVisibility,
-  )
-    ? ((prefs?.visibility ?? 'friends') as GamelogVisibility)
-    : 'friends'
 
   const usage = usageQuery.data
   const quotaPct =
@@ -576,6 +733,25 @@ export function GameLogPanel({
             </Button>
           )}
 
+          {canQueryRemote && pendingLocalShots.length > 0 && (
+            <Button
+              appearance={inGame ? 'secondary' : 'primary'}
+              icon={<ImageMultipleRegular />}
+              disabled={uploadLocalMut.isPending}
+              onClick={() => {
+                const targets =
+                  validSelectedPaths.length > 0
+                    ? validSelectedPaths
+                    : pendingLocalShots.map((sh) => sh.relPath)
+                uploadLocalMut.mutate(targets)
+              }}
+            >
+              {t('gamelog.uploadLocalShotsButton', {
+                count: pendingLocalShots.length,
+              })}
+            </Button>
+          )}
+
           {canQueryRemote && (
             <Button
               appearance="secondary"
@@ -610,6 +786,166 @@ export function GameLogPanel({
           <Caption1 className={s.muted}>{t('gamelog.ffmpegMissingHint')}</Caption1>
         )}
       </div>
+
+      {/* Screenshots locais salvas para este jogo */}
+      {enrichedLocalShots.length > 0 && (
+        <div className={s.card} data-testid="gamelog-local-screenshots">
+          <div className={s.spaceBetween}>
+            <div className={s.compactStack}>
+              <Body1>{t('gamelog.localShotsTitle')}</Body1>
+              <Caption1 className={s.muted}>{t('gamelog.localShotsHint')}</Caption1>
+            </div>
+            <div className={s.row}>
+              {pendingLocalShots.length > 0 && (
+                <Button
+                  size="small"
+                  appearance={effectiveLocalFilter === 'pending' ? 'primary' : 'subtle'}
+                  onClick={() => setLocalFilter('pending')}
+                >
+                  {t('gamelog.localShotsFilterPending', {
+                    count: pendingLocalShots.length,
+                  })}
+                </Button>
+              )}
+              <Button
+                size="small"
+                appearance={effectiveLocalFilter === 'all' ? 'primary' : 'subtle'}
+                onClick={() => setLocalFilter('all')}
+              >
+                {t('gamelog.localShotsFilterAll', {
+                  count: enrichedLocalShots.length,
+                })}
+              </Button>
+            </div>
+          </div>
+
+          {canQueryRemote ? (
+            <div className={s.spaceBetween}>
+              <div className={s.row}>
+                {pendingLocalShots.length > 0 && (
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    onClick={() =>
+                      setSelectedRelPaths(pendingLocalShots.map((sh) => sh.relPath))
+                    }
+                  >
+                    {t('gamelog.localShotsSelectPending')}
+                  </Button>
+                )}
+                {validSelectedPaths.length > 0 && (
+                  <Button
+                    size="small"
+                    appearance="subtle"
+                    onClick={() => setSelectedRelPaths([])}
+                  >
+                    {t('gamelog.localShotsClearSelection')}
+                  </Button>
+                )}
+                {pendingLocalShots.length === 0 && (
+                  <Caption1 className={s.muted}>{t('gamelog.localShotsAllSynced')}</Caption1>
+                )}
+              </div>
+
+              {(validSelectedPaths.length > 0 || pendingLocalShots.length > 0) && (
+                <Button
+                  size="small"
+                  appearance="primary"
+                  icon={<ArrowUploadRegular />}
+                  disabled={uploadLocalMut.isPending}
+                  onClick={() =>
+                    uploadLocalMut.mutate(
+                      validSelectedPaths.length > 0
+                        ? validSelectedPaths
+                        : pendingLocalShots.map((sh) => sh.relPath),
+                    )
+                  }
+                >
+                  {validSelectedPaths.length > 0
+                    ? t('gamelog.localShotsUploadSelected', {
+                        count: validSelectedPaths.length,
+                      })
+                    : t('gamelog.localShotsUploadAllPending', {
+                        count: pendingLocalShots.length,
+                      })}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <Caption1 className={s.muted}>{t('gamelog.localShotsConnectHint')}</Caption1>
+          )}
+
+          <div className={s.localShotsGrid}>
+            {visibleLocalShots.map((shot) => {
+              const selected = validSelectedSet.has(shot.relPath)
+              return (
+                <div
+                  key={shot.relPath}
+                  className={mergeClasses(
+                    s.localShotCard,
+                    selected && s.localShotSelected,
+                  )}
+                >
+                  <LocalScreenshotThumb
+                    relPath={shot.relPath}
+                    className={s.localThumb}
+                  />
+                  <div className={s.spaceBetween}>
+                    <Badge
+                      appearance="tint"
+                      color={shot.isUploaded ? 'success' : 'informative'}
+                      icon={shot.isUploaded ? <CheckmarkCircleRegular /> : undefined}
+                    >
+                      {shot.isUploaded
+                        ? t('gamelog.localShotsStatusUploaded')
+                        : t('gamelog.localShotsStatusPending')}
+                    </Badge>
+                    <Caption1 className={s.muted}>
+                      {formatBytes(shot.sizeBytes)}
+                    </Caption1>
+                  </div>
+                  <Caption1 className={s.muted}>
+                    {shot.capturedAtMs > 0
+                      ? new Date(shot.capturedAtMs).toLocaleString(i18n.language)
+                      : shot.fileName}
+                  </Caption1>
+                  {canQueryRemote && (
+                    <div className={s.spaceBetween}>
+                      <Checkbox
+                        checked={selected}
+                        aria-label={t('gamelog.localShotsToggleAria', {
+                          name: shot.fileName,
+                        })}
+                        onChange={(_, d) => {
+                          const nextChecked = Boolean(d.checked)
+                          setSelectedRelPaths((prev) =>
+                            nextChecked
+                              ? prev.includes(shot.relPath)
+                                ? prev
+                                : [...prev, shot.relPath]
+                              : prev.filter((p) => p !== shot.relPath),
+                          )
+                        }}
+                      />
+                      <Button
+                        size="small"
+                        appearance={shot.isUploaded ? 'subtle' : 'secondary'}
+                        icon={<ArrowUploadRegular />}
+                        disabled={uploadLocalMut.isPending}
+                        onClick={() => uploadLocalMut.mutate([shot.relPath])}
+                      >
+                        {shot.isUploaded
+                          ? t('gamelog.localShotsSendAgain')
+                          : t('gamelog.localShotsUploadOne')}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Compositor de nota de texto */}
       {composerOpen && canQueryRemote && (
