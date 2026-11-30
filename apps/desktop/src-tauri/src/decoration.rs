@@ -64,9 +64,7 @@ async fn import(pool: &db::Db, path: &Path, downloaded: bool) -> Result<usize, S
         match system {
             Some(sys) => cands
                 .iter()
-                .filter(|r| {
-                    r.system_id == *sys && variant.is_none_or(|v| rom_variant(r) == Some(v))
-                })
+                .filter(|r| r.system_id == *sys && (variant.is_none() || rom_variant(r) == variant))
                 .map(|r| r.id.clone())
                 .collect(),
             None => {
