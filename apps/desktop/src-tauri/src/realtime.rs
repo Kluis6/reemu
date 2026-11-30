@@ -1312,9 +1312,264 @@ pub async fn alvanista_chat_typing(app: AppHandle, recipient_id: String) -> Resu
     Ok(())
 }
 
+// --- Imagens no chat ----------------------------------------------------------
+//
+// Mesmo formato do chat do site: a imagem sobe para `POST /chat/images`, que
+// devolve uma URL pública, e a mensagem leva `![alt](url)` no texto. Quem monta
+// o texto e envia é a tela; aqui só se lê o arquivo escolhido (clipe ou
+// arrastar) e se faz o upload.
+
+/// Teto de uma imagem de chat: o mesmo do compositor do site e do servidor.
+const CHAT_IMAGE_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Tipo e extensão de uma imagem pelos primeiros bytes. O servidor confere de
+/// novo; aqui é para recusar cedo, sem gastar o upload.
+fn sniff_chat_image(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Some(("image/png", "png"));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(("image/jpeg", "jpg"));
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some(("image/gif", "gif"));
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(("image/webp", "webp"));
+    }
+    None
+}
+
+struct ChatImageFile {
+    bytes: Vec<u8>,
+    mime: &'static str,
+    ext: &'static str,
+}
+
+/// Lê e confere o arquivo: `image_unreadable`, `image_too_large` (acima de
+/// 10 MB) ou `image_unsupported` (não é JPEG, PNG, GIF nem WebP).
+fn read_chat_image(path: &Path) -> Result<ChatImageFile, String> {
+    let meta = std::fs::metadata(path).map_err(|_| "image_unreadable".to_owned())?;
+    if !meta.is_file() {
+        return Err("image_unreadable".into());
+    }
+    if meta.len() > CHAT_IMAGE_MAX_BYTES {
+        return Err("image_too_large".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "image_unreadable".to_owned())?;
+    if bytes.len() as u64 > CHAT_IMAGE_MAX_BYTES {
+        return Err("image_too_large".into());
+    }
+    let (mime, ext) = sniff_chat_image(&bytes).ok_or_else(|| "image_unsupported".to_owned())?;
+    Ok(ChatImageFile { bytes, mime, ext })
+}
+
+/// Erros do upload: os de imagem têm código próprio; o resto segue o chat.
+fn map_image_upload_error(status: u16, body: &serde_json::Value) -> String {
+    let code = body
+        .get("error")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    match (status, code) {
+        (413, _) => "image_too_large".into(),
+        (415, _) => "image_unsupported".into(),
+        (403, "email_not_verified") => "email_not_verified".into(),
+        _ => map_non_success(status, body),
+    }
+}
+
+/// A URL que o servidor devolveu, só se for `https` (vai parar no texto da
+/// mensagem e é exibida como imagem do outro lado).
+fn uploaded_image_url(body: &serde_json::Value) -> Option<String> {
+    let url = body.get("url")?.as_str()?.trim();
+    (url.starts_with("https://") && !url.contains(char::is_whitespace) && !url.contains(')'))
+        .then(|| url.to_owned())
+}
+
+/// Imagem de chat do Alvanista: `https://cdn.alvanista.com/content-images/…`,
+/// o único lugar onde o chat do site e o upload acima guardam imagens.
+fn is_chat_image_url(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    u.scheme() == "https"
+        && u.host_str() == Some("cdn.alvanista.com")
+        && u.port().is_none()
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.path().starts_with("/content-images/")
+}
+
+/// Abre uma imagem do chat no navegador. O `open_in_browser` do Alvanista só
+/// aceita páginas do site; este só aceita imagens do chat.
+#[tauri::command]
+pub fn alvanista_open_chat_image(url: String) -> Result<(), String> {
+    let clean = url.trim();
+    if !is_chat_image_url(clean) {
+        return Err("invalid_request".into());
+    }
+    open::that_detached(clean).map_err(|_| "failed".to_owned())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatImageUploadDto {
+    pub url: String,
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_upload_image(
+    app: AppHandle,
+    path: String,
+) -> Result<ChatImageUploadDto, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let file_path = PathBuf::from(path.trim());
+    let file = tauri::async_runtime::spawn_blocking(move || read_chat_image(&file_path))
+        .await
+        .map_err(|_| "image_unreadable".to_owned())??;
+    let ChatImageFile { bytes, mime, ext } = file;
+    let (status, val) = alva
+        .partner_multipart(
+            reqwest::Method::POST,
+            "/api/partner/v1/chat/images",
+            move || {
+                let part = reqwest::multipart::Part::bytes(bytes.clone())
+                    .file_name(format!("image.{ext}"))
+                    .mime_str(mime)
+                    .map_err(|e| e.to_string())?;
+                Ok(reqwest::multipart::Form::new().part("file", part))
+            },
+        )
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_image_upload_error(status, &val));
+    }
+    let url = uploaded_image_url(&val).ok_or_else(|| "failed".to_owned())?;
+    Ok(ChatImageUploadDto { url })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_image_is_checked_before_the_upload() {
+        let dir = std::env::temp_dir().join(format!("reemu-chat-image-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let png = dir.join("ok.png");
+        let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        bytes.extend_from_slice(&[0; 32]);
+        std::fs::write(&png, &bytes).unwrap();
+        let file = read_chat_image(&png).unwrap();
+        assert_eq!(
+            (file.mime, file.ext, file.bytes.len()),
+            ("image/png", "png", 40)
+        );
+
+        // A extensão não decide: um texto chamado .jpg é recusado.
+        let fake = dir.join("fake.jpg");
+        std::fs::write(&fake, b"not a picture at all").unwrap();
+        assert_eq!(
+            read_chat_image(&fake).err().as_deref(),
+            Some("image_unsupported")
+        );
+
+        let big = dir.join("big.png");
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(CHAT_IMAGE_MAX_BYTES + 1).unwrap();
+        drop(f);
+        assert_eq!(
+            read_chat_image(&big).err().as_deref(),
+            Some("image_too_large")
+        );
+
+        assert_eq!(
+            read_chat_image(&dir.join("missing.png")).err().as_deref(),
+            Some("image_unreadable")
+        );
+        assert_eq!(
+            read_chat_image(&dir).err().as_deref(),
+            Some("image_unreadable")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_chat_images_open_in_the_browser() {
+        assert!(is_chat_image_url(
+            "https://cdn.alvanista.com/content-images/0c7e/1764460000-ab12cd34-rs.webp"
+        ));
+        for bad in [
+            "http://cdn.alvanista.com/content-images/a.webp",
+            "https://cdn.alvanista.com/avatars/a.webp",
+            "https://cdn.alvanista.com.evil.example/content-images/a.webp",
+            "https://user@cdn.alvanista.com/content-images/a.webp",
+            "https://cdn.alvanista.com:8443/content-images/a.webp",
+            "https://www.alvanista.com/content-images/a.webp",
+            "file:///C:/Windows/System32/calc.exe",
+            "",
+        ] {
+            assert!(!is_chat_image_url(bad), "{bad}");
+        }
+        assert_eq!(
+            alvanista_open_chat_image("https://evil.example/x.png".into())
+                .err()
+                .as_deref(),
+            Some("invalid_request")
+        );
+    }
+
+    #[test]
+    fn chat_image_types_come_from_the_bytes() {
+        assert_eq!(
+            sniff_chat_image(b"\xFF\xD8\xFF\xE0rest"),
+            Some(("image/jpeg", "jpg"))
+        );
+        assert_eq!(sniff_chat_image(b"GIF89a...."), Some(("image/gif", "gif")));
+        assert_eq!(
+            sniff_chat_image(b"RIFF\0\0\0\0WEBPVP8 "),
+            Some(("image/webp", "webp"))
+        );
+        assert_eq!(sniff_chat_image(b"RIFF\0\0\0\0WAVEfmt "), None);
+        assert_eq!(sniff_chat_image(b"<svg xmlns="), None);
+        assert_eq!(sniff_chat_image(b""), None);
+    }
+
+    #[test]
+    fn chat_image_upload_errors_and_url() {
+        let err = |status, code: &str| {
+            map_image_upload_error(status, &serde_json::json!({ "error": code }))
+        };
+        assert_eq!(err(413, "too_large"), "image_too_large");
+        assert_eq!(err(415, "unsupported_type"), "image_unsupported");
+        assert_eq!(err(403, "email_not_verified"), "email_not_verified");
+        assert_eq!(err(403, "insufficient_scope"), "needs_consent");
+        assert_eq!(err(429, "rate_limited"), "rate_limited");
+        assert_eq!(err(404, ""), "not_found");
+
+        let ok = serde_json::json!({ "url": " https://cdn.alvanista.com/content-images/u/1-a-rs.webp " });
+        assert_eq!(
+            uploaded_image_url(&ok).as_deref(),
+            Some("https://cdn.alvanista.com/content-images/u/1-a-rs.webp")
+        );
+        for bad in [
+            "http://cdn.alvanista.com/x.webp",
+            "",
+            "https://a b",
+            "https://x/(y)",
+        ] {
+            assert_eq!(
+                uploaded_image_url(&serde_json::json!({ "url": bad })),
+                None,
+                "{bad}"
+            );
+        }
+        assert_eq!(uploaded_image_url(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn lang_is_normalized_before_it_reaches_a_query() {

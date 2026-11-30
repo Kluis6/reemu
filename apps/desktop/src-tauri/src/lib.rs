@@ -553,6 +553,8 @@ pub fn run() {
             realtime::alvanista_chat_mark_read,
             realtime::alvanista_chat_delete_message,
             realtime::alvanista_chat_typing,
+            realtime::alvanista_chat_upload_image,
+            realtime::alvanista_open_chat_image,
             system::get_system_settings,
             commands::get_hardware_info,
             commands::shader_preview_source,
