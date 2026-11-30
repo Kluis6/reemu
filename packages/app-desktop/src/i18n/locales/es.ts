@@ -828,6 +828,15 @@ const es: Messages = {
     continueSub: 'Desde donde lo dejaste',
     recent: 'Añadidos recientemente',
     recentSub: 'Lo último que entró en la biblioteca',
+    highlights: {
+      title: 'Destacados',
+      alvanista: 'Novedades de Alvanista',
+      alvanistaPreview: 'Próximamente, artículos y análisis',
+      videos: 'Vídeos de creadores',
+      videosPreview: 'Próximamente, vídeos de YouTube y otras plataformas',
+      streams: 'Transmisiones en directo',
+      community: 'Eventos de la comunidad',
+    },
     emptyPlatform: 'Nada en esta plataforma',
     emptyPlatformHint: 'Ajusta la búsqueda o vuelve a la biblioteca.',
     alvanista: {

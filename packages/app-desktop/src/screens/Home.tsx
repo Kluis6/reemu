@@ -8,6 +8,7 @@ import { NoGamesState } from "../components/NoGamesState";
 import { LoadingState } from "../components/EmptyState";
 import { GameCard } from "../components/GameCard";
 import { HeroCarousel } from "../components/HeroCarousel";
+import { HomeHighlights } from "../components/HomeHighlights";
 import { SectionHeader } from "../components/SectionHeader";
 import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
@@ -40,7 +41,7 @@ function Row({
   onMore,
   render,
   index = 0,
-  featured = false,
+  variant = "added",
 }: {
   title: string;
   subtitle?: string;
@@ -48,18 +49,17 @@ function Row({
   onMore?: () => void;
   render: (r: GroupedRomEntry) => ReactNode;
   index?: number;
-  /** Dentro de um card (prateleira em destaque, como no app Xbox). */
-  featured?: boolean;
+  variant?: "added" | "played";
 }) {
   const s = useBrowseStyles();
   const m = useMotionStyles();
   if (items.length === 0) return null;
   return (
     <section
-      className={mergeClasses(s.section, featured && s.featured, m.riseIn)}
+      className={mergeClasses(s.section, s.featured, variant === "played" && s.featuredPlayed, m.riseIn)}
       style={{ animationDelay: `${40 + index * 40}ms` }}
     >
-      <SectionHeader title={title} subtitle={subtitle} onSeeAll={onMore} onCard={featured} />
+      <SectionHeader title={title} subtitle={subtitle} onSeeAll={onMore} onCard />
       <Shelf>{items.map(render)}</Shelf>
     </section>
   );
@@ -211,6 +211,7 @@ export function Home() {
     return (
       <>
         <NoGamesState onAdd={() => setAddOpen(true)} />
+        <HomeHighlights />
         <AddRomsDialog open={addOpen} onOpenChange={setAddOpen} onScan={startScan} />
       </>
     );
@@ -263,8 +264,8 @@ export function Home() {
         onMore={() => navigate("/library")}
         render={card}
         index={0}
-        featured
       />
+      <HomeHighlights />
       <Row
         title={t("home.continue")}
         subtitle={t("home.continueSub")}
@@ -272,6 +273,7 @@ export function Home() {
         onMore={() => navigate("/library")}
         render={card}
         index={1}
+        variant="played"
       />
 
       <AddRomsDialog open={addOpen} onOpenChange={setAddOpen} onScan={startScan} />

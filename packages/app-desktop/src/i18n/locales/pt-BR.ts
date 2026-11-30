@@ -829,6 +829,15 @@ const ptBR = {
     continueSub: 'De onde você parou',
     recent: 'Adicionados recentemente',
     recentSub: 'O que entrou por último na biblioteca',
+    highlights: {
+      title: 'Em destaque',
+      alvanista: 'Novidades do Alvanista',
+      alvanistaPreview: 'Artigos e análises em breve',
+      videos: 'Vídeos de criadores',
+      videosPreview: 'Vídeos do YouTube e de outras plataformas em breve',
+      streams: 'Transmissões ao vivo',
+      community: 'Eventos da comunidade',
+    },
     emptyPlatform: 'Nada nessa plataforma',
     emptyPlatformHint: 'Ajuste a busca ou volte pra biblioteca.',
     alvanista: {

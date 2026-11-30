@@ -828,6 +828,15 @@ const en: Messages = {
     continueSub: 'Pick up where you left off',
     recent: 'Recently added',
     recentSub: 'The latest additions to the library',
+    highlights: {
+      title: 'Featured',
+      alvanista: 'Alvanista news',
+      alvanistaPreview: 'Articles and reviews coming soon',
+      videos: 'Creator videos',
+      videosPreview: 'Videos from YouTube and other platforms coming soon',
+      streams: 'Live streams',
+      community: 'Community events',
+    },
     emptyPlatform: 'Nothing on this platform',
     emptyPlatformHint: 'Adjust the search or go back to the library.',
     alvanista: {
