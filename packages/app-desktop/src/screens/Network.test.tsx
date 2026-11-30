@@ -3,11 +3,12 @@ import { FluentProvider, webDarkTheme } from '@fluentui/react-components'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import '../i18n'
+import i18n from '../i18n'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import type { AlvanistaStatus, PartnerFriend } from '../lib/tauri'
+import { ContactProfile } from './ContactProfile'
 import { Network } from './Network'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -56,6 +57,7 @@ async function flush() {
 describe('Network screen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    tauriMocks.alvanistaCachedStatus.mockResolvedValue(makeStatus(['profile:read', 'friends:read']))
     window.localStorage.removeItem('reemu.network.showOnline')
     tauriMocks.alvanistaOpenUser.mockResolvedValue()
   })
@@ -111,7 +113,7 @@ describe('Network screen', () => {
     host.remove()
   })
 
-  it('renders full-card button targets, spotlight shelf, local search, and pagination', async () => {
+  it('opens the contact inside ReEmu from the network directory', async () => {
     window.localStorage.setItem('reemu.network.showOnline', '1')
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read', 'friends:read']))
@@ -141,8 +143,11 @@ describe('Network screen', () => {
       root.render(
         <QueryClientProvider client={qc}>
           <FluentProvider theme={webDarkTheme}>
-            <MemoryRouter>
-              <Network />
+            <MemoryRouter initialEntries={['/rede']}>
+              <Routes>
+                <Route path="/rede" element={<Network />} />
+                <Route path="/rede/:contactId" element={<ContactProfile />} />
+              </Routes>
             </MemoryRouter>
           </FluentProvider>
         </QueryClientProvider>,
@@ -157,7 +162,7 @@ describe('Network screen', () => {
     // Pagination renders when > 36 Gamers
     expect(host.querySelector('[data-testid="network-pagination"]')).toBeTruthy()
 
-    // Full-card button target opens user profile directly
+    // The whole card opens the internal route.
     const cardBtn = host.querySelector(
       'button[data-testid="gamer-card-gamer_00"]',
     ) as HTMLButtonElement
@@ -165,7 +170,75 @@ describe('Network screen', () => {
     await act(async () => {
       cardBtn.click()
     })
+    await flush()
+    expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('gamer_00')
+    expect(host.textContent).toContain('Final Fantasy VI')
+    expect(tauriMocks.alvanistaOpenUser).not.toHaveBeenCalled()
+
+    const viewOnAlvanista = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === i18n.t('profilePage.viewOnAlvanista'),
+    )
+    expect(viewOnAlvanista).toBeTruthy()
+    await act(async () => viewOnAlvanista?.click())
     expect(tauriMocks.alvanistaOpenUser).toHaveBeenCalledWith('gamer_00')
+
+    await act(async () => root.unmount())
+    host.remove()
+  })
+
+  it('loads a contact URL directly and respects the presence setting from the drawer', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onClose = vi.fn()
+    tauriMocks.alvanistaFriends.mockResolvedValue([{
+      id: 'contact-1',
+      username: 'player',
+      avatarUrl: null,
+      profileUrl: 'https://www.alvanista.com/users/player',
+      online: true,
+      playingNow: { gameId: null, title: 'Chrono Trigger', platform: 'SNES', customMessage: null },
+    }])
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <FluentProvider theme={webDarkTheme}>
+            <MemoryRouter initialEntries={['/rede/contact-1']}>
+              <Routes>
+                <Route path="/rede/:contactId" element={<ContactProfile />} />
+              </Routes>
+              <Network drawer={{ search: '', onClose }} />
+            </MemoryRouter>
+          </FluentProvider>
+        </QueryClientProvider>,
+      )
+    })
+    await flush()
+
+    expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player')
+    const activityTitle = i18n.t('network.contactActivityTitle')
+    expect(host.textContent).not.toContain(activityTitle)
+    const toggle = host.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    await act(async () => toggle?.click())
+    expect([...host.querySelectorAll('section h2')].find((heading) => heading.textContent === activityTitle)
+      ?.closest('section')?.textContent).toContain('Chrono Trigger')
+    await act(async () => toggle?.click())
+    expect(host.textContent).not.toContain(activityTitle)
+
+    const card = host.querySelector<HTMLButtonElement>('[data-testid="gamer-card-player"]')
+    expect(card).toBeTruthy()
+    await act(async () => card?.click())
+    expect(onClose).toHaveBeenCalledWith(false)
+    expect(tauriMocks.alvanistaOpenUser).not.toHaveBeenCalled()
+
+    await act(async () => {
+      qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read']))
+    })
+    await flush()
+    expect(host.querySelector('[data-testid="profile-hero"]')).toBeNull()
+    expect(host.textContent).toContain(i18n.t('network.consentHint'))
 
     await act(async () => root.unmount())
     host.remove()

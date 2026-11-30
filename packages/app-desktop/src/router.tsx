@@ -51,6 +51,7 @@ export const router = createHashRouter([
               { path: 'conquistas', lazy: page(() => import('./screens/Achievements'), (m) => m.Achievements) },
               { path: 'rankings', lazy: page(() => import('./screens/Rankings'), (m) => m.Rankings) },
               { path: 'rede', lazy: page(() => import('./screens/Network'), (m) => m.Network) },
+              { path: 'rede/:contactId', lazy: page(() => import('./screens/ContactProfile'), (m) => m.ContactProfile) },
               { path: 'radar', lazy: page(() => import('./screens/CreatorRadar'), (m) => m.CreatorRadar) },
               { path: 'perfil', lazy: page(() => import('./screens/ProfilePage'), (m) => m.ProfilePage) },
               {

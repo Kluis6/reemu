@@ -1,16 +1,15 @@
 import {
   Badge, Body1, Button, Caption1, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
-  Title1, makeStyles, tokens,
+  Title1, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components'
-import { ArrowClockwiseRegular, ArrowLeftRegular, CloudRegular, MoreHorizontalRegular } from '@fluentui/react-icons'
-import { useEffect, useState } from 'react'
+import { ArrowClockwiseRegular, CloudRegular, MoreHorizontalRegular } from '@fluentui/react-icons'
+import { useEffect, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import symbol from '../../assets/alvanista-symbol.svg'
 import { ProfileAvatar } from '../../components/ProfileAvatar'
 import type { EffectiveProfile } from '../../hooks/useEffectiveProfile'
-import { navigateBack } from '../../lib/focusNav'
-import { alvanistaOpenProfile, alvanistaOpenSite, type AlvanistaStatus } from '../../lib/tauri'
+import { alvanistaOpenProfile, alvanistaOpenSite, alvanistaOpenUser, type AlvanistaStatus } from '../../lib/tauri'
 import { tierAccent } from '../../lib/tierRing'
 import { PAGE_PAD_L, PAGE_TOP } from '../../styles/metrics'
 import { pickText, readableInk } from './profileData'
@@ -32,14 +31,9 @@ const useStyles = makeStyles({
     maskImage: 'linear-gradient(#000 0%, #000 20%, transparent 100%)',
     '@media (forced-colors: active)': { display: 'none' },
   },
-  hero: {
-    display: 'flex',
-    flexDirection: 'column',
-    rowGap: '8px',
-  },
-  topBar: {
-    display: 'flex',
-    alignItems: 'center',
+  imageBanner: {
+    opacity: 1,
+    maskImage: 'linear-gradient(180deg, rgb(0 0 0 / 46%) 0%, rgb(0 0 0 / 50%) 42%, rgb(0 0 0 / 30%) 65%, rgb(0 0 0 / 10%) 85%, transparent 100%)',
   },
   body: {
     display: 'flex',
@@ -109,15 +103,19 @@ const useStyles = makeStyles({
  * "membro desde" do Alvanista entram à parte.
  */
 export function ProfileHero({
+  heroRef,
   profile,
   status,
   onRefresh,
   refreshing,
+  contactUsername,
 }: {
+  heroRef: Ref<HTMLElement>
   profile: EffectiveProfile
-  status: AlvanistaStatus | undefined
-  onRefresh: () => void
-  refreshing: boolean
+  status?: AlvanistaStatus
+  onRefresh?: () => void
+  refreshing?: boolean
+  contactUsername?: string
 }) {
   const { t, i18n } = useTranslation()
   const s = useStyles()
@@ -152,18 +150,13 @@ export function ProfileHero({
   const location = identity?.location || null
 
   return (
-    <section className={s.hero} data-testid="profile-hero">
-      <div className={s.banner} style={bannerStyle} data-testid="profile-banner" aria-hidden />
-      <div className={s.topBar}>
-        <Button
-          appearance="secondary"
-          size="small"
-          icon={<ArrowLeftRegular />}
-          onClick={() => navigateBack(navigate)}
-        >
-          {t('hints.back')}
-        </Button>
-      </div>
+    <section ref={heroRef} data-testid="profile-hero">
+      <div
+        className={mergeClasses(s.banner, profile.bannerUrl ? s.imageBanner : undefined)}
+        style={bannerStyle}
+        data-testid="profile-banner"
+        aria-hidden
+      />
       <div className={s.body}>
         <div className={s.identity}>
           <ProfileAvatar profile={profile} size={120} tier={tierColors} pulse />
@@ -176,7 +169,7 @@ export function ProfileHero({
           ) : (
             !connected && <Body1 className={s.muted}>{t('profilePage.noBio')}</Body1>
           )}
-          {card && (
+          {(card || contactUsername) && (
             <div className={s.chips} data-testid="profile-chips">
               {identity?.level != null && (
                 <span className={s.chip} data-chip="level">
@@ -219,7 +212,15 @@ export function ProfileHero({
         </div>
       </div>
       <div className={s.actions}>
-        {connected ? (
+        {contactUsername ? (
+          <Button
+            className={s.action}
+            appearance="primary"
+            onClick={() => void alvanistaOpenUser(contactUsername).catch(() => {})}
+          >
+            {t('profilePage.viewOnAlvanista')}
+          </Button>
+        ) : connected ? (
           <>
             <Button className={s.action} appearance="primary" onClick={() => void alvanistaOpenProfile().catch(() => {})}>
               {t('profilePage.viewOnAlvanista')}

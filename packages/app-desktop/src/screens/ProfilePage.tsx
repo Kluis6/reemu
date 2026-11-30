@@ -1,9 +1,7 @@
-import { makeStyles, mergeClasses } from '@fluentui/react-components'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingState } from '../components/EmptyState'
-import { PAGE_PAD_B, PAGE_PAD_L, PAGE_TOP } from '../styles/metrics'
 import { ALVANISTA_STATUS_KEY, DISCONNECTED, useAlvanistaStatusSync } from '../hooks/useAlvanistaStatusSync'
 import { ALVANISTA_CACHED_KEY, useEffectiveProfile, type EffectiveProfile } from '../hooks/useEffectiveProfile'
 import { useCompetitiveStatus } from '../hooks/useRankings'
@@ -19,7 +17,7 @@ import {
 import { AlvanistaInvite } from './profile/AlvanistaCardBlock'
 import { AlvanistaGalleries } from './profile/AlvanistaGalleries'
 import { MomentsRow } from './profile/MomentsRow'
-import { ProfileHero } from './profile/ProfileHero'
+import { ProfileLayout } from './profile/ProfileLayout'
 import { mostPlayed, recentlyPlayed } from './profile/profileData'
 import {
   MostPlayedCard,
@@ -29,45 +27,12 @@ import {
   ReemuNumbers,
 } from './profile/ReemuSections'
 
-const useStyles = makeStyles({
-  page: {
-    position: 'relative',
-    isolation: 'isolate',
-    width: '100%',
-    minHeight: `calc(100vh - var(--reemuPageTop, ${PAGE_TOP}px) - var(--reemuScrollPadB, ${PAGE_PAD_B}px) - var(--reemuInsetY, 0px))`,
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      inset: `calc(-1 * var(--reemuPageTop, ${PAGE_TOP}px)) calc(-1 * var(--reemuScrollPadR, ${PAGE_PAD_L}px) - var(--reemuInsetX, 0px)) 0 -${PAGE_PAD_L}px`,
-      zIndex: -2,
-      pointerEvents: 'none',
-      backgroundImage: 'linear-gradient(var(--reemuPage), var(--reemuPage) 78%, transparent)',
-    },
-  },
-  cols: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(220px, 28%)',
-    columnGap: 'clamp(28px, 5vw, 82px)',
-    rowGap: '32px',
-    marginTop: 'clamp(28px, 5vw, 72px)',
-    '@media (max-width: 840px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
-  },
-  single: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  column: {
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '32px',
-  },
-})
-
 /**
  * Meu perfil (`/perfil`): identidade, atividade local, status das conquistas,
  * jogos recentes e dados da conta Alvanista, quando conectada.
  */
 export function ProfilePage() {
   const { t } = useTranslation()
-  const s = useStyles()
   const effective = useEffectiveProfile()
   // Mesma chave do `useEffectiveProfile`: só para saber se a leitura falhou.
   const local = useQuery({ queryKey: ['profile'], queryFn: getProfile, retry: false })
@@ -116,34 +81,24 @@ export function ProfilePage() {
   const hasSidebar = recent.length > 0 || connected || showInvite
 
   return (
-    <div className={s.page}>
-      <ProfileHero
-        profile={profile}
-        status={status}
-        onRefresh={() => void full.refetch()}
-        refreshing={full.isFetching}
+    <ProfileLayout
+      hero={{ profile, status, onRefresh: () => void full.refetch(), refreshing: full.isFetching }}
+      sidebar={hasSidebar && (
+        <>
+          <RecentRow roms={recent} />
+          {connected && <AlvanistaGalleries key={status.username} status={status} roms={all} />}
+          {showInvite && <AlvanistaInvite />}
+        </>
+      )}
+      footer={<MomentsRow states={saves.data ?? []} />}
+    >
+      <ProfileAchievements
+        trophies={alvaShowAchievements ? card?.proofs?.trophies?.count : undefined}
+        scores={scores}
       />
-      <div className={mergeClasses(s.cols, !hasSidebar && s.single)}>
-        <div className={s.column}>
-          <ProfileAchievements
-            trophies={alvaShowAchievements ? card?.proofs?.trophies?.count : undefined}
-            scores={scores}
-          />
-          {canShowAlvanistaRankings && (
-            <ProfileRankingsSection level={card?.identity?.level} />
-          )}
-          {most.length > 0 && <MostPlayedCard roms={most} achievementsConnected={scores !== undefined} />}
-          <ReemuNumbers roms={all} failed={roms.isError} />
-        </div>
-        {hasSidebar && (
-          <div className={s.column} data-testid="profile-sidebar">
-            <RecentRow roms={recent} />
-            {connected && <AlvanistaGalleries key={status.username} status={status} roms={all} />}
-            {showInvite && <AlvanistaInvite />}
-          </div>
-        )}
-      </div>
-      <MomentsRow states={saves.data ?? []} />
-    </div>
+      {canShowAlvanistaRankings && <ProfileRankingsSection level={card?.identity?.level} />}
+      {most.length > 0 && <MostPlayedCard roms={most} achievementsConnected={scores !== undefined} />}
+      <ReemuNumbers roms={all} failed={roms.isError} />
+    </ProfileLayout>
   )
 }

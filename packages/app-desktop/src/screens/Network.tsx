@@ -25,12 +25,11 @@ import {
   DismissRegular,
   GamesRegular,
   GlobeRegular,
-  OpenRegular,
   PeopleRegular,
   PulseRegular,
 } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
@@ -51,7 +50,7 @@ import {
   type NetworkScopeFilter,
   type NetworkSortMode,
 } from '../lib/networkCatalog'
-import { alvanistaCachedStatus, alvanistaOpenUser, type PartnerFriend } from '../lib/tauri'
+import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { useConsoleHubStyles } from '../styles/consoleHub'
 
 const PAGE_SIZE = 36
@@ -136,6 +135,13 @@ const useStyles = makeStyles({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  drawerBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalM,
+    alignItems: 'flex-start',
+  },
+  drawerList: { display: 'grid', width: '100%', gap: tokens.spacingVerticalS },
   dim: {
     color: tokens.colorNeutralForeground2,
   },
@@ -144,10 +150,12 @@ const useStyles = makeStyles({
 function GamerCard({
   friend,
   showOnline,
+  onSelect,
   spotlight = false,
 }: {
   friend: PartnerFriend
   showOnline: boolean
+  onSelect: (friend: PartnerFriend) => void
   spotlight?: boolean
 }) {
   const { t } = useTranslation()
@@ -169,7 +177,7 @@ function GamerCard({
       className={hub.interactiveCard}
       data-testid={spotlight ? `gamer-spotlight-${friend.username}` : `gamer-card-${friend.username}`}
       aria-label={ariaLabel}
-      onClick={() => void alvanistaOpenUser(friend.username).catch(() => {})}
+      onClick={() => onSelect(friend)}
     >
       <span className={mergeClasses(s.avatarWrap, spotlight && s.avatarWrapSpotlight)}>
         {friend.avatarUrl ? (
@@ -213,20 +221,25 @@ function GamerCard({
       </span>
 
       <span className={hub.cardTrailing} aria-hidden>
-        <OpenRegular />
+        <ChevronRightRegular />
       </span>
     </button>
   )
 }
 
 /** Tela Minha rede (`/rede`): Gamers conectados no Alvanista, somente leitura (D166, D169). */
-export function Network() {
+export function Network({ drawer }: { drawer?: { search: string; onClose: (restoreFocus?: boolean) => void } }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
   const navigate = useNavigate()
+  const openContact = (friend: PartnerFriend) => {
+    drawer?.onClose(false)
+    navigate(`/rede/${encodeURIComponent(friend.id)}`)
+  }
   const [showOnline, setShowOnline] = useNetworkShowOnline()
-  const [query, setQuery] = useState('')
+  const [pageQuery, setQuery] = useState('')
+  const query = drawer?.search ?? pageQuery
   const [scope, setScope] = useState<NetworkScopeFilter>('all')
   const [sort, setSort] = useState<NetworkSortMode>('activity')
   const [pageState, setPageState] = useState<{ filterKey: string; page: number }>({
@@ -294,6 +307,69 @@ export function Network() {
   }
 
   if (alva.isLoading) return <LoadingState />
+
+  if (drawer) {
+    const status = (hint: string, action?: ReactNode) => (
+      <div className={s.drawerBody}>
+        <Text role="status">{hint}</Text>
+        {action}
+      </div>
+    )
+    if (alva.isError && !alva.data) {
+      return status(t('network.offlineHint'), <Button onClick={() => void alva.refetch()}>{t('network.retry')}</Button>)
+    }
+    if (!connected) {
+      return status(t('network.notConnectedHint'), (
+        <Button appearance="primary" onClick={() => {
+          drawer.onClose()
+          navigate('/settings/perfil')
+        }}>
+          {t('network.openProfileSettings')}
+        </Button>
+      ))
+    }
+    if (needsConsent) {
+      return status(t(connecting ? 'network.connecting' : 'network.consentHint'), connecting
+        ? <Button onClick={cancel}>{t('network.cancelConnect')}</Button>
+        : <Button appearance="primary" onClick={connect}>{t('network.connectButton')}</Button>)
+    }
+    if (friends.isLoading) return <LoadingState />
+    if (friends.isError && !rawList) {
+      return status(t('network.offlineHint'), <Button onClick={() => void friends.refetch()}>{t('network.retry')}</Button>)
+    }
+    if (summary.total === 0) return status(t('network.emptyHint'))
+    return (
+      <div className={s.drawerBody}>
+        <Caption1 className={s.dim}>
+          {showOnline
+            ? t('network.countWithOnline', { total: summary.total, online: summary.online })
+            : t('network.countTotal', { total: summary.total })}
+        </Caption1>
+        <div className={hub.topActions}>
+          <Switch
+            checked={showOnline}
+            onChange={(_, data) => setShowOnline(data.checked)}
+            label={t('network.showOnlineToggle')}
+          />
+          <Button
+            className={hub.solidBtn}
+            icon={<ArrowSyncRegular />}
+            disabled={friends.isFetching}
+            onClick={() => void friends.refetch()}
+          >
+            {t('network.refresh')}
+          </Button>
+        </div>
+        {filtered.length === 0 ? (
+          <Caption1 role="status">{t('network.noMatches')}</Caption1>
+        ) : (
+          <div className={s.drawerList}>
+            {filtered.map((friend) => <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />)}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const topBar = (
     <div className={hub.topRow}>
@@ -491,7 +567,7 @@ export function Network() {
           />
           <div className={hub.spotlightGrid}>
             {spotlight.map((friend) => (
-              <GamerCard key={`spot-${friend.id}`} friend={friend} showOnline={showOnline} spotlight />
+              <GamerCard key={`spot-${friend.id}`} friend={friend} showOnline={showOnline} onSelect={openContact} spotlight />
             ))}
           </div>
         </section>
@@ -592,7 +668,7 @@ export function Network() {
         ) : (
           <div className={hub.grid}>
             {pageItems.map((friend) => (
-              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} />
+              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
             ))}
           </div>
         )}

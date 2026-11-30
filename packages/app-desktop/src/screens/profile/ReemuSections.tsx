@@ -15,7 +15,7 @@ import { ProfileGallery } from './ProfileGallery'
 
 const GAME_ACHIEVEMENTS_STALE_MS = 2 * 60 * 1000
 const rowHighlight = {
-  backgroundColor: `color-mix(in srgb, ${tokens.colorNeutralForeground1} 16%, transparent) !important`,
+  backgroundColor: 'var(--reemuSurface2Hover) !important',
   color: tokens.colorNeutralForeground1,
   outlineColor: `${tokens.colorNeutralForeground1} !important`,
 }
@@ -67,7 +67,7 @@ const useStyles = makeStyles({
     width: 'calc(100% + 20px)',
     marginInline: '-10px',
     textAlign: 'left',
-    backgroundColor: 'transparent',
+    backgroundColor: 'var(--reemuSurface2)',
     border: 'none',
     borderRadius: tokens.borderRadiusXLarge,
     padding: '10px',
@@ -75,6 +75,7 @@ const useStyles = makeStyles({
     cursor: 'pointer',
     '&.fui-Button:hover': rowHighlight,
     '&.fui-Button:focus': rowHighlight,
+    '&.fui-Button:hover:active': { backgroundColor: 'var(--reemuSurface2Pressed) !important' },
     '&.fui-Button::before': { boxShadow: 'none !important' },
   },
   cover: {

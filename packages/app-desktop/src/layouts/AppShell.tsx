@@ -20,7 +20,7 @@ import {
   mergeClasses,
   tokens,
 } from "@fluentui/react-components";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatedBackground } from "../components/AnimatedBackground";
@@ -31,6 +31,7 @@ import { useWallpaperStore } from "../stores/useWallpaperStore";
 import { Clock } from "../components/Clock";
 import { GamepadStatus } from "../components/GamepadStatus";
 import { NetworkStatus } from "../components/NetworkStatus";
+import { NetworkDrawer } from "../components/NetworkDrawer";
 import { NotificationBell } from "../components/NotificationBell";
 import { PowerMenuDialog } from "../components/PowerMenuDialog";
 import { ProfileDrawer } from "../components/ProfileDrawer";
@@ -66,6 +67,7 @@ const useLocalStyles = makeStyles({
   // ícones da sidebar com o border-radius padrão do botão do Fluent
   // Cantos de 6 epx, como o item ativo da rail do app Xbox.
   railRadius: { borderRadius: tokens.borderRadiusLarge, position: "relative" },
+  topbarControls: { display: "contents" },
   // Voltar/Fullscreen: mesmo tom de fundo da sidebar (`rail`,
   // `colorNeutralBackground2`) no fundo E na borda — a borda fica sempre da
   // mesma cor do fundo (em repouso e no hover), então nunca aparece como uma
@@ -89,6 +91,12 @@ const useLocalStyles = makeStyles({
 // entram quando tivermos rede social. Por ora, sempre desligados.
 const SHOW_AVATAR_BADGE = false;
 const SHOW_AVATAR_RING = false;
+
+export type AppShellOutletContext = {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  topbarRef: RefObject<HTMLDivElement | null>;
+  topbarControlsRef: RefObject<HTMLDivElement | null>;
+};
 
 // Ícone Regular normalmente, Filled quando a rota está ativa — mesma
 // linguagem do rail do Xbox de verdade.
@@ -171,6 +179,8 @@ export function AppShell() {
   // trac.webkit.org/changeset/270425 e web.dev/articles/animations-guide).
   // `scroll-behavior: smooth` no CSS cobre o scrollIntoView do gamepad.
   const scrollRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLDivElement>(null);
+  const topbarControlsRef = useRef<HTMLDivElement>(null);
   // Y no controle / "/" no teclado marcam `open` → foca o campo.
   useEffect(() => {
     if (search.open) searchRef.current?.focus();
@@ -239,15 +249,19 @@ export function AppShell() {
             </Tooltip>
           );
         })}
+        <div className={s.railSep} aria-hidden />
+        <NetworkDrawer
+          className={mergeClasses(s.railItem, l.railRadius)}
+        />
         <div className={s.railSpacer} />
 
         <NotificationBell
-          className={mergeClasses(s.railItem, s.railQuit, l.railRadius)}
+          className={mergeClasses(s.railItem, s.railButtonIcon, l.railRadius)}
         />
         <div className={s.railSep} />
         <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.shutdown")} relationship="label">
           <Button
-            className={mergeClasses(s.railItem, s.railQuit, l.railRadius)}
+            className={mergeClasses(s.railItem, s.railButtonIcon, l.railRadius)}
             onClick={() => setPowerOpen(true)}
             aria-label={t("shell.shutdown")}
             appearance="subtle"
@@ -267,69 +281,71 @@ export function AppShell() {
       <ShaderFailureDialog />
 
       <div className={s.main}>
-        <div className={s.topbar} data-nav-topbar>
-          {!atRoot && (
-            <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
+        <div className={s.topbar} ref={topbarRef} data-nav-topbar>
+          <div className={l.topbarControls} ref={topbarControlsRef}>
+            {!atRoot && (
+              <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
+                <Button
+                  appearance="secondary"
+                  className={mergeClasses("reemu-nav-back", l.navBtn, s.navIconBtn, s.navIconLg)}
+                  icon={<ChevronLeftRegular />}
+                  aria-label={t("hints.back")}
+                  onClick={() => navigateBack(navigate)}
+                />
+              </Tooltip>
+            )}
+            <SearchBox
+              ref={searchRef}
+              // `reemu-no-ring`: busca sem o anel de foco (index.css)
+              className={mergeClasses("reemu-no-ring", s.search, search.keyboard && !search.keyboardTarget && s.searchTyping)}
+              data-nav-skip
+              appearance="filled-darker"
+              value={search.query}
+              placeholder={t("shell.searchPlaceholder")}
+              onFocus={() => {
+                if (pathname !== "/library") navigate("/library");
+                search.setOpen(true);
+              }}
+              onBlur={() => search.setOpen(false)}
+              onChange={(_, d) => search.setQuery(d.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  search.reset();
+                  searchRef.current?.blur();
+                }
+              }}
+            />
+            <div className={s.topbarSpacer} />
+            <Tooltip positioning={TOOLTIP_POSITION}
+              content={
+                fullscreen
+                  ? t("shell.exitFullscreenTip")
+                  : t("shell.fullscreenTip")
+              }
+              relationship="label"
+            >
               <Button
                 appearance="secondary"
-                className={mergeClasses("reemu-nav-back", l.navBtn, s.navIconBtn, s.navIconLg)}
-                icon={<ChevronLeftRegular />}
-                aria-label={t("hints.back")}
-                onClick={() => navigateBack(navigate)}
+                className={mergeClasses(l.navBtn, s.navIconBtn, s.navIconLg)}
+                aria-label={
+                  fullscreen ? t("shell.exitFullscreen") : t("shell.fullscreen")
+                }
+                icon={
+                  fullscreen ? (
+                    <FullScreenMinimizeRegular />
+                  ) : (
+                    <FullScreenMaximizeRegular />
+                  )
+                }
+                onClick={() => void toggleFullscreen()}
               />
             </Tooltip>
-          )}
-          <SearchBox
-            ref={searchRef}
-            // `reemu-no-ring`: busca sem o anel de foco (index.css)
-            className={mergeClasses("reemu-no-ring", s.search, search.keyboard && !search.keyboardTarget && s.searchTyping)}
-            data-nav-skip
-            appearance="filled-darker"
-            value={search.query}
-            placeholder={t("shell.searchPlaceholder")}
-            onFocus={() => {
-              if (pathname !== "/library") navigate("/library");
-              search.setOpen(true);
-            }}
-            onBlur={() => search.setOpen(false)}
-            onChange={(_, d) => search.setQuery(d.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                search.reset();
-                searchRef.current?.blur();
-              }
-            }}
-          />
-          <div className={s.topbarSpacer} />
-          <Tooltip positioning={TOOLTIP_POSITION}
-            content={
-              fullscreen
-                ? t("shell.exitFullscreenTip")
-                : t("shell.fullscreenTip")
-            }
-            relationship="label"
-          >
-            <Button
-              appearance="secondary"
-              className={mergeClasses(l.navBtn, s.navIconBtn, s.navIconLg)}
-              aria-label={
-                fullscreen ? t("shell.exitFullscreen") : t("shell.fullscreen")
-              }
-              icon={
-                fullscreen ? (
-                  <FullScreenMinimizeRegular />
-                ) : (
-                  <FullScreenMaximizeRegular />
-                )
-              }
-              onClick={() => void toggleFullscreen()}
-            />
-          </Tooltip>
-          <span className={mergeClasses("reemu-topbar-status", pathname.startsWith("/rom/") && s.topbarOnArt)}>
-            <GamepadStatus />
-            <NetworkStatus />
-            <Clock />
-          </span>
+            <span className={mergeClasses("reemu-topbar-status", pathname.startsWith("/rom/") && s.topbarOnArt)}>
+              <GamepadStatus />
+              <NetworkStatus />
+              <Clock />
+            </span>
+          </div>
         </div>
         <div
           className={mergeClasses(s.scroll, hasPodcastDock && l.scrollWithPodcastDock)}
@@ -339,7 +355,7 @@ export function AppShell() {
           <RouteTransition
             routeKey={pathname.startsWith("/settings") ? "/settings" : pathname}
           >
-            <Outlet />
+            <Outlet context={{ scrollRef, topbarRef, topbarControlsRef } satisfies AppShellOutletContext} />
           </RouteTransition>
         </div>
       </div>

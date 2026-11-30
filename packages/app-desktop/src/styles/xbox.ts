@@ -283,7 +283,7 @@ export const useShellStyles = makeStyles({
       "& svg": { transitionProperty: "none" },
     },
   },
-  railQuit: {
+  railButtonIcon: {
     // O slot de ícone do <Button> do Fluent tem tamanho FIXO (20px, ver
     // fui-Button__icon) — não acompanha o fontSize do railItem (nem o
     // aumento no foco) como o ícone cru do <NavLink>. Reajusta pra igualar.
@@ -368,7 +368,7 @@ export const useShellStyles = makeStyles({
     padding: "0 !important",
     fontSize: "16px !important",
     // O slot de ícone do <Button> tem tamanho fixo (20px) — não acompanha o
-    // fontSize acima sozinho (mesmo caso do `railQuit`, ver abaixo).
+    // fontSize acima sozinho (mesmo caso do `railButtonIcon`).
     "& .fui-Button__icon": {
       fontSize: "1em",
       width: "1em",
