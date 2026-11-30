@@ -2290,6 +2290,43 @@ export const alvanistaChatDeleteMessage = (messageId: number) =>
 export const alvanistaChatTyping = (recipientId: string) =>
   invoke<void>('alvanista_chat_typing', { recipientId })
 
+/**
+ * Sobe uma imagem do disco para o chat (clipe ou arrastar) e devolve a URL que
+ * vai no texto da mensagem como `![alt](url)`. Erros: `image_too_large`,
+ * `image_unsupported`, `image_unreadable`, `email_not_verified` e os do chat.
+ */
+export const alvanistaChatUploadImage = (path: string) =>
+  invoke<{ url: string }>('alvanista_chat_upload_image', { path })
+
+/** Abre uma imagem do chat no navegador (só as do CDN do Alvanista). */
+export const alvanistaOpenChatImage = (url: string) =>
+  invoke<void>('alvanista_open_chat_image', { url })
+
+/** Seletor de imagem para o chat. `null` se cancelado / fora do Tauri. */
+export function pickChatImage(title: string, filterName: string): Promise<string | null> {
+  return pickPath({ title, extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], filterName })
+}
+
+export type FileDropEvent =
+  | { type: 'enter'; paths: string[] }
+  | { type: 'over' }
+  | { type: 'drop'; paths: string[] }
+  | { type: 'leave' }
+
+/**
+ * Arquivos arrastados para a janela. O Tauri intercepta o drop do HTML e
+ * entrega os caminhos, não o arquivo; quem lê o arquivo é o Rust.
+ */
+export async function onWindowFileDrop(cb: (e: FileDropEvent) => void): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const p = event.payload
+    if (p.type === 'enter' || p.type === 'drop') cb({ type: p.type, paths: p.paths })
+    else cb({ type: p.type })
+  })
+}
+
 export async function onAlvanistaRealtimeState(
   cb: (s: RealtimeStateSnapshot) => void,
 ): Promise<() => void> {

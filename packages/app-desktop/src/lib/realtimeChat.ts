@@ -1,3 +1,4 @@
+import { withImageLabels } from './chatImages'
 import type { PartnerChatThread, PartnerMessage, PartnerNotification } from './tauri'
 
 /** Limite do corpo de uma mensagem, contado como o Rust conta (`chars()`). */
@@ -31,6 +32,10 @@ const ERROR_KEYS = {
   not_found: 'notFound',
   rate_limited: 'rateLimited',
   invalid_request: 'invalidRequest',
+  image_too_large: 'imageTooLarge',
+  image_unsupported: 'imageUnsupported',
+  image_unreadable: 'imageUnreadable',
+  email_not_verified: 'emailNotVerified',
   failed: 'failed',
 } as const
 
@@ -57,6 +62,11 @@ export function preview(text: string, max = 140): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const chars = [...flat]
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : flat
+}
+
+/** Prévia de uma mensagem do chat: cada imagem vira "📷 Imagem". */
+export function messagePreview(body: string, imageLabel: string, max = 140): string {
+  return preview(withImageLabels(body, imageLabel), max)
 }
 
 const lastTyping = new Map<string, number>()

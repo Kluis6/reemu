@@ -9,6 +9,7 @@ import '../i18n'
 import { resetTypingThrottle } from '../lib/realtimeChat'
 import type {
   AlvanistaStatus,
+  FileDropEvent,
   PartnerChatThread,
   PartnerMessage,
   RealtimeEvent,
@@ -21,6 +22,7 @@ import { useToastStore } from '../stores/useToastStore'
 
 const listeners = vi.hoisted(() => ({
   event: null as ((ev: RealtimeEvent) => void) | null,
+  drop: null as ((ev: FileDropEvent) => void) | null,
 }))
 
 const api = vi.hoisted(() => ({
@@ -35,6 +37,15 @@ const api = vi.hoisted(() => ({
   alvanistaChatDeleteMessage: vi.fn(),
   alvanistaChatTyping: vi.fn(),
   alvanistaOpenSite: vi.fn(),
+  alvanistaChatUploadImage: vi.fn(),
+  alvanistaOpenChatImage: vi.fn(),
+  pickChatImage: vi.fn(),
+  onWindowFileDrop: vi.fn((cb: (ev: FileDropEvent) => void) => {
+    listeners.drop = cb
+    return Promise.resolve(() => {
+      listeners.drop = null
+    })
+  }),
   onAlvanistaRealtimeEvent: vi.fn((cb: (ev: RealtimeEvent) => void) => {
     listeners.event = cb
     return Promise.resolve(() => {
@@ -69,6 +80,8 @@ const CONNECTED: AlvanistaStatus = {
   save_sync: null,
   scopes: ['profile:read', 'notifications', 'chat'],
 }
+
+const IMG = 'https://cdn.alvanista.com/content-images/0c7e/1764460000-ab12cd34-rs.webp'
 
 const SNAP: RealtimeStateSnapshot = {
   streamConnected: true,
@@ -184,6 +197,8 @@ beforeEach(() => {
   api.alvanistaChatTyping.mockResolvedValue(undefined)
   api.alvanistaChatDeleteMessage.mockResolvedValue(undefined)
   api.alvanistaOpenSite.mockResolvedValue(undefined)
+  api.alvanistaOpenChatImage.mockResolvedValue(undefined)
+  api.pickChatImage.mockResolvedValue(null)
   api.alvanistaConnect.mockReturnValue(new Promise(() => {}))
   api.alvanistaChatConversations.mockResolvedValue({
     items: [
@@ -371,5 +386,109 @@ describe('Messages', () => {
     await mount('/mensagens?c=alva_kess')
     await emit({ eventType: 'typing', typing: { userId: 'alva_kess', username: 'kess' } })
     expect(host.querySelector('[aria-live="polite"]')!.textContent).toBe('digitando…')
+  })
+
+  it('shows pictures from the chat inline and opens one bigger', async () => {
+    api.alvanistaChatThread.mockResolvedValue(
+      thread([
+        msg(2, 'kess', `olha\n![Imagem](${IMG})`),
+        msg(1, 'kess', '![x](https://evil.example/track.gif)'),
+      ]),
+    )
+    await mount('/mensagens?c=alva_kess')
+    const imgs = host.querySelectorAll<HTMLImageElement>('[data-testid="chat-message"] img')
+    expect(imgs).toHaveLength(1)
+    expect(imgs[0].getAttribute('src')).toBe(IMG)
+    expect(bubbles()[1]).toContain('olha')
+    // markdown para fora do Alvanista fica como texto, sem buscar nada
+    expect(bubbles()[0]).toContain('![x](https://evil.example/track.gif)')
+
+    await act(async () => imgs[0].closest('button')!.click())
+    await settle()
+    const viewer = document.body.querySelector<HTMLImageElement>('.fui-DialogSurface img')!
+    expect(viewer.getAttribute('src')).toBe(IMG)
+    await act(async () => byText('Abrir no navegador')!.click())
+    expect(api.alvanistaOpenChatImage).toHaveBeenCalledWith(IMG)
+  })
+
+  it('attaches a picture with the paperclip and sends text and picture in one message', async () => {
+    const path = 'C:\\Users\\toy\\Pictures\\print.png'
+    api.pickChatImage.mockResolvedValue(path)
+    let resolveUpload!: (v: { url: string }) => void
+    api.alvanistaChatUploadImage.mockReturnValue(new Promise((res) => (resolveUpload = res)))
+    api.alvanistaChatSend.mockResolvedValue(msg(70, 'me', `veja\n![Imagem](${IMG})`))
+    await mount('/mensagens?c=alva_kess')
+
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="Anexar imagem"]')!.click(),
+    )
+    await settle()
+    expect(api.pickChatImage).toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="chat-attachment"]')!.textContent).toContain('print.png')
+
+    await type('veja')
+    await pressEnter()
+    expect(api.alvanistaChatUploadImage).toHaveBeenCalledWith(path)
+    expect(host.textContent).toContain('Enviando imagem…')
+    expect(api.alvanistaChatSend).not.toHaveBeenCalled()
+
+    await act(async () => resolveUpload({ url: IMG }))
+    await settle()
+    expect(api.alvanistaChatSend).toHaveBeenCalledWith('alva_kess', `veja\n![Imagem](${IMG})`)
+    expect(host.querySelector('[data-testid="chat-attachment"]')).toBeNull()
+    expect(host.querySelector('textarea')!.value).toBe('')
+  })
+
+  it('a dropped picture is attached; a failed upload keeps it and says why', async () => {
+    api.alvanistaChatUploadImage.mockRejectedValue('email_not_verified')
+    await mount('/mensagens?c=alva_kess')
+    expect(listeners.drop).toBeTruthy()
+
+    await act(async () => listeners.drop!({ type: 'enter', paths: ['C:\\fotos\\a.webp'] }))
+    expect(host.querySelector('[data-testid="chat-drop-overlay"]')).toBeTruthy()
+    await act(async () =>
+      listeners.drop!({ type: 'drop', paths: ['C:\\roms\\game.sfc', 'C:\\fotos\\a.webp'] }),
+    )
+    expect(host.querySelector('[data-testid="chat-drop-overlay"]')).toBeNull()
+    expect(host.querySelector('[data-testid="chat-attachment"]')!.textContent).toContain('a.webp')
+
+    await pressEnter()
+    await settle()
+    expect(api.alvanistaChatSend).not.toHaveBeenCalled()
+    const toast = useToastStore.getState().queue.at(-1)!
+    expect(toast.message).toBe('A imagem não foi enviada.')
+    expect(toast.detail).toContain('Verifique o e-mail')
+    expect(host.querySelector('[data-testid="chat-attachment"]')).toBeTruthy()
+
+    // um arquivo que não é imagem não anexa
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label="Tirar a imagem"]')!.click(),
+    )
+    await act(async () => listeners.drop!({ type: 'drop', paths: ['C:\\roms\\game.sfc'] }))
+    expect(host.querySelector('[data-testid="chat-attachment"]')).toBeNull()
+    expect(useToastStore.getState().queue.at(-1)!.message).toContain('Só dá para anexar imagens')
+  })
+
+  it('a picture shows as "Imagem" in the conversation preview', async () => {
+    api.alvanistaChatConversations.mockResolvedValue({
+      items: [
+        {
+          otherId: 'alva_kess',
+          otherUsername: 'kess',
+          otherAvatarUrl: null,
+          online: false,
+          unreadCount: 1,
+          lastMessage: msg(5, 'kess', `![Imagem](${IMG})`),
+        },
+      ],
+      total: 1,
+      unreadTotal: 1,
+      page: 1,
+      pageSize: 30,
+    })
+    await mount('/mensagens')
+    const card = host.querySelector('[data-testid="conversation-alva_kess"]')!
+    expect(card.textContent).toContain('\u{1F4F7} Imagem')
+    expect(card.textContent).not.toContain('cdn.alvanista.com')
   })
 })

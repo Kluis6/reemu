@@ -23,10 +23,13 @@ import {
 import {
   ArrowClockwiseRegular,
   ArrowUpRegular,
+  AttachRegular,
   ChatRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   DeleteRegular,
+  DismissRegular,
+  ImageRegular,
   OpenRegular,
   PeopleRegular,
   SendRegular,
@@ -42,6 +45,12 @@ import {
   useRealtimeAccess,
   useRealtimeConsent,
 } from '../hooks/useAlvanistaRealtime'
+import {
+  composeMessageBody,
+  fileNameOf,
+  isChatImagePath,
+  parseMessageBody,
+} from '../lib/chatImages'
 import { navigateBack } from '../lib/focusNav'
 import {
   CHAT_MAX_CHARS,
@@ -57,7 +66,7 @@ import {
   markReadFrom,
   maxConfirmedId,
   mergeThreadPage,
-  preview,
+  messagePreview,
   realtimeErrorCode,
   realtimeErrorKey,
   removePending,
@@ -75,7 +84,11 @@ import {
   alvanistaChatSend,
   alvanistaChatThread,
   alvanistaChatTyping,
+  alvanistaChatUploadImage,
+  alvanistaOpenChatImage,
   alvanistaOpenSite,
+  onWindowFileDrop,
+  pickChatImage,
   type PartnerConversation,
 } from '../lib/tauri'
 import { DIALOG_FADE_ONLY } from '../lib/motion'
@@ -85,6 +98,13 @@ import { useConsoleHubStyles } from '../styles/consoleHub'
 import { PAGE_PAD_B, PAGE_TOP } from '../styles/metrics'
 
 const EMPTY_MESSAGES: ThreadMessage[] = []
+/**
+ * Espaço que a imagem ocupa no texto (`![Imagem](https://cdn…/…-rs.webp)`,
+ * uns 110 caracteres): com anexo, o texto tem esse tanto a menos de limite.
+ */
+const IMAGE_MD_RESERVE = 200
+
+type ViewedImage = { url: string; alt: string }
 
 const useStyles = makeStyles({
   avatarWrap: { position: 'relative', width: '52px', height: '52px', flexShrink: 0 },
@@ -150,6 +170,7 @@ const useStyles = makeStyles({
   // Conversa aberta: cabeçalho, mensagens que rolam e o campo fixo embaixo,
   // na altura útil da página (o `.scroll` da casca já tem as margens).
   threadPage: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalM,
@@ -213,6 +234,61 @@ const useStyles = makeStyles({
     fontStyle: 'italic',
   },
   body: { whiteSpace: 'pre-wrap' },
+  imageBtn: {
+    display: 'block',
+    padding: 0,
+    border: 'none',
+    background: 'none',
+    cursor: 'zoom-in',
+    borderRadius: tokens.borderRadiusMedium,
+    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
+  },
+  image: {
+    display: 'block',
+    maxWidth: 'min(360px, 60vw)',
+    maxHeight: '280px',
+    borderRadius: tokens.borderRadiusMedium,
+    objectFit: 'contain',
+    backgroundColor: 'var(--reemuSurface3)',
+  },
+  imageMissing: { fontStyle: 'italic', opacity: 0.8 },
+  viewerSurface: { maxWidth: 'min(1200px, 94vw)', width: 'auto' },
+  viewerImage: {
+    display: 'block',
+    maxWidth: '100%',
+    maxHeight: '72vh',
+    margin: '0 auto',
+    borderRadius: tokens.borderRadiusMedium,
+    objectFit: 'contain',
+  },
+  attachChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalXS,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    padding: `2px 2px 2px ${tokens.spacingHorizontalS}`,
+    borderRadius: tokens.borderRadiusCircular,
+    backgroundColor: 'var(--reemuSurface2)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
+  },
+  attachName: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
+  dropOverlay: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 5,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tokens.spacingHorizontalS,
+    borderRadius: tokens.borderRadiusLarge,
+    border: '2px dashed var(--reemuBrandAccent)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    color: tokens.colorNeutralForeground1,
+    fontSize: tokens.fontSizeBase400,
+    fontWeight: tokens.fontWeightSemibold,
+    pointerEvents: 'none',
+  },
   meta: { fontSize: tokens.fontSizeBase100, opacity: 0.8, alignSelf: 'flex-end' },
   systemOpen: { alignSelf: 'flex-start', fontStyle: 'normal' },
   rowActions: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px' },
@@ -345,6 +421,81 @@ function AccessGate({ connected }: { connected: boolean }) {
   )
 }
 
+/** Uma imagem do chat; selecionar abre maior. Se não carregar, vira texto. */
+function ChatImage({
+  url,
+  alt,
+  onOpen,
+  onLoad,
+}: {
+  url: string
+  alt: string
+  onOpen: () => void
+  onLoad: () => void
+}) {
+  const { t } = useTranslation()
+  const s = useStyles()
+  const [broken, setBroken] = useState(false)
+  if (broken) return <span className={s.imageMissing}>{t('chat.imageUnavailable')}</span>
+  return (
+    <button
+      type="button"
+      className={s.imageBtn}
+      aria-label={t('chat.openImage')}
+      title={t('chat.openImage')}
+      onClick={onOpen}
+    >
+      <img
+        className={s.image}
+        src={url}
+        alt={alt}
+        loading="lazy"
+        onLoad={onLoad}
+        onError={() => setBroken(true)}
+      />
+    </button>
+  )
+}
+
+/** O texto de uma mensagem, com as imagens (`![alt](url)` do CDN) no lugar. */
+function MessageBody({
+  body,
+  onOpenImage,
+  onImageLoad,
+}: {
+  body: string
+  onOpenImage: (img: ViewedImage) => void
+  onImageLoad: () => void
+}) {
+  const { t } = useTranslation()
+  const s = useStyles()
+  const parts = useMemo(() => parseMessageBody(body), [body])
+  if (parts.length === 0) return <span className={s.body}>{body}</span>
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (part.type === 'text') {
+          return (
+            <span key={i} className={s.body}>
+              {part.value}
+            </span>
+          )
+        }
+        const alt = part.alt || t('chat.imageAlt')
+        return (
+          <ChatImage
+            key={i}
+            url={part.url}
+            alt={alt}
+            onOpen={() => onOpenImage({ url: part.url, alt })}
+            onLoad={onImageLoad}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 function ConversationCard({ conv }: { conv: PartnerConversation }) {
   const { t, i18n } = useTranslation()
   const c = useConsoleHubStyles()
@@ -363,8 +514,8 @@ function ConversationCard({ conv }: { conv: PartnerConversation }) {
         : last.isSystem
           ? t('chat.systemPreview')
           : last.senderId !== conv.otherId
-            ? t('chat.youPrefix', { text: preview(last.body, 80) })
-            : preview(last.body, 80)
+            ? t('chat.youPrefix', { text: messagePreview(last.body, t('chat.imagePreview'), 80) })
+            : messagePreview(last.body, t('chat.imagePreview'), 80)
   return (
     <button
       type="button"
@@ -559,6 +710,12 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const [sendNeedsConsent, setSendNeedsConsent] = useState(false)
   const [toDelete, setToDelete] = useState<ThreadMessage | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // Imagem: o caminho escolhido (clipe ou arrastar), o envio em curso, o
+  // arrastar por cima da janela e a imagem aberta em tamanho maior.
+  const [attached, setAttached] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const [viewer, setViewer] = useState<ViewedImage | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const anchorRef = useRef<{ fromBottom: number; firstKey: string } | null>(null)
@@ -624,6 +781,12 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
     if (stickRef.current) el.scrollTop = el.scrollHeight
   }, [firstKey, lastKey])
 
+  // Imagem carrega depois do texto: se a conversa estava embaixo, continua.
+  const keepBottom = () => {
+    const el = listRef.current
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight
+  }
+
   const updateMessages = (fn: (list: ThreadMessage[]) => ThreadMessage[]) =>
     qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) =>
       old ? { ...old, messages: fn(old.messages) } : old,
@@ -688,15 +851,84 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
 
   const trimmed = draft.trim()
   const count = charCount(trimmed)
-  const tooLong = count > CHAT_MAX_CHARS
+  const maxChars = attached ? CHAT_MAX_CHARS - IMAGE_MD_RESERVE : CHAT_MAX_CHARS
+  const tooLong = count > maxChars
   const canWrite = Boolean(cache?.isFriend)
-  const canSend = canWrite && count > 0 && !tooLong
+  const canSend = canWrite && !uploading && !tooLong && (count > 0 || attached !== null)
+
+  // A imagem sobe primeiro; a mensagem sai com o texto e o `![alt](url)`.
+  const sendWithImage = async (path: string, text: string) => {
+    setUploading(true)
+    try {
+      const { url } = await alvanistaChatUploadImage(path)
+      setAttached(null)
+      setDraft('')
+      sendBody(composeMessageBody(text, { url, alt: t('chat.imageAlt') }))
+    } catch (err) {
+      if (realtimeErrorCode(err) === 'needs_consent') {
+        setSendNeedsConsent(true)
+        return
+      }
+      push({ ...sysToast(t('chat.imageUploadFailed'), 'Error'), detail: t(realtimeErrorKey(err)) })
+    } finally {
+      setUploading(false)
+    }
+  }
 
   const submit = () => {
     if (!canSend) return
+    if (attached) {
+      void sendWithImage(attached, trimmed)
+      return
+    }
     setDraft('')
     sendBody(trimmed)
   }
+
+  const attachPath = (path: string) => {
+    if (!isChatImagePath(path)) {
+      push(sysToast(t('chat.dropNotImage'), 'Warning'))
+      return
+    }
+    setAttached(path)
+  }
+
+  const chooseImage = async () => {
+    const path = await pickChatImage(t('chat.pickImageTitle'), t('chat.imageFilter'))
+    if (path) attachPath(path)
+  }
+
+  // Arrastar um arquivo para a janela com a conversa aberta anexa a imagem
+  // (não envia: dá para escrever junto antes). O Tauri entrega o caminho.
+  const dropReadyRef = useRef(false)
+  useEffect(() => {
+    dropReadyRef.current = canWrite && !uploading
+  }, [canWrite, uploading])
+  useEffect(() => {
+    let alive = true
+    let unlisten: (() => void) | null = null
+    void onWindowFileDrop((ev) => {
+      if (!dropReadyRef.current) {
+        setDragOver(false)
+        return
+      }
+      if (ev.type === 'enter') setDragOver(ev.paths.some(isChatImagePath))
+      else if (ev.type === 'leave') setDragOver(false)
+      else if (ev.type === 'drop') {
+        setDragOver(false)
+        const image = ev.paths.find(isChatImagePath)
+        if (image) setAttached(image)
+        else if (ev.paths.length > 0) push(sysToast(t('chat.dropNotImage'), 'Warning'))
+      }
+    }).then((stop) => {
+      if (alive) unlisten = stop
+      else stop()
+    })
+    return () => {
+      alive = false
+      unlisten?.()
+    }
+  }, [push, t])
 
   const onDraftChange = (value: string) => {
     setDraft(value)
@@ -768,6 +1000,12 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
 
   return (
     <div className={s.threadPage}>
+      {dragOver && (
+        <div className={s.dropOverlay} data-testid="chat-drop-overlay">
+          <ImageRegular aria-hidden />
+          {t('chat.dropImage')}
+        </div>
+      )}
       <div className={c.topRow}>
         <BackButton />
         <div className={c.topActions}>
@@ -847,7 +1085,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
                     </Button>
                   </>
                 ) : (
-                  <span className={s.body}>{m.body}</span>
+                  <MessageBody body={m.body} onOpenImage={setViewer} onImageLoad={keepBottom} />
                 )}
                 <span className={s.meta}>
                   {m.tempId
@@ -903,14 +1141,40 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       )}
 
       <div className={s.composer}>
+        <Button
+          appearance="secondary"
+          size="large"
+          icon={<AttachRegular />}
+          aria-label={t('chat.attachImage')}
+          title={t('chat.attachImage')}
+          disabled={!canWrite || uploading}
+          onClick={() => void chooseImage()}
+        />
         <div className={s.composerField}>
+          {attached && (
+            <span className={s.attachChip} data-testid="chat-attachment">
+              <ImageRegular aria-hidden />
+              <Caption1 className={s.attachName}>
+                {t('chat.attachedImage', { name: fileNameOf(attached) })}
+              </Caption1>
+              <Button
+                size="small"
+                appearance="subtle"
+                icon={<DismissRegular />}
+                aria-label={t('chat.removeImage')}
+                title={t('chat.removeImage')}
+                disabled={uploading}
+                onClick={() => setAttached(null)}
+              />
+            </span>
+          )}
           <Textarea
             className={s.textarea}
             appearance="filled-darker"
             resize="none"
             rows={2}
             value={draft}
-            disabled={!canWrite}
+            disabled={!canWrite || uploading}
             placeholder={t('chat.composerPlaceholder')}
             aria-label={t('chat.composerLabel', { user: name })}
             onChange={(_, d) => onDraftChange(d.value)}
@@ -922,22 +1186,53 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
             }}
           />
           <span className={s.composerMeta}>
-            <Caption1>{t('chat.composerHint')}</Caption1>
+            <Caption1>{uploading ? t('chat.uploadingImage') : t('chat.composerHint')}</Caption1>
             <Caption1 className={mergeClasses(tooLong && s.overLimit)}>
-              {t('chat.charCount', { count, max: CHAT_MAX_CHARS })}
+              {t('chat.charCount', { count, max: maxChars })}
             </Caption1>
           </span>
         </div>
         <Button
           appearance="primary"
           size="large"
-          icon={<SendRegular />}
+          icon={uploading ? <Spinner size="tiny" /> : <SendRegular />}
           disabled={!canSend}
           onClick={submit}
         >
           {t('chat.send')}
         </Button>
       </div>
+
+      <Dialog
+        open={viewer !== null}
+        onOpenChange={(_, d) => {
+          if (!d.open) setViewer(null)
+        }}
+        surfaceMotion={DIALOG_FADE_ONLY}
+      >
+        <DialogSurface className={s.viewerSurface}>
+          <DialogBody>
+            <DialogTitle>{t('chat.imageViewerTitle')}</DialogTitle>
+            <DialogContent>
+              {viewer && <img className={s.viewerImage} src={viewer.url} alt={viewer.alt} />}
+            </DialogContent>
+            <DialogActions>
+              <Button
+                appearance="secondary"
+                icon={<OpenRegular />}
+                onClick={() => {
+                  if (viewer) void alvanistaOpenChatImage(viewer.url).catch(() => {})
+                }}
+              >
+                {t('chat.imageOpenBrowser')}
+              </Button>
+              <Button appearance="primary" onClick={() => setViewer(null)}>
+                {t('chat.close')}
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
 
       <Dialog
         open={toDelete !== null}
