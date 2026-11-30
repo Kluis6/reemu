@@ -8,11 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
 import type {
   AspectSettings,
+  BezelCatalogItem,
   RomEntry,
   ShaderAssignments,
   ShaderInfo,
   ShaderParam,
+  SystemSettings,
 } from '../../lib/tauri'
+import { SettingsSystem } from './SettingsSystem'
 import { SettingsVideo } from './SettingsVideo'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -20,6 +23,7 @@ import { SettingsVideo } from './SettingsVideo'
 
 const mocks = vi.hoisted(() => ({
   getAspectSettings: vi.fn<() => Promise<AspectSettings>>(),
+  getSystemSettings: vi.fn<() => Promise<SystemSettings>>(),
   setAspect: vi.fn<(...args: unknown[]) => Promise<void>>(),
   getShaderInfo: vi.fn<() => Promise<ShaderInfo>>(),
   getShaderAssignments: vi.fn<() => Promise<ShaderAssignments>>(),
@@ -31,6 +35,9 @@ const mocks = vi.hoisted(() => ({
   renderShaderPreview: vi.fn<() => Promise<ArrayBuffer>>(),
   listRoms: vi.fn<() => Promise<RomEntry[]>>(),
   listPendingMatches: vi.fn<() => Promise<never[]>>(),
+  bezelCatalog: vi.fn<() => Promise<BezelCatalogItem[]>>(),
+  bezelUpdates: vi.fn<() => Promise<string[]>>(),
+  downloadBezelPack: vi.fn<(...args: unknown[]) => Promise<number>>(),
 }))
 
 vi.mock('../../lib/tauri', async (importOriginal) => {
@@ -52,7 +59,7 @@ async function settle() {
   }
 }
 
-async function mount(section?: 'proporcao' | 'shaders' | 'molduras') {
+async function mount(section?: 'opcoes' | 'shaders' | 'molduras') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -61,9 +68,10 @@ async function mount(section?: 'proporcao' | 'shaders' | 'molduras') {
     root.render(
       <FluentProvider theme={webDarkTheme}>
         <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={['/settings/video']}>
+          <MemoryRouter initialEntries={[section === 'opcoes' ? '/settings/sistema/opcoes' : '/settings/video']}>
             <Routes>
-              <Route path="/settings/video" element={<SettingsVideo section={section} />} />
+              <Route path="/settings/video" element={<SettingsVideo section={section === 'opcoes' ? undefined : section} />} />
+              <Route path="/settings/sistema/opcoes" element={<SettingsSystem section="opcoes" />} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>
@@ -80,8 +88,11 @@ async function mount(section?: 'proporcao' | 'shaders' | 'molduras') {
 
 beforeEach(() => {
   Object.values(mocks).forEach((fn) => fn.mockReset())
+  mocks.getSystemSettings.mockResolvedValue({ autostart: false, startFullscreen: false, minimizeToTray: false, closeToTray: false, startInTray: false })
   mocks.listPendingMatches.mockResolvedValue([])
   mocks.listRoms.mockResolvedValue([])
+  mocks.bezelUpdates.mockResolvedValue([])
+  mocks.downloadBezelPack.mockResolvedValue(0)
   mocks.setAspect.mockResolvedValue(undefined)
   mocks.setShader.mockResolvedValue(null)
   mocks.setShaderParam.mockResolvedValue(undefined)
@@ -102,15 +113,75 @@ afterEach(async () => {
 })
 
 describe('SettingsVideo', () => {
-  it('renders hub cards for Proporcao, Shaders, and Molduras', async () => {
+  it('lists downloadable bezels even when the library has no ROMs', async () => {
+    mocks.bezelCatalog.mockResolvedValue([
+      { systemId: 'wii', label: 'Wii', installed: false },
+      { systemId: 'gamecube', label: 'GameCube', installed: false },
+    ])
+
+    await mount('molduras')
+
+    const rows = [...host.querySelectorAll('strong')].filter(
+      (row) => row.textContent === 'GameCube' || row.textContent === 'Wii',
+    )
+    expect(rows.map((row) => row.textContent)).toEqual(['GameCube', 'Wii'])
+    const buttons = host.querySelectorAll<HTMLButtonElement>('button[aria-label="Baixar"]')
+    expect(buttons).toHaveLength(2)
+    await act(async () => buttons[1]!.click())
+    await settle()
+    expect(mocks.downloadBezelPack).toHaveBeenCalledWith('wii', expect.any(Function))
+  })
+
+  it('filters bezels by status and search and updates every outdated installed pack', async () => {
+    const packs = [
+      { systemId: 'wii', label: 'Wii', installed: false },
+      { systemId: 'gamecube', label: 'GameCube', installed: true },
+      { systemId: 'snes', label: 'Super Nintendo', installed: true },
+      { systemId: 'n64', label: 'Nintendo 64', installed: true },
+    ]
+    let outdated = ['gamecube', 'snes', 'wii']
+    mocks.bezelCatalog.mockResolvedValue(packs)
+    mocks.bezelUpdates.mockImplementation(async () => outdated)
+    mocks.downloadBezelPack.mockImplementation(async (id) => {
+      outdated = outdated.filter((entry) => entry !== id)
+      return 0
+    })
+    await mount('molduras')
+
+    const panel = host.querySelector<HTMLElement>('[role="tabpanel"]')!
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    const names = () => [...panel.querySelectorAll('strong')].map((row) => row.textContent)
+    expect(names()).toEqual(['GameCube', 'Nintendo 64', 'Super Nintendo', 'Wii'])
+    panel.scrollTop = 100
+    await act(async () => tabs[1]!.click())
+    expect(tabs[1]!.textContent).toBe('Baixadas')
+    expect(names()).toEqual(['GameCube', 'Nintendo 64', 'Super Nintendo'])
+    expect(panel.scrollTop).toBe(0)
+    expect(host.textContent).toContain('3 de 4 molduras')
+    await act(async () => tabs[2]!.click())
+    expect(names()).toEqual(['GameCube', 'Super Nintendo'])
+
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Buscar molduras por plataforma"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'snes')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(names()).toEqual(['Super Nintendo'])
+
+    const updateAll = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Atualizar 2 molduras')!
+    await act(async () => updateAll.click())
+    await settle()
+    expect(mocks.downloadBezelPack.mock.calls.map(([id]) => id)).toEqual(['gamecube', 'snes'])
+    expect(names()).toEqual([])
+  })
+
+  it('renders the Shaders and Molduras cards in Decorações', async () => {
     await mount()
     const links = [...host.querySelectorAll('a')].map((a) => a.getAttribute('href'))
     expect(links).toEqual([
-      '/settings/video/proporcao',
       '/settings/video/shaders',
       '/settings/video/molduras',
     ])
-    expect(host.textContent).toContain('Proporção da imagem')
     expect(host.textContent).toContain('Shaders')
     expect(host.textContent).toContain('Molduras')
   })
@@ -120,9 +191,10 @@ describe('SettingsVideo', () => {
       atDefault: '4:3',
       systems: { snes: '16:9', gba: 'core' },
     })
-    await mount('proporcao')
+    await mount('opcoes')
 
-    expect(host.textContent).toContain('Super Nintendo')
+    const aspectSection = host.querySelector('section[aria-label="Proporção da imagem"]')
+    expect(aspectSection?.textContent).toContain('Super Nintendo')
     expect(host.textContent).toContain('Game Boy Advance')
     expect(host.textContent).toContain('16:9')
 

@@ -1,4 +1,29 @@
 import i18n from "../i18n";
+import type { RomEntry } from "./bindings/RomEntry";
+
+const CATEGORY_LABELS: Record<string, string> = {
+  "arcade-cps1": "Capcom CPS-1",
+  "arcade-cps2": "Capcom CPS-2",
+  "arcade-cps3": "Capcom CPS-3",
+  "arcade-neogeo": "Neo Geo MVS / AES",
+  "arcade-pgm": "IGS PGM",
+  "arcade-midway": "Midway Arcade",
+  naomi2: "NAOMI 2",
+  fds: "Famicom Disk System",
+  satellaview: "Satellaview",
+  sufamiturbo: "Sufami Turbo",
+  msx1: "MSX1",
+  msx2: "MSX2",
+  msx2plus: "MSX2+",
+  msxturbor: "MSX turbo R",
+  wonderswancolor: "WonderSwan Color",
+};
+
+export function libraryPlatform(rom: Pick<RomEntry, "systemId" | "arcadeBoard" | "systemVariant">): string {
+  if (rom.systemId === "neogeo") return "arcade-neogeo";
+  if (rom.systemId === "arcade" && rom.arcadeBoard) return `arcade-${rom.arcadeBoard}`;
+  return rom.systemVariant ?? rom.systemId;
+}
 /**
  * `system_id` do backend → nome curto de plataforma pra UI (chips, abas,
  * filtro). O backend usa ids técnicos (`snes`, `n64`); aqui viram rótulos
@@ -23,6 +48,7 @@ const LABELS: Record<string, string> = {
   naomi: "NAOMI",
   atomiswave: "Atomiswave",
   neogeocd: "Neo Geo CD",
+  neogeo: "Neo Geo MVS / AES",
   cdi: "CD-i",
   psx: "PlayStation",
   ps2: "PlayStation 2",
@@ -61,6 +87,12 @@ const LABELS: Record<string, string> = {
   vectrex: "Vectrex",
   odyssey2: "Odyssey²",
   c64: "Commodore 64",
+  c128: "Commodore 128",
+  apple_ii: "Apple II",
+  bbcmicro: "Acorn BBC Micro",
+  enterprise: "Enterprise 64 / 128",
+  doom: "Doom",
+  tic80: "TIC-80",
   amiga: "Amiga",
   x68000: "Sharp X68000",
   laserdisc: "LaserDisc",
@@ -77,7 +109,7 @@ export function platformLabel(systemId: string): string {
   // "Disco" (ROM sem plataforma identificada) é o único rótulo traduzível;
   // o resto são nomes próprios de console.
   if (systemId === "disc") return i18n.t("platform.disc");
-  return LABELS[systemId] ?? systemId.toUpperCase();
+  return LABELS[systemId] ?? CATEGORY_LABELS[systemId] ?? systemId.toUpperCase();
 }
 
 /** `[systemId, rótulo]` de todas as plataformas conhecidas, ordenado pelo

@@ -56,6 +56,12 @@ pub struct RomDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub version_qualifier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub arcade_board: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub system_variant: Option<&'static str>,
 }
 
 /// Título de exibição de uma ROM: o que o usuário renomeou, senão o nome do
@@ -211,15 +217,27 @@ async fn list_roms_from_pool(pool: &db::Db) -> Result<Vec<RomDto>, AppError> {
                 };
                 crate::covers::cover_url_versioned(&r.id, seed.as_deref())
             });
-            let content_extension = std::path::Path::new(&r.file_path)
+            let rom_path = std::path::Path::new(&r.file_path);
+            let file_extension = rom_path
                 .extension()
                 .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase);
+            let content_extension = file_extension
+                .as_deref()
                 .filter(|ext| library_scan::is_supported_archive(ext))
                 .and(r.ident_name.as_deref())
                 .and_then(|name| std::path::Path::new(name).extension()?.to_str())
                 .map(str::to_ascii_lowercase)
                 .filter(|ext| match r.system_id.as_str() {
+                    "nes" => ext == "fds",
                     "snes" => matches!(ext.as_str(), "bs" | "st"),
+                    "wonderswan" => matches!(ext.as_str(), "ws" | "wsc"),
+                    "msx" => matches!(ext.as_str(), "mx1" | "mx2"),
+                    "neogeo" => ext == "neo",
+                    "neogeocd" => matches!(ext.as_str(), "cue" | "chd"),
+                    "c128" | "enterprise" | "tic80" => true,
+                    "apple_ii" => domain::library::APPLE_II_DISK_EXTS.contains(&ext.as_str()),
+                    "bbcmicro" => matches!(ext.as_str(), "ssd" | "dsd"),
                     "atarist" => matches!(ext.as_str(), "st" | "msa" | "stx"),
                     "zx81" => matches!(ext.as_str(), "p" | "t81" | "tzx"),
                     "zxspectrum" => ext == "tzx",
@@ -232,6 +250,19 @@ async fn list_roms_from_pool(pool: &db::Db) -> Result<Vec<RomDto>, AppError> {
                     "elektor" => ext == "tvc",
                     _ => false,
                 });
+            let arcade_board = if r.system_id == "arcade" {
+                library_scan::arcade_board_from_path(rom_path)
+            } else {
+                None
+            };
+            let system_variant = library_scan::library_system_variant(
+                &r.system_id,
+                rom_path,
+                content_extension
+                    .as_deref()
+                    .or(file_extension.as_deref())
+                    .unwrap_or_default(),
+            );
             RomDto {
                 play_time_secs: play_times.get(&r.id).copied().unwrap_or(0),
                 boxart,
@@ -244,6 +275,8 @@ async fn list_roms_from_pool(pool: &db::Db) -> Result<Vec<RomDto>, AppError> {
                 version_qualifier,
                 id: r.id,
                 system_id: r.system_id,
+                arcade_board,
+                system_variant,
                 file_path: r.file_path,
                 content_extension,
                 last_played_at: r.last_played_at,
@@ -649,6 +682,63 @@ mod tests {
             rom("/d/jogos/snes/x.sfc"),
         ];
         assert_eq!(folders_from_roms(&roms), ["/d/jogos", "/r/roms"]);
+    }
+
+    #[tokio::test]
+    async fn list_roms_derives_arcade_board_for_existing_rows() {
+        use domain::library::RomRepository;
+
+        let pool = db::connect_in_memory().await.unwrap();
+        let repo = db::RomsRepo::new(pool.clone());
+        for (id, file_path, system_id) in [
+            ("cps2", "/roms/Arcade/CPS-2/foo.zip", "arcade"),
+            ("neo", "/roms/Neo Geo/bar.zip", "arcade"),
+            ("cd", "/roms/Neo Geo/Neo Geo CD/baz.chd", "neogeocd"),
+            ("mixed", "/roms/Arcade/cps2.zip", "arcade"),
+        ] {
+            repo.add(&domain::library::Rom {
+                id: id.into(),
+                file_path: file_path.into(),
+                system_id: system_id.into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        }
+        let roms = list_roms_from_pool(&pool).await.unwrap();
+        let by_id = |id: &str| roms.iter().find(|rom| rom.id == id).unwrap();
+        assert_eq!(by_id("cps2").arcade_board, Some("cps2"));
+        assert_eq!(by_id("cps2").system_id, "arcade");
+        assert_eq!(by_id("neo").arcade_board, Some("neogeo"));
+        assert_eq!(by_id("cd").arcade_board, None);
+        assert_eq!(by_id("mixed").arcade_board, None);
+    }
+
+    #[tokio::test]
+    async fn list_roms_uses_known_archive_content_for_library_variants() {
+        use domain::library::RomRepository;
+        let pool = db::connect_in_memory().await.unwrap();
+        let repo = db::RomsRepo::new(pool.clone());
+        for (system, file, entry, variant) in [
+            ("nes", "disk.zip", "disk.fds", "fds"),
+            ("snes", "sat.7z", "sat.bs", "satellaview"),
+            ("wonderswan", "color.zip", "color.wsc", "wonderswancolor"),
+        ] {
+            repo.add(&domain::library::Rom {
+                id: variant.into(),
+                file_path: file.into(),
+                system_id: system.into(),
+                ident_name: Some(entry.into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        }
+        let roms = list_roms_from_pool(&pool).await.unwrap();
+        assert_eq!(roms.len(), 3);
+        for rom in roms {
+            assert_eq!(rom.system_variant, Some(rom.id.as_str()));
+        }
     }
 
     #[tokio::test]

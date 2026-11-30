@@ -25,6 +25,6 @@ pub use identity::{identify, Digests, Identity};
 pub use scan::{count_roms, identify_known_rom, scan_into, ScanError, ScanProgress, ScanReport};
 pub use serial::{read_serial, SERIAL_SYSTEMS};
 pub use systems::{
-    libretro_boxart_url, libretro_cht_systems, libretro_cht_url, system_for_extension,
-    system_from_folder_name, AMBIGUOUS_DISC_EXTS,
+    arcade_board_from_path, library_system_variant, libretro_boxart_url, libretro_cht_systems,
+    libretro_cht_url, system_for_extension, system_from_folder_name, AMBIGUOUS_DISC_EXTS,
 };

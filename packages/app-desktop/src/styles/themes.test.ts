@@ -65,15 +65,15 @@ describe('card de shader selecionado', () => {
 })
 
 describe('paletas do fundo', () => {
-  it('temas claros exibem o papel de parede sem sobreposição', () => {
-    for (const id of Object.keys(THEMES) as ThemeId[]) {
-      if (familyOf(id).mode === 'light') {
-        expect(THEMES[id].theme.reemuVeil, id).toBe('none')
-      }
+  it('aplica o mesmo escurecimento leve ao papel de parede em todos os temas', () => {
+    const veil = THEMES.reemu.theme.reemuVeil
+    expect(veil).toBe('radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.24))')
+    for (const [id, { theme }] of Object.entries(THEMES)) {
+      expect(theme.reemuVeil, id).toBe(veil)
     }
-
-    const custom = resolveTheme({ kind: 'custom', hue: 205, mode: 'light' })
-    expect(custom.reemuVeil).toBe('none')
+    for (const mode of ['light', 'dark'] as const) {
+      expect(resolveTheme({ kind: 'custom', hue: 205, mode }).reemuVeil).toBe(veil)
+    }
   })
 
   it('todo tema tem as 4 cores do fundo', () => {

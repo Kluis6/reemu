@@ -95,20 +95,20 @@ describe('SettingsSystem tray options', () => {
     expect(host.textContent).toContain('Iniciar minimizado na bandeja')
     expect(host.textContent).toContain('Manter em segundo plano ao fechar')
 
-    // Ordem dos switches na secao Inicializacao: autostart (0), startInTray (1), startFullscreen (2), minimizeToTray (3), closeToTray (4)
-    const switches = host.querySelectorAll('input[type="checkbox"]')
-    expect(switches.length).toBeGreaterThanOrEqual(5)
+    const findSwitch = (text: string) =>
+      [...host.querySelectorAll('label')]
+        .find((label) => label.textContent?.includes(text))
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    const startInTray = findSwitch('Iniciar minimizado na bandeja')
+    const closeToTray = findSwitch('Manter em segundo plano ao fechar')
+    expect(startInTray).toBeTruthy()
+    expect(closeToTray).toBeTruthy()
 
-    await act(async () => {
-      ;(switches[1] as HTMLInputElement).click()
-    })
+    await act(async () => { startInTray!.click() })
     expect(mocks.setStartInTray).toHaveBeenCalledWith(true)
 
-    await act(async () => {
-      ;(switches[4] as HTMLInputElement).click()
-    })
+    await act(async () => { closeToTray!.click() })
     expect(mocks.setCloseToTray).toHaveBeenCalledWith(true)
-
     await act(async () => root.unmount())
     host.remove()
   })

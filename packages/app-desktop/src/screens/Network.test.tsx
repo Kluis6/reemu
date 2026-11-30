@@ -54,6 +54,13 @@ async function flush() {
   })
 }
 
+async function waitForView(assertion: () => void) {
+  await vi.waitFor(async () => {
+    await flush()
+    assertion()
+  })
+}
+
 describe('Network screen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -95,9 +102,7 @@ describe('Network screen', () => {
         </QueryClientProvider>,
       )
     })
-    await flush()
-
-    expect(host.textContent).toContain('kluis')
+    await waitForView(() => expect(host.textContent).toContain('kluis'))
     expect(host.textContent).not.toContain('Chrono Trigger')
 
     const toggle = host.querySelector('input[type="checkbox"]') as HTMLInputElement
@@ -153,10 +158,8 @@ describe('Network screen', () => {
         </QueryClientProvider>,
       )
     })
-    await flush()
-
     // Spotlight section highlights online friend
-    expect(host.querySelector('[data-testid="network-spotlight"]')).toBeTruthy()
+    await waitForView(() => expect(host.querySelector('[data-testid="network-spotlight"]')).toBeTruthy())
     // Local search input marked for (Y) Buscar
     expect(host.querySelector('input[data-local-search]')).toBeTruthy()
     // Pagination renders when > 36 Gamers
@@ -170,8 +173,7 @@ describe('Network screen', () => {
     await act(async () => {
       cardBtn.click()
     })
-    await flush()
-    expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('gamer_00')
+    await waitForView(() => expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('gamer_00'))
     expect(host.textContent).toContain('Final Fantasy VI')
     expect(tauriMocks.alvanistaOpenUser).not.toHaveBeenCalled()
 
@@ -215,9 +217,10 @@ describe('Network screen', () => {
         </QueryClientProvider>,
       )
     })
-    await flush()
-
-    expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player')
+    await waitForView(() => {
+      expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player')
+      expect(host.querySelector('input[type="checkbox"]')).toBeTruthy()
+    })
     const activityTitle = i18n.t('network.contactActivityTitle')
     expect(host.textContent).not.toContain(activityTitle)
     const toggle = host.querySelector<HTMLInputElement>('input[type="checkbox"]')
@@ -236,9 +239,10 @@ describe('Network screen', () => {
     await act(async () => {
       qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read']))
     })
-    await flush()
-    expect(host.querySelector('[data-testid="profile-hero"]')).toBeNull()
-    expect(host.textContent).toContain(i18n.t('network.consentHint'))
+    await waitForView(() => {
+      expect(host.querySelector('[data-testid="profile-hero"]')).toBeNull()
+      expect(host.textContent).toContain(i18n.t('network.consentHint'))
+    })
 
     await act(async () => root.unmount())
     host.remove()

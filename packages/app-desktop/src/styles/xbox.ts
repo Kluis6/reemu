@@ -1036,6 +1036,9 @@ export const floatingDrawer = (side: "left" | "right") =>
     [side]: `${DRAWER_GAP}px`,
     borderRadius: shell.radiusLg,
     overflow: "hidden",
+    backgroundColor: tokens.colorNeutralBackground1,
+    // Base neutra até 35% da altura, com 25% do destaque do tema no pé.
+    backgroundImage: `linear-gradient(180deg, ${tokens.colorNeutralBackground1} 0%, ${tokens.colorNeutralBackground1} 35%, color-mix(in srgb, ${tokens.colorNeutralBackground1}, var(--reemuBrandAccent) 25%) 100%) !important`,
   }) as const;
 const DRAWER_GAP = 24;
 
@@ -1528,12 +1531,6 @@ export const useDetailStyles = makeStyles({
   infoDrawer: {
     ["--fui-Drawer--size" as string]: `min(max(320px, 33.34vw), calc(100vw - ${2 * DRAWER_GAP}px))`,
     ...floatingDrawer("right"),
-    // Degradê do menu-guia do Xbox (print do usuário, 2026-10-12): cinza
-    // escuro em cima até ~1/3 e descendo pra cor de destaque embaixo. Aqui
-    // o fundo da gaveta (`Background1`) com até 25% do destaque do tema no
-    // pé — o máximo em que o texto principal e o secundário seguem AA
-    // (4,5:1) em todos os temas (o mais apertado é o Serene, 4,9:1).
-    backgroundImage: `linear-gradient(180deg, ${tokens.colorNeutralBackground1} 0%, ${tokens.colorNeutralBackground1} 35%, color-mix(in srgb, ${tokens.colorNeutralBackground1}, var(--reemuBrandAccent) 25%) 100%) !important`,
   },
   infoBody: {
     display: "flex",
@@ -1774,7 +1771,6 @@ export const usePauseStyles = makeStyles({
   drawer: {
     ["--fui-Drawer--size" as string]: `min(480px, calc(100vw - ${2 * DRAWER_GAP}px))`,
     ...floatingDrawer("left"),
-    backgroundColor: tokens.colorNeutralBackground2,
     color: tokens.colorNeutralForeground1,
     "& a:focus, & button:focus": {
       outline: `3px solid ${tokens.colorBrandStroke1} !important`,

@@ -155,13 +155,59 @@ const ATOMISWAVE: &[BiosFile] = &[BiosFile {
     any_of: &[],
 }];
 
+const NEOGEO: &[BiosFile] = &[
+    BiosFile {
+        filename: "aes.zip",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Geolith — BIOS na raiz de sistema para o modo AES (console)",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "neogeo.zip",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Geolith — BIOS na raiz de sistema para os modos MVS e Universe BIOS",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "irrmaze.zip",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Geolith — BIOS de trackball para The Irritating Maze",
+        any_of: &[],
+    },
+];
+
+const NEOGEO_CD: &[BiosFile] = &[
+    BiosFile {
+        filename: "neocd.zip",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Geolith — BIOS para os modelos Neo Geo CD Front Loader e Top Loader",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "neocdz.zip",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Geolith — BIOS de CDZ e dados usados pelos outros modelos Neo Geo CD",
+        any_of: &[],
+    },
+];
+
 const ARCADE: &[BiosFile] = &[
     BiosFile {
         filename: "neogeo.zip",
         subfolder: Some("fbneo"),
         md5: &[],
         required: false,
-        note: "Jogos de Neo Geo (MVS/AES) do FBNeo pedem isso",
+        note: "BIOS de Neo Geo (MVS/AES) usada pelo FBNeo. No FB Alpha 2012 Neo Geo, mantenha o ZIP da BIOS junto aos jogos quando ela vier separada.",
         any_of: &[],
     },
     BiosFile {
@@ -598,7 +644,7 @@ pub fn bios_required_for_core(system_id: &str, filename: &str, core_id: &str) ->
             "atarist",
             "tos.img",
             "hatari_libretro" | "hatari2014_libretro"
-        )
+        ) | ("neogeocd", "neocdz.zip", "geolith_libretro")
     )
 }
 
@@ -619,6 +665,8 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "naomi" => NAOMI,
         "atomiswave" => ATOMISWAVE,
         "arcade" => ARCADE,
+        "neogeo" => NEOGEO,
+        "neogeocd" => NEOGEO_CD,
         "segacd" => SEGA_CD,
         "pcenginecd" => PC_ENGINE_CD,
         "pcfx" => PC_FX,
@@ -642,6 +690,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "naomi",
     "atomiswave",
     "arcade",
+    "neogeo",
     "segacd",
     "pcenginecd",
     "pcfx",

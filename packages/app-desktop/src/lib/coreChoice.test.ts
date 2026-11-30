@@ -65,17 +65,37 @@ describe('rankCores', () => {
     expect(rankCores(cores, 'atari5200', 'bin')[0].coreId).toBe('a5200_libretro')
   })
 
-  it('oferece as variantes CPS para ZIP de Arcade sem mudar a escolha automática existente', () => {
+  it('oferece as variantes CPS e Neo Geo para ZIP de Arcade após os cores de uso geral', () => {
     const cps1 = core('fbalpha2012_cps1_libretro', 'FB Alpha 2012 CPS-1', ['zip'], ['arcade'])
     const cps2 = core('fbalpha2012_cps2_libretro', 'FB Alpha 2012 CPS-2', ['zip'], ['arcade'])
     const cps3 = core('fbalpha2012_cps3_libretro', 'FB Alpha 2012 CPS-3', ['iso', 'zip'], ['arcade'])
+    const neogeo = core('fbalpha2012_neogeo_libretro', 'FB Alpha 2012 Neo Geo', ['zip'], ['arcade'])
     const fbneo = core('fbneo_libretro', 'FinalBurn Neo', ['zip'], ['arcade'])
     const mame = core('mame_libretro', 'MAME', ['zip'], ['arcade'])
 
-    expect(rankCores([cps3, cps2, cps1, mame, fbneo], 'arcade', 'zip')).toEqual([fbneo, mame, cps1, cps2, cps3])
+    expect(rankCores([neogeo, cps3, cps2, cps1, mame, fbneo], 'arcade', 'zip')).toEqual([fbneo, mame, cps1, cps2, cps3, neogeo])
     expect(rankCores([cps2, mame], 'arcade', 'zip')).toEqual([mame, cps2])
     expect(rankCores([cps2], 'arcade', 'zip')).toEqual([cps2])
     expect(rankCores([cps3], 'arcade', 'zip')).toEqual([cps3])
+    expect(rankCores([neogeo], 'arcade', 'zip')).toEqual([neogeo])
+    expect(rankCores([neogeo, cps3, cps2, cps1, mame, fbneo], 'arcade', 'zip', 'cps2')).toEqual([cps2, fbneo, mame])
+    expect(rankCores([cps2, mame, fbneo], 'arcade', 'zip', 'neogeo')).toEqual([fbneo, mame])
+    expect(rankCores([neogeo, cps3, cps2, cps1, mame, fbneo], 'arcade', 'zip', 'neogeo')).toEqual([neogeo, fbneo, mame])
+    expect(rankCores([cps2, neogeo], 'arcade', 'zip', 'cps1')).toEqual([])
+    const midway = core('mame2003_midway_libretro', 'MAME 2003 Midway', ['zip'], ['arcade'])
+    expect(rankCores([cps2, midway, fbneo], 'arcade', 'zip', 'pgm')).toEqual([fbneo])
+    expect(rankCores([cps2, midway, fbneo], 'arcade', 'zip', 'midway')).toEqual([fbneo, midway])
+  })
+
+  it('usa Geolith para cartucho Neo Geo e mantém NeoCD como padrão para discos', () => {
+    const geolith = core('geolith_libretro', 'Geolith', ['neo', 'cue', 'chd'], ['neogeo', 'neogeocd'])
+    const neocd = core('neocd_libretro', 'NeoCD', ['cue', 'chd'], ['neogeocd'])
+    const fbneo = core('fbneo_libretro', 'FinalBurn Neo', ['zip'], ['arcade'])
+    const installed = [fbneo, geolith, neocd]
+    expect(rankCores(installed, 'neogeo', 'neo')).toEqual([geolith])
+    expect(rankCores([fbneo], 'neogeo', 'neo')).toEqual([])
+    expect(rankCores(installed, 'neogeocd', 'chd').slice(0, 2)).toEqual([neocd, geolith])
+    expect(rankCores(installed, 'arcade', 'zip', 'neogeo')).toEqual([fbneo])
   })
 
   it('escolhe Uzem para Uzebox e exige um core compatível', () => {

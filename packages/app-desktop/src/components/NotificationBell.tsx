@@ -38,7 +38,6 @@ const useStyles = makeStyles({
   drawer: {
     ["--fui-Drawer--size" as string]: "min(420px, calc(100vw - 48px))",
     ...floatingDrawer("left"),
-    backgroundColor: tokens.colorNeutralBackground2,
     color: tokens.colorNeutralForeground1,
   },
   // O título começa na borda do bloco de filtro.

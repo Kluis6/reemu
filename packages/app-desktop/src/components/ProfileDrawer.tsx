@@ -32,7 +32,6 @@ const useStyles = makeStyles({
   drawer: {
     ["--fui-Drawer--size" as string]: "min(400px, calc(100vw - 48px))",
     ...floatingDrawer("left"),
-    backgroundColor: tokens.colorNeutralBackground2,
     color: tokens.colorNeutralForeground1,
   },
   body: {
@@ -54,7 +53,7 @@ const useStyles = makeStyles({
   bannerShade: {
     position: "absolute",
     inset: 0,
-    backgroundImage: `linear-gradient(180deg, transparent 0%, ${tokens.colorNeutralBackground2} 75%)`,
+    backgroundImage: `linear-gradient(180deg, transparent 0%, ${tokens.colorNeutralBackground1} 75%)`,
   },
   // linha de cima: o nível à esquerda e a marca da conta à direita
   top: {

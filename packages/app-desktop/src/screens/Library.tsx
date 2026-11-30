@@ -36,7 +36,7 @@ import { SectionHeader } from "../components/SectionHeader";
 import { PlatformTile } from "../components/PlatformTile";
 import { Shelf } from "../components/Shelf";
 import { ManageLibraryDialog } from "../components/ManageLibraryDialog";
-import { platformLabel } from "../lib/platform";
+import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
   formatCardGroupBadge,
   groupRoms,
@@ -212,23 +212,22 @@ export function Library() {
     [roms.data, uiLang],
   );
 
-  // plataformas presentes -> `[systemId, quantidade]`, ordenado pelo rótulo
   const platformCounts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of all) m.set(r.systemId, (m.get(r.systemId) ?? 0) + 1);
-    return [...m.entries()].sort(([a], [b]) =>
-      platformLabel(a).localeCompare(platformLabel(b)),
-    );
+    const counts = new Map<string, number>();
+    for (const rom of all) counts.set(rom.systemId, (counts.get(rom.systemId) ?? 0) + 1);
+    return [...counts].sort(([a], [b]) => platformLabel(a).localeCompare(platformLabel(b)));
   }, [all]);
+
   const platforms = useMemo(
-    () => platformCounts.map(([id]) => id),
-    [platformCounts],
+    () => [...new Set(all.map(libraryPlatform))].sort((a, b) =>
+      platformLabel(a).localeCompare(platformLabel(b))),
+    [all],
   );
 
   // aplica busca + filtro de plataforma
   const filtered = useMemo(() => {
     let list = all;
-    if (platform !== "all") list = list.filter((r) => r.systemId === platform);
+    if (platform !== "all") list = list.filter((r) => libraryPlatform(r) === platform);
     if (query) {
       list = list.filter(
         (r) =>
@@ -254,9 +253,10 @@ export function Library() {
   const byPlatform = useMemo(() => {
     const groups = new Map<string, GroupedRomEntry[]>();
     for (const r of view) {
-      const list = groups.get(r.systemId) ?? [];
+      const platform = libraryPlatform(r);
+      const list = groups.get(platform) ?? [];
       list.push(r);
-      groups.set(r.systemId, list);
+      groups.set(platform, list);
     }
     return [...groups.entries()].sort(([a], [b]) =>
       platformLabel(a).localeCompare(platformLabel(b)),
@@ -290,8 +290,8 @@ export function Library() {
     <GameCard
       key={r.id}
       title={r.title}
-      badge={platformLabel(r.systemId)}
-      regionBadge={formatCardGroupBadge(r, t)}
+      badge={platformLabel(libraryPlatform(r))}
+      regionSummary={formatCardGroupBadge(r, t)}
       boxart={r.boxart}
       favorite={r.isFavorite}
       onClick={() => navigate(`/rom/${r.id}`)}

@@ -2,7 +2,10 @@
 //! extensão é ambígua, da pasta) — palpite pro agrupamento inicial da
 //! biblioteca; o match real de metadata é por hash.
 
-use domain::library::{is_zx81_program, system_for_st, ST_HEADER_LEN, ZX81_P_HEADER_LEN};
+use domain::library::{
+    is_neo_geo_cartridge, is_zx81_program, system_for_st, APPLE_II_DISK_EXTS, ST_HEADER_LEN,
+    ZX81_P_HEADER_LEN,
+};
 use std::io::Read;
 
 /// Extensões de imagem de disco — compartilhadas por vários sistemas (PS1,
@@ -44,6 +47,7 @@ pub fn system_for_extension(ext: &str) -> Option<&'static str> {
         "lnx" => "lynx",
         "ws" | "wsc" => "wonderswan",
         "ngp" | "ngc" => "ngp",
+        "neo" => "neogeo",
         "32x" => "sega32x",
         "vb" => "vb",
         "col" => "coleco",
@@ -61,6 +65,8 @@ pub fn system_for_extension(ext: &str) -> Option<&'static str> {
         "min" => "pokemini",
         "sv" => "supervision",
         "mx1" | "mx2" => "msx",
+        "woz" => "apple_ii",
+        "ssd" | "dsd" => "bbcmicro",
         "ch8" | "sc8" | "xo8" | "hc8" => "chip8",
         "arduboy" => "arduboy",
         "uze" => "uzebox",
@@ -79,6 +85,7 @@ pub fn system_for_extension(ext: &str) -> Option<&'static str> {
         // jogo (convenção do core ScummVM do libretro). `.dosz`: zip de jogo
         // de DOS do DOSBox Pure. Os dois só existem pra esses sistemas.
         "scummvm" => "scummvm",
+        "tic" => "tic80",
         "dirksimple" => "laserdisc",
         "dosz" => "dos",
         // `.gdi`/`.cdi` são GD-ROM → Dreamcast por padrão (NAOMI/Atomiswave a
@@ -98,6 +105,11 @@ pub(crate) fn system_for_rom_entry(
     mut reader: impl Read,
 ) -> Option<&'static str> {
     match ext.to_ascii_lowercase().as_str() {
+        "neo" => {
+            let mut header = [0; 4];
+            reader.read_exact(&mut header).ok()?;
+            is_neo_geo_cartridge(size, &header).then_some("neogeo")
+        }
         "st" => {
             let mut header = [0; ST_HEADER_LEN];
             reader.read_exact(&mut header).ok()?;
@@ -127,12 +139,102 @@ pub(crate) fn system_for_rom_entry(
     }
 }
 
+fn arcade_board_folder(name: &str) -> Option<&'static str> {
+    match name {
+        "cps1" | "cps-1" | "cps 1" => Some("cps1"),
+        "cps2" | "cps-2" | "cps 2" => Some("cps2"),
+        "cps3" | "cps-3" | "cps 3" => Some("cps3"),
+        "neogeo" | "neo geo" | "neo-geo" => Some("neogeo"),
+        "pgm" | "igs pgm" | "igs - pgm" => Some("pgm"),
+        "midway" | "midway arcade" => Some("midway"),
+        _ => None,
+    }
+}
+
+/// Identifica a placa pela pasta mais próxima que a menciona explicitamente.
+pub fn arcade_board_from_path(path: &std::path::Path) -> Option<&'static str> {
+    category_from_folders(path, arcade_board_folder)
+}
+
+fn category_from_folders(
+    path: &std::path::Path,
+    category: fn(&str) -> Option<&'static str>,
+) -> Option<&'static str> {
+    path.ancestors().skip(1).find_map(|dir| {
+        let name = dir.file_name()?.to_str()?.to_ascii_lowercase();
+        category(name.trim())
+    })
+}
+
+fn msx_variant_folder(name: &str) -> Option<&'static str> {
+    match name {
+        "msx1" | "msx 1" | "microsoft - msx1" => Some("msx1"),
+        "msx2" | "msx 2" | "microsoft - msx2" => Some("msx2"),
+        "msx2+" | "msx2plus" | "microsoft - msx2+" => Some("msx2plus"),
+        "msx turbo r" | "msxturbor" | "microsoft - msx turbo r" => Some("msxturbor"),
+        _ => None,
+    }
+}
+
+fn is_wonderswan_color_folder(name: &str) -> bool {
+    matches!(
+        name,
+        "wsc" | "wonderswancolor" | "wonderswan color" | "bandai - wonderswan color"
+    )
+}
+
+fn is_naomi2_folder(name: &str) -> bool {
+    matches!(
+        name,
+        "naomi2" | "naomi 2" | "sega naomi 2" | "sega - naomi 2"
+    )
+}
+
+/// Seções visuais baseadas na mídia e na pasta. O sistema canônico continua
+/// sendo usado para abrir o conteúdo e consultar BIOS e metadados.
+pub fn library_system_variant(
+    system_id: &str,
+    path: &std::path::Path,
+    extension: &str,
+) -> Option<&'static str> {
+    match (system_id, extension) {
+        ("nes", "fds") => Some("fds"),
+        ("snes", "bs") => Some("satellaview"),
+        ("snes", "st") => Some("sufamiturbo"),
+        ("wonderswan", "wsc") => Some("wonderswancolor"),
+        ("wonderswan", _) => category_from_folders(path, |name| {
+            is_wonderswan_color_folder(name).then_some("wonderswancolor")
+        }),
+        ("msx", _) => category_from_folders(path, msx_variant_folder).or(match extension {
+            "mx1" => Some("msx1"),
+            "mx2" => Some("msx2"),
+            _ => None,
+        }),
+        ("naomi", _) => {
+            category_from_folders(path, |name| is_naomi2_folder(name).then_some("naomi2"))
+        }
+        _ => None,
+    }
+}
+
 /// Nomes de pasta comuns em bibliotecas RetroBat/ES-DE e packs de bezel →
 /// `system_id` canônico do ReEmu. Usado tanto pro scan de ROMs (desambiguar
 /// disco/arcade) quanto pro scan de decoração (`decoration.rs`).
 pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     let n = n.trim();
+    if arcade_board_folder(n).is_some() {
+        return Some("arcade");
+    }
+    if msx_variant_folder(n).is_some() {
+        return Some("msx");
+    }
+    if is_wonderswan_color_folder(n) {
+        return Some("wonderswan");
+    }
+    if is_naomi2_folder(n) {
+        return Some("naomi");
+    }
     Some(match n {
         "nes"
         | "famicom"
@@ -204,8 +306,7 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         "jaguar" | "atarijaguar" | "atari jaguar" | "atari - jaguar" => "jaguar",
         "pokemini" | "pokemon mini" | "nintendo - pokemon mini" => "pokemini",
         "supervision" | "watara supervision" | "watara - supervision" => "supervision",
-        "msx" | "msx1" | "msx2" | "msx2+" | "msx2plus" | "msx turbo r" | "msxturbor"
-        | "microsoft - msx" | "microsoft - msx2" | "microsoft - msx2+" => "msx",
+        "msx" | "microsoft - msx" => "msx",
         "chip8" | "chip-8" | "schip" | "super chip" | "xochip" | "xo-chip" => "chip8",
         "arduboy" | "arduboy fx" | "arduboy inc - arduboy" => "arduboy",
         "uzebox" => "uzebox",
@@ -244,6 +345,15 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         "amstradcpc" | "cpc" | "amstrad cpc" | "amstrad - cpc" => "amstradcpc",
         "dos" | "msdos" | "ms-dos" | "pc" => "dos",
         "scummvm" => "scummvm",
+        "doom" | "prboom" => "doom",
+        "tic-80" | "tic80" => "tic80",
+        "c128" | "commodore 128" | "commodore - 128" => "c128",
+        "apple_ii" | "apple2" | "apple ii" | "apple - ii" | "apple - apple ii" | "apple iie" => {
+            "apple_ii"
+        }
+        "enterprise" | "ep128" | "enterprise 64" | "enterprise 128" => "enterprise",
+        "bbcmicro" | "bbc micro" | "acorn bbc micro" | "acorn - bbc micro" | "bbc master"
+        | "acorn bbc master" => "bbcmicro",
         "laserdisc" | "laser disc" | "laser-disc" | "dirksimple" | "daphne" | "hypseus"
         | "hypseushw" => "laserdisc",
         // --- disco (AMBIGUOUS_DISC_EXTS) ---
@@ -251,9 +361,7 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         "ps2" | "playstation2" | "playstation 2" | "sony - playstation 2" => "ps2",
         "saturn" | "sega saturn" | "sega - saturn" => "saturn",
         "dreamcast" | "dc" | "sega dreamcast" | "sega - dreamcast" => "dreamcast",
-        "naomi" | "sega naomi" | "sega - naomi" | "naomi2" | "naomi 2" | "sega - naomi 2" => {
-            "naomi"
-        }
+        "naomi" | "sega naomi" | "sega - naomi" => "naomi",
         "atomiswave" | "aw" | "sammy atomiswave" | "sammy - atomiswave" => "atomiswave",
         "psp" | "playstationportable" | "sony - playstation portable" => "psp",
         "segacd" | "mega-cd" | "megacd" | "sega cd" | "sega - mega-cd - sega cd" => "segacd",
@@ -271,11 +379,10 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         // --- arcade ---
         // Nomes de pasta dos romsets do FBNeo/FB Alpha e das versões do MAME
         // que o libretro distribui (mame2003, mame2003-plus, mame2010…).
-        "arcade" | "mame" | "fbneo" | "fba" | "finalburn neo" | "neogeo" | "neo geo" | "cps1"
-        | "cps2" | "cps3" | "fbn" | "fb neo" | "finalburnneo" | "finalburn" | "fbalpha"
-        | "fb alpha" | "fba2012" | "fbalpha2012" | "mame2000" | "mame2003" | "mame 2003"
-        | "mame2003-plus" | "mame2003plus" | "mame 2003-plus" | "mame2010" | "mame2015"
-        | "mame2016" | "mamearcade" => "arcade",
+        "arcade" | "mame" | "fbneo" | "fba" | "finalburn neo" | "fbn" | "fb neo"
+        | "finalburnneo" | "finalburn" | "fbalpha" | "fb alpha" | "fba2012" | "fbalpha2012"
+        | "mame2000" | "mame2003" | "mame 2003" | "mame2003-plus" | "mame2003plus"
+        | "mame 2003-plus" | "mame2010" | "mame2015" | "mame2016" | "mamearcade" => "arcade",
         _ => return None,
     })
 }
@@ -297,6 +404,7 @@ pub fn folder_only_flat(system_id: &str) -> bool {
 pub fn folder_only_exts(system_id: &str) -> &'static [&'static str] {
     match system_id {
         "msx" => MSX_FOLDER_EXTS,
+        "doom" => &["wad", "iwad", "pwad"],
         "arduboy" => &["hex"],
         "odyssey2" | "megaduck" | "arcadia" | "vc4000" => &["bin"],
         "vectrex" => &["bin"],
@@ -319,6 +427,35 @@ pub fn folder_only_exts(system_id: &str) -> &'static [&'static str] {
         "dos" => &["zip", "exe", "com", "bat", "conf"],
         _ => &[],
     }
+}
+
+/// Mídias compartilhadas só indicam a plataforma quando a pasta informa a
+/// máquina, inclusive dentro de ZIP e 7z.
+pub(crate) fn explicit_computer_media(
+    folder_system: Option<&str>,
+    ext: &str,
+) -> Option<&'static str> {
+    let (system, extensions): (&str, &[&str]) = match folder_system? {
+        "c128" => (
+            "c128",
+            &[
+                "d64", "d71", "d80", "d81", "d82", "g64", "g41", "x64", "t64", "tap", "prg", "p00",
+                "crt", "bin", "nib", "nbz", "d2m", "d4m", "m3u",
+            ],
+        ),
+        "enterprise" => (
+            "enterprise",
+            &[
+                "img", "dsk", "tap", "dtf", "com", "trn", "128", "bas", "cas", "cdt", "tzx",
+            ],
+        ),
+        "apple_ii" => ("apple_ii", APPLE_II_DISK_EXTS),
+        _ => return None,
+    };
+    extensions
+        .iter()
+        .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+        .then_some(system)
 }
 
 /// Pasta do sistema no servidor de thumbnails da libretro
@@ -345,6 +482,7 @@ fn libretro_thumbnail_system(system_id: &str) -> Option<&'static str> {
         "atomiswave" => "Atomiswave",
         "segacd" => "Sega - Mega-CD - Sega CD",
         "neogeocd" => "SNK - Neo Geo CD",
+        "neogeo" => "SNK - Neo Geo",
         "cdi" => "Philips - CD-i",
         "pcengine" => "NEC - PC Engine - TurboGrafx 16",
         "pcenginecd" => "NEC - PC Engine CD - TurboGrafx-CD",
@@ -650,12 +788,74 @@ mod tests {
             "FBA",
             "neogeo",
             "cps2",
+            "CPS-1",
+            "CPS 3",
+            "Neo-Geo",
             "fbalpha",
             "mame2003-plus",
             "MAME 2003-Plus",
             "fba2012",
         ] {
             assert_eq!(system_from_folder_name(alias), Some("arcade"), "{alias}");
+        }
+    }
+
+    #[test]
+    fn arcade_board_uses_the_nearest_explicit_folder() {
+        use std::path::Path;
+
+        for (path, board) in [
+            ("ROMs/CPS-1/USA/game.zip", Some("cps1")),
+            ("ROMs/Arcade/cps2/game.zip", Some("cps2")),
+            ("ROMs/CPS1/CPS 3/game.zip", Some("cps3")),
+            ("ROMs/Neo Geo/game.zip", Some("neogeo")),
+            ("ROMs/IGS PGM/game.zip", Some("pgm")),
+            ("ROMs/Midway/game.zip", Some("midway")),
+            ("ROMs/Neo Geo CD/game.zip", None),
+            ("ROMs/FBNeo/cps2.zip", None),
+        ] {
+            assert_eq!(arcade_board_from_path(Path::new(path)), board, "{path}");
+        }
+    }
+
+    #[test]
+    fn library_variants_preserve_the_canonical_system() {
+        use std::path::Path;
+        for (system, path, ext, expected) in [
+            ("nes", "ROMs/NES/game.zip", "fds", Some("fds")),
+            ("snes", "ROMs/SNES/game.zip", "bs", Some("satellaview")),
+            ("snes", "ROMs/SNES/game.st", "st", Some("sufamiturbo")),
+            ("atarist", "ROMs/Atari ST/game.st", "st", None),
+            ("msx", "ROMs/MSX/game.mx2", "mx2", Some("msx2")),
+            ("msx", "ROMs/MSX/game.mx1", "mx1", Some("msx1")),
+            ("msx", "ROMs/MSX2+/game.rom", "rom", Some("msx2plus")),
+            ("msx", "ROMs/MSX turbo R/game.dsk", "dsk", Some("msxturbor")),
+            (
+                "wonderswan",
+                "ROMs/WS/game.zip",
+                "wsc",
+                Some("wonderswancolor"),
+            ),
+            ("wonderswan", "ROMs/WS/game.ws", "ws", None),
+            ("naomi", "ROMs/NAOMI/naomi2.zip", "zip", None),
+            (
+                "naomi",
+                "ROMs/SEGA NAOMI 2/Japan/game.zip",
+                "zip",
+                Some("naomi2"),
+            ),
+            (
+                "atomiswave",
+                "ROMs/NAOMI 2/Atomiswave/game.zip",
+                "zip",
+                None,
+            ),
+        ] {
+            assert_eq!(
+                library_system_variant(system, Path::new(path), ext),
+                expected,
+                "{path}"
+            );
         }
     }
 }

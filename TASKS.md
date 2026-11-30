@@ -200,6 +200,25 @@ o card atual fica.
         com `REEMU_CPS3_ROM` apontando para um ZIP compatível com FB Alpha
         0.2.97.29. Conferir instalação, seleção manual em Arcade, RetroPad,
         vídeo, áudio e restauração de save state.
+        No FB Alpha 2012 Neo Geo, executar `REEMU_SMOKE_ONLY=fbalpha2012_neogeo_libretro`
+        com `REEMU_FBA_NEOGEO_ROM` apontando para um ZIP do conjunto 0.2.97.29
+        e `neogeo.zip` ao lado do jogo, se a BIOS vier separada. Conferir
+        instalação, seleção manual em Arcade, RetroPad, vídeo, áudio e
+        restauração de save state em mais de um jogo.
+        Para o Geolith, executar `REEMU_SMOKE_ONLY=geolith_libretro` com
+        `REEMU_GEOLITH_BIOS_DIR` e `REEMU_GEOLITH_CART` ou `REEMU_GEOLITH_CD`.
+        Conferir Neo Geo AES/MVS e Neo Geo CD em CUE ou CHD, incluindo seleção
+        do core, controle, vídeo, áudio e save state. O FS-UAE continua na
+        fila do Amiga exclusivamente em Linux x64.
+        No Rust-DOS, executar `REEMU_SMOKE_ONLY=rust_dos_libretro` para validar
+        COM, ZIP e DOSZ. Conferir também teclado, montagem de discos e
+        persistência após reabrir.
+        No AppleWin, executar `REEMU_SMOKE_ONLY=applewin_libretro` e testar
+        instalação pelo catálogo, abertura de disquete 7z pela biblioteca,
+        controle, teclado, save states e troca de disco.
+        No b2, executar `REEMU_SMOKE_ONLY=b2_libretro` e verificar a abertura
+        de SSD, DSD, ZIP e 7z, incluindo o boot por nome em colchetes.
+        Conferir controles e troca de disco no BBC Micro e no BBC Master.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.

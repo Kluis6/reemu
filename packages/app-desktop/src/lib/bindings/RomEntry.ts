@@ -55,4 +55,4 @@ region?: string,
 /**
  * Qualificador de disco/revisão/edição (`Disc 1`, `Chip 2`, `Rev 1`, `v1.02`...).
  */
-versionQualifier?: string, };
+versionQualifier?: string, arcadeBoard?: string, systemVariant?: string, };

@@ -405,6 +405,8 @@ impl DesktopCoreLoader {
 
         unsafe { init_in_retroarch_order(&raw) };
 
+        let applewin = core_id.0 == "applewin_libretro";
+
         // Info do core (need_fullpath decide se carregamos a ROM em memória).
         // `info` tem ponteiros crus — não deve cruzar um `.await`.
         //
@@ -431,7 +433,13 @@ impl DesktopCoreLoader {
             // O Hatari 2014 anuncia ZIP, mas o build 1.8 abriu o TOS sem
             // executar o setor de boot do disquete. O caminho extraído funcionou.
             let keep_archive = accepts_archive && core_id.0 != "hatari2014_libretro";
-            (info.need_fullpath, info.block_extract || keep_archive)
+            // O AppleWin abre ZIP, mas seu block_extract também acaba
+            // preservando 7z. O ReEmu extrai o disquete nesses arquivos.
+            let extract_applewin_7z = applewin && ext == "7z";
+            (
+                info.need_fullpath,
+                (info.block_extract || keep_archive) && !extract_applewin_7z,
+            )
         };
 
         // ROM em .zip/.7z: extrai a entrada interna pra um arquivo temporário
@@ -449,13 +457,25 @@ impl DesktopCoreLoader {
             let preferred_cart = match core_id.0.as_str() {
                 "sameduck_libretro" => Some("duck"),
                 "amiarcadia_libretro" => Some("tvc"),
+                "geolith_libretro" => Some("neo"),
                 _ => None,
             };
-            let extracted = if let Some(ext) = preferred_cart {
+            let extracted = if applewin {
+                crate::archive::extract_rom(
+                    archive,
+                    &temp,
+                    Some(domain::library::APPLE_II_DISK_EXTS),
+                )
+            } else if core_id.0 == "b2_libretro" {
+                // b2 procura [PROGRAMA] no nome do disquete para iniciar via CHAIN.
+                crate::archive::extract_rom(archive, &temp, Some(&["ssd", "dsd"]))
+                    .and_then(|disk| disk.keep_entry_filename(&temp))
+            } else if let Some(ext) = preferred_cart {
                 // O formato específico identifica a plataforma. BIN pode ser auxiliar.
-                match crate::archive::extract_rom(archive, &temp, Some(ext)) {
+                match crate::archive::extract_rom(archive, &temp, Some(&[ext])) {
                     Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                        crate::archive::extract_rom(archive, &temp, Some("bin"))
+                        let fallback_ext = (ext != "neo").then_some(&["bin"][..]);
+                        crate::archive::extract_rom(archive, &temp, fallback_ext)
                     }
                     result => result,
                 }
@@ -468,7 +488,11 @@ impl DesktopCoreLoader {
                     if e.kind() == std::io::ErrorKind::NotFound
                         && !matches!(
                             core_id.0.as_str(),
-                            "gametank_libretro" | "sameduck_libretro" | "amiarcadia_libretro"
+                            "gametank_libretro"
+                                | "sameduck_libretro"
+                                | "amiarcadia_libretro"
+                                | "applewin_libretro"
+                                | "b2_libretro"
                         ) =>
                 {
                     log::info!(

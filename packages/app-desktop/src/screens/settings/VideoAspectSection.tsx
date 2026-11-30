@@ -24,13 +24,28 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
-    maxWidth: '780px',
+    containerType: 'inline-size',
+  },
+  selectors: {
+    display: 'grid',
+    gap: tokens.spacingHorizontalM,
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    '@container (min-width: 930px)': {
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    },
+  },
+  platformSelectors: {
+    minWidth: 0,
+    '@container (min-width: 930px)': {
+      gridColumn: 'span 2',
+    },
   },
   hint: { color: tokens.colorNeutralForeground3 },
   overridesSection: {
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
+    maxWidth: '780px',
   },
   overridesHead: {
     display: 'flex',
@@ -159,40 +174,45 @@ export function VideoAspectSection() {
   const atPlatform = systems[activePlatform] ?? ''
 
   return (
-    <div className={s.root}>
+    <section className={s.root} aria-label={t('video.tabAspect')}>
+      <Body1 as="h3" style={{ margin: 0 }}>{t('video.tabAspect')}</Body1>
       <Caption1 className={s.hint}>{t('video.aspectHint')}</Caption1>
 
-      <BlockGroup title={t('video.aspectGlobalTitle')}>
-        <SelectBlock
-          label={t('video.aspectDefault')}
-          value={atDefault}
-          disabled={changeDefault.isPending}
-          options={aspectOptions}
-          onChange={(v) => changeDefault.mutate(v as AspectValue)}
-        />
-      </BlockGroup>
+      <div className={s.selectors}>
+        <BlockGroup title={t('video.aspectGlobalTitle')} fill>
+          <SelectBlock
+            label={t('video.aspectDefault')}
+            value={atDefault}
+            disabled={changeDefault.isPending}
+            options={aspectOptions}
+            onChange={(v) => changeDefault.mutate(v as AspectValue)}
+          />
+        </BlockGroup>
 
-      <BlockGroup title={t('video.aspectPlatformTitle')}>
-        <SelectBlock
-          label={t('common.platform')}
-          value={activePlatform}
-          options={platforms.map(([id, label]) => ({
-            value: id,
-            label: systems[id] ? `${label} (${aspectLabel(systems[id])})` : label,
-          }))}
-          onChange={setSelectedPlatform}
-        />
-        <SelectBlock
-          label={t('game.image.aspect')}
-          value={atPlatform}
-          disabled={changePlatform.isPending}
-          options={[
-            { value: '', label: t('video.inheritDefault') },
-            ...aspectOptions,
-          ]}
-          onChange={(value) => changePlatform.mutate({ systemId: activePlatform, value })}
-        />
-      </BlockGroup>
+        <div className={s.platformSelectors}>
+          <BlockGroup title={t('video.aspectPlatformTitle')} fill>
+            <SelectBlock
+              label={t('common.platform')}
+              value={activePlatform}
+              options={platforms.map(([id, label]) => ({
+                value: id,
+                label: systems[id] ? `${label} (${aspectLabel(systems[id])})` : label,
+              }))}
+              onChange={setSelectedPlatform}
+            />
+            <SelectBlock
+              label={t('game.image.aspect')}
+              value={atPlatform}
+              disabled={changePlatform.isPending}
+              options={[
+                { value: '', label: t('video.inheritDefault') },
+                ...aspectOptions,
+              ]}
+              onChange={(value) => changePlatform.mutate({ systemId: activePlatform, value })}
+            />
+          </BlockGroup>
+        </div>
+      </div>
 
       <section className={s.overridesSection} aria-label={t('video.aspectOverridesTitle')}>
         <div className={s.overridesHead}>
@@ -239,6 +259,6 @@ export function VideoAspectSection() {
           </div>
         )}
       </section>
-    </div>
+    </section>
   )
 }

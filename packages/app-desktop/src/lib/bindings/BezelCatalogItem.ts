@@ -4,4 +4,4 @@ export type BezelCatalogItem = { systemId: string,
 /**
  * `true` se já há `<pack_root>/<system_id>/` com conteúdo.
  */
-installed: boolean, };
+installed: boolean, label: string, };

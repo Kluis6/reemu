@@ -4,7 +4,9 @@
 //! (`core-loader-desktop`) extrai pra um arquivo temporário na hora de carregar.
 
 use crate::hash::{FileRomHasher, RomHashes};
-use crate::systems::{folder_only_exts, system_for_rom_entry, X68000_DISK_EXTS};
+use crate::systems::{
+    explicit_computer_media, folder_only_exts, system_for_rom_entry, X68000_DISK_EXTS,
+};
 use sevenz_rust2::{ArchiveReader, Password};
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -31,6 +33,10 @@ fn is_7z(path: &Path) -> bool {
 /// Primeira entrada do arquivo (`.zip`/`.7z`) com extensão de ROM reconhecida.
 pub fn peek_archive(path: &Path, folder_system: Option<&str>) -> Option<ArchivedRom> {
     let seven_zip = is_7z(path);
+    // VICE x128 abre ZIP diretamente. As mídias compartilhadas do Enterprise
+    // e do C128 em 7z ainda precisam do fluxo de extração específico.
+    let folder_system =
+        folder_system.filter(|system| *system != "enterprise" && !(seven_zip && *system == "c128"));
     let peek = |required_extension| {
         if seven_zip {
             peek_7z(
@@ -59,6 +65,24 @@ pub fn peek_archive(path: &Path, folder_system: Option<&str>) -> Option<Archived
         }
     }
     peek(None)
+}
+
+pub(crate) fn peek_neo_cartridge(path: &Path) -> Option<ArchivedRom> {
+    if is_7z(path) {
+        let index = ArchiveReader::open(path, Password::empty()).ok()?;
+        let has_neo = index.archive().files.iter().any(|file| {
+            !file.is_directory()
+                && Path::new(file.name())
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("neo"))
+        });
+        if !has_neo {
+            return None;
+        }
+        peek_7z(path, None, Some("neo"))
+    } else {
+        peek_zip(path, None, Some("neo"))
+    }
 }
 
 fn required_sheet_priority(path: &Path, seven_zip: bool) -> bool {
@@ -164,6 +188,12 @@ fn archive_entry_system(
     reader: impl std::io::Read,
     folder_system: Option<&str>,
 ) -> Option<&'static str> {
+    if folder_system == Some("apple_ii") {
+        return explicit_computer_media(folder_system, ext);
+    }
+    if let Some(system) = explicit_computer_media(folder_system, ext) {
+        return Some(system);
+    }
     if folder_system == Some("x68000")
         && X68000_DISK_EXTS.iter().any(|x| ext.eq_ignore_ascii_case(x))
     {

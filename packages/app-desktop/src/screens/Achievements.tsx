@@ -19,7 +19,6 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowLeftRegular,
   ArrowSortRegular,
   ArrowSyncRegular,
   ChevronLeftRegular,
@@ -53,7 +52,6 @@ import {
   type AchievementSortMode,
   type CachedAchievementProgress,
 } from '../lib/achievementsCatalog'
-import { navigateBack } from '../lib/focusNav'
 import { platformLabel } from '../lib/platform'
 import { formatPlayTime } from '../lib/playTime'
 import { formatCardGroupBadge, type GroupedRomEntry } from '../lib/romGrouping'
@@ -84,13 +82,6 @@ const useStyles = makeStyles({
     minHeight: `calc(100vh - var(--reemuPageTop, ${PAGE_TOP}px) - var(--reemuScrollPadB, ${PAGE_PAD_B}px) - var(--reemuInsetY, 0px))`,
   },
   empty: { flexGrow: 1, minHeight: 0 },
-  topRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: tokens.spacingHorizontalM,
-  },
   solidBtn: {
     backgroundColor: `${tokens.colorNeutralBackground2} !important`,
     border: `1px solid ${tokens.colorNeutralBackground2} !important`,
@@ -103,21 +94,10 @@ const useStyles = makeStyles({
       backgroundColor: `${tokens.colorNeutralBackground2Pressed} !important`,
     },
   },
-  tabSurface: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: '8px',
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
-    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
-  },
-  tabs: {
+  tabsAligned: {
     marginLeft: '0 !important',
-    '& .fui-Tab': {
-      color: `${tokens.colorNeutralForeground2} !important`,
-    },
-    '& .fui-Tab[aria-selected="true"], & .fui-Tab:is(:hover, :focus, :active)': {
-      color: `${tokens.colorNeutralForeground1} !important`,
+    '& .fui-Tab:is(:hover, :focus, :active)': {
+      '--reemuWallpaperText': tokens.colorNeutralForeground1,
     },
   },
   heroCard: {
@@ -1397,26 +1377,14 @@ export function Achievements() {
 
   return (
     <div className={s.page}>
-      <div className={s.topRow}>
-        <Button
-          appearance="secondary"
-          className={s.solidBtn}
-          icon={<ArrowLeftRegular />}
-          onClick={() => navigateBack(navigate)}
-        >
-          {t('hints.back')}
-        </Button>
-        <div className={s.tabSurface}>
-          <TabList
-            className={mergeClasses(tb.tabs, s.tabs)}
-            selectedValue={tab}
-            onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
-          >
-            <Tab value="ra">RetroAchievements</Tab>
-            <Tab value="alvanista">{t('achievements.alvanistaTab')}</Tab>
-          </TabList>
-        </div>
-      </div>
+      <TabList
+        className={mergeClasses(tb.tabs, s.tabsAligned, 'reemu-on-wallpaper')}
+        selectedValue={tab}
+        onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
+      >
+        <Tab value="ra">RetroAchievements</Tab>
+        <Tab value="alvanista">{t('achievements.alvanistaTab')}</Tab>
+      </TabList>
 
       {tab === 'ra' ? renderRetroAchievements() : renderAlvanistaAchievements()}
 

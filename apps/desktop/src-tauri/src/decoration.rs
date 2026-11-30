@@ -14,6 +14,14 @@ use library_scan::{scan_decoration_pack, DecoScope};
 /// Importa o pacote em `path` → `decoration_packs` + `decoration_assignments`.
 /// Devolve quantas atribuições foram gravadas.
 pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
+    import(pool, path, false).await
+}
+
+pub async fn import_downloaded_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
+    import(pool, path, true).await
+}
+
+async fn import(pool: &db::Db, path: &Path, downloaded: bool) -> Result<usize, String> {
     if !path.is_dir() {
         return Err("escolha a pasta do pacote de bezels".into());
     }
@@ -35,15 +43,12 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
         .list()
         .await
         .map_err(|e| e.to_string())?;
-    // stem minúsculo → [(system_id, rom_id)]
-    let mut by_stem: std::collections::HashMap<String, Vec<(String, String)>> =
+    // stem minúsculo → ROMs com o mesmo nome de arquivo
+    let mut by_stem: std::collections::HashMap<String, Vec<&domain::library::Rom>> =
         std::collections::HashMap::new();
     for r in &roms {
         if let Some(stem) = Path::new(&r.file_path).file_stem().and_then(|s| s.to_str()) {
-            by_stem
-                .entry(stem.to_lowercase())
-                .or_default()
-                .push((r.system_id.clone(), r.id.clone()));
+            by_stem.entry(stem.to_lowercase()).or_default().push(r);
         }
     }
     // casa um bezel de jogo → rom_id(s). Devolve TODAS as linhas de ROM que
@@ -52,20 +57,22 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
     // abrir qualquer uma delas; se só a 1ª recebe bezel, o jogo abre "sem
     // decoração"). Sistema conhecido pela pasta ⇒ exige bater; desconhecido ⇒
     // aceita se todos os candidatos forem do mesmo sistema.
-    let match_roms = |system: &Option<String>, stem: &str| -> Vec<String> {
+    let match_roms = |system: &Option<String>, stem: &str, variant: Option<&str>| -> Vec<String> {
         let Some(cands) = by_stem.get(&stem.to_lowercase()) else {
             return Vec::new();
         };
         match system {
             Some(sys) => cands
                 .iter()
-                .filter(|(s, _)| s == sys)
-                .map(|(_, id)| id.clone())
+                .filter(|r| {
+                    r.system_id == *sys && variant.is_none_or(|v| rom_variant(r) == Some(v))
+                })
+                .map(|r| r.id.clone())
                 .collect(),
             None => {
-                let same_sys = cands.iter().all(|(s, _)| s == &cands[0].0);
+                let same_sys = cands.iter().all(|r| r.system_id == cands[0].system_id);
                 if same_sys {
-                    cands.iter().map(|(_, id)| id.clone()).collect()
+                    cands.iter().map(|r| r.id.clone()).collect()
                 } else {
                     Vec::new() // ambíguo (mesmo nome em sistemas diferentes)
                 }
@@ -81,10 +88,36 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
         .to_string();
 
     let mut assignments = Vec::new();
+    let mut variant_defaults = Vec::new();
     let mut game_bezels_matched = 0usize;
-    for d in &scanned {
+    let mut entries: Vec<_> = scanned
+        .iter()
+        .filter_map(|d| {
+            if downloaded {
+                let relative = d.asset_path.strip_prefix(path).ok()?;
+                let (pack, scope) = crate::bezel_pack::downloaded_scope(relative)?;
+                Some((Some(pack), scope, d))
+            } else {
+                Some((None, d.scope.clone(), d))
+            }
+        })
+        .collect();
+    // Arte de variantes identificáveis ganha no jogo. O padrão do sistema
+    // canônico ganha de outras edições que compartilham o mesmo ID.
+    entries.sort_by_key(|(pack, scope, _)| match pack {
+        Some(pack) if crate::bezel_pack::overlay_variant(pack).is_some() => 0,
+        Some(pack)
+            if matches!(scope, DecoScope::System(_))
+                && crate::bezel_pack::overlay_system(pack) != *pack =>
+        {
+            2
+        }
+        _ => 1,
+    });
+    for (pack, scope, d) in entries {
+        let variant = pack.and_then(crate::bezel_pack::overlay_variant);
         let asset_path = d.asset_path.display().to_string();
-        match &d.scope {
+        match &scope {
             DecoScope::Default => assignments.push(DecorationAssignment {
                 scope: AssignmentScope::Default,
                 system_id: None,
@@ -92,6 +125,9 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
                 pack_id: pack_id.clone(),
                 asset_path,
             }),
+            DecoScope::System(sys) if variant.is_some() => {
+                variant_defaults.push((variant, sys.clone(), asset_path));
+            }
             DecoScope::System(sys) => assignments.push(DecorationAssignment {
                 scope: AssignmentScope::System,
                 system_id: Some(sys.clone()),
@@ -100,7 +136,7 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
                 asset_path,
             }),
             DecoScope::Rom { system, stem } => {
-                let ids = match_roms(system, stem);
+                let ids = match_roms(system, stem, variant);
                 if ids.is_empty() {
                     continue; // nenhuma ROM correspondente na biblioteca
                 }
@@ -116,6 +152,19 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
                 }
             }
         }
+    }
+    for (variant, system, asset_path) in variant_defaults {
+        assignments.extend(
+            roms.iter()
+                .filter(|rom| rom.system_id == system && rom_variant(rom) == variant)
+                .map(|rom| DecorationAssignment {
+                    scope: AssignmentScope::Rom,
+                    system_id: None,
+                    rom_id: Some(rom.id.clone()),
+                    pack_id: pack_id.clone(),
+                    asset_path: asset_path.clone(),
+                }),
+        );
     }
 
     // Packs grandes cobrem o mesmo jogo em várias pastas — só a 1ª atribuição
@@ -143,6 +192,9 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
         assignments.len()
     );
     if assignments.is_empty() {
+        if downloaded {
+            return Ok(0);
+        }
         return Err(format!(
             "{} imagem(ns) encontrada(s), mas nenhuma casou com um jogo/sistema da biblioteca \
              (nomes de arquivo têm que bater com as ROMs)",
@@ -167,6 +219,19 @@ pub async fn import_pack(pool: &db::Db, path: &Path) -> Result<usize, String> {
     log::info!("decoração: {persisted} atribuição(ões) no banco após import");
 
     Ok(assignments.len())
+}
+
+fn rom_variant(rom: &domain::library::Rom) -> Option<&'static str> {
+    let path = Path::new(&rom.file_path);
+    let extension = rom
+        .ident_name
+        .as_deref()
+        .and_then(|name| Path::new(name).extension())
+        .or_else(|| path.extension())
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    library_scan::library_system_variant(&rom.system_id, path, &extension)
 }
 
 /// Decodifica um PNG qualquer → `(rgba8, w, h)`. Os bezels do Bezel Project /
@@ -287,8 +352,52 @@ pub fn transparent_bbox(rgba: &[u8], w: u32, h: u32) -> Option<crate::gpu::DecoV
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_png, transparent_bbox};
+    use super::{decode_png, import_downloaded_pack, transparent_bbox};
+    use domain::decoration::DecorationResolver;
+    use domain::library::{Rom, RomRepository};
     use std::io::BufWriter;
+
+    #[tokio::test]
+    async fn imports_platform_pack_without_requiring_games_and_scopes_variants() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for pack in ["wii", "nes", "fds"] {
+            let dir = root.join(pack);
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join(format!("{pack}.png")), b"fake png").unwrap();
+            std::fs::write(dir.join(format!("{pack}.cfg")), b"").unwrap();
+        }
+        let pool = db::connect_in_memory().await.unwrap();
+        let decorations = db::DecorationRepo::new(pool.clone());
+        assert_eq!(import_downloaded_pack(&pool, root).await.unwrap(), 2);
+        let wii = decorations.resolve("wii", None).await.unwrap().unwrap();
+        assert!(wii.asset_path.ends_with("wii.png"));
+
+        let roms = db::RomsRepo::new(pool.clone());
+        for (id, path) in [("disk", "Example.fds"), ("cart", "Example.nes")] {
+            roms.add(&Rom {
+                id: id.into(),
+                file_path: path.into(),
+                system_id: "nes".into(),
+                ..Rom::default()
+            })
+            .await
+            .unwrap();
+        }
+        assert_eq!(import_downloaded_pack(&pool, root).await.unwrap(), 3);
+        let disk = decorations
+            .resolve("nes", Some("disk"))
+            .await
+            .unwrap()
+            .unwrap();
+        let cart = decorations
+            .resolve("nes", Some("cart"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(disk.asset_path.ends_with("fds.png"));
+        assert!(cart.asset_path.ends_with("nes.png"));
+    }
 
     #[test]
     fn finds_transparent_window_in_bezel() {

@@ -34,13 +34,11 @@ import { useToastStore } from '../../stores/useToastStore'
 import { curatedText } from '../../lib/backendText'
 import { useTranslation } from 'react-i18next'
 import { SettingsHubCards } from './SettingsHome'
-import { VideoAspectSection } from './VideoAspectSection'
 import {
   ArrowLeftRegular,
-  ArrowResetRegular,
   FrameRegular,
-  ScaleFitRegular,
   SparkleRegular,
+  ArrowResetRegular,
 } from '@fluentui/react-icons'
 import { ShaderPicker, ShaderPresetList } from '../../components/ShaderPicker'
 
@@ -118,7 +116,7 @@ const useStyles = makeStyles({
   },
 })
 
-type VideoSection = 'proporcao' | 'shaders' | 'molduras'
+type VideoSection = 'shaders' | 'molduras'
 
 /**
  * Configurações › Aparência › Decorações. Sem `section`, exibe os cards
@@ -139,6 +137,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['shader-info'],
     queryFn: getShaderInfo,
+    enabled: section === 'shaders',
     retry: false,
   })
   // Parâmetros do shader ativo — mesma chave do `ShaderParams` (scope
@@ -146,7 +145,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   const params = useQuery({
     queryKey: ['shader-params', 'default', null, null, data?.active ?? null],
     queryFn: () => getShaderParams('default'),
-    enabled: section !== 'proporcao' && shaderScope === 'default' && !!data?.gpu,
+    enabled: section === 'shaders' && shaderScope === 'default' && !!data?.gpu,
     retry: false,
   })
   const assignments = useQuery({
@@ -282,12 +281,6 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
         label={t('settings.tabs.video')}
         items={[
           {
-            to: 'proporcao',
-            icon: <ScaleFitRegular />,
-            title: t('video.tabAspect'),
-            description: t('video.aspectDesc'),
-          },
-          {
             to: 'shaders',
             icon: <SparkleRegular />,
             title: t('video.tabShaders'),
@@ -303,7 +296,31 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
       />
     )
 
-  if (section === 'proporcao') return <VideoAspectSection />
+  if (section === 'molduras')
+    return (
+      <BezelLibrary
+        tools={SHOW_BEZEL_PACK_TOOLS && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button
+              disabled={deco.isPending}
+              onClick={async () => {
+                const p = await pickFolder(t('dialogs.pickBezelFolder'))
+                if (p) deco.mutate(p)
+              }}
+            >
+              {t('video.importBezels')}
+            </Button>
+            <Button
+              appearance="subtle"
+              disabled={decoClear.isPending}
+              onClick={() => decoClear.mutate()}
+            >
+              {t('video.removeBezels')}
+            </Button>
+          </div>
+        )}
+      />
+    )
 
   if (isLoading) return <LoadingState />
   if (isError || !data) return <Body1>{t('video.unavailable')}</Body1>
@@ -328,7 +345,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
       settingsFor={settingsFor}
     />
   )
-  const scopeControls = section === 'shaders' && (
+  const scopeControls = (
     <div className={st.scopeBar}>
       <SelectBlock
         compact
@@ -382,114 +399,79 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
 
   return (
     <div
-      className={section === 'shaders' ? st.fill : undefined}
+      className={st.fill}
       style={{
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
-        // Molduras: cards na largura útil inteira; Shaders: 2 colunas até
-        // 860; sem GPU fica no limite estreito de antes.
         maxWidth: !data.gpu ? 460 : 'none',
       }}
     >
-      {section === 'shaders' && (
-        <Caption1>{data.gpu ? t('video.gpuHint') : t('video.noGpu')}</Caption1>
-      )}
+      <Caption1>{data.gpu ? t('video.gpuHint') : t('video.noGpu')}</Caption1>
       {scopeControls}
 
-      {!data.gpu && section === 'shaders' && presetPicker}
+      {!data.gpu && presetPicker}
 
       {data.gpu && (
-        <>
-          {section === 'shaders' && (
-            <div className={st.columnsBox}>
-              <div className={st.columns}>
-                <div className={st.options}>
-                  {/* Lista ou ajustes do shader ativo, no mesmo lugar (como uma
-                      subpágina: "voltar" em cima). Desliza pro lado ao trocar. */}
-                  <div
-                    key={paramsOpen ? 'params' : 'list'}
-                    className={mergeClasses(
-                      st.swap,
-                      slide.transition,
-                      swapDir === 'fwd' && slide.forward,
-                      swapDir === 'back' && slide.backward,
-                    )}
-                  >
-                    {paramsOpen && hasParams ? (
-                      <>
-                        <div className={st.panelHead}>
-                          <Button
-                            ref={backRef}
-                            appearance="subtle"
-                            icon={<ArrowLeftRegular />}
-                            aria-label={t('video.backToShaders')}
-                            onClick={() => openParams(false)}
-                          />
-                          <div className={st.panelTitle}>
-                            <Subtitle2>{t('video.shaderSettings')}</Subtitle2>
-                            <Caption1 className={st.panelSub}>{activeName}</Caption1>
-                          </div>
-                        </div>
-                        <Card className={st.paramsCard} appearance="filled-alternative">
-                          <div className={st.paramsScroll}>
-                            <ShaderParams
-                              scope={shaderScope}
-                              systemId={shaderScope === 'system' ? activeSystemId : undefined}
-                              reloadKey={`${shaderScope}:${activeSystemId}:${selectedShader}`}
-                              onChanged={() => setParamsRev((n) => n + 1)}
-                            />
-                          </div>
-                        </Card>
-                      </>
-                    ) : (
-                      <ShaderPicker
-                        info={data}
-                        selected={selectedShader}
-                        busy={pick.isPending}
-                        onPick={(n) => pick.mutate(n)}
-                        inherit={inheritHint}
-                        settingsFor={settingsFor}
-                        fill
+        <div className={st.columnsBox}>
+          <div className={st.columns}>
+            <div className={st.options}>
+              {/* Lista ou ajustes do shader ativo, no mesmo lugar (como uma
+                  subpágina: "voltar" em cima). Desliza pro lado ao trocar. */}
+              <div
+                key={paramsOpen ? 'params' : 'list'}
+                className={mergeClasses(
+                  st.swap,
+                  slide.transition,
+                  swapDir === 'fwd' && slide.forward,
+                  swapDir === 'back' && slide.backward,
+                )}
+              >
+                {paramsOpen && hasParams ? (
+                  <>
+                    <div className={st.panelHead}>
+                      <Button
+                        ref={backRef}
+                        appearance="subtle"
+                        icon={<ArrowLeftRegular />}
+                        aria-label={t('video.backToShaders')}
+                        onClick={() => openParams(false)}
                       />
-                    )}
-                  </div>
-                </div>
-                <ShaderPreview
-                  reloadKey={`${shaderScope}:${shaderScope === 'system' ? activeSystemId : ''}:${resolvedShader}:${activeParams.dataUpdatedAt}#${paramsRev}`}
-                  fill
-                />
+                      <div className={st.panelTitle}>
+                        <Subtitle2>{t('video.shaderSettings')}</Subtitle2>
+                        <Caption1 className={st.panelSub}>{activeName}</Caption1>
+                      </div>
+                    </div>
+                    <Card className={st.paramsCard} appearance="filled-alternative">
+                      <div className={st.paramsScroll}>
+                        <ShaderParams
+                          scope={shaderScope}
+                          systemId={shaderScope === 'system' ? activeSystemId : undefined}
+                          reloadKey={`${shaderScope}:${activeSystemId}:${selectedShader}`}
+                          onChanged={() => setParamsRev((n) => n + 1)}
+                        />
+                      </div>
+                    </Card>
+                  </>
+                ) : (
+                  <ShaderPicker
+                    info={data}
+                    selected={selectedShader}
+                    busy={pick.isPending}
+                    onPick={(n) => pick.mutate(n)}
+                    inherit={inheritHint}
+                    settingsFor={settingsFor}
+                    fill
+                  />
+                )}
               </div>
             </div>
-          )}
-
-          {section === 'molduras' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <Caption1>{t('video.bezelsHint')}</Caption1>
-              <BezelLibrary />
-              {SHOW_BEZEL_PACK_TOOLS && (
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <Button
-                    disabled={deco.isPending}
-                    onClick={async () => {
-                      const p = await pickFolder(t('dialogs.pickBezelFolder'))
-                      if (p) deco.mutate(p)
-                    }}
-                  >
-                    {t('video.importBezels')}
-                  </Button>
-                  <Button
-                    appearance="subtle"
-                    disabled={decoClear.isPending}
-                    onClick={() => decoClear.mutate()}
-                  >
-                    {t('video.removeBezels')}
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </>
+            <ShaderPreview
+              reloadKey={`${shaderScope}:${shaderScope === 'system' ? activeSystemId : ''}:${resolvedShader}:${activeParams.dataUpdatedAt}#${paramsRev}`}
+              fill
+            />
+          </div>
+        </div>
       )}
     </div>
   )

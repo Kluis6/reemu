@@ -172,12 +172,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv3",
     ),
     // --- Nintendo GameCube (GL) ---
-    gl(
-        "dolphin_libretro",
-        "Dolphin",
-        "Nintendo GameCube",
-        "GPLv2+",
-    ),
+    gl("dolphin_libretro", "Dolphin", "Nintendo GameCube", "GPLv2+"),
     // --- Sega ---
     sw(
         "genesis_plus_gx_libretro",
@@ -295,6 +290,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Non-commercial",
     ),
     sw(
+        "fbalpha2012_neogeo_libretro",
+        "FB Alpha 2012 Neo Geo",
+        "Arcade / Neo Geo MVS / AES",
+        "Non-commercial",
+    ),
+    sw(
         "mame2003_plus_libretro",
         "MAME 2003-Plus",
         "Arcade (0.78+)",
@@ -307,6 +308,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Non-commercial",
     ),
     sw("neocd_libretro", "NeoCD", "Neo Geo CD", "GPLv3"),
+    sw(
+        "geolith_libretro",
+        "Geolith",
+        "Neo Geo AES / MVS and Neo Geo CD",
+        "BSD-3-Clause / MIT",
+    ),
     sw(
         "mednafen_ngp_libretro",
         "Beetle NeoPop",
@@ -371,7 +378,12 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv2",
     ),
     sw("fmsx_libretro", "fMSX", "MSX", "Non-commercial"),
-    sw("openmsx_libretro", "openMSX", "MSX / MSX2 / MSX2+ / turbo R", "GPLv2"),
+    sw(
+        "openmsx_libretro",
+        "openMSX",
+        "MSX / MSX2 / MSX2+ / turbo R",
+        "GPLv2",
+    ),
     sw("gearcoleco_libretro", "Gearcoleco", "ColecoVision", "GPLv3"),
     sw("vice_x64sc_libretro", "VICE x64sc", "Commodore 64", "GPLv2"),
     sw("puae_libretro", "PUAE", "Commodore Amiga", "GPLv2"),
@@ -382,13 +394,23 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("81_libretro", "EightyOne", "Sinclair ZX81", "GPLv3"),
     sw("cap32_libretro", "Caprice32", "Amstrad CPC", "GPLv2"),
     sw("dosbox_pure_libretro", "DOSBox-Pure", "MS-DOS", "GPLv2"),
-    sw("jaxe_libretro", "JAXE", "CHIP-8 / Super CHIP / XO-CHIP", "MIT"),
+    sw(
+        "jaxe_libretro",
+        "JAXE",
+        "CHIP-8 / Super CHIP / XO-CHIP",
+        "MIT",
+    ),
     sw("ardens_libretro", "Ardens", "Arduboy / Arduboy FX", "MIT"),
     sw("arduous_libretro", "Arduous", "Arduboy", "GPLv3"),
     sw("uzem_libretro", "Uzem", "Uzebox", "MIT"),
     sw("vaporspec_libretro", "VaporSpec", "VaporSpec", "MIT"),
     sw("gametank_libretro", "GameTank", "GameTank", "MIT"),
-    sw("sameduck_libretro", "SameDuck", "Mega Duck / Cougar Boy", "MIT"),
+    sw(
+        "sameduck_libretro",
+        "SameDuck",
+        "Mega Duck / Cougar Boy",
+        "MIT",
+    ),
     sw("gw_libretro", "GW", "Handheld Electronic", "zlib"),
     sw(
         "amiarcadia_libretro",
@@ -630,6 +652,9 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("dosbox_libretro", "DOSBox", "DOS", "GPLv2"),
     sw("dosbox_core_libretro", "DOSBox-core", "DOS", "GPLv2"),
     sw("dosbox_svn_libretro", "DOSBox-SVN", "DOS", "GPLv2"),
+    sw("rust_dos_libretro", "Rust-DOS", "MS-DOS", "GPLv2+"),
+    sw("applewin_libretro", "AppleWin", "Apple II", "GPLv2"),
+    sw("b2_libretro", "b2", "Acorn BBC Micro / Master", "GPLv3"),
 ];
 
 pub fn find(core_id: &str) -> Option<&'static CatalogEntry> {
@@ -698,6 +723,10 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("playstation") && !has("playstation 2"), "psx");
     add(word("psp"), "psp");
     add(has("neo geo cd"), "neogeocd");
+    add(
+        !word("arcade") && (has("neo geo aes") || has("neo geo mvs")),
+        "neogeo",
+    );
     add(has("neo geo pocket"), "ngp");
     add(
         has("arcade") || word("cps") || word("mame") || has("neo geo /"),
@@ -726,6 +755,12 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("elektor tv games computer"), "elektor");
     add(has("colecovision"), "coleco");
     add(has("commodore 64") || has("c64"), "c64");
+    add(has("commodore 128") || word("c128"), "c128");
+    add(has("enterprise"), "enterprise");
+    add(has("apple ii"), "apple_ii");
+    add(has("bbc micro"), "bbcmicro");
+    add(word("doom"), "doom");
+    add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
     add(word("laserdisc"), "laserdisc");
@@ -1065,18 +1100,17 @@ mod tests {
         assert_eq!(system_ids("fbalpha2012_cps1_libretro"), vec!["arcade"]);
         assert_eq!(system_ids("fbalpha2012_cps2_libretro"), vec!["arcade"]);
         assert_eq!(system_ids("fbalpha2012_cps3_libretro"), vec!["arcade"]);
-        // todo core do catálogo cai em pelo menos um sistema da varredura,
-        // exceto os de sistemas que a varredura não tem (Doom, TIC-80,
-        // Commodore 128, Enterprise)
-        const SEM_SISTEMA: &[&str] = &[
-            "prboom_libretro",
-            "tic80_libretro",
-            "vice_x128_libretro",
-            "ep128emu_core_libretro",
-        ];
+        assert_eq!(system_ids("fbalpha2012_neogeo_libretro"), vec!["arcade"]);
+        assert_eq!(system_ids("geolith_libretro"), vec!["neogeocd", "neogeo"]);
+        assert_eq!(system_ids("rust_dos_libretro"), vec!["dos"]);
+        assert_eq!(system_ids("applewin_libretro"), vec!["apple_ii"]);
+        assert_eq!(system_ids("b2_libretro"), vec!["bbcmicro"]);
+        assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
+        assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
+        assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
+        assert_eq!(system_ids("ep128emu_core_libretro"), vec!["enterprise"]);
         let sem: Vec<_> = CATALOG
             .iter()
-            .filter(|c| !SEM_SISTEMA.contains(&c.id))
             .filter(|c| systems_from_text(c.systems).is_empty())
             .map(|c| (c.id, c.systems))
             .collect();
@@ -1403,7 +1437,7 @@ mod tests {
         "120 quadros de emulação por framefile e ZIP, vídeo e áudio".into()
     }
 
-    fn cps_smoke(
+    fn arcade_zip_smoke(
         host: &Path,
         core: &Path,
         cores_dir: &Path,
@@ -1416,7 +1450,7 @@ mod tests {
             return format!("boot de Arcade pendente ({rom_var})");
         };
         let system = cores_dir.join(format!("{}-system", entry.id));
-        std::fs::create_dir_all(&system).expect("pasta de sistema de teste do CPS");
+        std::fs::create_dir_all(&system).expect("pasta de sistema do teste de Arcade");
         let args = [
             OsStr::new("--run"),
             cores_dir.as_os_str(),
@@ -1426,16 +1460,57 @@ mod tests {
             system.as_os_str(),
         ];
         let (status, output, detail) = run_host(host, core, &args, &system.join("run.txt"));
-        let played = output.lines().any(|line| {
+        if !status.is_some_and(|s| s.success()) || !restored_after_1800_frames(&output) {
+            return format!("FALHA: {}: {output}{detail}", entry.id);
+        }
+        "1800 quadros em ZIP, vídeo, amostras de áudio e save state ok".into()
+    }
+
+    fn restored_after_1800_frames(output: &str) -> bool {
+        output.lines().any(|line| {
             let fields: Vec<_> = line.split('\t').collect();
             matches!(fields.as_slice(), ["REEMU_RUN_OK", "1800", video, audio, "ok"]
                 if video.parse::<u32>().is_ok_and(|n| n > 0)
                     && audio.parse::<usize>().is_ok_and(|n| n > 0))
-        });
-        if !status.is_some_and(|s| s.success()) || !played {
-            return format!("FALHA: {}: {output}{detail}", entry.id);
+        })
+    }
+
+    fn geolith_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::ffi::OsStr;
+
+        let Some(system) = std::env::var_os("REEMU_GEOLITH_BIOS_DIR") else {
+            return "boot pendente (REEMU_GEOLITH_BIOS_DIR)".into();
+        };
+        let mut tested = Vec::new();
+        for (kind, var) in [
+            ("cartucho", "REEMU_GEOLITH_CART"),
+            ("CD", "REEMU_GEOLITH_CD"),
+        ] {
+            let Some(content) = std::env::var_os(var) else {
+                continue;
+            };
+            let args = [
+                OsStr::new("--run"),
+                cores_dir.as_os_str(),
+                OsStr::new("geolith_libretro"),
+                content.as_os_str(),
+                OsStr::new("1800"),
+                system.as_os_str(),
+            ];
+            let (status, output, detail) =
+                run_host(host, core, &args, &cores_dir.join("geolith.log"));
+            if !status.is_some_and(|s| s.success()) || !restored_after_1800_frames(&output) {
+                return format!("FALHA: Geolith ({kind}): {output}{detail}");
+            }
+            tested.push(kind);
         }
-        "1800 quadros em ZIP, vídeo, amostras de áudio e save state ok".into()
+        if tested.is_empty() {
+            return "boot pendente (REEMU_GEOLITH_CART ou REEMU_GEOLITH_CD)".into();
+        }
+        format!(
+            "{}: 1800 quadros, vídeo, amostras de áudio e save state ok",
+            tested.join(" e ")
+        )
     }
 
     fn amiarcadia_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
@@ -1721,6 +1796,155 @@ mod tests {
             return format!("FALHA: boot Handheld Electronic: {output}{detail}");
         }
         "180 quadros com imagem, sem suporte a save state".into()
+    }
+
+    fn b2_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::ffi::OsStr;
+        use std::io::Write;
+
+        let system = cores_dir.join("b2-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let media = cores_dir.join("b2-smoke");
+        let ssd = crate::smoke_roms::bbc_micro_disk(false);
+        std::fs::write(media.with_extension("ssd"), &ssd).unwrap();
+        std::fs::write(
+            media.with_extension("dsd"),
+            crate::smoke_roms::bbc_micro_disk(true),
+        )
+        .unwrap();
+        // Programa BBC BASIC tokenizado (MODE 2, VDU 19,0,1,0,0,0).
+        let mut named_disk = ssd;
+        let program = b"\r\x00\x0a\x06\xeb2\r\x00\x14\x12\xef 19,0,1,0,0,0\r\xff";
+        named_disk[8..16].copy_from_slice(b"DEMO   $");
+        named_disk[256 + 6] = 3; // Desliga o !BOOT. O nome do arquivo seleciona DEMO.
+        named_disk[256 + 12] = program.len() as u8;
+        named_disk[512..512 + program.len()].copy_from_slice(program);
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        zip.start_file("Demo [DEMO].ssd", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&named_disk).unwrap();
+        zip.finish().unwrap();
+
+        for ext in ["ssd", "dsd", "zip"] {
+            let content = media.with_extension(ext);
+            let args = [
+                OsStr::new("--run"),
+                cores_dir.as_os_str(),
+                OsStr::new("b2_libretro"),
+                content.as_os_str(),
+                OsStr::new("360"),
+                system.as_os_str(),
+            ];
+            let (status, output, detail) = run_host(host, core, &args, &system.join("run.txt"));
+            let rendered = output
+                .lines()
+                .any(|line| line == "REEMU_RUN_CENTER\t255\t0\t0");
+            let audio = output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue");
+            if !status.is_some_and(|s| s.success()) || !rendered || !audio {
+                return format!("FALHA: boot b2 ({ext}): {output}{detail}");
+            }
+        }
+        "360 quadros em SSD, DSD e ZIP com áudio".into()
+    }
+
+    fn applewin_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::ffi::OsStr;
+        use std::io::Write;
+
+        let system = cores_dir.join("applewin-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disk = crate::smoke_roms::apple_ii_disk();
+        let media = cores_dir.join("applewin-smoke");
+        for ext in ["dsk", "do", "po"] {
+            std::fs::write(media.with_extension(ext), &disk).unwrap();
+        }
+        std::fs::write(media.with_extension("m3u"), "applewin-smoke.dsk\n").unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("applewin-smoke.dsk", opts).unwrap();
+        zip.write_all(&disk).unwrap();
+        zip.finish().unwrap();
+
+        for ext in ["dsk", "do", "po", "zip", "m3u"] {
+            let content = media.with_extension(ext);
+            let args = [
+                OsStr::new("--run"),
+                cores_dir.as_os_str(),
+                OsStr::new("applewin_libretro"),
+                content.as_os_str(),
+                OsStr::new("360"),
+                system.as_os_str(),
+            ];
+            let (status, output, detail) = run_host(host, core, &args, &system.join("run.txt"));
+            let restored = output.lines().any(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                matches!(
+                    fields.as_slice(),
+                    ["REEMU_RUN_OK", "360", _, _, "ok" | "diferente"]
+                )
+            });
+            let video = output
+                .lines()
+                .any(|line| line == "REEMU_RUN_CENTER\t134\t22\t115");
+            let audio = output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue");
+            if !status.is_some_and(|s| s.success()) || !restored || !video || !audio {
+                return format!("FALHA: boot AppleWin ({ext}): {output}{detail}");
+            }
+        }
+        "360 quadros em DSK, DO, PO, ZIP e M3U, áudio e save state aceito".into()
+    }
+
+    fn rust_dos_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::ffi::OsStr;
+        use std::io::Write;
+
+        let system = cores_dir.join("rust-dos-system");
+        std::fs::create_dir_all(&system).expect("criar pasta de sistema de teste do Rust-DOS");
+        let program = cores_dir.join("reemu-smoke.com");
+        let archive = program.with_extension("zip");
+        let dosz = program.with_extension("dosz");
+        let bytes = crate::smoke_roms::DOS_COM;
+        std::fs::write(&program, bytes).unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file("reemu-smoke.com", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap();
+        std::fs::copy(&archive, &dosz).unwrap();
+
+        for content in [&program, &archive, &dosz] {
+            let args = [
+                OsStr::new("--run"),
+                cores_dir.as_os_str(),
+                OsStr::new("rust_dos_libretro"),
+                content.as_os_str(),
+                OsStr::new("180"),
+                system.as_os_str(),
+            ];
+            let (status, output, detail) = run_host(host, core, &args, &system.join("run.txt"));
+            // O core aceita restaurar o estado, mas não garante igualdade byte a byte.
+            let restored = output.lines().any(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                matches!(
+                    fields.as_slice(),
+                    ["REEMU_RUN_OK", "180", "180", _, "ok" | "diferente"]
+                )
+            });
+            let red_screen = output
+                .lines()
+                .any(|line| line == "REEMU_RUN_CENTER\t168\t0\t0");
+            let audible = output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue");
+            if !status.is_some_and(|s| s.success()) || !restored || !red_screen || !audible {
+                return format!(
+                    "FALHA: boot Rust-DOS ({}): {output}{detail}",
+                    content.display()
+                );
+            }
+        }
+        "180 quadros em COM, ZIP e DOSZ, áudio e save state aceito".into()
     }
 
     fn jaxe_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
@@ -2147,11 +2371,18 @@ mod tests {
             };
             let game = match (c.id, row.0) {
                 ("fbalpha2012_cps2_libretro", "ok") => {
-                    cps_smoke(&host, &path, &cores_dir, c, "REEMU_CPS2_ROM")
+                    arcade_zip_smoke(&host, &path, &cores_dir, c, "REEMU_CPS2_ROM")
                 }
                 ("fbalpha2012_cps3_libretro", "ok") => {
-                    cps_smoke(&host, &path, &cores_dir, c, "REEMU_CPS3_ROM")
+                    arcade_zip_smoke(&host, &path, &cores_dir, c, "REEMU_CPS3_ROM")
                 }
+                ("fbalpha2012_neogeo_libretro", "ok") => {
+                    arcade_zip_smoke(&host, &path, &cores_dir, c, "REEMU_FBA_NEOGEO_ROM")
+                }
+                ("geolith_libretro", "ok") => geolith_smoke(&host, &path, &cores_dir),
+                ("rust_dos_libretro", "ok") => rust_dos_smoke(&host, &path, &cores_dir),
+                ("applewin_libretro", "ok") => applewin_smoke(&host, &path, &cores_dir),
+                ("b2_libretro", "ok") => b2_smoke(&host, &path, &cores_dir),
                 _ => game,
             };
             let game = match known_broken(c.id) {

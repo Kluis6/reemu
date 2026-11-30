@@ -1,11 +1,11 @@
 //! Varredura de um diretório de ROMs → `domain::library::Rom` (por hash).
 
-use crate::archive::{is_supported_archive, peek_archive};
+use crate::archive::{is_supported_archive, peek_archive, peek_neo_cartridge};
 use crate::identity::identify;
 use crate::sector::ext_of;
 use crate::systems::{
-    folder_only_exts, folder_only_flat, system_for_extension, system_for_rom_entry,
-    system_from_folder_name, AMBIGUOUS_DISC_EXTS,
+    arcade_board_from_path, explicit_computer_media, folder_only_exts, folder_only_flat,
+    system_for_extension, system_for_rom_entry, system_from_folder_name, AMBIGUOUS_DISC_EXTS,
 };
 use domain::library::{dirksimple_game_id, Rom, RomRepository, DIRKSIMPLE_OFFICIAL_GAMES};
 use std::io::{BufRead, BufReader, Read};
@@ -181,9 +181,11 @@ const ARCADE_NON_GAMES: &[&str] = &[
 ];
 
 /// Set de BIOS/dispositivo de arcade (ver [`ARCADE_NON_GAMES`]): `.zip`/`.7z`
-/// numa pasta de arcade com o nome de um deles.
+/// numa pasta de sets de Arcade, NAOMI ou Atomiswave com o nome de um deles.
 fn is_arcade_non_game(path: &Path, root: &Path, ext: &str) -> bool {
-    if !is_supported_archive(ext) || system_from_dirs(&ancestor_dirs(path, root)) != Some("arcade")
+    if !is_supported_archive(ext)
+        || !system_from_dirs(&ancestor_dirs(path, root))
+            .is_some_and(|system| WHOLE_ARCHIVE_SYSTEMS.contains(&system))
     {
         return false;
     }
@@ -239,15 +241,18 @@ fn recognized(path: &Path, root: &Path) -> bool {
         return false;
     };
     let ext = ext.to_ascii_lowercase();
+    let folder_system = system_from_dirs(&ancestor_dirs(path, root));
     if is_mame_companion(path, &ext)
         || is_daphne_rom_companion(path, &ext)
         || is_unplayable_disc_dump(path, root, &ext, false)
+        || is_prboom_data(path, &ext, folder_system)
     {
         return false;
     }
     system_for_rom_file(path, &ext).is_some()
         || is_supported_archive(&ext)
         || system_from_folder_ext(path, root, &ext).is_some()
+        || explicit_computer_media(folder_system, &ext).is_some()
 }
 
 fn system_for_rom_file(path: &Path, ext: &str) -> Option<&'static str> {
@@ -259,7 +264,7 @@ fn system_for_rom_file(path: &Path, ext: &str) -> Option<&'static str> {
             .is_some_and(|id| DIRKSIMPLE_OFFICIAL_GAMES.contains(&id.as_str()))
             .then_some("laserdisc");
     }
-    if !matches!(ext, "st" | "xdf" | "dim" | "p") {
+    if !matches!(ext, "st" | "xdf" | "dim" | "p" | "neo") {
         return system_for_extension(ext);
     }
     let file = std::fs::File::open(path).ok()?;
@@ -269,6 +274,10 @@ fn system_for_rom_file(path: &Path, ext: &str) -> Option<&'static str> {
 fn named_dir(path: &Path, name: &str) -> bool {
     path.file_name()
         .is_some_and(|part| part.eq_ignore_ascii_case(name))
+}
+
+fn is_prboom_data(path: &Path, ext: &str, folder_system: Option<&str>) -> bool {
+    ext == "wad" && folder_system == Some("doom") && named_dir(path, "prboom.wad")
 }
 
 /// Reconhece o layout Daphne com uma pasta de vídeo na primeira linha e
@@ -428,28 +437,39 @@ where
         // (o CRC precisa ser o da ROM, não o do arquivo); pro arquivo de
         // arcade (MAME/FBNeo — sem entrada de cartucho reconhecível dentro)
         // e pra disco, o arquivo INTEIRO é a "ROM".
-        let (system_id, archived_entry): (&str, Option<String>) = if AMBIGUOUS_DISC_EXTS
-            .contains(&ext.as_str())
+        let folder_system = system_from_dirs(&ancestor_dirs(path, dir));
+        if is_prboom_data(path, &ext, folder_system) {
+            continue;
+        }
+        let (system_id, archived_entry): (&str, Option<String>) = if let Some(sys) =
+            explicit_computer_media(folder_system, &ext)
         {
+            (sys, None)
+        } else if AMBIGUOUS_DISC_EXTS.contains(&ext.as_str()) {
             // Extensão de disco: (1) pasta ancestral (RetroBat/ES-DE); (2)
             // sistema específico da extensão (`.gdi`→dreamcast, `.pbp`→psp);
             // (3) assinatura no conteúdo do arquivo; (4) balde genérico.
-            let sys = system_from_dirs(&ancestor_dirs(path, dir))
+            let sys = folder_system
                 .or_else(|| system_for_extension(&ext).filter(|s| *s != "disc"))
                 .or_else(|| crate::disc_sniff::identify(path))
                 .unwrap_or("disc");
             (sys, None)
-        } else if ext == "hdf" && system_from_dirs(&ancestor_dirs(path, dir)) == Some("x68000") {
+        } else if ext == "hdf" && folder_system == Some("x68000") {
             ("x68000", None)
-        } else if ext == "tzx" && system_from_dirs(&ancestor_dirs(path, dir)) == Some("zx81") {
+        } else if ext == "tzx" && folder_system == Some("zx81") {
             ("zx81", None)
         } else if let Some(sys) = system_for_rom_file(path, &ext) {
             (sys, None)
         } else if let Some(sys) = system_from_folder_ext(path, dir, &ext) {
             (sys, None)
         } else if is_supported_archive(&ext) {
-            let folder_system = system_from_dirs(&ancestor_dirs(path, dir));
-            if let Some(sys) = folder_system.filter(|s| WHOLE_ARCHIVE_SYSTEMS.contains(s)) {
+            let neo_cartridge = (folder_system == Some("arcade")
+                && arcade_board_from_path(path) == Some("neogeo"))
+            .then(|| peek_neo_cartridge(path))
+            .flatten();
+            if let Some(cart) = neo_cartridge {
+                (cart.system_id, Some(cart.entry))
+            } else if let Some(sys) = folder_system.filter(|s| WHOLE_ARCHIVE_SYSTEMS.contains(s)) {
                 // Set de arcade/NAOMI/Atomiswave: sem "a ROM" dentro do
                 // arquivo (chip dumps avulsos) — ele inteiro é a unidade,
                 // hash do arquivo.

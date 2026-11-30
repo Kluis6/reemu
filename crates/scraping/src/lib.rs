@@ -139,6 +139,7 @@ fn screenscraper_system_id(system_id: &str) -> Option<u32> {
         "wonderswan" => 45,
         "ngp" => 25,
         "neogeocd" => 70,
+        "neogeo" => 142,
         "coleco" => 48,
         "intellivision" => 115,
         "vectrex" => 102,
@@ -206,6 +207,7 @@ fn thegamesdb_platforms(system_id: &str) -> Option<&'static str> {
         "wonderswan" => "4925,4926",
         "ngp" => "4922,4923",
         "neogeocd" => "4956",
+        "neogeo" => "24",
         "coleco" => "31",
         "intellivision" => "32",
         "vectrex" => "4939",
@@ -1302,16 +1304,32 @@ mod tests {
         // Catálogos oficiais:
         // https://www.screenscraper.fr/systemesinfos.php
         // https://thegamesdb.net/list_platforms.php
-        assert_eq!(no_ss, ["chip8", "elektor", "gametank", "vaporspec"]);
+        assert_eq!(
+            no_ss,
+            [
+                "c128",
+                "chip8",
+                "doom",
+                "elektor",
+                "enterprise",
+                "gametank",
+                "tic80",
+                "vaporspec"
+            ]
+        );
         // O catálogo do TGDB tem Pioneer LaserActive, que é outra plataforma.
         assert_eq!(
             no_tgdb,
             [
                 "arduboy",
+                "c128",
                 "chip8",
+                "doom",
                 "elektor",
+                "enterprise",
                 "gametank",
                 "laserdisc",
+                "tic80",
                 "uzebox",
                 "vaporspec"
             ]

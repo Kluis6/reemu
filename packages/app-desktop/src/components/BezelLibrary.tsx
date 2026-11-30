@@ -1,10 +1,15 @@
 import {
   Badge,
   Body1,
-  Text,
+  Button,
   Caption1,
+  Input,
+  Text,
   Spinner,
+  Tab,
+  TabList,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import {
@@ -15,82 +20,68 @@ import {
   FrameRegular,
 } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
-import { platformLabel } from '../lib/platform'
+import { type ReactNode, useRef, useState } from 'react'
 import {
   bezelCatalog,
   bezelUpdates,
   downloadBezelPack,
-  listRoms,
+  type BezelCatalogItem,
   type BezelProgress,
 } from '../lib/tauri'
 import { useToastStore } from '../stores/useToastStore'
 import { errorPatch } from '../lib/toast'
-import { ListIconAction } from './ListIconAction'
+import { LIST_ICON_ACTION_WIDTH, ListIconAction } from './ListIconAction'
+import { LoadingState } from './EmptyState'
+import { SETTINGS_LIST_STATUS_WIDTH, useSettingsCatalogStyles, useSettingsListStyles } from '../styles/settingsList'
 import { useTranslation } from 'react-i18next'
 
 const useStyles = makeStyles({
-  root: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
-  // Uma coluna, uma faixa por sistema (pedido do usuário, 2026-11-09).
-  // Sem rolagem própria: a área das Configurações já rola.
-  list: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr)',
-    gap: tokens.spacingVerticalM,
-  },
-  // ícone num quadrado | sistema e status (cresce) | botão — o mesmo desenho
-  // das listas de Cores e BIOS, com o mesmo padding nos 4 lados
   row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalL,
-    padding: tokens.spacingHorizontalM,
-    borderRadius: tokens.borderRadiusMedium,
-    background: tokens.colorNeutralBackground2,
+    gridTemplateColumns: `minmax(0, 1fr) ${SETTINGS_LIST_STATUS_WIDTH} ${LIST_ICON_ACTION_WIDTH}`,
+    '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${LIST_ICON_ACTION_WIDTH}` },
   },
-  // ícone de moldura num quadrado na cor sólida do tema (visível em todos)
-  tile: {
-    width: '48px',
-    height: '48px',
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuBrandSolid)',
-    color: 'var(--reemuOnBrand)',
-    fontSize: '28px',
-  },
-  // Nome e selo "baixado" na mesma linha: o nome fica na mesma altura em
-  // todos os cards, baixados ou não.
   meta: {
     display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalS,
+    flexDirection: 'column',
+    gap: '2px',
     minWidth: 0,
-    flexGrow: 1,
     overflowWrap: 'anywhere',
+  },
+  status: { '@media (max-width: 900px)': { display: 'none' } },
+  narrowStatus: {
+    display: 'none',
+    color: tokens.colorNeutralForeground3,
+    '@media (max-width: 900px)': { display: 'inline' },
   },
 })
 
+const STATUS_FILTERS = [
+  ['all', 'bezels.filterAll'],
+  ['installed', 'bezels.filterInstalled'],
+  ['updates', 'cores.filterUpdates'],
+] as const
+type StatusFilter = (typeof STATUS_FILTERS)[number][0]
+
 const mb = (n: number) => (n / 1048576).toFixed(0)
 
-/**
- * Baixa bezels do **The Bezel Project** (um repo `bezelproject-<sistema>`) e
- * re-importa a árvore como pack de decoração. Lista só os sistemas que estão
- * na biblioteca do usuário E têm bezel publicado. Os packs são pesados
- * (100–600 MB) — download é sob demanda, por sistema.
- */
-export function BezelLibrary() {
+/** Catálogo do The Bezel Project com download sob demanda por plataforma. */
+export function BezelLibrary({ tools }: { tools?: ReactNode }) {
   const { t } = useTranslation()
   const s = useStyles()
+  const shell = useSettingsCatalogStyles()
+  const items = useSettingsListStyles()
   const qc = useQueryClient()
   const push = useToastStore((st) => st.push)
   const updateToast = useToastStore((st) => st.update)
-  const dlId = useRef<string | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [filter, setFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const resetListScroll = () => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }
 
   const cat = useQuery({ queryKey: ['bezel-catalog'], queryFn: bezelCatalog, retry: false })
-  const roms = useQuery({ queryKey: ['roms'], queryFn: listRoms, retry: false })
   // Versão nova no repositório do The Bezel Project. Falha (sem rede, limite
   // da API) não mostra nada: o "Reinstalar" continua lá.
   const updates = useQuery({
@@ -101,13 +92,21 @@ export function BezelLibrary() {
   })
   const outdated = new Set(updates.data ?? [])
 
-  const dl = useMutation({
-    mutationFn: (systemId: string) =>
-      downloadBezelPack(systemId, (p: BezelProgress) => {
-        if (!dlId.current) return
-        const label = platformLabel(systemId)
+  const download = async ({ systemId, label }: BezelCatalogItem) => {
+    const id = crypto.randomUUID()
+    setActiveId(systemId)
+    push({
+      id,
+      message: t('bezels.downloading', { label }),
+      variant: 'Info',
+      durationMs: 0,
+      source: 'System',
+      progress: null,
+    })
+    try {
+      await downloadBezelPack(systemId, (p: BezelProgress) => {
         const pct = p.total ? p.received / p.total : null
-        updateToast(dlId.current, {
+        updateToast(id, {
           message:
             p.phase === 'download'
               ? t('bezels.downloadingMb', { label, received: mb(p.received), total: p.total ? `/${mb(p.total)}` : '' })
@@ -116,78 +115,141 @@ export function BezelLibrary() {
                 : t('bezels.matching'),
           progress: p.phase === 'download' ? pct : null,
         })
-      }),
-    onMutate: (systemId) => {
-      const id = crypto.randomUUID()
-      dlId.current = id
-      push({
-        id,
-        message: t('bezels.downloading', { label: platformLabel(systemId) }),
-        variant: 'Info',
-        durationMs: 0,
-        source: 'System',
-        progress: null,
       })
+      updateToast(id, {
+        message: t('bezels.ready', { label }),
+        variant: 'Success',
+        durationMs: 4000,
+        progress: undefined,
+      })
+      qc.setQueryData<string[]>(['bezel-updates'], (ids) => ids?.filter((entry) => entry !== systemId))
+      qc.setQueryData<BezelCatalogItem[]>(['bezel-catalog'], (entries) =>
+        entries?.map((entry) => entry.systemId === systemId ? { ...entry, installed: true } : entry),
+      )
+    } catch (e) {
+      updateToast(id, errorPatch(e, 'downloadBezels'))
+    }
+  }
+
+  const dl = useMutation({
+    mutationFn: async ({ packs }: { packs: BezelCatalogItem[]; bulk?: boolean }) => {
+      for (const pack of packs) await download(pack)
     },
-    onSuccess: (n, systemId) => {
-      if (dlId.current)
-        updateToast(dlId.current, {
-          message: t('bezels.ready', { label: platformLabel(systemId), count: n }),
-          variant: 'Success',
-          durationMs: 4000,
-          progress: undefined,
-        })
-      qc.invalidateQueries({ queryKey: ['bezel-catalog'] })
-      qc.invalidateQueries({ queryKey: ['bezel-updates'] })
-    },
-    onError: (e) => {
-      if (dlId.current)
-        updateToast(dlId.current, errorPatch(e, 'downloadBezels'))
-    },
-    onSettled: () => {
-      dlId.current = null
+    onSettled: async () => {
+      setActiveId(null)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['bezel-catalog'] }),
+        qc.invalidateQueries({ queryKey: ['bezel-updates'] }),
+      ])
     },
   })
 
-  if (cat.isLoading || roms.isLoading) return <Spinner size="tiny" label={t('common.loading')} />
+  if (cat.isLoading) return <LoadingState label={t('cores.loadingCatalog')} />
   if (cat.isError || !cat.data) return <Body1>{t('bezels.unavailable')}</Body1>
 
-  const libSystems = new Set((roms.data ?? []).map((r) => r.systemId))
-  const rows = cat.data.filter((c) => libSystems.has(c.systemId))
-
-  if (rows.length === 0)
-    return (
-      <Caption1>
-        {t('bezels.none')}
-      </Caption1>
-    )
+  const search = filter.trim().toLocaleLowerCase()
+  const packsWithUpdates = cat.data.filter((pack) => pack.installed && outdated.has(pack.systemId))
+  const rows = cat.data
+    .filter((pack) => statusFilter === 'all'
+      || (pack.installed && (statusFilter === 'installed' || outdated.has(pack.systemId))))
+    .filter((pack) => `${pack.label} ${pack.systemId}`.toLocaleLowerCase().includes(search))
+    .sort((a, b) => a.label.localeCompare(b.label))
 
   return (
-    <div className={s.root}>
-      <div className={s.list}>
+    <div className={shell.root}>
+      <div className={shell.header}>
+        <Caption1>{t('video.bezelsHint')}</Caption1>
+        <div className={shell.filterRow}>
+          <Input
+            className={mergeClasses(shell.search, 'reemu-no-ring reemu-list-search')}
+            appearance="filled-darker"
+            aria-label={t('bezels.searchLabel')}
+            placeholder={t('bezels.filter')}
+            value={filter}
+            onChange={(_, { value }) => {
+              resetListScroll()
+              setFilter(value)
+            }}
+          />
+          <TabList
+            className={shell.filters}
+            appearance="filled-circular"
+            aria-label={t('bezels.statusFilter')}
+            selectedValue={statusFilter}
+            onTabSelect={(_, { value }) => {
+              resetListScroll()
+              setStatusFilter(value as StatusFilter)
+            }}
+          >
+            {STATUS_FILTERS.map(([value, label]) => (
+              <Tab key={value} id={`bezel-filter-${value}`} value={value} aria-controls="bezel-catalog-results">
+                {t(label)}
+              </Tab>
+            ))}
+          </TabList>
+          <Caption1 aria-live="polite">
+            {t('bezels.count', { shown: rows.length, total: cat.data.length })}
+          </Caption1>
+          {packsWithUpdates.length > 0 && (
+            <Button
+              className={shell.updateAll}
+              appearance="primary"
+              disabled={dl.isPending}
+              onClick={() => dl.mutate({ packs: packsWithUpdates, bulk: true })}
+            >
+              {dl.isPending && dl.variables?.bulk
+                ? t('cores.updating')
+                : t('bezels.updateAll', { count: packsWithUpdates.length })}
+            </Button>
+          )}
+        </div>
+        {tools}
+      </div>
+      <div
+        id="bezel-catalog-results"
+        ref={listRef}
+        role="tabpanel"
+        aria-labelledby={`bezel-filter-${statusFilter}`}
+        tabIndex={0}
+        className={shell.list}
+      >
+        {rows.length === 0 && (
+          statusFilter === 'updates' && updates.isPending ? <LoadingState label={t('cores.checkingUpdates')} />
+            : <Caption1>{t(statusFilter === 'updates' && updates.isError ? 'cores.updatesUnavailable' : 'bezels.noneFound')}</Caption1>
+        )}
         {rows.map((c) => {
           const needsUpdate = c.installed && outdated.has(c.systemId)
-          const downloading = dl.isPending && dl.variables === c.systemId
-          const name = platformLabel(c.systemId)
+          const downloading = activeId === c.systemId
+          const name = c.label
           const ActionIcon = needsUpdate ? ArrowCircleUpRegular : c.installed ? ArrowSyncRegular : CloudArrowDownRegular
           const actionLabel = needsUpdate ? 'bezels.update' : c.installed ? 'bezels.reinstall' : 'bezels.download'
           return (
-            <div key={c.systemId} className={s.row}>
-              <span className={s.tile} aria-hidden>
-                <FrameRegular />
+            <div key={c.systemId} className={mergeClasses(items.row, s.row)}>
+              <span className={items.lead}>
+                <span className={items.tile} aria-hidden>
+                  <FrameRegular />
+                </span>
+                <span className={s.meta}>
+                  <Body1 className={items.titleLine}>
+                    <span className={items.titleName}>
+                      <Text as="strong" weight="semibold">{name}</Text>
+                      {c.installed && <CheckmarkCircleFilled className={items.installedCheck} aria-hidden />}
+                    </span>
+                  </Body1>
+                  {c.installed && (
+                    <Caption1 className={s.narrowStatus}>
+                      {t(needsUpdate ? 'cores.updateBadge' : 'bezels.downloaded')}
+                    </Caption1>
+                  )}
+                </span>
               </span>
-              <span className={s.meta}>
-                <Body1>
-                  <Text as="strong" weight="semibold">{name}</Text>
-                </Body1>
+              <span className={s.status}>
                 {needsUpdate ? (
                   <Badge appearance="tint" color="brand" icon={<ArrowCircleUpRegular />}>
-                    {t('bezels.updateAvailable')}
+                    {t('cores.updateBadge')}
                   </Badge>
                 ) : c.installed ? (
-                  <Badge appearance="tint" color="success" icon={<CheckmarkCircleFilled />}>
-                    {t('bezels.downloaded')}
-                  </Badge>
+                  <Body1>{t('bezels.downloaded')}</Body1>
                 ) : null}
               </span>
               <ListIconAction
@@ -195,7 +257,7 @@ export function BezelLibrary() {
                 label={downloading ? t('bezels.downloading', { label: name }) : t(actionLabel)}
                 icon={downloading ? <Spinner size="tiny" /> : <ActionIcon />}
                 disabled={dl.isPending}
-                onClick={() => dl.mutate(c.systemId)}
+                onClick={() => dl.mutate({ packs: [c] })}
               />
             </div>
           )

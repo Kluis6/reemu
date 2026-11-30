@@ -147,6 +147,22 @@ afterEach(async () => {
 })
 
 describe('RomDetail play with a game save conflict', () => {
+  it('launches a recognized arcade board with its installed dedicated core', async () => {
+    api.listRoms.mockResolvedValue([
+      { ...ROM, systemId: 'arcade', arcadeBoard: 'cps2', filePath: 'C:/roms/CPS-2/game.zip' },
+    ])
+    api.listInstalledCores.mockResolvedValue([
+      { ...CORE, coreId: 'fbneo_libretro', name: 'FinalBurn Neo', extensions: ['zip'], systems: ['arcade'] },
+      { ...CORE, coreId: 'fbalpha2012_cps2_libretro', name: 'FB Alpha 2012 CPS-2', extensions: ['zip'], systems: ['arcade'] },
+    ])
+    api.syncSaveStatus.mockResolvedValue(null)
+    await mount()
+    expect(host.textContent).toContain('Capcom CPS-2')
+    await play()
+    expect(where()).toBe('/play/r1')
+    expect(search()).toContain('core=fbalpha2012_cps2_libretro')
+  })
+
   it('play asks before launching a conflicted game, and Decidir depois launches anyway', async () => {
     await mount()
     await play()

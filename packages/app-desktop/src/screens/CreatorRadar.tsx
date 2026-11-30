@@ -20,7 +20,6 @@ import {
   CheckmarkCircleRegular,
   CheckmarkRegular,
   ChevronDownRegular,
-  ChevronLeftRegular,
   ChevronRightRegular,
   FilterRegular,
   HeadphonesRegular,
@@ -33,7 +32,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { CreatorVideoDialog } from '../components/CreatorVideoDialog'
 import { EmptyState } from '../components/EmptyState'
 import { FullscreenDialog } from '../components/FullscreenDialog'
@@ -52,7 +51,6 @@ import {
   summarizeRadarFeed,
   type RadarScope,
 } from '../lib/creatorRadarCatalog'
-import { navigateBack } from '../lib/focusNav'
 import {
   alvanistaRadarCommunityEpisodes,
   alvanistaRadarMarkSeen,
@@ -71,6 +69,7 @@ const PAGE_SIZE = 36
 const EMPTY_RADAR_ITEMS: RadarItem[] = []
 
 const useLocalStyles = makeStyles({
+  toolbar: { justifyContent: 'flex-end' },
   thumbWrap: {
     position: 'relative',
     width: '64px',
@@ -355,7 +354,6 @@ export function CreatorRadar() {
   const { t } = useTranslation()
   const c = useConsoleHubStyles()
   const l = useLocalStyles()
-  const navigate = useNavigate()
   const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -506,62 +504,25 @@ export function CreatorRadar() {
 
   const needsConsentFromApi = feedQuery.isError && String(feedQuery.error) === 'needs_consent'
 
-  if (!connected) {
+  if (!connected || !hasScope || needsConsentFromApi) {
     return (
       <div className={c.page}>
-        <div className={c.topRow}>
-          <Button
-            appearance="secondary"
-            className={c.solidBtn}
-            icon={<ChevronLeftRegular />}
-            onClick={() => navigateBack(navigate)}
-          >
-            {t('hints.back')}
-          </Button>
-        </div>
-        <div className={c.empty}>
-          <EmptyState
-            icon={<LiveRegular />}
-            title={t('creatorRadar.notConnectedTitle')}
-            action={
-              <Button appearance="primary" disabled={connecting} onClick={connect}>
-                {connecting ? t('creatorRadar.connecting') : t('creatorRadar.connectAction')}
-              </Button>
-            }
-          >
-            {t('creatorRadar.notConnectedDesc')}
-          </EmptyState>
-        </div>
-      </div>
-    )
-  }
-
-  if (!hasScope || needsConsentFromApi) {
-    return (
-      <div className={c.page}>
-        <div className={c.topRow}>
-          <Button
-            appearance="secondary"
-            className={c.solidBtn}
-            icon={<ChevronLeftRegular />}
-            onClick={() => navigateBack(navigate)}
-          >
-            {t('hints.back')}
-          </Button>
-        </div>
-        <div className={c.empty}>
-          <EmptyState
-            icon={<LiveRegular />}
-            title={t('creatorRadar.consentTitle')}
-            action={
-              <Button appearance="primary" disabled={connecting} onClick={connect}>
-                {connecting ? t('creatorRadar.connecting') : t('creatorRadar.authorizeAction')}
-              </Button>
-            }
-          >
-            {t('creatorRadar.consentDesc')}
-          </EmptyState>
-        </div>
+        <EmptyState
+          size="large"
+          className={c.empty}
+          art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          artAccent
+          title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
+          action={
+            <Button appearance="primary" disabled={connecting} onClick={connect}>
+              {t(connecting
+                ? 'creatorRadar.connecting'
+                : connected ? 'creatorRadar.authorizeAction' : 'creatorRadar.connectAction')}
+            </Button>
+          }
+        >
+          {t(connected ? 'creatorRadar.consentDesc' : 'creatorRadar.notConnectedDesc')}
+        </EmptyState>
       </div>
     )
   }
@@ -581,37 +542,26 @@ export function CreatorRadar() {
 
   return (
     <div className={c.page}>
-      <div className={c.topRow}>
-        <Button
-          appearance="secondary"
-          className={c.solidBtn}
-          icon={<ChevronLeftRegular />}
-          onClick={() => navigateBack(navigate)}
-        >
-          {t('hints.back')}
-        </Button>
-
-        <div className={c.topActions}>
-          {summary.unseenCount > 0 && (
-            <Button
-              appearance="secondary"
-              className={c.solidBtn}
-              icon={<CheckmarkRegular />}
-              onClick={handleMarkAllSeen}
-            >
-              {t('creatorRadar.markAllSeen')}
-            </Button>
-          )}
+      <div className={mergeClasses(c.topActions, l.toolbar)}>
+        {summary.unseenCount > 0 && (
           <Button
             appearance="secondary"
             className={c.solidBtn}
-            icon={<ArrowClockwiseRegular />}
-            disabled={feedQuery.isFetching}
-            onClick={() => void feedQuery.refetch()}
+            icon={<CheckmarkRegular />}
+            onClick={handleMarkAllSeen}
           >
-            {t('creatorRadar.refresh')}
+            {t('creatorRadar.markAllSeen')}
           </Button>
-        </div>
+        )}
+        <Button
+          appearance="secondary"
+          className={c.solidBtn}
+          icon={<ArrowClockwiseRegular />}
+          disabled={feedQuery.isFetching}
+          onClick={() => void feedQuery.refetch()}
+        >
+          {t('creatorRadar.refresh')}
+        </Button>
       </div>
 
       <section className={c.heroCard} aria-label={t('creatorRadar.title')}>

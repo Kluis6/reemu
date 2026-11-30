@@ -14,8 +14,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AboutLicenses } from "../../components/AboutLicenses";
-import { HdrSettings } from "../../components/HdrSettings";
 import { LoadingState } from "../../components/EmptyState";
+import { VideoOutputSettings } from "../../components/VideoOutputSettings";
 import {
   BlockGroup,
   SelectBlock,
@@ -33,7 +33,6 @@ import {
   getHardwareInfo,
   listInstalledCores,
   getVideoConfig,
-  updateVideoConfig,
   getRewindSettings,
   getSystemSettings,
   raStatus,
@@ -70,6 +69,7 @@ import {
   OptionsRegular,
 } from "@fluentui/react-icons";
 import { SettingsHubCards } from "./SettingsHome";
+import { VideoAspectSection } from "./VideoAspectSection";
 
 function SystemUpdateNotice() {
   const { t } = useTranslation();
@@ -204,21 +204,6 @@ export function SettingsSystem({
     retry: false,
     staleTime: Infinity,
   });
-  // Integer scaling (veio de Vídeo): `video-config`, o mesmo do jogo.
-  const videoCfg = useQuery({
-    queryKey: ['video-config'],
-    queryFn: getVideoConfig,
-    retry: false,
-  })
-  const setIntegerScaling = useMutation({
-    // A config inteira: mandar só este campo apagaria a do HDR.
-    mutationFn: (integerScaling: boolean) =>
-      videoCfg.data
-        ? updateVideoConfig({ ...videoCfg.data, integerScaling })
-        : Promise.resolve(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['video-config'] }),
-    onError: (e) => push(errorToast(e, 'saveVideoConfig')),
-  })
   const rewind = useQuery({
     queryKey: ["rewind-settings"],
     queryFn: getRewindSettings,
@@ -362,7 +347,10 @@ export function SettingsSystem({
                 setOverscan(v);
               }}
             />
+            <VideoOutputSettings />
           </BlockGroup>
+
+          <VideoAspectSection />
 
           <BlockGroup title={t("system.general")}>
             {toggle("autostart", t("system.autostart"), t("system.autostartHint"))}
@@ -391,17 +379,6 @@ export function SettingsSystem({
                 setReduceMotion(on);
               }}
             />
-          </BlockGroup>
-
-          <BlockGroup title={t("settings.tabs.video")}>
-            <ToggleBlock
-              label={t("video.integerScaling")}
-              description={t("video.integerScalingHint")}
-              checked={videoCfg.data?.integerScaling ?? false}
-              disabled={videoCfg.isLoading || setIntegerScaling.isPending}
-              onChange={(checked) => setIntegerScaling.mutate(checked)}
-            />
-            <HdrSettings />
           </BlockGroup>
 
           <BlockGroup title={t("system.rewind.title")}>

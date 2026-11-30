@@ -1,11 +1,11 @@
 # Inventário de compatibilidade libretro por core
 
-**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24. Catálogo atualizado em 2026-11-28.
+**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24. Catálogo atualizado em 2026-11-29.
 A disponibilidade indica presença no índice de pacotes. A compatibilidade
 será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.md).
 
 - **356 IDs** na união dos metadados de cores e dos dois índices.
-- **261 IDs com pacote desktop**, dos quais 152 já estão no catálogo e 109 faltam. Entre os faltantes, 106 aparecem nos dois índices e 3 apenas no de Linux x64.
+- **261 IDs com pacote desktop**, dos quais 157 já estão no catálogo e 104 faltam. Entre os faltantes, 101 aparecem nos dois índices e 3 apenas no de Linux x64.
 - **95 IDs adicionais** dos metadados oficiais ficam na fila de investigação de builds e alvos.
 
 ## Fontes do recorte
@@ -15,7 +15,7 @@ será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.m
 - Windows x64, 258 IDs. SHA-256 do índice `82a8986115b431f154685c30f64ebe91de902dba66bd29f5e525d2ac0baf5dab`. [Índice do buildbot](https://buildbot.libretro.com/nightly/windows/x86_64/latest/.index-extended)
 - Linux x64, 261 IDs. SHA-256 do índice `d913ba47e22bf5f21956a7892740e8380c6a5942b3428cb269fb86edfa0111b7`. [Índice do buildbot](https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended)
 
-## IDs publicados para desktop fora do catálogo (109)
+## IDs publicados para desktop fora do catálogo (104)
 
 Os exemplos de extensão vêm dos arquivos oficiais de informações.
 Confirme o contrato do binário escolhido. Cada entrada passa pelos critérios
@@ -36,18 +36,13 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `xemu_libretro` — Xbox. Validar boot, XISO e disco QCOW2, com persistência após fechar. **Pacote:** Windows e Linux x64.
 - [ ] `xenia_edge_libretro` — Xbox 360. Validar ISO/XEX e saves em `content/` com Vulkan. Encaminhar D3D12 ao [roteiro de GPU](24-direct3d-por-core.md). **Pacote:** Windows e Linux x64.
 
-### Alternativas para plataformas identificadas (5)
+### Alternativas para plataformas identificadas (2)
 
-- [ ] `fbalpha2012_neogeo_libretro` — Neo Geo. Testar a seleção do core no sistema já mapeado com `.zip`. **Pacote:** Windows e Linux x64.
 - [ ] `fsuae_libretro` — Amiga. Testar a seleção do core no sistema já mapeado com `.adf`, `.ipf`, `.fs-uae`. **Pacote:** Linux x64.
-- [ ] `geolith_libretro` — Neo Geo. Testar a seleção do core no sistema já mapeado com `.neo`, `.cue`, `.chd`. **Pacote:** Windows e Linux x64.
-- [ ] `pcem_libretro` — PC. Testar a seleção do core no sistema já mapeado com `.exe`, `.com`, `.bat`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `rust_dos_libretro` — DOS. Testar a seleção do core no sistema já mapeado com `.exe`, `.com`, `.bat`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
+- [ ] `pcem_libretro` — PC. O probe da DLL `v12 alpha` retorna lista de extensões vazia. O código upstream ignora o arquivo recebido em `retro_load_game`. A integração depende de um fluxo de inicialização sem conteúdo, com BIOS e mídia configuradas por máquina. **Pacote:** Windows e Linux x64. [Código consultado](https://github.com/libretro/libretro-pcem/blob/e07923e902dcedcf65a502fb3f14e75b9ded5271/src/libretro.c#L1033-L1054)
 
-### Plataformas e formatos a confirmar (43)
+### Plataformas e formatos a confirmar (41)
 
-- [ ] `applewin_libretro` — II. Confirmar o mapeamento da plataforma e os formatos do core como `.bin`, `.do`, `.dsk`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `b2_libretro` — BBC Micro. Confirmar o mapeamento da plataforma e os formatos do core como `.ssd`, `.dsd`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `bbkemu_libretro` — BBK Electronic Dictionary. Confirmar o mapeamento da plataforma e os formatos do core como `.gam`. **Pacote:** Windows e Linux x64.
 - [ ] `bk_libretro` — BK-0010/BK-0011(M). Confirmar o mapeamento da plataforma e os formatos do core como `.bin`. **Pacote:** Windows e Linux x64.
 - [ ] `coolbaremu_libretro` — Coolbar. Confirmar o mapeamento da plataforma e os formatos do core como `.cbe`. **Pacote:** Windows e Linux x64.
@@ -257,6 +252,11 @@ Os testes pendentes em Linux x64 estão reunidos na
 
 | Core | Evidência no Windows x64 | Linux x64 e modos adicionais |
 | --- | --- | --- |
+| `b2_libretro` | Buildbot de 2026-11-29, versão `v0.4`, GPLv3. No app passaram instalação, varredura e abertura de SSD, DSD, ZIP e 7z, sem BIOS externa. ZIP e 7z abriram um disquete com `[DEMO]` no nome interno e executaram o programa BASIC por CHAIN. O core-host confirmou vídeo e áudio. | A versão testada está sem save states. O pacote Linux x64 está publicado. Execução em Linux, BBC Master, controle interativo, teclado físico, troca de disco e abertura sem conteúdo seguem pendentes. [Documentação do b2](https://docs.libretro.com/library/b2/) |
+| `applewin_libretro` | Buildbot de 2026-11-29, versão `1.32.1.0`, GPLv2. No app passaram instalação pelo catálogo, varredura e abertura de DSK, DO, PO, ZIP, 7z e M3U pela biblioteca Apple II, sem BIOS externa. Um disquete próprio produziu vídeo e áudio audível no core-host. Na interface, o botão A do RetroPad mudou a cor do programa de teste, e o save state restaurou essa cor após fechar e reabrir. A fumaça detectou diferenças na serialização após restaurar. | O scan identifica WOZ pela extensão. Para extensões compartilhadas como DSK, use uma pasta Apple II, inclusive para arquivos compactados. Linux, teclado físico, escrita em disquete, outros formatos, troca de mídia e execução sem conteúdo seguem pendentes. [Documentação do AppleWin](https://docs.libretro.com/library/applewin/) |
+| `rust_dos_libretro` | Buildbot de 2026-11-29, versão `1.9.4`, GPLv2+. A fumaça instala o core e executa um programa próprio em COM, ZIP e DOSZ pelo core-host. Um BAT que chama o COM na mesma pasta também passou. Cada formato produziu 180 quadros e áudio audível com pasta de sistema vazia. No app passaram instalação, scan, abertura dos três formatos pela biblioteca DOS e aceite do save state após fechar e reabrir. Na fumaça, a segunda serialização gera bytes diferentes. | Programa avulso com espaços no nome abriu no prompt em vez de iniciar. Use um executável com nome sem espaços, avulso ou dentro de ZIP/DOSZ. A execução em Linux, o teclado, outros formatos e a abertura sem conteúdo seguem no backlog. [Port Libretro](https://github.com/dividebysandwich/rust-dos/blob/v1.9.4/libretro/README.md) · [Código de abertura de executável](https://github.com/dividebysandwich/rust-dos/blob/v1.9.4/libretro/src/content.rs#L350-L360) |
+| `geolith_libretro` | A DLL `0.5.0` (`9f2f24de`) abriu três cartuchos `.neo` convertidos localmente e o Neo Geo CD do 240p Test Suite em CUE e em CHD v5. Rodaram 1.800 quadros por execução, com áudio audível e save state restaurado. O teste do catálogo também passou com um cartucho e o CD empacotados em ZIP. O NeoCD mantém a prioridade para discos. | Testar Linux, controle interativo, modos alternativos de BIOS e persistência após reabrir. [Geolith](https://docs.libretro.com/library/geolith/) · [240p Test Suite](https://artemiourbina.itch.io/240p-test-suite) |
+| `fbalpha2012_neogeo_libretro` | A DLL `v0.2.97.29` (`e092097`) abriu cinco ZIPs Neo Geo pela rota Arcade. Cada jogo rodou 1.800 quadros, com áudio audível. Dois passaram a comparação do save state após restauração. Nos outros três o core aceitou a restauração, mas o estado serializado ficou diferente. Três ZIPs de outro conjunto foram recusados por ROMs ausentes. Em um teste isolado, o jogo só abriu com `neogeo.zip` ao lado. A fumaça aceita `REEMU_FBA_NEOGEO_ROM` e exige um conjunto que passe também na comparação de estado. | Pacote Linux x64 publicado. Execução em Linux, controle interativo e validação funcional dos três save states divergentes seguem pendentes. [Metadados oficiais do core](https://github.com/libretro/libretro-core-info/blob/master/fbalpha2012_neogeo_libretro.info) |
 | `dolphin_libretro` | GameCube integrado inicialmente ao catálogo com OpenGL e instalação dos arquivos `Sys`. A validação interativa do piloto segue no [plano Dolphin](25-dolphin-libretro.md). | Pacote Linux x64 publicado. Validação em Linux e integração do Wii pendentes. |
 | `fbalpha2012_cps1_libretro` | A DLL `v0.2.97.28` abre os ZIPs de CPS-1 pela rota Arcade, com o arquivo inteiro e o nome original. Cinco conjuntos locais rodaram 1.800 quadros de 384×224 e restauraram save states com a pasta de sistema vazia. Houve áudio audível em três títulos. Quatro outros ZIPs da biblioteca foram recusados. A seleção automática preserva a ordem dos outros candidatos Arcade que também aceitam ZIP. | Pacote Linux x64 publicado. Execução em Linux e teste interativo de controle pendentes. [Documentação oficial e versão do romset](https://docs.libretro.com/library/fbalpha2012_cps1/) |
 | `fbalpha2012_cps2_libretro` | A DLL `v0.2.97.28` abre ZIPs do CP System II pela rota Arcade. Cinco conjuntos locais rodaram 1.800 quadros de 384×224 e restauraram save states usando o ZIP original e uma pasta de sistema vazia. Os cinco enviaram amostras de áudio e três emitiram amostras audíveis nesse intervalo. A fumaça aceita `REEMU_CPS2_ROM` para repetir a execução com um conjunto compatível. | Pacote Linux x64 publicado. Execução em Linux e teste interativo de controle pendentes. [Documentação oficial](https://docs.libretro.com/library/fbalpha2012_cps2/) |

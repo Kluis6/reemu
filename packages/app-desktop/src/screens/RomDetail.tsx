@@ -72,7 +72,7 @@ import {
   splitGenres,
   splitPath,
 } from "../lib/metadataFormat";
-import { knownPlatforms, platformLabel } from "../lib/platform";
+import { knownPlatforms, libraryPlatform, platformLabel } from "../lib/platform";
 import {
   detectRomRegionFallback,
   normalizeRegionCode,
@@ -239,11 +239,11 @@ export function RomDetail() {
     if (hasRom) playRef.current?.focus({ preventScroll: true });
   }, [romId, hasRom]);
   const ext = rom?.contentExtension ?? rom?.filePath.split(".").pop()?.toLowerCase() ?? "";
-  const coreList = rankCores(cores.data ?? [], rom?.systemId, ext);
+  const coreList = rankCores(cores.data ?? [], rom?.systemId, ext, rom?.arcadeBoard);
   const [coreId, setCoreId] = useState("");
   const systemDefaultCore = rom ? (sysCores.data?.[rom.systemId] ?? "") : "";
   const chosenCore =
-    requiresCompatibleCore(rom?.systemId, ext)
+    requiresCompatibleCore(rom?.systemId, ext, rom?.arcadeBoard)
       ? [coreId, systemDefaultCore, coreList[0]?.coreId].find((id) =>
           coreList.some((core) => core.coreId === id),
         ) ?? ""
@@ -573,11 +573,11 @@ export function RomDetail() {
               // pedido do usuário; antes o quadrado sumia.
               <span className={mergeClasses(s.heroIcon, s.heroNoArt)} aria-hidden>
                 <span className={s.heroNoArtTitle}>{title}</span>
-                <span className={s.heroNoArtSub}>{platformLabel(rom.systemId)}</span>
+                <span className={s.heroNoArtSub}>{platformLabel(libraryPlatform(rom))}</span>
               </span>
             )}
             <div className={s.heroTitleCol}>
-              <span className={s.platform}>{platformLabel(rom.systemId)}</span>
+              <span className={s.platform}>{platformLabel(libraryPlatform(rom))}</span>
               <Text as="h1" className={s.title}>
                 {title}
               </Text>

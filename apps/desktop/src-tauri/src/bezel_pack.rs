@@ -13,51 +13,170 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use library_scan::DecoScope;
 use tauri::ipc::Channel;
 
 use net::repo_version::{head_commit, installed_at, is_outdated, now_secs, refresh_latest, Commit};
 
-/// `system_id` do ReEmu → repo `bezelproject-<X>` (família overlay/RetroArch).
-/// Só sistemas que a família publica; PSP/PS2/DS não têm bezel (widescreen).
-const CATALOG: &[(&str, &str)] = &[
-    ("nes", "bezelproject-NES"),
-    ("snes", "bezelproject-SNES"),
-    ("n64", "bezelproject-N64"),
-    ("gb", "bezelproject-GB"),
-    ("gbc", "bezelproject-GBC"),
-    ("gba", "bezelproject-GBA"),
-    ("vb", "bezelproject-Virtualboy"),
-    ("megadrive", "bezelproject-MegaDrive"),
-    ("mastersystem", "bezelproject-MasterSystem"),
-    ("gamegear", "bezelproject-GameGear"),
-    ("sega32x", "bezelproject-Sega32X"),
-    ("segacd", "bezelproject-SegaCD"),
-    ("saturn", "bezelproject-Saturn"),
-    ("dreamcast", "bezelproject-Dreamcast"),
-    ("naomi", "bezelproject-Naomi"),
-    ("atomiswave", "bezelproject-Atomiswave"),
-    ("neogeocd", "bezelproject-NG-CD"),
-    ("cdi", "bezelproject-CDiMono1"),
-    ("psx", "bezelproject-PSX"),
-    ("pcengine", "bezelproject-PCEngine"),
-    ("pcenginecd", "bezelproject-PCE-CD"),
-    ("pcfx", "bezelproject-PCFX"),
-    ("atari2600", "bezelproject-Atari2600"),
-    ("atari7800", "bezelproject-Atari7800"),
-    ("lynx", "bezelproject-AtariLynx"),
-    ("wonderswan", "bezelproject-WonderSwan"),
-    ("ngp", "bezelproject-NGP"),
-    ("coleco", "bezelproject-ColecoVision"),
-    ("intellivision", "bezelproject-Intellivision"),
-    ("3do", "bezelproject-3DO"),
-    ("arcade", "bezelproject-MAME"),
+/// ID usado no disco, repositório oficial e nome exibido no catálogo.
+/// Usa o estilo temático quando existe e a arte individual no pacote de PSP.
+const CATALOG: &[(&str, &str, &str)] = &[
+    ("nes", "bezelproject-NES", "Nintendo (NES)"),
+    ("snes", "bezelproject-SNES", "Super Nintendo"),
+    ("n64", "bezelproject-N64", "Nintendo 64"),
+    ("gb", "bezelproject-GB", "Game Boy"),
+    ("gbc", "bezelproject-GBC", "Game Boy Color"),
+    ("gba", "bezelproject-GBA", "Game Boy Advance"),
+    ("vb", "bezelproject-Virtualboy", "Virtual Boy"),
+    ("megadrive", "bezelproject-MegaDrive", "Mega Drive"),
+    ("mastersystem", "bezelproject-MasterSystem", "Master System"),
+    ("gamegear", "bezelproject-GameGear", "Game Gear"),
+    ("sega32x", "bezelproject-Sega32X", "Sega 32X"),
+    ("segacd", "bezelproject-SegaCD", "Sega CD"),
+    ("saturn", "bezelproject-Saturn", "Sega Saturn"),
+    ("dreamcast", "bezelproject-Dreamcast", "Dreamcast"),
+    ("naomi", "bezelproject-Naomi", "NAOMI"),
+    ("atomiswave", "bezelproject-Atomiswave", "Atomiswave"),
+    ("neogeocd", "bezelproject-NG-CD", "Neo Geo CD"),
+    ("cdi", "bezelproject-CDiMono1", "Philips CD-i"),
+    ("psx", "bezelproject-PSX", "PlayStation"),
+    ("pcengine", "bezelproject-PCEngine", "PC Engine"),
+    ("pcenginecd", "bezelproject-PCE-CD", "PC Engine CD"),
+    ("pcfx", "bezelproject-PCFX", "PC-FX"),
+    ("atari2600", "bezelproject-Atari2600", "Atari 2600"),
+    ("atari7800", "bezelproject-Atari7800", "Atari 7800"),
+    ("lynx", "bezelproject-AtariLynx", "Atari Lynx"),
+    ("wonderswan", "bezelproject-WonderSwan", "WonderSwan"),
+    ("ngp", "bezelproject-NGP", "Neo Geo Pocket"),
+    ("coleco", "bezelproject-ColecoVision", "ColecoVision"),
+    (
+        "intellivision",
+        "bezelproject-Intellivision",
+        "Intellivision",
+    ),
+    ("3do", "bezelproject-3DO", "3DO"),
+    ("arcade", "bezelproject-MAME", "Arcade (MAME)"),
+    ("amiga", "bezelproject-Amiga", "Commodore Amiga"),
+    ("amstradcpc", "bezelproject-AmstradCPC", "Amstrad CPC"),
+    (
+        "amstradgx4000",
+        "bezelproject-AmstradGX4000",
+        "Amstrad GX4000",
+    ),
+    ("appleii", "bezelproject-AppleII", "Apple II"),
+    (
+        "arcadia",
+        "bezelproject-Arcadia2001",
+        "Emerson Arcadia 2001",
+    ),
+    ("atari5200", "bezelproject-Atari5200", "Atari 5200"),
+    ("atari8bit", "bezelproject-Atari800", "Atari 800"),
+    ("jaguar", "bezelproject-AtariJaguar", "Atari Jaguar"),
+    ("atarist", "bezelproject-AtariST", "Atari ST"),
+    ("atarixegs", "bezelproject-AtariXEGS", "Atari XEGS"),
+    ("c64", "bezelproject-C64", "Commodore 64"),
+    ("cd32", "bezelproject-CD32", "Amiga CD32"),
+    ("cdtv", "bezelproject-CDTV", "Commodore CDTV"),
+    ("channelf", "bezelproject-ChannelF", "Fairchild Channel F"),
+    ("laserdisc", "bezelproject-Daphne", "Daphne (LaserDisc)"),
+    ("famicom", "bezelproject-Famicom", "Famicom"),
+    ("fds", "bezelproject-FDS", "Famicom Disk System"),
+    (
+        "fmtownsmarty",
+        "bezelproject-FMTownsMarty",
+        "FM Towns Marty",
+    ),
+    ("gamecube", "bezelproject-GC", "GameCube"),
+    ("vectrex", "bezelproject-GCEVectrex", "Vectrex"),
+    ("msx", "bezelproject-MSX", "MSX"),
+    ("msx2", "bezelproject-MSX2", "MSX2"),
+    ("msx2plus", "bezelproject-MSX2Plus", "MSX2+"),
+    ("msxturbor", "bezelproject-MSXTurbo", "MSX turbo R"),
+    ("n3ds", "bezelproject-N3DS", "Nintendo 3DS"),
+    ("n64dd", "bezelproject-N64DD", "Nintendo 64DD"),
+    ("nds", "bezelproject-NDS", "Nintendo DS"),
+    ("ngpc", "bezelproject-NGPC", "Neo Geo Pocket Color"),
+    ("dos", "bezelproject-PC", "MS-DOS (PC)"),
+    ("pico", "bezelproject-Pico", "Sega Pico"),
+    ("ps2", "bezelproject-PS2", "PlayStation 2"),
+    ("psp", "bezelprojectSA-PSP", "PlayStation Portable"),
+    ("scummvm", "bezelproject-ScummVM", "ScummVM"),
+    ("scv", "bezelproject-SCV", "Super Cassette Vision"),
+    ("sfc", "bezelproject-SFC", "Super Famicom"),
+    ("sg1000", "bezelproject-SG-1000", "SG-1000"),
+    ("sufamiturbo", "bezelproject-SufamiTurbo", "Sufami Turbo"),
+    ("supergrafx", "bezelproject-SuperGrafx", "SuperGrafx"),
+    (
+        "supervision",
+        "bezelproject-Supervision",
+        "Watara Supervision",
+    ),
+    ("tgcd", "bezelproject-TG-CD", "TurboGrafx-CD"),
+    ("tg16", "bezelproject-TG16", "TurboGrafx-16"),
+    ("trs80", "bezelproject-TRS-80", "TRS-80"),
+    ("odyssey2", "bezelproject-Videopac", "Videopac / Odyssey²"),
+    ("wii", "bezelproject-Wii", "Wii"),
+    (
+        "wonderswancolor",
+        "bezelproject-WonderSwanColor",
+        "WonderSwan Color",
+    ),
+    ("x68000", "bezelproject-X68000", "Sharp X68000"),
+    ("zx81", "bezelproject-ZX81", "Sinclair ZX81"),
+    ("zxspectrum", "bezelproject-ZXSpectrum", "ZX Spectrum"),
 ];
 
 pub fn repo_for(system_id: &str) -> Option<&'static str> {
     CATALOG
         .iter()
-        .find(|(s, _)| *s == system_id)
-        .map(|(_, r)| *r)
+        .find(|(id, _, _)| *id == system_id)
+        .map(|(_, repo, _)| *repo)
+}
+
+/// Alguns pacotes do projeto dividem a mesma plataforma no ReEmu.
+pub(crate) fn overlay_system(pack: &str) -> &str {
+    match pack {
+        "amstradgx4000" => "amstradcpc",
+        "atarixegs" => "atari8bit",
+        "cd32" | "cdtv" => "amiga",
+        "famicom" | "fds" => "nes",
+        "sfc" | "sufamiturbo" => "snes",
+        "msx2" | "msx2plus" | "msxturbor" => "msx",
+        "n64dd" => "n64",
+        "ngpc" => "ngp",
+        "tg16" => "pcengine",
+        "tgcd" => "pcenginecd",
+        "wonderswancolor" => "wonderswan",
+        _ => pack,
+    }
+}
+
+pub(crate) fn overlay_variant(pack: &str) -> Option<&str> {
+    match pack {
+        "fds" | "sufamiturbo" | "msx2" | "msx2plus" | "msxturbor" | "wonderswancolor" => Some(pack),
+        _ => None,
+    }
+}
+
+/// Reconhece a estrutura atual e a pasta repetida dos downloads anteriores.
+pub(crate) fn downloaded_scope(relative: &Path) -> Option<(&str, DecoScope)> {
+    let mut parts = relative.iter();
+    let pack = parts.next()?.to_str()?;
+    repo_for(pack)?;
+    let system = overlay_system(pack).to_string();
+    let inside = parts.as_path();
+    let inside = inside.strip_prefix(pack).unwrap_or(inside);
+    let stem = inside.file_stem()?.to_str()?;
+    if inside.parent()?.as_os_str().is_empty() && stem == pack {
+        return Some((pack, DecoScope::System(system)));
+    }
+    Some((
+        pack,
+        DecoScope::Rom {
+            system: Some(system),
+            stem: stem.to_string(),
+        },
+    ))
 }
 
 /// `<dados>/decorations/bezelproject` — raiz do pack acumulado.
@@ -72,6 +191,7 @@ pub struct CatalogItem {
     pub system_id: String,
     /// `true` se já há `<pack_root>/<system_id>/` com conteúdo.
     pub installed: bool,
+    pub label: String,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -92,8 +212,9 @@ pub fn catalog(decorations_dir: &Path) -> Vec<CatalogItem> {
     let root = pack_root(decorations_dir);
     CATALOG
         .iter()
-        .map(|(sid, _)| CatalogItem {
+        .map(|(sid, _, label)| CatalogItem {
             system_id: (*sid).to_string(),
+            label: (*label).to_string(),
             installed: dir_has_files(&root.join(sid)),
         })
         .collect()
@@ -119,6 +240,8 @@ async fn fetch(url: &str) -> Result<reqwest::Response, String> {
         .map_err(|e| format!("download: {e}"))
 }
 
+static DOWNLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Baixa o pack de `system_id` e re-importa a árvore. Devolve o total de
 /// atribuições de decoração gravadas (todos os sistemas baixados).
 pub async fn download(
@@ -129,6 +252,7 @@ pub async fn download(
 ) -> Result<usize, String> {
     let repo = repo_for(system_id)
         .ok_or_else(|| format!("`{system_id}` não tem bezel no The Bezel Project"))?;
+    let _download = DOWNLOAD_LOCK.lock().await;
     let root = pack_root(decorations_dir);
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
 
@@ -180,6 +304,7 @@ pub async fn download(
         let mut zip = zip::ZipArchive::new(f).map_err(|e| format!("zip inválido: {e}"))?;
         let tmp = dest.with_extension("part");
         let _ = std::fs::remove_dir_all(&tmp);
+        let mut has_image = false;
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
             // pasta ou link simbólico: nada a gravar
@@ -192,6 +317,9 @@ pub async fn download(
             let Some(rel) = remap_entry(name.as_ref(), &sid) else {
                 continue;
             };
+            has_image |= rel
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
             let out = tmp.join(&rel);
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -200,6 +328,9 @@ pub async fn download(
             std::io::copy(&mut entry, &mut w).map_err(|e| e.to_string())?;
         }
         let _ = std::fs::remove_file(&zip_tmp);
+        if !has_image {
+            return Err(format!("nenhuma imagem de moldura encontrada em {sid}"));
+        }
         std::fs::remove_dir_all(&dest).ok();
         std::fs::rename(&tmp, &dest).map_err(|e| format!("mover pra {}: {e}", dest.display()))?;
         log::info!("bezel: pack de {sid} extraído em {}", dest.display());
@@ -222,7 +353,7 @@ pub async fn download(
         total,
         phase: "import",
     });
-    crate::decoration::import_pack(pool, &root).await
+    crate::decoration::import_downloaded_pack(pool, &root).await
 }
 
 /// `<pack_root>/.versions.json`: o commit de cada sistema baixado e a última
@@ -268,8 +399,8 @@ pub async fn updates(decorations_dir: &Path, force: bool) -> Vec<String> {
     let mut v = Versions::load(&root);
     let installed: Vec<(&str, &str)> = CATALOG
         .iter()
-        .filter(|(sid, _)| dir_has_files(&root.join(sid)))
-        .map(|(s, r)| (*s, *r))
+        .filter(|(sid, _, _)| dir_has_files(&root.join(sid)))
+        .map(|(sid, repo, _)| (*sid, *repo))
         .collect();
     if force || now_secs().saturating_sub(v.checked_at) >= CHECK_EVERY_SECS {
         let mut ok = true;
@@ -309,11 +440,10 @@ pub async fn updates(decorations_dir: &Path, force: bool) -> Vec<String> {
 }
 
 /// Traduz uma entrada do zip do Bezel Project pra o caminho relativo dentro de
-/// `<pack_root>/`. Só `retroarch/overlay/**`; devolve `None` pro resto.
+/// pasta de instalação do sistema. Só `retroarch/overlay/**`.
 ///
-/// - `…/retroarch/overlay/GameBezels/<qualquer>/<...>` → `<sid>/GameBezels/<sid>/<...>`
-/// - `…/retroarch/overlay/<Sistema>.png|.cfg` (arquivo solto) → `<sid>/<sid>.<ext>`
-/// - qualquer outra coisa sob `overlay/` → `<sid>/<resto>`
+/// - `…/retroarch/overlay/GameBezels/<qualquer>/<...>` → `GameBezels/<sid>/<...>`
+/// - `…/retroarch/overlay/<Sistema>.png|.cfg` (arquivo solto) → `<sid>.<ext>`
 fn remap_entry(name: &Path, sid: &str) -> Option<PathBuf> {
     let comps: Vec<&std::ffi::OsStr> = name.iter().collect();
     // pula o dir raiz do zip (`bezelproject-X-master/`)
@@ -331,23 +461,21 @@ fn remap_entry(name: &Path, sid: &str) -> Option<PathBuf> {
         // moldura de sistema solta
         [file] => {
             let ext = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
-            (ext == "png" || ext == "cfg").then(|| PathBuf::from(sid).join(format!("{sid}.{ext}")))
+            let stem = Path::new(file).file_stem()?.to_str()?;
+            // MAME e WonderSwan publicam duas orientações. O padrão do
+            // sistema usa a horizontal, como os outros pacotes.
+            (!stem.to_ascii_lowercase().ends_with("-vertical") && (ext == "png" || ext == "cfg"))
+                .then(|| PathBuf::from(format!("{sid}.{ext}")))
         }
         // GameBezels/<qualquer>/<...>  → normaliza a pasta de sistema pro sid
         [g, _sysdir, tail @ ..] if g.eq_ignore_ascii_case("gamebezels") && !tail.is_empty() => {
-            let mut p = PathBuf::from(sid).join("GameBezels").join(sid);
+            let mut p = PathBuf::from("GameBezels").join(sid);
             for c in tail {
                 p.push(c);
             }
             Some(p)
         }
-        _ => {
-            let mut p = PathBuf::from(sid);
-            for c in rest {
-                p.push(c);
-            }
-            Some(p)
-        }
+        _ => Some(rest.iter().collect()),
     }
 }
 
@@ -359,7 +487,12 @@ mod tests {
     fn catalog_maps_reemu_ids() {
         assert_eq!(repo_for("snes"), Some("bezelproject-SNES"));
         assert_eq!(repo_for("arcade"), Some("bezelproject-MAME"));
-        assert_eq!(repo_for("psp"), None);
+        assert_eq!(repo_for("gamecube"), Some("bezelproject-GC"));
+        assert_eq!(repo_for("wii"), Some("bezelproject-Wii"));
+        assert_eq!(repo_for("psp"), Some("bezelprojectSA-PSP"));
+        assert_eq!(repo_for("naomi2"), None);
+        let ids: std::collections::HashSet<_> = CATALOG.iter().map(|(id, _, _)| id).collect();
+        assert_eq!(ids.len(), CATALOG.len());
     }
 
     #[test]
@@ -367,7 +500,7 @@ mod tests {
         let p = Path::new("bezelproject-SNES-master/retroarch/overlay/GameBezels/SNES/Super Mario World (USA).png");
         assert_eq!(
             remap_entry(p, "snes").unwrap(),
-            PathBuf::from("snes/GameBezels/snes/Super Mario World (USA).png")
+            PathBuf::from("GameBezels/snes/Super Mario World (USA).png")
         );
     }
 
@@ -376,10 +509,41 @@ mod tests {
         let p = Path::new(
             "bezelproject-SNES-master/retroarch/overlay/Super-Nintendo-Entertainment-System.png",
         );
+        assert_eq!(remap_entry(p, "snes").unwrap(), PathBuf::from("snes.png"));
+    }
+
+    #[test]
+    fn downloaded_scopes_support_old_and_new_layouts() {
+        for path in ["gamecube/gamecube.png", "gamecube/gamecube/gamecube.png"] {
+            assert_eq!(
+                downloaded_scope(Path::new(path)),
+                Some(("gamecube", DecoScope::System("gamecube".into())))
+            );
+        }
         assert_eq!(
-            remap_entry(p, "snes").unwrap(),
-            PathBuf::from("snes/snes.png")
+            downloaded_scope(Path::new("fds/GameBezels/fds/Game.png")),
+            Some((
+                "fds",
+                DecoScope::Rom {
+                    system: Some("nes".into()),
+                    stem: "Game".into()
+                }
+            ))
         );
+    }
+
+    #[test]
+    fn vertical_system_art_does_not_replace_horizontal_art() {
+        let path = |orientation| {
+            PathBuf::from(format!(
+                "bezelproject-MAME-master/retroarch/overlay/MAME-{orientation}.png"
+            ))
+        };
+        assert_eq!(
+            remap_entry(&path("Horizontal"), "arcade"),
+            Some("arcade.png".into())
+        );
+        assert_eq!(remap_entry(&path("Vertical"), "arcade"), None);
     }
 
     #[test]

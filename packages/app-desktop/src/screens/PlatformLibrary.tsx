@@ -10,7 +10,7 @@ import { GameCard } from "../components/GameCard";
 import { SearchChip } from "../components/SearchChip";
 import { SectionHeader } from "../components/SectionHeader";
 import { VirtualGrid, type VirtualGridHandle } from "../components/VirtualGrid";
-import { platformLabel } from "../lib/platform";
+import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
   formatCardGroupBadge,
   groupRoms,
@@ -65,7 +65,7 @@ export function PlatformLibrary() {
 
   const list = useMemo(() => {
     let items = groupRoms(
-      (roms.data ?? []).filter((r) => r.systemId === platform),
+      (roms.data ?? []).filter((r) => libraryPlatform(r) === platform),
       uiLang,
     );
     if (query) {
@@ -98,8 +98,8 @@ export function PlatformLibrary() {
     <GameCard
       key={r.id}
       title={r.title}
-      badge={platformLabel(r.systemId)}
-      regionBadge={formatCardGroupBadge(r, t)}
+      badge={platformLabel(libraryPlatform(r))}
+      regionSummary={formatCardGroupBadge(r, t)}
       boxart={r.boxart}
       favorite={r.isFavorite}
       onClick={() => navigate(`/rom/${r.id}`)}

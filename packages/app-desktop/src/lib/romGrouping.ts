@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import { cleanSeedQuery } from '../components/catalog/cleanSeedQuery'
+import { libraryPlatform } from './platform'
 import type { RomEntry } from './tauri'
 
 export type CanonicalRegion = 'NA' | 'EU' | 'JP' | 'BR' | 'KR' | 'AU' | 'CN' | 'WORLD'
@@ -217,13 +218,14 @@ function canonicalTitleKey(raw: string): string {
 }
 
 export function effectiveGroupKey(rom: RomEntry): string {
-  if (rom.groupKey?.trim()) return `${rom.systemId}::${rom.groupKey.trim()}`
+  const platform = libraryPlatform(rom)
+  if (rom.groupKey?.trim()) return `${platform}::${rom.groupKey.trim()}`
   if (rom.userTitle?.trim()) {
     const k = canonicalTitleKey(rom.userTitle)
-    return `${rom.systemId}::user:${k || rom.id}`
+    return `${platform}::user:${k || rom.id}`
   }
   const k = canonicalTitleKey(rom.cleanTitle ?? rom.title)
-  return `${rom.systemId}::${k ? `title:${k}` : `rom:${rom.id}`}`
+  return `${platform}::${k ? `title:${k}` : `rom:${rom.id}`}`
 }
 
 export function regionShortBadge(region?: string | null): string | null {

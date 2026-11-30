@@ -22,8 +22,9 @@ export function curatedText(
 }
 
 /** Nota de um arquivo de BIOS (`crates/domain/src/bios.rs`), pelo nome do arquivo. */
-export function biosNote(t: TFunction, filename: string, fallback: string): string {
-  return lookup(t, `bios.notes.${keyPart(filename)}`, fallback)
+export function biosNote(t: TFunction, filename: string, fallback: string, systemId: string): string {
+  const key = keyPart(filename)
+  return lookup(t, `bios.notes.${systemId}_${key}`, lookup(t, `bios.notes.${key}`, fallback))
 }
 
 /** Nome de um preset embutido (`plain`/`crt`/`lcd`); outros ficam como vieram. */

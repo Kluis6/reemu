@@ -165,6 +165,7 @@ export function SettingsLayout() {
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
   const coreList = catKey === "cores" && !sub;
   const decorations = catKey === "aparencia" && sub === "decoracoes";
+  const fixedCatalog = coreList || (decorations && detail === "molduras");
   const shadersPage = decorations && detail === "shaders";
   const crumbButton = mergeClasses(styles.crumbButton, decorations && !!detail && styles.crumbButtonCompact);
   // nome do core no caminho de Configurações › Cores › core
@@ -193,12 +194,7 @@ export function SettingsLayout() {
       });
       if (detail) {
         crumbs.push({
-          label:
-            detail === "proporcao"
-              ? t("video.tabAspect")
-              : shadersPage
-                ? t("video.tabShaders")
-                : t("video.tabBezels"),
+          label: shadersPage ? t("video.tabShaders") : t("video.tabBezels"),
         });
       }
     } else if (section.key === "aparencia" && sub === "protecao-de-tela") {
@@ -278,7 +274,7 @@ export function SettingsLayout() {
                 <Outlet />
               ) : (
                 <div className={styles.card}>
-                  <div className={mergeClasses(styles.pane, coreList && styles.paneFixed)}>
+                  <div className={mergeClasses(styles.pane, fixedCatalog && styles.paneFixed)}>
                     <div
                       className={mergeClasses(
                         styles.content,
@@ -289,7 +285,7 @@ export function SettingsLayout() {
                         section.key === "sistema" &&
                         (sub === "opcoes" || sub === "sobre") &&
                         styles.wide,
-                        (coreList || shadersPage) && styles.fill,
+                        (fixedCatalog || shadersPage) && styles.fill,
                         // Temas e Plano de fundo: na altura útil do card, sem rolar
                         section.key === "aparencia" &&
                         (sub === "temas" || sub === "papel-de-parede") &&

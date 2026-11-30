@@ -936,6 +936,8 @@ const tvType: Partial<Theme> = {
   lineHeightBase100: "16px",
 };
 
+const wallpaperVeil = "radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.24))";
+
 function make(
   ramp: BrandVariants,
   mode: "dark" | "light",
@@ -983,10 +985,7 @@ function make(
     reemuGlowVeil: light
       ? "rgba(236, 238, 241, 0.62)"
       : `rgba(9, 9, 12, ${o.glowVeilOpacity ?? 0.1})`,
-    // Vinheta discreta nas bordas do papel de parede no tema escuro.
-    reemuVeil: light
-      ? "none"
-      : "radial-gradient(ellipse at center, rgba(9, 9, 12, 0) 62%, rgba(9, 9, 12, 0.08) 100%)",
+    reemuVeil: wallpaperVeil,
     // Verde de marca (tom 70 — mais fechado que o 80 padrão, fica igual ao
     // verde da pílula de seleção nos screenshots) só no claro; no escuro
     // continua o cinza neutro que já existia.
@@ -1068,7 +1067,7 @@ function makeHighContrast(): ReEmuTheme {
     reemuBg3: bg,
     reemuBg4: bg,
     reemuGlowVeil: `linear-gradient(${bg}, ${bg})`,
-    reemuVeil: `linear-gradient(${bg}, ${bg})`,
+    reemuVeil: wallpaperVeil,
     reemuActiveBg: t.colorBrandBackground,
     reemuActiveFg: t.colorNeutralForegroundOnBrand,
     reemuFillWeak: "rgba(255, 255, 255, 0.08)",

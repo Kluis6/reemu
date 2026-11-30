@@ -62,7 +62,7 @@ describe('FullscreenDialog e CloseButton', () => {
     }
   }
 
-  it('mantem os botoes Voltar e Fechar visiveis e funcionais mesmo com controle conectado', async () => {
+  it('mantem somente Fechar no cabeçalho mesmo com controle conectado', async () => {
     useGamepadStore.getState().setAll([{ guid: 'pad-xbox-1', name: 'Xbox Wireless Controller' }])
     const onClose = vi.fn()
     await renderDialog(onClose)
@@ -73,27 +73,20 @@ describe('FullscreenDialog e CloseButton', () => {
     const backBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
       (b) => /Voltar|Back/i.test(b.textContent ?? ''),
     )
-    expect(backBtn).toBeTruthy()
-
-    await act(async () => {
-      backBtn!.click()
-    })
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(backBtn).toBeUndefined()
 
     await act(async () => {
       closeBtn!.click()
     })
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('foca o botao Voltar automaticamente quando o conteudo abre sem controles interativos', async () => {
+  it('foca o botao Fechar automaticamente quando o conteudo abre sem controles interativos', async () => {
     const onClose = vi.fn()
     await renderDialog(onClose, <div>Nenhuma conquista disponivel.</div>)
 
-    const backBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => /Voltar|Back/i.test(b.textContent ?? ''),
-    )
-    expect(backBtn).toBeTruthy()
-    expect(document.activeElement).toBe(backBtn)
+    const closeBtn = document.body.querySelector<HTMLButtonElement>('button[data-overlay-close]')
+    expect(closeBtn).toBeTruthy()
+    expect(document.activeElement).toBe(closeBtn)
   })
 })

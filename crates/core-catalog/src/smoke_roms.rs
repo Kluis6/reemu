@@ -81,6 +81,58 @@ fn put(rom: &mut [u8], at: usize, bytes: &[u8]) {
     rom[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
+/// Programa DOS .COM de teste. Preenche a tela VGA com vermelho e toca no alto-falante do PC.
+pub const DOS_COM: &[u8] = &[
+    0xb8, 0x13, 0x00, 0xcd, 0x10, // MOV AX,13h; INT 10h
+    0xb8, 0x00, 0xa0, 0x8e, 0xc0, // MOV AX,A000h; MOV ES,AX
+    0x31, 0xff, 0xb9, 0x00, 0xfa, // XOR DI,DI; MOV CX,64000
+    0xb0, 0x04, 0xfc, 0xf3, 0xaa, // MOV AL,4; CLD; REP STOSB
+    0xb0, 0xb6, 0xe6, 0x43, // Configura o canal 2 do PIT.
+    0xb0, 0x98, 0xe6, 0x42, 0xb0, 0x0a, 0xe6, 0x42, // Divisor de 2712 (aprox. 440 Hz).
+    0xe4, 0x61, 0x0c, 0x03, 0xe6, 0x61, // Ativa o alto-falante.
+    0xeb, 0xfe, // JMP $
+];
+
+/// Disquete de teste do BBC Micro com um arquivo DFS de inicialização automática.
+pub fn bbc_micro_disk(double_sided: bool) -> Vec<u8> {
+    const TRACK_BYTES: usize = 10 * 256;
+    const TRACKS: usize = 80;
+    const BOOT: &[u8] = b"MODE 2\rVDU 19,0,1,0,0,0\rSOUND 1,-15,100,200\r";
+
+    let sides = if double_sided { 2 } else { 1 };
+    let mut disk = vec![0; TRACKS * TRACK_BYTES * sides];
+    // Catálogo DFS, com um arquivo $.!BOOT a partir do setor 2.
+    disk[..16].copy_from_slice(b"REEMU   !BOOT  $");
+    disk[256 + 5] = 8; // Uma entrada no catálogo.
+    disk[256 + 6] = 0x33; // Boot *EXEC e bits superiores de 800 setores.
+    disk[256 + 7] = 0x20;
+    disk[256 + 12] = BOOT.len() as u8;
+    disk[256 + 15] = 2;
+    disk[512..512 + BOOT.len()].copy_from_slice(BOOT);
+    if double_sided {
+        // DSD intercala as trilhas. O lado 1 tem um catálogo DFS vazio.
+        disk[TRACK_BYTES + 256 + 6] = 3;
+        disk[TRACK_BYTES + 256 + 7] = 0x20;
+    }
+    disk
+}
+
+/// Disquete de teste do Apple II com um setor de boot próprio.
+pub fn apple_ii_disk() -> Vec<u8> {
+    // Setor inicial do Disk II: carrega uma página em $0800 e entra em $0801.
+    const BOOT: &[u8] = &[
+        0x01, // Um setor de boot.
+        0xad, 0x50, 0xc0, 0xad, 0x52, 0xc0, 0xad, 0x54, 0xc0, 0xad, 0x56, 0xc0, // Lo-res.
+        0xa2, 0x00, 0xa9, 0x11, // LDX #0; LDA #$11 (magenta).
+        0x9d, 0x00, 0x04, 0x9d, 0x00, 0x05, 0x9d, 0x00, 0x06, 0x9d, 0x00, 0x07, // Vídeo.
+        0xe8, 0xd0, 0xf1, // INX; BNE no início do preenchimento.
+        0xad, 0x30, 0xc0, 0xa0, 0xd0, 0x88, 0xd0, 0xfd, 0x4c, 0x20, 0x08, // Alto-falante.
+    ];
+    let mut disk = vec![0; 35 * 16 * 256];
+    disk[..BOOT.len()].copy_from_slice(BOOT);
+    disk
+}
+
 /// Imagem `.p` de memória BASIC do ZX81 com um retângulo preto no centro.
 pub fn zx81_program() -> Vec<u8> {
     const START: usize = 0x4009;

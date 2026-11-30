@@ -57,24 +57,6 @@ const useLocalStyles = makeStyles({
     fontSize: "16px",
     pointerEvents: "none",
   },
-  regionBadge: {
-    position: "absolute",
-    top: "8px",
-    left: "8px",
-    maxWidth: "calc(100% - 48px)",
-    padding: "2px 8px",
-    borderRadius: tokens.borderRadiusSmall,
-    backgroundColor: "var(--reemuPage)",
-    color: tokens.colorNeutralForeground1,
-    boxShadow: "inset 0 0 0 1px var(--reemuCardStroke)",
-    fontSize: "11px",
-    fontWeight: tokens.fontWeightSemibold,
-    lineHeight: "16px",
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    pointerEvents: "none",
-  },
   // Sem capa: o NOME do jogo no próprio card (antes eram só as iniciais —
   // "CA", "CA", "CA" não dizia qual era qual; reconhecer > lembrar).
   noArt: {
@@ -114,8 +96,8 @@ const useLocalStyles = makeStyles({
 });
 
 /**
- * Cartão de jogo no estilo modo XBOX: o card É a capa quadrada. O nome (+
- * plataforma, `badge`) fica SOBRE a imagem e só aparece no hover/foco. A
+ * Cartão de jogo no estilo modo XBOX: o card É a capa quadrada. O nome, a
+ * plataforma e as regiões/versões aparecem no hover/foco. A
  * estrela de favorito é só indicador (aparece quando `favorite` já é
  * `true`) — favoritar/desfavoritar é ação da tela de detalhes do jogo, não
  * do cartão. Botão / clique-direito abre o menu de contexto.
@@ -123,17 +105,17 @@ const useLocalStyles = makeStyles({
 export function GameCard({
   title,
   badge,
-  regionBadge,
+  regionSummary,
   boxart,
   favorite,
   onClick,
   menu,
 }: {
   title: string;
-  /** Linha secundária embaixo do título (normalmente a plataforma). */
+  /** Texto secundário do card (normalmente a plataforma). */
   badge?: string;
-  /** Selo compacto de regiões/versões agrupadas sob o card (ex.: "USA · PAL · JP"). */
-  regionBadge?: string;
+  /** Resumo de regiões ou versões exibido com os detalhes no foco e no hover. */
+  regionSummary?: string;
   boxart?: string | null;
   favorite?: boolean;
   onClick?: () => void;
@@ -211,22 +193,17 @@ export function GameCard({
             {badge && <span className={l.noArtSub}>{badge}</span>}
           </span>
         )}
-        {regionBadge && (
-          <span className={l.regionBadge} data-testid="card-region-badge">
-            {regionBadge}
-          </span>
-        )}
         {favorite && (
           <span className={l.favBadge} aria-label={t("shell.favorite")}>
             <HeartFilled />
           </span>
         )}
       </div>
-      {/* nome sobre a capa no foco — sem capa o nome já está no card */}
-      {showArt && (
+      {(showArt || regionSummary) && (
         <div className={s.meta} data-meta>
-          {badge && <span className={s.subText}>{badge}</span>}
-          <span className={s.titleText}>{title}</span>
+          {showArt && badge && <span className={s.subText}>{badge}</span>}
+          {showArt && <span className={s.titleText}>{title}</span>}
+          {regionSummary && <span className={s.subText}>{regionSummary}</span>}
         </div>
       )}
     </Card>

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ST_HEADER_LEN: usize = 30;
 pub const ZX81_P_HEADER_LEN: usize = 13;
+pub const APPLE_II_DISK_EXTS: &[&str] = &["do", "dsk", "nib", "po", "woz", "2mg", "2img", "hdv"];
 
 /// `.p` do ZX81 guarda a RAM de $4009 até E_LINE − 1.
 /// Os ponteiros D_FILE, VARS e E_LINE distinguem o programa de outros arquivos `.p`.
@@ -125,4 +126,8 @@ pub trait RomRepository: Send + Sync {
         title: Option<&str>,
         system_id: Option<&str>,
     ) -> Result<(), RepoError>;
+}
+/// Cartucho NeoSD. A extensão `.neo` também é usada pelo NeoChrome no Atari ST.
+pub fn is_neo_geo_cartridge(size: u64, header: &[u8; 4]) -> bool {
+    size > 4096 && header == b"NEO\x01"
 }

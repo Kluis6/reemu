@@ -208,7 +208,7 @@ export function SettingsBios() {
       systemId,
       [
         ...(systemId === 'gamecube' ? ['dolphin-emu/Sys', t('bios.dolphinNote')] : []),
-        ...files.flatMap((f) => [shownName(f), biosNote(t, f.anyOfFolder ?? f.filename, f.note)]),
+        ...files.flatMap((f) => [shownName(f), biosNote(t, f.anyOfFolder ?? f.filename, f.note, f.systemId)]),
       ],
     ),
   )
@@ -327,7 +327,7 @@ export function SettingsBios() {
                           )}
                         </Body1>
                         <Caption1 className={styles.note}>
-                          {biosNote(t, f.anyOfFolder ?? f.filename, f.note)}
+                          {biosNote(t, f.anyOfFolder ?? f.filename, f.note, f.systemId)}
                         </Caption1>
                       </span>
                     </span>

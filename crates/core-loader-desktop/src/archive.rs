@@ -5,7 +5,9 @@
 //! arquivo temporário (ou pasta temporária quando se trata de `.cue`/`.gdi`/`.m3u`
 //! acompanhado de trilhas `.bin`/`.raw`) e removida automaticamente no `Drop`.
 
-use domain::library::{is_zx81_program, system_for_st, ST_HEADER_LEN, ZX81_P_HEADER_LEN};
+use domain::library::{
+    is_neo_geo_cartridge, is_zx81_program, system_for_st, ST_HEADER_LEN, ZX81_P_HEADER_LEN,
+};
 use sevenz_rust2::{ArchiveReader, Password};
 use std::io::{BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +26,7 @@ const ROM_EXTS: &[&str] = &[
     "d81", "g64", "t64", "x64", "crt", "adf", "adz", "dms", "hdf", "tzx", "z80", "rzx", "szx",
     "scl", "trd", "cdt", "cpr", "m3u", "cue", "gdi", "ccd", "chd", "iso", "gcm", "rvz", "wia",
     "gcz", "cso", "pbp", "cdi", "img", "mdf", "nrg", "tgc", "msa", "stx", "ch8", "sc8", "xo8",
-    "hc8", "t81", "uze", "vaporbin", "gtr", "duck", "mgw", "tvc",
+    "hc8", "t81", "uze", "vaporbin", "gtr", "duck", "mgw", "tvc", "tic", "neo",
 ];
 
 /// ROM extraída para um arquivo ou diretório temporário, apagado no `Drop`.
@@ -43,6 +45,27 @@ impl ExtractedRom {
 
     pub fn entry(&self) -> &str {
         &self.entry
+    }
+
+    /// Alguns cores leem opções do nome do arquivo ao iniciar o conteúdo.
+    pub fn keep_entry_filename(mut self, temp_dir: &Path) -> std::io::Result<Self> {
+        let entry = sanitize_rel_path(&self.entry);
+        let name = entry
+            .as_deref()
+            .and_then(Path::file_name)
+            .filter(|name| !name.to_string_lossy().contains(':'));
+        let name = name.ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "nome inválido no arquivo")
+        })?;
+        let dir = create_unique_dir(temp_dir)?;
+        let destination = dir.join(name);
+        if let Err(error) = std::fs::rename(&self.path, &destination) {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(error);
+        }
+        self.path = destination;
+        self.cleanup_dir = Some(dir);
+        Ok(self)
     }
 }
 
@@ -107,11 +130,26 @@ fn rom_entry_prefix(
     name: &str,
     size: u64,
     mut reader: impl Read,
-    required_extension: Option<&str>,
+    required_extensions: Option<&[&str]>,
 ) -> Option<Vec<u8>> {
     let ext = Path::new(name).extension()?.to_str()?;
-    if let Some(required) = required_extension {
-        return ext.eq_ignore_ascii_case(required).then(Vec::new);
+    if ext.eq_ignore_ascii_case("neo") {
+        if required_extensions.is_some_and(|allowed| {
+            !allowed
+                .iter()
+                .any(|expected| ext.eq_ignore_ascii_case(expected))
+        }) {
+            return None;
+        }
+        let mut header = [0; 4];
+        reader.read_exact(&mut header).ok()?;
+        return is_neo_geo_cartridge(size, &header).then(|| header.to_vec());
+    }
+    if let Some(allowed) = required_extensions {
+        return allowed
+            .iter()
+            .any(|required| ext.eq_ignore_ascii_case(required))
+            .then(Vec::new);
     }
     if ext.eq_ignore_ascii_case("st") {
         let mut header = [0; ST_HEADER_LEN];
@@ -147,19 +185,19 @@ fn is_7z(path: &Path) -> bool {
 pub fn extract_rom(
     archive_path: &Path,
     temp_dir: &Path,
-    required_extension: Option<&str>,
+    required_extensions: Option<&[&str]>,
 ) -> std::io::Result<ExtractedRom> {
     if is_7z(archive_path) {
-        extract_rom_7z(archive_path, temp_dir, required_extension)
+        extract_rom_7z(archive_path, temp_dir, required_extensions)
     } else {
-        extract_rom_zip(archive_path, temp_dir, required_extension)
+        extract_rom_zip(archive_path, temp_dir, required_extensions)
     }
 }
 
 fn extract_rom_zip(
     zip_path: &Path,
     temp_dir: &Path,
-    required_extension: Option<&str>,
+    required_extensions: Option<&[&str]>,
 ) -> std::io::Result<ExtractedRom> {
     let file = std::fs::File::open(zip_path)?;
     let mut zip = zip::ZipArchive::new(BufReader::new(file))
@@ -168,7 +206,7 @@ fn extract_rom_zip(
     // Se não houver extensão obrigatória, prioriza `.m3u`/`.cue`/`.gdi`/`.ccd`
     // antes de imagens brutas para não abrir uma trilha secundária por engano.
     let mut sheet_idx: Option<usize> = None;
-    if required_extension.is_none() {
+    if required_extensions.is_none() {
         for &sheet in SHEET_EXTS {
             sheet_idx = (0..zip.len()).find(|&i| {
                 let Ok(entry) = zip.by_index(i) else {
@@ -203,7 +241,7 @@ fn extract_rom_zip(
                 return false;
             };
             let name = name.into_owned();
-            rom_entry_prefix(&name, entry.size(), &mut entry, required_extension).is_some()
+            rom_entry_prefix(&name, entry.size(), &mut entry, required_extensions).is_some()
         })
     });
     let Some(idx) = idx else {
@@ -296,15 +334,17 @@ fn extract_rom_zip(
 fn extract_rom_7z(
     archive_path: &Path,
     temp_dir: &Path,
-    required_extension: Option<&str>,
+    required_extensions: Option<&[&str]>,
 ) -> std::io::Result<ExtractedRom> {
     let mut r = ArchiveReader::open(archive_path, Password::empty())
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
     // Verifica no índice do 7z se há `.m3u`/`.cue`/`.gdi`/`.ccd` que exige extrair
     // também as trilhas irmãs `.bin`/`.raw` em subdiretório temporário.
-    let sheet_entry_name: Option<String> = if required_extension.is_none() {
-        SHEET_EXTS.iter().find_map(|&sheet| {
+    let sheet_entry_name: Option<String> = SHEET_EXTS
+        .iter()
+        .filter(|&&sheet| required_extensions.is_none_or(|allowed| allowed.contains(&sheet)))
+        .find_map(|&sheet| {
             r.archive()
                 .files
                 .iter()
@@ -316,24 +356,7 @@ fn extract_rom_7z(
                         .is_some_and(|e| e.eq_ignore_ascii_case(sheet))
                 })
                 .map(|f| f.name().to_string())
-        })
-    } else {
-        required_extension
-            .filter(|req| is_sheet_ext(req))
-            .and_then(|req| {
-                r.archive()
-                    .files
-                    .iter()
-                    .filter(|f| !f.is_directory())
-                    .find(|f| {
-                        Path::new(f.name())
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|e| e.eq_ignore_ascii_case(req))
-                    })
-                    .map(|f| f.name().to_string())
-            })
-    };
+        });
 
     if let Some(sheet_name) = sheet_entry_name {
         let Some(primary_rel) = sanitize_rel_path(&sheet_name) else {
@@ -391,9 +414,12 @@ fn extract_rom_7z(
         if result.is_some() || entry.is_directory() {
             return Ok(true);
         }
-        let Some(prefix) =
-            rom_entry_prefix(entry.name(), entry.size(), &mut *reader, required_extension)
-        else {
+        let Some(prefix) = rom_entry_prefix(
+            entry.name(),
+            entry.size(),
+            &mut *reader,
+            required_extensions,
+        ) else {
             return Ok(true);
         };
         let ext = Path::new(entry.name())

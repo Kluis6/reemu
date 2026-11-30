@@ -28,6 +28,72 @@ fn write(dir: &std::path::Path, name: &str, bytes: &[u8]) {
 }
 
 #[tokio::test]
+async fn scan_uses_explicit_categories_for_shared_computer_media() {
+    let dir = scratch_dir();
+    for name in [
+        "Doom/doom1.wad",
+        "Doom/prboom.wad",
+        "Other/other.wad",
+        "Other/cart.tic",
+        "Commodore 128/disk.d64",
+        "Commodore 64/disk.d64",
+        "Enterprise 128/disk.dsk",
+        "Amstrad CPC/disk.dsk",
+    ] {
+        write(&dir, name, name.as_bytes());
+    }
+    let repo = db::RomsRepo::new(db::connect_in_memory().await.unwrap());
+    let report = scan_into(&repo, &dir, 1, |_| {}).await.unwrap();
+    assert_eq!(report.added, 6);
+    assert_eq!(library_scan::count_roms(&dir), 6);
+    for system in ["doom", "tic80", "c128", "c64", "enterprise", "amstradcpc"] {
+        assert_eq!(
+            repo.list_by_system(system).await.unwrap().len(),
+            1,
+            "{system}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn apple_ii_disk_scan_keeps_ambiguous_formats_in_context() {
+    let dir = scratch_dir();
+    write(&dir, "Apple - II/Color.dsk", b"apple disk");
+    write(&dir, "Apple - II/Playlist.m3u", b"Color.dsk\n");
+    write(&dir, "Loose.woz", b"WOZ2");
+    write(&dir, "Downloads/Unrelated.dsk", b"unknown");
+    write(&dir, "Amstrad CPC/Color.dsk", b"cpc disk");
+
+    let mut archive =
+        sevenz_rust2::ArchiveWriter::create(dir.join("Apple - II/Packed.7z")).unwrap();
+    for (name, bytes) in [
+        ("Readme.txt", &b"notes"[..]),
+        ("Disks/Color.DO", &b"disk"[..]),
+    ] {
+        archive
+            .push_archive_entry(
+                sevenz_rust2::ArchiveEntry::new_file(name),
+                Some(std::io::Cursor::new(bytes)),
+            )
+            .unwrap();
+    }
+    archive.finish().unwrap();
+
+    let repo = db::RomsRepo::new(db::connect_in_memory().await.unwrap());
+    let report = scan_into(&repo, &dir, 1, |_| {}).await.unwrap();
+    assert_eq!(report.added, 5, "{report:?}");
+    assert_eq!(library_scan::count_roms(&dir), 5);
+    let apple = repo.list_by_system("apple_ii").await.unwrap();
+    assert_eq!(apple.len(), 4);
+    assert!(apple
+        .iter()
+        .any(|rom| rom.ident_name.as_deref() == Some("Color.DO")));
+    assert_eq!(repo.list_by_system("amstradcpc").await.unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn daphne_scan_pairs_rom_and_media_with_the_framefile() {
     let dir = scratch_dir();
     write(
@@ -673,6 +739,40 @@ fn write_arcade_zip(path: &std::path::Path) {
     zw.finish().unwrap();
 }
 
+#[tokio::test]
+async fn neo_cartridges_are_separate_from_mame_sets_and_cd_media() {
+    let dir = scratch_dir();
+    let mut cart = vec![0; 4097];
+    cart[..4].copy_from_slice(b"NEO\x01");
+    write(&dir, "neogeo/cart.neo", &cart);
+    write(&dir, "atarist/paint.neo", &vec![0; 32_128]);
+    write_arcade_zip(&dir.join("neogeo/legacy.zip"));
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(dir.join("neogeo/packed.zip")).unwrap());
+    zip.start_file("packed.neo", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(&cart).unwrap();
+    zip.finish().unwrap();
+    write(
+        &dir,
+        "neogeocd/game.cue",
+        b"FILE track.bin BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+    );
+    write(&dir, "neogeocd/track.bin", &[0; 2352]);
+
+    let repo = db::RomsRepo::new(db::connect_in_memory().await.unwrap());
+    let report = scan_into(&repo, &dir, 1, |_| {}).await.unwrap();
+    assert_eq!(report.added, 4);
+    let carts = repo.list_by_system("neogeo").await.unwrap();
+    assert_eq!(carts.len(), 2);
+    assert!(carts
+        .iter()
+        .any(|rom| rom.ident_name.as_deref() == Some("packed.neo")));
+    assert_eq!(repo.list_by_system("arcade").await.unwrap().len(), 1);
+    assert_eq!(repo.list_by_system("neogeocd").await.unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// FinalBurn Neo sem `.dat`: o set entra pela pasta (inclusive nomes como
 /// `fbalpha` e `mame2003-plus`); BIOS de placa (`neogeo.zip`, `pgm.zip`) não
 /// entra como jogo e sai se uma varredura antiga a catalogou; um set numa
@@ -685,6 +785,11 @@ async fn arcade_bios_skipped_aliases_and_unrecognized_archives() {
     write_arcade_zip(&dir.join("fbalpha/mslug.zip"));
     write_arcade_zip(&dir.join("mame2003-plus/pgm.zip"));
     write_arcade_zip(&dir.join("mame2003-plus/1941.zip"));
+    write_arcade_zip(&dir.join("CPS-1/World/sf2ce.zip"));
+    write_arcade_zip(&dir.join("Neo-Geo/neogeo.zip"));
+    write_arcade_zip(&dir.join("IGS PGM/pgm.zip"));
+    write_arcade_zip(&dir.join("IGS PGM/kov.zip"));
+    write_arcade_zip(&dir.join("Midway/mk2.zip"));
     write_arcade_zip(&dir.join("jogos/sf2.zip"));
 
     let db = db::connect_in_memory().await.unwrap();
@@ -710,7 +815,7 @@ async fn arcade_bios_skipped_aliases_and_unrecognized_archives() {
     .unwrap();
 
     let r = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
-    assert_eq!(r.added, 3, "kof98, mslug e 1941");
+    assert_eq!(r.added, 6);
     assert_eq!(r.removed, 1, "a neogeo.zip antiga sai");
     assert_eq!(
         r.unrecognized_archives, 1,
@@ -730,7 +835,7 @@ async fn arcade_bios_skipped_aliases_and_unrecognized_archives() {
         })
         .collect();
     names.sort();
-    assert_eq!(names, ["1941", "kof98", "mslug"]);
+    assert_eq!(names, ["1941", "kof98", "kov", "mk2", "mslug", "sf2ce"]);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -744,6 +849,9 @@ async fn naomi_and_atomiswave_mame_sets() {
     write(&dir, "naomi/azumanga.zip", b"naomi-set");
     write(&dir, "naomi/azumanga/gdl-0018.chd", b"gdrom");
     write(&dir, "naomi/18wheelr.zip", b"naomi-set-2");
+    write(&dir, "SEGA NAOMI 2/vf4.zip", b"naomi2-set");
+    write(&dir, "SEGA NAOMI 2/vf4/gds-0012.chd", b"gdrom");
+    write(&dir, "SEGA NAOMI 2/naomi2.zip", b"bios");
     write(&dir, "atomiswave/anmlbskt.zip", b"aw-set");
     // Imagens de disco (Redump) em pasta de NAOMI: o flycast só roda o
     // formato do MAME, então não entram — nem soltas, nem dentro de .7z.
@@ -792,10 +900,10 @@ async fn naomi_and_atomiswave_mame_sets() {
         .unwrap();
     }
 
-    // a contagem rápida não abre o .7z: conta os 3 sets + o .7z
-    assert_eq!(library_scan::count_roms(&dir), 4);
+    // A contagem rápida inclui o .7z de Redump e o .zip da BIOS.
+    assert_eq!(library_scan::count_roms(&dir), 6);
     let r = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
-    assert_eq!((r.added, r.reclassified, r.removed), (3, 0, 2), "{r:?}");
+    assert_eq!((r.added, r.reclassified, r.removed), (4, 0, 2), "{r:?}");
 
     let naomi = repo.list_by_system("naomi").await.unwrap();
     let mut names: Vec<_> = naomi
@@ -803,7 +911,17 @@ async fn naomi_and_atomiswave_mame_sets() {
         .map(|r| r.file_path.rsplit(['/', '\\']).next().unwrap().to_string())
         .collect();
     names.sort();
-    assert_eq!(names, ["18wheelr.zip", "azumanga.zip"]);
+    assert_eq!(names, ["18wheelr.zip", "azumanga.zip", "vf4.zip"]);
+    for rom in naomi {
+        assert_eq!(
+            library_scan::library_system_variant(
+                "naomi",
+                std::path::Path::new(&rom.file_path),
+                "zip"
+            ),
+            rom.file_path.ends_with("vf4.zip").then_some("naomi2"),
+        );
+    }
     assert_eq!(repo.list_by_system("atomiswave").await.unwrap().len(), 1);
     assert!(repo.list_by_system("disc").await.unwrap().is_empty());
     let _ = std::fs::remove_dir_all(dir);

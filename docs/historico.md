@@ -568,6 +568,36 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-11-29 — b2 no Windows x64**. BBC Micro entrou no catálogo com
+  disquetes SSD e DSD avulsos ou compactados. Instalação, varredura e
+  abertura pela biblioteca passaram sem BIOS externa. A extração preserva
+  o nome do disquete, e o teste confirmou a inicialização por CHAIN.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-11-29 — AppleWin no Windows x64**. Apple II entrou no catálogo
+  com disquetes, listas M3U e mídia em ZIP ou 7z. Um disquete próprio
+  verificou vídeo e áudio sem BIOS externa. A rodada pela interface passou
+  instalação, varredura, RetroPad A e restauração do save state após reabrir.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-11-29 — Rust-DOS no Windows x64**. Core adicionado como alternativa
+  para a biblioteca DOS. O teste de fumaça cobre COM, ZIP e DOSZ com vídeo,
+  áudio e aceite da restauração do save state. A interface passou instalação,
+  varredura, abertura e aceite do save state após reabrir. A rodada Linux está
+  no backlog.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-11-28 — Geolith no Windows x64**. Cartuchos `.neo` entram na
+  prateleira Neo Geo MVS / AES, e Geolith é uma alternativa ao NeoCD para
+  discos. Três cartuchos e o CD homebrew 240p Test Suite em CUE e CHD
+  rodaram 1.800 quadros com áudio, vídeo e restauração de save states.
+
+- **2026-11-28 — FB Alpha 2012 Neo Geo no Windows x64**. Core adicionado
+  como alternativa de Arcade para ZIPs do conjunto 0.2.97.29. Cinco jogos
+  rodaram com vídeo e áudio. Dois passaram a comparação do save state
+  após a restauração. O core busca `neogeo.zip` junto ao jogo quando a BIOS
+  vem separada. [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
 - **2026-11-28 — FB Alpha 2012 CPS-3 no Windows x64**. Integração como
   alternativa para Arcade. Seis ZIPs locais passaram o teste nativo de
   1.800 quadros com vídeo, áudio e restauração de save state. A rotina

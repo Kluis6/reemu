@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import i18n from '../i18n'
+import { libraryPlatform, platformLabel } from './platform'
 import {
   detectRomRegionFallback,
   formatCardGroupBadge,
@@ -22,6 +23,37 @@ function makeRom(overrides: Partial<RomEntry> & Pick<RomEntry, 'id' | 'title' | 
 }
 
 describe('romGrouping', () => {
+  it('keeps NAOMI 2 in a separate section with the same launch system', () => {
+    const naomi = makeRom({ id: 'naomi', title: 'Game', filePath: 'NAOMI/game.zip', systemId: 'naomi' })
+    const naomi2 = makeRom({ ...naomi, id: 'naomi2', filePath: 'NAOMI 2/game.zip', systemVariant: 'naomi2' })
+    const groups = groupRoms([naomi, naomi2])
+    expect(groups.map((game) => platformLabel(libraryPlatform(game)))).toEqual(['NAOMI', 'NAOMI 2'])
+    expect(groups.map((game) => game.systemId)).toEqual(['naomi', 'naomi'])
+  })
+
+  it('keeps separate library sections for nested systems with the same parent', () => {
+    const nes = makeRom({ id: 'nes', title: 'Game', filePath: 'game.nes', systemId: 'nes' })
+    const fds = makeRom({ ...nes, id: 'fds', filePath: 'game.fds', systemVariant: 'fds' })
+    expect(groupRoms([nes, fds]).map(libraryPlatform)).toEqual(['nes', 'fds'])
+  })
+
+  it('groups regional variants within the same arcade board', () => {
+    const arcadeRom = { title: 'Game', groupKey: 'game:abc', systemId: 'arcade' }
+    const grouped = groupRoms([
+      makeRom({ ...arcadeRom, id: 'first', filePath: '/roms/cps1/game.zip', arcadeBoard: 'cps1' }),
+      makeRom({ ...arcadeRom, id: 'second', filePath: '/roms/cps2/game.zip', arcadeBoard: 'cps2' }),
+      makeRom({ ...arcadeRom, id: 'third', filePath: '/roms/cps2/JP/game.zip', arcadeBoard: 'cps2' }),
+      makeRom({ ...arcadeRom, id: 'generic', filePath: '/roms/arcade/game.zip' }),
+      makeRom({ ...arcadeRom, id: 'disc', systemId: 'neogeocd', filePath: '/roms/neogeocd/game.chd' }),
+    ])
+    expect(Object.fromEntries(grouped.map((rom) => [libraryPlatform(rom), rom.variants.length]))).toEqual({
+      'arcade-cps1': 1,
+      'arcade-cps2': 2,
+      arcade: 1,
+      neogeocd: 1,
+    })
+  })
+
   it('groups_multiple_regional_roms_of_same_game_and_picks_preferred_region', () => {
     const jp = makeRom({
       id: 'ct-jp',

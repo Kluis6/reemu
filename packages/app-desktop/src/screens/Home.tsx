@@ -9,7 +9,7 @@ import { LoadingState } from "../components/EmptyState";
 import { GameCard } from "../components/GameCard";
 import { HeroCarousel } from "../components/HeroCarousel";
 import { SectionHeader } from "../components/SectionHeader";
-import { platformLabel } from "../lib/platform";
+import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
   formatCardGroupBadge,
   groupRoms,
@@ -186,8 +186,8 @@ export function Home() {
     <GameCard
       key={r.id}
       title={r.title}
-      badge={platformLabel(r.systemId)}
-      regionBadge={formatCardGroupBadge(r, t)}
+      badge={platformLabel(libraryPlatform(r))}
+      regionSummary={formatCardGroupBadge(r, t)}
       boxart={r.boxart}
       onClick={() => navigate(`/rom/${r.id}`)}
       menu={[

@@ -40,11 +40,9 @@ const useStyles = makeStyles({
 const DEBOUNCE_MS = 300
 
 /**
- * Saída HDR da janela do jogo (Configurações › Sistema › Vídeo). Switches
- * aplicam na hora e sliders pra valores aproximados (brilho), com o valor
- * atual à vista — orientações de uso de Switch e Slider do Fluent 2.
+ * Escala inteira e saída HDR da janela do jogo.
  */
-export function HdrSettings() {
+export function VideoOutputSettings() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const push = useToastStore((st) => st.push)
@@ -57,15 +55,16 @@ export function HdrSettings() {
     refetchInterval: 5000,
   })
   const save = useMutation({
+    scope: { id: 'video-config' },
     mutationFn: (patch: Partial<VideoConfig>) => {
-      const base = cfg.data
+      const base = qc.getQueryData<VideoConfig>(['video-config'])
       if (!base) return Promise.resolve()
       return updateVideoConfig({ ...base, ...patch })
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['video-config'] })
-      qc.invalidateQueries({ queryKey: ['video-hdr-status'] })
-    },
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ['video-config'] }),
+      qc.invalidateQueries({ queryKey: ['video-hdr-status'] }),
+    ]),
     onError: (e) => push(errorToast(e, 'saveVideoConfig')),
   })
 
@@ -90,6 +89,13 @@ export function HdrSettings() {
 
   return (
     <>
+      <ToggleBlock
+        label={t('video.integerScaling')}
+        description={t('video.integerScalingHint')}
+        checked={c?.integerScaling ?? false}
+        disabled={!c || save.isPending}
+        onChange={(integerScaling) => save.mutate({ integerScaling })}
+      />
       <ToggleBlock
         label={t('video.hdr.label')}
         description={hint}

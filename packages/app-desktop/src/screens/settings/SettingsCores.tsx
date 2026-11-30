@@ -37,15 +37,12 @@ import {
   type CatalogCore,
 } from '../../lib/tauri'
 import { useToastStore } from '../../stores/useToastStore'
-import { PAGE_PAD_B, SAFE_Y, SCROLLBAR_W } from '../../styles/metrics'
-import { useSettingsListStyles } from '../../styles/settingsList'
+import { SETTINGS_LIST_STATUS_WIDTH, useSettingsCatalogStyles, useSettingsListStyles } from '../../styles/settingsList'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { CoreInfoDialog } from './CoreInfo'
 
 // Até quatro ações por linha, incluindo Atualizar ou Versão anterior.
-// Cabe "atualização disponível" numa linha, nos três idiomas.
-const STATUS_W = '190px'
 const ACTIONS_W = `calc(4 * ${LIST_ICON_ACTION_WIDTH} + 3 * ${tokens.spacingHorizontalS})`
 const STATUS_FILTERS = [
   ['all', 'cores.filterAll'],
@@ -55,67 +52,13 @@ const STATUS_FILTERS = [
 type StatusFilter = (typeof STATUS_FILTERS)[number][0]
 
 const useStyles = makeStyles({
-  root: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: tokens.spacingVerticalM },
-  header: {
-    display: 'flex', flexDirection: 'column', flexShrink: 0, gap: tokens.spacingVerticalM,
-    paddingInlineEnd: `${SCROLLBAR_W}px`,
-  },
-  filterRow: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: tokens.spacingHorizontalM,
-  },
-  search: { flex: '1 1 230px', minWidth: 0, maxWidth: '420px' },
-  filters: {
-    flexWrap: 'wrap',
-    rowGap: tokens.spacingVerticalS,
-    '& .fui-Tab': {
-      boxSizing: 'border-box',
-      minWidth: '96px',
-      paddingBlock: '5px',
-      paddingInline: tokens.spacingHorizontalM,
-      borderRadius: tokens.borderRadiusMedium,
-      fontSize: tokens.fontSizeBase300,
-    },
-    '& .fui-Tab__content': { fontWeight: tokens.fontWeightRegular },
-    '& .fui-Tab[aria-selected="false"]': {
-      backgroundColor: 'var(--reemuControlFill)',
-      color: tokens.colorNeutralForeground1,
-      ':hover': { backgroundColor: 'var(--reemuControlFillHover)' },
-      ':active': { backgroundColor: 'var(--reemuControlFillPressed)' },
-    },
-  },
-  updateAll: { marginLeft: 'auto', flexShrink: 0 },
-  list: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    scrollbarGutter: 'stable',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spacingVerticalS,
-    paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24}px`,
-  },
   // ícone + nome | sistemas | situação | botão
   row: {
-    display: 'grid',
-    gridTemplateColumns: `minmax(0, 2fr) minmax(0, 1.4fr) ${STATUS_W} ${ACTIONS_W}`,
-    alignItems: 'center',
-    columnGap: tokens.spacingHorizontalL,
-    // o mesmo padding nos 4 lados (pedido do usuário); a altura sai do
-    // quadrado do ícone (48) + 12 + 12
-    padding: tokens.spacingHorizontalM,
-    boxSizing: 'border-box',
-    flexShrink: 0,
-    borderRadius: tokens.borderRadiusMedium,
-    background: tokens.colorNeutralBackground2,
+    gridTemplateColumns: `minmax(0, 2fr) minmax(0, 1.4fr) ${SETTINGS_LIST_STATUS_WIDTH} ${ACTIONS_W}`,
     // janela estreita / interface grande: sistemas e situação vão pra
     // baixo do nome
     '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${ACTIONS_W}` },
   },
-  lead: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalM, minWidth: 0 },
   // `minWidth: 0` deixa o texto quebrar dentro da coluna
   meta: {
     display: 'flex',
@@ -149,7 +92,7 @@ const useStyles = makeStyles({
 })
 
 export function SettingsCores() {
-  const styles = useStyles()
+  const styles = useSettingsCatalogStyles()
   return (
     <div className={styles.root}>
       <Catalog />
@@ -160,6 +103,7 @@ export function SettingsCores() {
 function Catalog() {
   const { t } = useTranslation()
   const styles = useStyles()
+  const shell = useSettingsCatalogStyles()
   const itemStyles = useSettingsListStyles()
   const qc = useQueryClient()
   const push = useToastStore((s) => s.push)
@@ -264,15 +208,15 @@ function Catalog() {
 
   return (
     <>
-      <div className={styles.header}>
+      <div className={shell.header}>
         <Caption1>
           <Trans i18nKey="cores.intro" components={{ b: <Text as="strong" weight="semibold" /> }} />
         </Caption1>
-        <div className={styles.filterRow}>
+        <div className={shell.filterRow}>
           <Input
             // sem o anel de foco (pedido do usuário; ver `reemu-no-ring` no
             // index.css) e com fundo/borda visíveis em qualquer tema
-            className={mergeClasses(styles.search, 'reemu-no-ring reemu-list-search')}
+            className={mergeClasses(shell.search, 'reemu-no-ring reemu-list-search')}
             appearance="filled-darker"
             aria-label={t('cores.searchLabel')}
             placeholder={t('cores.filter')}
@@ -283,7 +227,7 @@ function Catalog() {
             }}
           />
           <TabList
-            className={styles.filters}
+            className={shell.filters}
             appearance="filled-circular"
             aria-label={t('cores.statusFilter')}
             selectedValue={statusFilter}
@@ -303,7 +247,7 @@ function Catalog() {
           </Caption1>
           {outdated.length > 0 && (
             <Button
-              className={styles.updateAll}
+              className={shell.updateAll}
               appearance="primary"
               disabled={updateAll.isPending || update.isPending}
               onClick={() => updateAll.mutate(outdated)}
@@ -319,15 +263,15 @@ function Catalog() {
         role="tabpanel"
         aria-labelledby={`core-filter-${statusFilter}`}
         tabIndex={0}
-        className={styles.list}
+        className={shell.list}
       >
         {sorted.length === 0 && (
           statusFilter === 'updates' && updates.isPending ? <LoadingState label={t('cores.checkingUpdates')} />
             : <Caption1>{t(statusFilter === 'updates' && updates.isError ? 'cores.updatesUnavailable' : 'cores.noneFound')}</Caption1>
         )}
         {sorted.map((c: CatalogCore) => (
-          <div key={c.coreId} className={styles.row}>
-            <span className={styles.lead}>
+          <div key={c.coreId} className={mergeClasses(itemStyles.row, styles.row)}>
+            <span className={itemStyles.lead}>
               <span className={itemStyles.tile} aria-hidden>
                 <DeveloperBoardRegular />
               </span>
