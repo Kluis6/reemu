@@ -746,7 +746,17 @@ export const alvanistaOpenProfile = () => invoke<void>('alvanista_open_profile')
 /** Abre uma página do site do Alvanista: editar perfil, apps conectados, os
  *  aparelhos do sync ou os planos. */
 export const alvanistaOpenSite = (
-  page: 'edit' | 'privacy' | 'apps' | 'sync' | 'plans' | 'collection' | 'checkins' | 'rankings',
+  page:
+    | 'edit'
+    | 'privacy'
+    | 'apps'
+    | 'sync'
+    | 'plans'
+    | 'collection'
+    | 'checkins'
+    | 'rankings'
+    | 'notifications'
+    | 'chat',
 ) =>
   invoke<void>('alvanista_open_site', { page })
 export const alvanistaOpenGame = (gameId: string) => invoke<void>('alvanista_open_game', { gameId })
@@ -2097,4 +2107,201 @@ export async function onRemotePlayStatus(
   if (!inTauri) return () => { }
   const { listen } = await import('@tauri-apps/api/event')
   return listen<RemotePlayStatus>('remote-play-status', (e) => cb(e.payload))
+}
+
+// --- Alvanista: notificações e chat em tempo real (escopos `notifications` e
+// `chat`; `apps/desktop/src-tauri/src/realtime.rs`) ------------------------
+// Todo id de pessoa aqui é um AlvaID (`alva_…`). Os comandos rejeitam com um
+// código curto: `no_account`, `offline`, `needs_consent` (falta o escopo),
+// `not_friends`, `forbidden`, `not_found`, `rate_limited`, `invalid_request`
+// ou `failed` (e, raramente, outro código que o servidor mandou).
+
+export interface RealtimePrefs {
+  /** Avisos (toasts) do Alvanista ligados. */
+  toastsEnabled: boolean
+  /** Avisos também por cima do jogo (`/play/`). */
+  toastsInGame: boolean
+}
+
+export interface RealtimeStateSnapshot {
+  streamConnected: boolean
+  selfId: string | null
+  unreadNotifications: number
+  unreadMessages: number
+  onlineFriendIds: string[]
+  prefs: RealtimePrefs
+}
+
+export interface PartnerNotification {
+  id: string
+  /** Tipo do evento no Alvanista (`social.comment`, `social.like`…). */
+  kind: string
+  /** Frase pronta, no idioma pedido (ex.: "kess comentou no seu post."). */
+  title: string
+  /** Trecho do conteúdo; pode vir vazio. */
+  body: string
+  actorId: string | null
+  actorUsername: string | null
+  actorAvatarUrl: string | null
+  /** Arte do aviso (badge, conquista), só `https`. */
+  imageUrl: string | null
+  /** Onde abre no site; sempre do domínio do Alvanista. */
+  webUrl: string | null
+  isRead: boolean
+  /** RFC 3339. */
+  createdAt: string
+}
+
+export interface PartnerNotificationsPage {
+  items: PartnerNotification[]
+  total: number
+  unread: number
+  page: number
+  pageSize: number
+}
+
+export interface PartnerMessage {
+  id: number
+  messageId: string
+  senderId: string
+  senderUsername: string | null
+  senderAvatarUrl: string | null
+  recipientId: string
+  body: string
+  isRead: boolean
+  /** Cartão que só o site desenha: o corpo vem vazio. */
+  isSystem: boolean
+  deleted: boolean
+  createdAt: string
+}
+
+export interface PartnerConversation {
+  otherId: string
+  otherUsername: string
+  otherAvatarUrl: string | null
+  online: boolean
+  unreadCount: number
+  lastMessage: PartnerMessage | null
+}
+
+export interface PartnerConversationsPage {
+  items: PartnerConversation[]
+  total: number
+  unreadTotal: number
+  page: number
+  pageSize: number
+}
+
+export interface PartnerChatThread {
+  otherId: string
+  otherUsername: string
+  otherAvatarUrl: string | null
+  online: boolean
+  isFriend: boolean
+  /** Mais nova primeiro. */
+  items: PartnerMessage[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type RealtimeEventType =
+  | 'notification'
+  | 'new_message'
+  | 'delete_message'
+  | 'message_read'
+  | 'typing'
+  | 'presence_online'
+  | 'presence_offline'
+  | 'friend_event'
+  /** O servidor perdeu eventos (o app ficou para trás): reler as listas. */
+  | 'resync'
+
+export interface RealtimeEvent {
+  eventType: RealtimeEventType
+  notification?: PartnerNotification | null
+  message?: PartnerMessage | null
+  deleteMessage?: {
+    messageId: number
+    deletedBy: string
+    senderId: string
+    recipientId: string
+  } | null
+  messageRead?: { readerId: string; threadWith: string } | null
+  typing?: { userId: string; username: string } | null
+  presenceUserId?: string | null
+  friendEventKind?: string | null
+}
+
+export const alvanistaRealtimeState = () =>
+  invoke<RealtimeStateSnapshot>('alvanista_realtime_state')
+export const alvanistaSetRealtimePrefs = (patch: Partial<RealtimePrefs>) =>
+  invoke<RealtimePrefs>('alvanista_set_realtime_prefs', {
+    toastsEnabled: patch.toastsEnabled ?? null,
+    toastsInGame: patch.toastsInGame ?? null,
+  })
+export const alvanistaRealtimeReconnect = () => invoke<void>('alvanista_realtime_reconnect')
+/** Idioma da interface (`pt-BR`, `en`…): o servidor escreve nele os títulos
+ *  das notificações. O Rust normaliza. */
+export const alvanistaRealtimeSetLanguage = (lang: string) =>
+  invoke<void>('alvanista_realtime_set_language', { lang })
+
+export const alvanistaNotificationsList = (
+  args: { page?: number; pageSize?: number; unreadOnly?: boolean; category?: string } = {},
+) =>
+  invoke<PartnerNotificationsPage>('alvanista_notifications_list', {
+    page: args.page ?? null,
+    pageSize: args.pageSize ?? null,
+    unreadOnly: args.unreadOnly ?? null,
+    category: args.category ?? null,
+  })
+export const alvanistaNotificationMarkRead = (notificationId: string) =>
+  invoke<void>('alvanista_notification_mark_read', { notificationId })
+/** Devolve quantas foram marcadas. */
+export const alvanistaNotificationsMarkAllRead = () =>
+  invoke<number>('alvanista_notifications_mark_all_read')
+/** Abre no navegador do sistema; o Rust recusa URL fora do Alvanista. */
+export const alvanistaOpenNotificationUrl = (url: string) =>
+  invoke<void>('alvanista_open_notification_url', { url })
+
+export const alvanistaChatConversations = (args: { page?: number; pageSize?: number } = {}) =>
+  invoke<PartnerConversationsPage>('alvanista_chat_conversations', {
+    page: args.page ?? null,
+    pageSize: args.pageSize ?? null,
+  })
+export const alvanistaChatThread = (
+  alvaId: string,
+  args: { page?: number; pageSize?: number } = {},
+) =>
+  invoke<PartnerChatThread>('alvanista_chat_thread', {
+    alvaId,
+    page: args.page ?? null,
+    pageSize: args.pageSize ?? null,
+  })
+/** O corpo vai aparado; 1 a 4000 caracteres. */
+export const alvanistaChatSend = (recipientId: string, body: string) =>
+  invoke<PartnerMessage>('alvanista_chat_send', { recipientId, body })
+export const alvanistaChatMarkRead = (alvaId: string) =>
+  invoke<void>('alvanista_chat_mark_read', { alvaId })
+/** Só as próprias mensagens; `messageId` é o `id` numérico. */
+export const alvanistaChatDeleteMessage = (messageId: number) =>
+  invoke<void>('alvanista_chat_delete_message', { messageId })
+/** "Digitando": a tela limita a um aviso a cada 6 s por conversa. */
+export const alvanistaChatTyping = (recipientId: string) =>
+  invoke<void>('alvanista_chat_typing', { recipientId })
+
+export async function onAlvanistaRealtimeState(
+  cb: (s: RealtimeStateSnapshot) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RealtimeStateSnapshot>('alvanista-realtime-state', (e) => cb(e.payload))
+}
+
+export async function onAlvanistaRealtimeEvent(
+  cb: (ev: RealtimeEvent) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RealtimeEvent>('alvanista-realtime-event', (e) => cb(e.payload))
 }

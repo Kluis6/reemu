@@ -128,6 +128,19 @@ describe('SettingsProfile with Alvanista', () => {
     expect(byText('Desconectar')).toBeTruthy()
   })
 
+  it('connected: shows the "Notificações e chat" block, with consent when the scopes are missing', async () => {
+    api.alvanistaStatus.mockResolvedValue(ON)
+    await mount()
+    expect(host.textContent).toContain('Notificações e chat')
+    expect(byText('Autorizar notificações e chat')).toBeTruthy()
+    await unmount()
+    host.remove()
+
+    api.alvanistaStatus.mockResolvedValue({ ...OFF })
+    await mount()
+    expect(host.textContent).not.toContain('Notificações e chat')
+  })
+
   it('connected without avatar: falls back to the ReEmu preset avatar', async () => {
     api.alvanistaStatus.mockResolvedValue({ ...ON, avatar_url: null })
     await mount()

@@ -8,6 +8,7 @@ import { Splash, SPLASH_EXIT_MS } from '../components/Splash'
 import { FilePicker } from '../components/FilePicker'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
+import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
 import { useFullscreenSync } from '../hooks/useFullscreen'
 import { useGamepadStatus } from '../hooks/useGamepadStatus'
 import { useMenuNav } from '../hooks/useMenuNav'
@@ -30,6 +31,9 @@ export function RootLayout() {
   useGamepadStatus()
   useRaEvents()
   useUiActivitySync()
+  // Notificações e chat do Alvanista: aqui, e não no `AppShell`, porque
+  // `/play/` fica fora da casca e "avisos durante o jogo" precisa do ouvinte.
+  useAlvanistaRealtimeEvents()
 
   const { pathname } = useLocation()
 

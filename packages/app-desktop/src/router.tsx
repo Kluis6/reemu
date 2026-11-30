@@ -53,6 +53,7 @@ export const router = createHashRouter([
               { path: 'rede', lazy: page(() => import('./screens/Network'), (m) => m.Network) },
               { path: 'rede/:contactId', lazy: page(() => import('./screens/ContactProfile'), (m) => m.ContactProfile) },
               { path: 'radar', lazy: page(() => import('./screens/CreatorRadar'), (m) => m.CreatorRadar) },
+              { path: 'mensagens', lazy: page(() => import('./screens/Messages'), (m) => m.Messages) },
               { path: 'perfil', lazy: page(() => import('./screens/ProfilePage'), (m) => m.ProfilePage) },
               {
                 path: 'settings',

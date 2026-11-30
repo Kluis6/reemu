@@ -1,4 +1,6 @@
 import {
+  ChatFilled,
+  ChatRegular,
   ChevronLeftRegular,
   FullScreenMaximizeRegular,
   FullScreenMinimizeRegular,
@@ -49,6 +51,8 @@ import { useAlvanistaStatusEvents, useEffectiveProfile } from "../hooks/useEffec
 import { useAlvanistaHomeEvents } from "../hooks/useAlvanistaHome";
 import { useCatalogEvents } from "../hooks/useCatalog";
 import { useCreatorRadarEvents, useCreatorRadarFeed } from "../hooks/useCreatorRadar";
+import { useRealtimeAccess } from "../hooks/useAlvanistaRealtime";
+import { useRealtimeStore } from "../stores/useRealtimeStore";
 import { useSyncEvents } from "../hooks/useSync";
 import { isLiveKind } from "../lib/creatorRadarCatalog";
 import { usePodcastPlayerStore } from "../stores/usePodcastPlayerStore";
@@ -123,6 +127,14 @@ const RAIL = [
     label: "nav.creatorRadar",
   },
   {
+    // Chat do Alvanista; `?c=<AlvaID>` abre a conversa (o NavLink ignora a query).
+    to: "/mensagens",
+    end: true,
+    icon: <ChatRegular />,
+    activeIcon: <ChatFilled />,
+    label: "nav.messages",
+  },
+  {
     to: "/settings",
     // NÃO `end: true`: "/settings" sozinho nunca é a rota renderizada — o
     // índice redireciona pra "/settings/perfil" (ver router.tsx), então com
@@ -169,6 +181,11 @@ export function AppShell() {
   const radarBadgeCount = (radarFeed.data?.items ?? []).filter(
     (it) => isLiveKind(it.kind) || it.unseen,
   ).length;
+  // As notificações e o chat em tempo real escutam no `RootLayout` (seguem
+  // durante `/play/`, que fica fora desta casca); aqui só o contador.
+  const realtimeAccess = useRealtimeAccess();
+  const unreadMessages = useRealtimeStore((st) => st.unreadMessages);
+  const messagesBadgeCount = realtimeAccess.chat ? unreadMessages : 0;
   const hasPodcastDock = usePodcastPlayerStore((st) => st.track !== null);
   const search = useSearchStore();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -229,11 +246,15 @@ export function AppShell() {
               ? settingsCount
               : it.to === "/radar"
                 ? radarBadgeCount
-                : 0;
+                : it.to === "/mensagens"
+                  ? messagesBadgeCount
+                  : 0;
           const label =
             it.to === "/settings" && count > 0
               ? t("shell.settingsUpdates", { label: t(it.label), count })
-              : t(it.label);
+              : it.to === "/mensagens" && count > 0
+                ? t("chat.railUnread", { count })
+                : t(it.label);
           return (
             <Tooltip key={it.to} positioning={TOOLTIP_POSITION} content={label} relationship="label">
               <NavLink
