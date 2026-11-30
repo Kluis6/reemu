@@ -1,5 +1,4 @@
 import {
-  Badge,
   Body1,
   Button,
   Caption1,
@@ -14,7 +13,7 @@ import {
   MessageBarBody,
   Spinner,
   Textarea,
-  Title3,
+  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
@@ -39,7 +38,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import {
   messagesRouteFor,
-  MESSAGES_ROUTE,
   refreshUnreadMessages,
   useRealtimeAccess,
   useRealtimeConsent,
@@ -77,6 +75,7 @@ import {
   type ThreadMessage,
 } from '../lib/realtimeChat'
 import { sysToast } from '../lib/toast'
+import { TOOLTIP_POSITION } from '../lib/tooltip'
 import {
   alvanistaChatConversations,
   alvanistaChatDeleteMessage,
@@ -99,6 +98,7 @@ import { usePagePanelStyles } from '../styles/pagePanel'
 
 const EMPTY_MESSAGES: ThreadMessage[] = []
 const COMPACT = '@media (max-width: 860px)'
+const COMPOSER_CONTROL_SIZE = '40px'
 
 /**
  * Espaço que a imagem ocupa no texto (`![Imagem](https://cdn…/…-rs.webp)`,
@@ -115,7 +115,7 @@ const useStyles = makeStyles({
     [COMPACT]: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 3fr) minmax(0, 2fr)' },
   },
   columnsActive: {
-    [COMPACT]: { gridTemplateRows: 'minmax(0, 1fr)' },
+    [COMPACT]: { gridTemplateRows: 'minmax(0, 1fr) minmax(0, 2fr)' },
   },
   contacts: {
     display: 'flex',
@@ -127,17 +127,30 @@ const useStyles = makeStyles({
     borderInlineEndColor: tokens.colorNeutralStroke2,
     [COMPACT]: { borderInlineEndWidth: 0, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
   },
-  contactsHidden: { [COMPACT]: { display: 'none' } },
-  contactsHead: {
+  paneHeader: {
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: tokens.spacingHorizontalS,
-    padding: tokens.spacingHorizontalL,
-    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+    flexShrink: 0,
+    boxSizing: 'border-box',
+    minHeight: '56px',
+    gap: tokens.spacingHorizontalM,
+    paddingBlock: tokens.spacingVerticalS,
+    paddingInline: tokens.spacingHorizontalL,
+    '--reemuControlFill': 'var(--reemuSurface2)',
+    '--reemuControlFillHover': 'var(--reemuSurface2Hover)',
+    '--reemuControlFillPressed': 'var(--reemuSurface2Pressed)',
   },
-  contactsTitle: { margin: 0, fontSize: tokens.fontSizeBase500, lineHeight: tokens.lineHeightBase500 },
+  contactsHead: {
+    justifyContent: 'space-between',
+  },
+  contactsTitle: {
+    margin: 0,
+    fontSize: tokens.fontSizeBase500,
+    lineHeight: tokens.lineHeightBase500,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   contactsList: {
     flex: 1,
     overflowY: 'auto',
@@ -169,8 +182,8 @@ const useStyles = makeStyles({
   },
   emptyIcon: { display: 'block', fontSize: '56px' },
   threadActions: { display: 'flex', gap: tokens.spacingHorizontalS, alignItems: 'center', marginInlineStart: 'auto' },
-  avatarWrap: { position: 'relative', width: '52px', height: '52px', flexShrink: 0 },
-  avatarWrapSm: { width: '44px', height: '44px' },
+  avatarWrap: { position: 'relative', width: '40px', height: '40px', flexShrink: 0, fontSize: tokens.fontSizeBase400 },
+  avatarWrapSm: { width: '32px', height: '32px', fontSize: tokens.fontSizeBase300 },
   avatar: {
     width: '100%',
     height: '100%',
@@ -189,7 +202,6 @@ const useStyles = makeStyles({
     backgroundColor: 'var(--reemuSurface2)',
     color: 'var(--reemuBrandAccent)',
     fontWeight: tokens.fontWeightSemibold,
-    fontSize: '19px',
     boxShadow: `0 0 0 1px ${tokens.colorNeutralStroke2}`,
   },
   onlineRing: { boxShadow: `0 0 0 2px ${tokens.colorPaletteGreenForeground1}` },
@@ -197,17 +209,17 @@ const useStyles = makeStyles({
     position: 'absolute',
     right: 0,
     bottom: 0,
-    width: '13px',
-    height: '13px',
+    width: '10px',
+    height: '10px',
     borderRadius: tokens.borderRadiusCircular,
     backgroundColor: tokens.colorPaletteGreenForeground1,
     boxShadow: '0 0 0 2px var(--reemuSurface1)',
   },
-  cardBody: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flexGrow: 1 },
-  nameLine: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalXS, minWidth: 0 },
+  onlineDotSm: { width: '9px', height: '9px' },
+  cardBody: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flexGrow: 1 },
   username: {
-    fontSize: '15px',
-    lineHeight: '20px',
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
     fontWeight: tokens.fontWeightSemibold,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -225,6 +237,7 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'flex-end',
+    alignSelf: 'flex-start',
     gap: '6px',
     flexShrink: 0,
     color: tokens.colorNeutralForeground2,
@@ -237,15 +250,18 @@ const useStyles = makeStyles({
     minHeight: 0,
   },
   threadHead: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalM,
-    padding: tokens.spacingHorizontalM,
     backgroundColor: 'var(--reemuSurface1)',
-    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   threadHeadText: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
-  threadName: { margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  threadName: {
+    margin: 0,
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
+    fontWeight: tokens.fontWeightSemibold,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   threadStatus: { color: tokens.colorNeutralForeground2, minHeight: '16px' },
   panel: {
     flexGrow: 1,
@@ -366,19 +382,50 @@ const useStyles = makeStyles({
   },
   composer: {
     display: 'flex',
-    alignItems: 'flex-end',
-    gap: tokens.spacingHorizontalS,
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalXS,
     padding: tokens.spacingHorizontalM,
     backgroundColor: 'var(--reemuSurface1)',
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
     ':global(.reemu-app:has(.reemu-hints)) &': { paddingBottom: '52px' },
   },
-  composerField: { display: 'flex', flexDirection: 'column', gap: '4px', flexGrow: 1, minWidth: 0 },
-  textarea: { width: '100%', '& textarea': { maxHeight: '160px' } },
+  composerBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalXS,
+    padding: '4px 6px',
+    borderRadius: tokens.borderRadiusCircular,
+    backgroundColor: 'var(--reemuSurface2)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
+    '&:has(textarea:focus)': {
+      outline: `3px solid ${tokens.colorBrandStroke1}`,
+      outlineOffset: '3px',
+    },
+  },
+  composerButton: {
+    boxSizing: 'border-box',
+    flexShrink: 0,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: tokens.borderRadiusCircular,
+    '--reemuFocusRadius': tokens.borderRadiusCircular,
+  },
+  sendIcon: { position: 'relative', insetInlineStart: '1.5px' },
+  textarea: {
+    flex: '1 1 0',
+    minWidth: 0,
+    height: COMPOSER_CONTROL_SIZE,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    '&::after': { display: 'none' },
+    '& textarea': { minWidth: 0, minHeight: 0, paddingBlock: '10px' },
+  },
   composerMeta: {
     display: 'flex',
     justifyContent: 'space-between',
     gap: tokens.spacingHorizontalM,
+    paddingInline: tokens.spacingHorizontalS,
     color: tokens.colorNeutralForeground3,
   },
   overLimit: { color: tokens.colorPaletteRedForeground1 },
@@ -419,7 +466,7 @@ function ChatAvatar({
       ) : (
         <span className={mergeClasses(s.avatarInitial, online && s.onlineRing)}>{initial}</span>
       )}
-      {online && <span className={s.onlineDot} />}
+      {online && <span className={mergeClasses(s.onlineDot, small && s.onlineDotSm)} />}
     </span>
   )
 }
@@ -432,21 +479,13 @@ function ThreadHeader({ name, avatar, online = false, typing = false }: {
 }) {
   const { t } = useTranslation()
   const s = useStyles()
-  const navigate = useNavigate()
   return (
-    <header className={s.threadHead}>
-      <Button
-        appearance="subtle"
-        icon={<ChevronLeftRegular />}
-        aria-label={t('chat.backToContacts')}
-        title={t('chat.backToContacts')}
-        onClick={() => void navigate(MESSAGES_ROUTE, { replace: true })}
-      />
+    <header className={mergeClasses(s.paneHeader, s.threadHead)}>
       {name && (
         <>
           <ChatAvatar username={name} url={avatar ?? null} online={online} small />
           <div className={s.threadHeadText}>
-            <Title3 as="h2" className={s.threadName}>{name}</Title3>
+            <h2 className={s.threadName}>{name}</h2>
             <Caption1 className={s.threadStatus} aria-live="polite">
               {typing ? t('chat.typing') : online ? t('chat.onlineBadge') : ''}
             </Caption1>
@@ -454,13 +493,13 @@ function ThreadHeader({ name, avatar, online = false, typing = false }: {
         </>
       )}
       <div className={s.threadActions}>
-        <Button
-          appearance="subtle"
-          icon={<OpenRegular />}
-          aria-label={t('chat.openOnAlvanista')}
-          title={t('chat.openOnAlvanista')}
-          onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
-        />
+        <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.openOnAlvanista')} relationship="label">
+          <Button
+            appearance="secondary"
+            icon={<OpenRegular />}
+            onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
+          />
+        </Tooltip>
       </div>
     </header>
   )
@@ -604,19 +643,12 @@ function ConversationCard({ conv, selected }: { conv: PartnerConversation; selec
     >
       <ChatAvatar username={conv.otherUsername} url={conv.otherAvatarUrl} online={online} />
       <span className={s.cardBody}>
-        <span className={s.nameLine}>
-          <span className={s.username}>{conv.otherUsername}</span>
-          {online && (
-            <Badge size="small" appearance="tint" color="success">
-              {t('chat.onlineBadge')}
-            </Badge>
-          )}
-        </span>
-        <Body1
+        <span className={s.username}>{conv.otherUsername}</span>
+        <Caption1
           className={mergeClasses(s.previewLine, unread > 0 && s.previewUnread, typing && s.typingLine)}
         >
           {line}
-        </Body1>
+        </Caption1>
       </span>
       <span className={s.trailing} aria-hidden>
         {last && <Caption1>{formatWhen(last.createdAt, i18n.language)}</Caption1>}
@@ -656,21 +688,21 @@ function ConversationList({
   const needsFriendsConsent = !access.friends || realtimeErrorCode(friends.error) === 'needs_consent'
 
   return (
-    <aside className={mergeClasses(s.contacts, !!selected && s.contactsHidden)} aria-label={t('chat.contacts')}>
-      <div className={s.contactsHead}>
+    <aside className={s.contacts} aria-label={t('chat.contacts')}>
+      <header className={mergeClasses(s.paneHeader, s.contactsHead)}>
         <h2 className={s.contactsTitle}>{t('chat.contacts')}</h2>
-        <Button
-          appearance="subtle"
-          icon={<ArrowClockwiseRegular />}
-          aria-label={t('chat.refresh')}
-          title={t('chat.refresh')}
-          disabled={query.isFetching || friends.isFetching}
-          onClick={() => {
-            void query.refetch()
-            if (access.friends) void friends.refetch()
-          }}
-        />
-      </div>
+        <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.refresh')} relationship="label">
+          <Button
+            appearance="secondary"
+            icon={<ArrowClockwiseRegular />}
+            disabledFocusable={query.isFetching || friends.isFetching}
+            onClick={() => {
+              void query.refetch()
+              if (access.friends) void friends.refetch()
+            }}
+          />
+        </Tooltip>
+      </header>
       <div className={s.contactsList}>
         {query.isLoading ? (
           <Spinner size="small" label={t('chat.loading')} />
@@ -1167,38 +1199,39 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       )}
 
       <div className={s.composer}>
-        <Button
-          appearance="secondary"
-          size="large"
-          icon={<AttachRegular />}
-          aria-label={t('chat.attachImage')}
-          title={t('chat.attachImage')}
-          disabled={!canWrite || uploading}
-          onClick={() => void chooseImage()}
-        />
-        <div className={s.composerField}>
-          {attached && (
-            <span className={s.attachChip} data-testid="chat-attachment">
-              <ImageRegular aria-hidden />
-              <Caption1 className={s.attachName}>
-                {t('chat.attachedImage', { name: fileNameOf(attached) })}
-              </Caption1>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<DismissRegular />}
-                aria-label={t('chat.removeImage')}
-                title={t('chat.removeImage')}
-                disabled={uploading}
-                onClick={() => setAttached(null)}
-              />
-            </span>
-          )}
+        {attached && (
+          <span className={s.attachChip} data-testid="chat-attachment">
+            <ImageRegular aria-hidden />
+            <Caption1 className={s.attachName}>
+              {t('chat.attachedImage', { name: fileNameOf(attached) })}
+            </Caption1>
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<DismissRegular />}
+              aria-label={t('chat.removeImage')}
+              title={t('chat.removeImage')}
+              disabled={uploading}
+              onClick={() => setAttached(null)}
+            />
+          </span>
+        )}
+        <div className={s.composerBar}>
+          <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.attachImage')} relationship="label">
+            <Button
+              className={s.composerButton}
+              appearance="subtle"
+              size="large"
+              icon={<AttachRegular />}
+              disabled={!canWrite || uploading}
+              onClick={() => void chooseImage()}
+            />
+          </Tooltip>
           <Textarea
-            className={s.textarea}
+            className={mergeClasses(s.textarea, 'reemu-no-ring')}
             appearance="filled-darker"
             resize="none"
-            rows={2}
+            rows={1}
             value={draft}
             disabled={!canWrite || uploading}
             placeholder={t('chat.composerPlaceholder')}
@@ -1211,22 +1244,23 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
               }
             }}
           />
-          <span className={s.composerMeta}>
-            <Caption1>{uploading ? t('chat.uploadingImage') : t('chat.composerHint')}</Caption1>
-            <Caption1 className={mergeClasses(tooLong && s.overLimit)}>
-              {t('chat.charCount', { count, max: maxChars })}
-            </Caption1>
-          </span>
+          <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.send')} relationship="label">
+            <Button
+              className={s.composerButton}
+              appearance="primary"
+              size="large"
+              icon={uploading ? <Spinner size="tiny" /> : <SendRegular className={s.sendIcon} />}
+              disabled={!canSend}
+              onClick={submit}
+            />
+          </Tooltip>
         </div>
-        <Button
-          appearance="primary"
-          size="large"
-          icon={uploading ? <Spinner size="tiny" /> : <SendRegular />}
-          disabled={!canSend}
-          onClick={submit}
-        >
-          {t('chat.send')}
-        </Button>
+        <span className={s.composerMeta}>
+          <Caption1>{uploading ? t('chat.uploadingImage') : t('chat.composerHint')}</Caption1>
+          <Caption1 className={mergeClasses(tooLong && s.overLimit)}>
+            {t('chat.charCount', { count, max: maxChars })}
+          </Caption1>
+        </span>
       </div>
 
       <Dialog

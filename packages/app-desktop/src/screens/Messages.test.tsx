@@ -254,17 +254,16 @@ describe('Messages', () => {
     expect(bubbles()).toHaveLength(0)
   })
 
-  it('lists conversations (online, unread, preview) and opens one', async () => {
+  it('lists conversations with unread counts and previews and opens one', async () => {
     await mount('/mensagens')
     expect(api.alvanistaChatConversations).toHaveBeenCalledWith({ page: 1, pageSize: 30 })
     const kess = host.querySelector<HTMLButtonElement>('[data-testid="conversation-alva_kess"]')!
     expect(kess.getAttribute('aria-label')).toBe('Conversa com kess, 2 mensagens novas')
-    expect(kess.textContent).toContain('Online')
+    expect(kess.textContent).not.toContain('Online')
     expect(kess.textContent).toContain('Bora jogar?')
     expect(kess.querySelector('.fui-CounterBadge')!.textContent).toBe('2')
     const rex = host.querySelector('[data-testid="conversation-alva_rex"]')!
     expect(rex.textContent).toContain('Você: valeu')
-    expect(rex.textContent).not.toContain('Online')
     expect(host.querySelector('[aria-label="Painel de conversa"] h2')?.textContent).toBe('Selecione um contato para conversar')
 
     await act(async () => kess.click())
@@ -288,9 +287,10 @@ describe('Messages', () => {
     await act(async () => contact.click())
     await settle()
     expect(api.alvanistaChatThread).toHaveBeenCalledWith('alva_new', { page: 1, pageSize: 30 })
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Voltar para os contatos"]')!.click())
+    expect(host.querySelector('[aria-label="Voltar para os contatos"]')).toBeNull()
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="conversation-alva_kess"]')!.click())
     await settle()
-    expect(host.querySelector('[aria-label="Painel de conversa"] h2')?.textContent).toBe('Selecione um contato para conversar')
+    expect(api.alvanistaChatThread).toHaveBeenLastCalledWith('alva_kess', { page: 1, pageSize: 30 })
   })
 
   it('asks for the chat scope when it is missing', async () => {
@@ -441,15 +441,17 @@ describe('Messages', () => {
     api.alvanistaChatSend.mockResolvedValue(msg(70, 'me', `veja\n![Imagem](${IMG})`))
     await mount('/mensagens?c=alva_kess')
 
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[aria-label="Anexar imagem"]')!.click(),
-    )
+    const attach = host.querySelector<HTMLButtonElement>('button[aria-label="Anexar imagem"]')!
+    expect(attach.textContent).toBe('')
+    await act(async () => attach.click())
     await settle()
     expect(api.pickChatImage).toHaveBeenCalled()
     expect(host.querySelector('[data-testid="chat-attachment"]')!.textContent).toContain('print.png')
 
     await type('veja')
-    await pressEnter()
+    const send = host.querySelector<HTMLButtonElement>('button[aria-label="Enviar"]')!
+    expect(send.textContent).toBe('')
+    await act(async () => send.click())
     expect(api.alvanistaChatUploadImage).toHaveBeenCalledWith(path)
     expect(host.textContent).toContain('Enviando imagem…')
     expect(api.alvanistaChatSend).not.toHaveBeenCalled()
