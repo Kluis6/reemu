@@ -773,14 +773,22 @@ struct UsageWire {
     item_count: i64,
 }
 
+// O item segue o `LogItem` do GameKave (`gamekave-gamelog/src/models.rs`),
+// que o proxy partner do Alvanista repassa sem mudar: o jogo vem em
+// `game_uuid`, `body` pode ser nulo, `platform_id` e numero e a midia e um
+// objeto unico com as URLs assinadas em `urls`.
+
+#[derive(Deserialize)]
+struct MediaUrlsWire {
+    master: String,
+    #[serde(default)]
+    poster: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct MediaWire {
     #[serde(default)]
-    key: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    mime_type: String,
+    content_type: String,
     #[serde(default)]
     size_bytes: i64,
     #[serde(default)]
@@ -789,25 +797,22 @@ struct MediaWire {
     height: Option<i32>,
     #[serde(default)]
     duration_ms: Option<i32>,
-    #[serde(default)]
-    poster_url: Option<String>,
+    urls: MediaUrlsWire,
 }
 
 #[derive(Deserialize)]
 struct LogItemWire {
     id: String,
-    game_id: String,
+    game_uuid: String,
     kind: String,
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
-    body: String,
+    body: Option<String>,
     #[serde(default)]
-    platform_id: Option<String>,
+    platform_id: Option<i64>,
     #[serde(default)]
     visibility: String,
-    #[serde(default)]
-    state: String,
     #[serde(default)]
     taken_at: Option<String>,
     #[serde(default)]
@@ -815,28 +820,29 @@ struct LogItemWire {
     #[serde(default)]
     updated_at: String,
     #[serde(default)]
-    media: Vec<MediaWire>,
+    media: Option<MediaWire>,
 }
 
 impl From<LogItemWire> for GamelogItemDto {
     fn from(w: LogItemWire) -> Self {
+        // O GameKave nunca expoe a chave de armazenamento; um item tem no
+        // maximo uma midia, entao o id do item a identifica.
+        let media_key = w.id.clone();
         Self {
             id: w.id,
-            game_id: w.game_id,
+            game_id: w.game_uuid,
             kind: w.kind,
             title: w.title,
-            body: w.body,
-            platform_id: w.platform_id,
+            body: w.body.unwrap_or_default(),
+            platform_id: w.platform_id.map(|p| p.to_string()),
             visibility: if w.visibility.is_empty() {
                 "private".to_owned()
             } else {
                 w.visibility
             },
-            state: if w.state.is_empty() {
-                "ready".to_owned()
-            } else {
-                w.state
-            },
+            // As leituras do GameKave so devolvem itens prontos; o envio
+            // ainda em processamento responde 202 em `.../complete`.
+            state: "ready".to_owned(),
             taken_at: w.taken_at,
             created_at: w.created_at,
             updated_at: w.updated_at,
@@ -844,14 +850,14 @@ impl From<LogItemWire> for GamelogItemDto {
                 .media
                 .into_iter()
                 .map(|m| GamelogMediaDto {
-                    key: m.key,
-                    url: m.url,
-                    mime_type: m.mime_type,
+                    key: media_key.clone(),
+                    url: m.urls.master,
+                    mime_type: m.content_type,
                     size_bytes: m.size_bytes,
                     width: m.width,
                     height: m.height,
                     duration_ms: m.duration_ms,
-                    poster_url: m.poster_url,
+                    poster_url: m.urls.poster,
                 })
                 .collect(),
         }
@@ -1473,6 +1479,15 @@ fn compute_recording_dimensions(w: u32, h: u32) -> (u32, u32) {
 
 // --- Upload pro Meu Log (screenshot / audio multipart + video 3 passos) ----
 
+/// O GameKave guarda `platform_id` como o id numerico da plataforma no
+/// catalogo dele e recusa qualquer outra coisa com 400 `validation_failed`.
+/// O ReEmu so conhece o slug do sistema (`snes`, `ps2`), entao o slug fica de
+/// fora e o item segue sem plataforma; o campo e opcional.
+fn gamekave_platform_id(raw: Option<&str>) -> Option<i32> {
+    raw.and_then(|s| s.trim().parse::<i32>().ok())
+        .filter(|id| *id > 0)
+}
+
 struct UploadMeta<'a> {
     game_id: &'a str,
     kind: &'a str,
@@ -1506,11 +1521,7 @@ async fn upload_multipart_item(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let platform_id = meta
-        .platform_id
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
+    let platform_id = gamekave_platform_id(meta.platform_id);
     let visibility = meta.visibility.to_owned();
     let taken_at = meta
         .taken_at
@@ -1535,8 +1546,8 @@ async fn upload_multipart_item(
             if let Some(b) = &body {
                 form = form.text("body", b.clone());
             }
-            if let Some(p) = &platform_id {
-                form = form.text("platform_id", p.clone());
+            if let Some(p) = platform_id {
+                form = form.text("platform_id", p.to_string());
             }
             if let Some(ta) = &taken_at {
                 form = form.text("taken_at", ta.clone());
@@ -1581,11 +1592,8 @@ async fn upload_video_three_step(
     if let Some(b) = meta.body.map(str::trim).filter(|s| !s.is_empty()) {
         reserve.insert("body".into(), serde_json::Value::String(b.to_owned()));
     }
-    if let Some(p) = meta.platform_id.map(str::trim).filter(|s| !s.is_empty()) {
-        reserve.insert(
-            "platform_id".into(),
-            serde_json::Value::String(p.to_owned()),
-        );
+    if let Some(p) = gamekave_platform_id(meta.platform_id) {
+        reserve.insert("platform_id".into(), serde_json::json!(p));
     }
     if let Some(ta) = meta.taken_at.map(str::trim).filter(|s| !s.is_empty()) {
         reserve.insert("taken_at".into(), serde_json::Value::String(ta.to_owned()));
@@ -2425,11 +2433,8 @@ pub async fn gamelog_create_note(
     if let Some(t) = title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         payload.insert("title".into(), serde_json::Value::String(t.to_owned()));
     }
-    if let Some(sys) = platform_id.as_deref() {
-        payload.insert(
-            "platform_id".into(),
-            serde_json::Value::String(sys.to_owned()),
-        );
+    if let Some(p) = gamekave_platform_id(platform_id.as_deref()) {
+        payload.insert("platform_id".into(), serde_json::json!(p));
     }
 
     let path = format!("/api/partner/v1/gamelog/games/{clean_gid}/items");
@@ -3153,17 +3158,31 @@ mod tests {
                         Err(_) => break,
                     }
                 }
-                bodies_srv
-                    .lock()
-                    .unwrap()
-                    .push(String::from_utf8_lossy(&buf).into_owned());
+                let raw = String::from_utf8_lossy(&buf).into_owned();
+                let rejected = gamekave_rejects_platform_id(&raw);
+                bodies_srv.lock().unwrap().push(raw);
                 seq += 1;
-                let resp = format!(
-                    r#"{{"id":"item_local_{seq}","game_id":"11111111-2222-3333-4444-555555555555","kind":"screenshot","body":" Lote ","visibility":"public","state":"ready","created_at":"2026-11-29T12:00:00Z","updated_at":"2026-11-29T12:00:00Z","media":[{{"key":"k{seq}","url":"https://cdn/s{seq}.png","mime_type":"image/png","size_bytes":64}}]}}"#
-                );
+                let (status, resp) = if rejected {
+                    ("400 Bad Request", PLATFORM_ID_REJECTED.to_owned())
+                } else {
+                    (
+                        "201 Created",
+                        gamekave_item_json(
+                            &format!("item_local_{seq}"),
+                            "screenshot",
+                            Some("Boss final"),
+                            None,
+                            Some(gamekave_media_json(
+                                "image/png",
+                                &format!("https://cdn/s{seq}.png"),
+                                None,
+                            )),
+                        ),
+                    )
+                };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}",
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}",
                     resp.len()
                 );
                 if seq >= 2 {
@@ -3269,6 +3288,8 @@ mod tests {
         let base_for_srv = base.clone();
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let seen_srv = Arc::clone(&seen);
+        let raw_seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let raw_seen_srv = Arc::clone(&raw_seen);
 
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(15);
@@ -3310,14 +3331,22 @@ mod tests {
                 let raw = String::from_utf8_lossy(&buf);
                 let first_line = raw.lines().next().unwrap_or_default().to_owned();
                 seen_srv.lock().unwrap().push(first_line.clone());
+                raw_seen_srv.lock().unwrap().push(raw.clone().into_owned());
 
-                let (code, body) = if first_line.starts_with(
+                let (code, body) = if gamekave_rejects_platform_id(&raw) {
+                    (400, PLATFORM_ID_REJECTED.to_owned())
+                } else if first_line.starts_with(
                     "POST /api/partner/v1/gamelog/games/11111111-2222-3333-4444-555555555555/items ",
                 ) {
                     (
                         201,
-                        r#"{"id":"item_shot_1","game_id":"11111111-2222-3333-4444-555555555555","kind":"screenshot","body":"Chefe","visibility":"friends","state":"ready","created_at":"2026-11-27T01:00:00Z","updated_at":"2026-11-27T01:00:00Z","media":[{"key":"k1","url":"https://cdn/s.png","mime_type":"image/png","size_bytes":120}]}"#
-                            .to_owned(),
+                        gamekave_item_json(
+                            "item_shot_1",
+                            "screenshot",
+                            Some("Chefe"),
+                            None,
+                            Some(gamekave_media_json("image/png", "https://cdn/s.png", None)),
+                        ),
                     )
                 } else if first_line.starts_with(
                     "POST /api/partner/v1/gamelog/games/11111111-2222-3333-4444-555555555555/uploads ",
@@ -3343,8 +3372,17 @@ mod tests {
                     } else {
                         (
                             200,
-                            r#"{"id":"item_vid_1","game_id":"11111111-2222-3333-4444-555555555555","kind":"video","body":"Clip","visibility":"friends","state":"ready","created_at":"2026-11-27T01:00:00Z","updated_at":"2026-11-27T01:00:05Z","media":[{"key":"v1","url":"https://cdn/v.mp4","mime_type":"video/mp4","size_bytes":2048,"poster_url":"https://cdn/p.jpg"}]}"#
-                                .to_owned(),
+                            gamekave_item_json(
+                                "item_vid_1",
+                                "video",
+                                Some("Clip"),
+                                None,
+                                Some(gamekave_media_json(
+                                    "video/mp4",
+                                    "https://cdn/v.mp4",
+                                    Some("https://cdn/p.jpg"),
+                                )),
+                            ),
                         )
                     }
                 } else {
@@ -3386,6 +3424,33 @@ mod tests {
         .unwrap();
         assert_eq!(shot.id, "item_shot_1");
         assert_eq!(shot.kind, "screenshot");
+        assert_eq!(shot.game_id, game_id);
+        assert_eq!(shot.body, "Chefe");
+        assert_eq!(shot.media[0].url, "https://cdn/s.png");
+
+        // Um id numerico do catalogo do GameKave continua indo no multipart.
+        upload_multipart_item(
+            &alva,
+            &UploadMeta {
+                game_id,
+                kind: "screenshot",
+                title: None,
+                body: None,
+                platform_id: Some("12"),
+                visibility: "friends",
+                taken_at: None,
+            },
+            "shot2.png",
+            "image/png",
+            vec![5, 6, 7, 8],
+        )
+        .await
+        .unwrap();
+        assert!(raw_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.contains("name=\"platform_id\"\r\n\r\n12\r\n")));
 
         let vid = upload_video_three_step(
             &alva,
@@ -3410,5 +3475,136 @@ mod tests {
             Some("https://cdn/p.jpg")
         );
         assert!(seen.lock().unwrap().len() >= 4);
+    }
+
+    /// Item como o GameKave serializa (`LogItem` em
+    /// `gamekave-gamelog/src/models.rs`); o proxy partner do Alvanista repassa
+    /// o corpo sem mudar nada.
+    fn gamekave_item_json(
+        id: &str,
+        kind: &str,
+        body: Option<&str>,
+        platform_id: Option<i32>,
+        media: Option<serde_json::Value>,
+    ) -> String {
+        serde_json::json!({
+            "id": id,
+            "kind": kind,
+            "game_uuid": "11111111-2222-3333-4444-555555555555",
+            "platform_id": platform_id,
+            "album_id": null,
+            "title": null,
+            "body": body,
+            "visibility": "friends",
+            "taken_at": "2026-11-27T01:00:00Z",
+            "created_at": "2026-11-27T01:00:00Z",
+            "updated_at": "2026-11-27T01:00:00Z",
+            "deleted_at": null,
+            "hidden": false,
+            "media": media,
+        })
+        .to_string()
+    }
+
+    fn gamekave_media_json(
+        content_type: &str,
+        master: &str,
+        poster: Option<&str>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "content_type": content_type,
+            "width": 320,
+            "height": 240,
+            "size_bytes": 120,
+            "duration_ms": null,
+            "urls": { "master": master, "w480": null, "w960": null, "poster": poster },
+        })
+    }
+
+    /// Espelha a validacao do GameKave (`gamekave-gamelog/src/handlers.rs`):
+    /// `platform_id` e o id numerico da plataforma no catalogo dele. No
+    /// multipart, texto que nao e inteiro vira 400 `validation_failed`; no
+    /// JSON, o extrator recusa o que nao for numero.
+    fn gamekave_rejects_platform_id(raw_request: &str) -> bool {
+        if let Some(at) = raw_request.find("name=\"platform_id\"") {
+            let value = raw_request[at..]
+                .split("\r\n\r\n")
+                .nth(1)
+                .and_then(|rest| rest.split("\r\n").next())
+                .unwrap_or_default();
+            return value.trim().parse::<i32>().is_err();
+        }
+        raw_request
+            .split_once("\r\n\r\n")
+            .and_then(|(_, body)| serde_json::from_str::<serde_json::Value>(body).ok())
+            .and_then(|v| v.get("platform_id").cloned())
+            .is_some_and(|p| !(p.is_null() || p.is_i64()))
+    }
+
+    const PLATFORM_ID_REJECTED: &str =
+        r#"{"error":{"code":"validation_failed","message":"platform_id must be an integer"}}"#;
+
+    #[test]
+    fn only_a_numeric_gamekave_platform_id_goes_on_the_wire() {
+        // O ReEmu so conhece o slug do sistema, que o GameKave recusa.
+        assert_eq!(gamekave_platform_id(Some("ps2")), None);
+        assert_eq!(gamekave_platform_id(Some("snes")), None);
+        assert_eq!(gamekave_platform_id(Some("rom_snes_1")), None);
+        assert_eq!(gamekave_platform_id(Some("")), None);
+        assert_eq!(gamekave_platform_id(None), None);
+        assert_eq!(gamekave_platform_id(Some("0")), None);
+        assert_eq!(gamekave_platform_id(Some("-4")), None);
+        assert_eq!(gamekave_platform_id(Some(" 12 ")), Some(12));
+    }
+
+    #[test]
+    fn gamekave_log_items_parse_into_the_panel_dto() {
+        // Itens criados pelo site guardam o id numerico da plataforma; notas
+        // nao tem midia e screenshots podem vir sem legenda.
+        let page = format!(
+            r#"{{"items":[{},{},{}],"next_cursor":null}}"#,
+            gamekave_item_json(
+                "item_a",
+                "screenshot",
+                None,
+                Some(7),
+                Some(gamekave_media_json("image/png", "https://cdn/s.png", None)),
+            ),
+            gamekave_item_json("item_b", "note", Some("Zerei"), None, None),
+            gamekave_item_json(
+                "item_c",
+                "video",
+                Some("Clip"),
+                None,
+                Some(gamekave_media_json(
+                    "video/mp4",
+                    "https://cdn/v.mp4",
+                    Some("https://cdn/p.jpg"),
+                )),
+            ),
+        );
+        let list: ListWire = serde_json::from_str(&page).expect("pagina do GameKave");
+        let items: Vec<GamelogItemDto> = list.items.into_iter().map(Into::into).collect();
+
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].game_id, "11111111-2222-3333-4444-555555555555");
+        assert_eq!(items[0].platform_id.as_deref(), Some("7"));
+        assert_eq!(items[0].body, "");
+        assert_eq!(items[0].state, "ready");
+        assert_eq!(items[0].media.len(), 1);
+        assert_eq!(items[0].media[0].url, "https://cdn/s.png");
+        assert_eq!(items[0].media[0].mime_type, "image/png");
+        assert_eq!(items[0].media[0].size_bytes, 120);
+        assert_eq!(items[0].media[0].poster_url, None);
+
+        assert_eq!(items[1].kind, "note");
+        assert_eq!(items[1].body, "Zerei");
+        assert_eq!(items[1].platform_id, None);
+        assert!(items[1].media.is_empty());
+
+        assert_eq!(
+            items[2].media[0].poster_url.as_deref(),
+            Some("https://cdn/p.jpg")
+        );
     }
 }
