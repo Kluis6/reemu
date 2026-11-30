@@ -35,6 +35,7 @@ import {
   getProfile,
 } from '../../lib/tauri'
 import { useToastStore } from '../../stores/useToastStore'
+import { AlvanistaRealtimeSettings } from './AlvanistaRealtimeSettings'
 
 const useStyles = makeStyles({
   root: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalM },
@@ -209,6 +210,7 @@ export function SettingsProfile() {
           </Button>
         </div>
         {homeToggle}
+        <AlvanistaRealtimeSettings status={status} />
         {competitiveToggle}
       </div>
     )

@@ -80,6 +80,7 @@ export function useAlvanistaConnect({
         void qc.invalidateQueries({ queryKey: ['gamelog-usage'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-items'] })
         void qc.invalidateQueries({ queryKey: ['gamelog-state'] })
+        void qc.invalidateQueries({ queryKey: ['alvanista-realtime'] })
         setConnecting(false)
       })
       .catch((err: unknown) => {
@@ -123,6 +124,8 @@ export function useAlvanistaDisconnect() {
       void qc.invalidateQueries({ queryKey: ALVANISTA_CACHED_KEY })
       void qc.invalidateQueries({ queryKey: CATALOG_STATUS_KEY })
       void qc.invalidateQueries({ queryKey: ['alvanista-radar'] })
+      // Notificações e conversas eram da conta que saiu: não ficam no cache.
+      qc.removeQueries({ queryKey: ['alvanista-realtime'] })
       push(sysToast(t('alvanista.disconnected'), 'Success'))
     } catch {
       push(sysToast(t('alvanista.disconnectFailed'), 'Error'))
