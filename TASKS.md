@@ -842,13 +842,16 @@ no `emu-session`, ver `docs/historico.md`).
         Alvanista pelo ID em comum.
 - [ ] `in-progress` — **Notificações e chat do Alvanista** (2026-11-30): sino com as
       notificações da conta, avisos na tela (também durante a partida, com opção de
-      desligar), tela Mensagens com conversas ao vivo e Configurações › Perfil ›
-      Notificações e chat. Depende do Alvanista 2.202.0 (escopos `notifications` e
-      `chat`). Falta:
+      desligar), tela Mensagens com conversas ao vivo, imagens no chat (ver e enviar
+      pelo clipe ou arrastando) e Configurações › Perfil › Notificações e chat.
+      Depende do Alvanista 2.203.0 (escopos `notifications` e `chat`, upload de
+      imagem). Falta:
       - começar uma conversa nova (hoje só se responde nas conversas que já existem);
         ideia: botão "Mensagem" em cada Gamer de Minha Rede abrindo `/mensagens?c=<id>`;
       - títulos das notificações em espanhol (o Alvanista ainda manda em inglês);
-      - conferir com a conta real depois do deploy do Alvanista.
+      - conferir com a conta real depois do deploy do Alvanista, inclusive mandar
+        e receber uma imagem pelo ReEmu e ver a mesma imagem no site;
+      - colar imagem com Ctrl+V (hoje só clipe e arrastar).
 - [ ] `todo` — **Predefinições reais dos cores** (pesquisa iniciada em 2026-11-01). Hoje
       Desempenho, Normal e Qualidade não mudam nada.
       - **Encontrado:** não achei um conjunto de presets pronto e confiável. A comunidade
