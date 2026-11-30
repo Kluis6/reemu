@@ -405,7 +405,7 @@ function ConversationCard({ conv }: { conv: PartnerConversation }) {
   )
 }
 
-function ConversationList() {
+function ConversationList({ account }: { account: string | null }) {
   const { t } = useTranslation()
   const c = useConsoleHubStyles()
   const s = useStyles()
@@ -413,7 +413,7 @@ function ConversationList() {
   const streamConnected = useRealtimeStore((st) => st.streamConnected)
   const onlineCount = useRealtimeStore((st) => st.onlineFriendIds.length)
   const query = useQuery({
-    queryKey: conversationsKey(page),
+    queryKey: conversationsKey(account, page),
     queryFn: () => alvanistaChatConversations({ page, pageSize: CONVERSATIONS_PAGE_SIZE }),
     retry: false,
     staleTime: 0,
@@ -544,7 +544,7 @@ function ConversationList() {
   )
 }
 
-function ChatThread({ otherId }: { otherId: string }) {
+function ChatThread({ account, otherId }: { account: string | null; otherId: string }) {
   const { t, i18n } = useTranslation()
   const c = useConsoleHubStyles()
   const s = useStyles()
@@ -565,11 +565,11 @@ function ChatThread({ otherId }: { otherId: string }) {
   const markedOnce = useRef(false)
 
   const query = useQuery({
-    queryKey: threadKey(otherId),
+    queryKey: threadKey(account, otherId),
     queryFn: async () => {
       const page = await alvanistaChatThread(otherId, { page: 1, pageSize: THREAD_PAGE_SIZE })
       // Lido depois da rede: o que o stream e os envios puseram no meio fica.
-      return mergeThreadPage(qc.getQueryData<ThreadCache>(threadKey(otherId)), page, 1)
+      return mergeThreadPage(qc.getQueryData<ThreadCache>(threadKey(account, otherId)), page, 1)
     },
     retry: false,
     staleTime: 0,
@@ -599,14 +599,14 @@ function ChatThread({ otherId }: { otherId: string }) {
     const upTo = lastIncomingUnreadId ?? Number.POSITIVE_INFINITY
     void alvanistaChatMarkRead(otherId)
       .then(() => {
-        qc.setQueryData<ThreadCache>(threadKey(otherId), (old) =>
+        qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) =>
           old ? { ...old, messages: markReadFrom(old.messages, otherId, upTo) } : old,
         )
         // O Rust não sabe quantas eram: a lista de conversas acerta o contador.
-        refreshUnreadMessages(qc)
+        refreshUnreadMessages(qc, account)
       })
       .catch(() => {})
-  }, [ready, lastIncomingUnreadId, otherId, qc])
+  }, [ready, lastIncomingUnreadId, account, otherId, qc])
 
   // Rolagem: embaixo quando chega mensagem (se já estava embaixo ou se fui
   // eu que mandei); no mesmo lugar quando entram as anteriores em cima.
@@ -625,7 +625,7 @@ function ChatThread({ otherId }: { otherId: string }) {
   }, [firstKey, lastKey])
 
   const updateMessages = (fn: (list: ThreadMessage[]) => ThreadMessage[]) =>
-    qc.setQueryData<ThreadCache>(threadKey(otherId), (old) =>
+    qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) =>
       old ? { ...old, messages: fn(old.messages) } : old,
     )
 
@@ -637,7 +637,7 @@ function ChatThread({ otherId }: { otherId: string }) {
     try {
       const next = cache.loadedPages + 1
       const page = await alvanistaChatThread(otherId, { page: next, pageSize: cache.pageSize })
-      qc.setQueryData<ThreadCache>(threadKey(otherId), (old) => mergeThreadPage(old, page, next))
+      qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) => mergeThreadPage(old, page, next))
     } catch (e) {
       anchorRef.current = null
       push(sysToast(t(realtimeErrorKey(e)), 'Error'))
@@ -673,7 +673,7 @@ function ChatThread({ otherId }: { otherId: string }) {
       })
       .catch((err: unknown) => {
         const code = realtimeErrorCode(err)
-        qc.setQueryData<ThreadCache>(threadKey(otherId), (old) =>
+        qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) =>
           old
             ? {
                 ...old,
@@ -982,6 +982,6 @@ export function Messages() {
 
   if (!access.ready) return <LoadingState />
   if (!access.chat) return <AccessGate connected={access.connected} />
-  if (isAlvaId(other)) return <ChatThread key={other} otherId={other} />
-  return <ConversationList />
+  if (isAlvaId(other)) return <ChatThread key={JSON.stringify([access.account, other])} account={access.account} otherId={other} />
+  return <ConversationList key={access.account} account={access.account} />
 }

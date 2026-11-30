@@ -151,9 +151,20 @@ impl SharedCore {
         None
     }
 
-    pub fn validate_pin(&self, candidate: &str) -> bool {
-        let guard = self.active_pin.lock().unwrap_or_else(|p| p.into_inner());
-        guard.as_ref().is_some_and(|p| p.is_valid(candidate))
+    pub fn accept_lan_pin(&self, candidate: &str) -> bool {
+        const MAX_FAILED_ATTEMPTS: u8 = 5;
+        let mut guard = self.active_pin.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(pin) = guard.as_mut() else {
+            return false;
+        };
+        let valid = pin.is_valid(candidate);
+        if !valid {
+            pin.failed_attempts += 1;
+        }
+        if valid || pin.remaining_secs() == 0 || pin.failed_attempts >= MAX_FAILED_ATTEMPTS {
+            *guard = None;
+        }
+        valid
     }
 
     pub fn verify_token(&self, token: Option<&str>) -> bool {
@@ -703,7 +714,16 @@ mod tests {
 
         let pin = svc.generate_pin();
         assert_eq!(pin.code.len(), 4);
-        assert!(svc.core.validate_pin(&pin.code));
+        assert!(svc.core.accept_lan_pin(&pin.code));
+        assert!(!svc.core.accept_lan_pin(&pin.code));
+
+        let pin = svc.generate_pin();
+        for _ in 0..5 {
+            assert!(!svc.core.accept_lan_pin("wrong"));
+        }
+        assert!(!svc.core.accept_lan_pin(&pin.code));
+        assert!(svc.core.current_pin_code().is_none());
+        assert!(svc.core.accept_lan_pin(&svc.generate_pin().code));
 
         svc.stop();
         assert!(!svc.is_running());

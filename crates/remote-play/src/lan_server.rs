@@ -358,7 +358,7 @@ async fn handle_api_pair(
         .await?;
         return Ok(());
     };
-    if !core.validate_pin(&req.pin) {
+    if !core.accept_lan_pin(&req.pin) {
         write_response(
             stream,
             403,

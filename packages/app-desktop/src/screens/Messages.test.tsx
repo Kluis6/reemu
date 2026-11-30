@@ -50,6 +50,7 @@ vi.mock('../lib/tauri', async (orig) => ({
 }))
 
 import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
+import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import { Messages } from './Messages'
 
 const CONNECTED: AlvanistaStatus = {
@@ -144,6 +145,7 @@ async function mount(entry: string) {
   )
   await settle()
   unmount = () => act(async () => root.unmount())
+  return qc
 }
 
 const bubbles = () =>
@@ -221,6 +223,20 @@ afterEach(async () => {
 })
 
 describe('Messages', () => {
+  it('does not show the previous account’s thread while the new account loads', async () => {
+    const qc = await mount('/mensagens?c=alva_kess')
+    expect(bubbles()).toHaveLength(2)
+
+    api.alvanistaChatThread.mockReturnValueOnce(new Promise(() => {}))
+    await act(async () => {
+      qc.setQueryData(ALVANISTA_CACHED_KEY, { ...CONNECTED, username: 'other-account' })
+    })
+    await settle()
+
+    expect(api.alvanistaChatThread).toHaveBeenCalledTimes(2)
+    expect(bubbles()).toHaveLength(0)
+  })
+
   it('lists conversations (online, unread, preview) and opens one', async () => {
     await mount('/mensagens')
     expect(api.alvanistaChatConversations).toHaveBeenCalledWith({ page: 1, pageSize: 30 })

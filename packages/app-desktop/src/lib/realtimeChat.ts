@@ -12,12 +12,12 @@ export const BELL_PAGE_SIZE = 20
 
 export const REALTIME_ROOT_KEY = ['alvanista-realtime'] as const
 export const NOTIFICATIONS_KEY = ['alvanista-realtime', 'notifications'] as const
-export const notificationsKey = (unreadOnly: boolean) =>
-  [...NOTIFICATIONS_KEY, { unreadOnly }] as const
+export const notificationsKey = (account: string | null, unreadOnly: boolean) =>
+  [...NOTIFICATIONS_KEY, account, { unreadOnly }] as const
 export const CONVERSATIONS_KEY = ['alvanista-realtime', 'conversations'] as const
-export const conversationsKey = (page: number) => [...CONVERSATIONS_KEY, page] as const
+export const conversationsKey = (account: string | null, page: number) => [...CONVERSATIONS_KEY, account, page] as const
 export const THREADS_KEY = ['alvanista-realtime', 'thread'] as const
-export const threadKey = (otherId: string) => [...THREADS_KEY, otherId] as const
+export const threadKey = (account: string | null, otherId: string) => [...THREADS_KEY, account, otherId] as const
 
 // --- Erros dos comandos ------------------------------------------------------
 

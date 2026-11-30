@@ -236,7 +236,7 @@ function AlvanistaSection({
   // A seção monta com o drawer aberto e a lista está sempre velha
   // (`staleTime: 0`): abrir relê; um `notification` do stream invalida.
   const query = useQuery({
-    queryKey: notificationsKey(onlyUnread),
+    queryKey: notificationsKey(access.account, onlyUnread),
     queryFn: () =>
       alvanistaNotificationsList({ page: 1, pageSize: BELL_PAGE_SIZE, unreadOnly: onlyUnread }),
     enabled: open && access.notifications,

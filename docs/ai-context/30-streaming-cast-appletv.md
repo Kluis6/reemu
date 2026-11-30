@@ -118,6 +118,8 @@ modo híbrido (conectado no PC, na própria TV ou em dispositivo remoto na rede)
 - Interface otimizada para TV (tema escuro, alto contraste, foco visível para
   D-pad/controle, grade de jogos com capas, busca por plataforma).
 - Autenticação por PIN de 4 dígitos exibido no ReEmu Desktop.
+- O PIN da rede local é descartado após um pareamento ou cinco tentativas
+  inválidas. Gere outro no ReEmu Desktop para continuar.
 - Ao abrir um jogo:
   - Dispara `POST /api/v1/session/launch` no PC;
   - Recebe vídeo em tempo real + áudio PCM via WebSocket (`/ws/media`) ou stream

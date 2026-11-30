@@ -180,6 +180,7 @@ impl RemotePlayConfig {
 pub struct ActivePin {
     pub code: String,
     pub expires_at: Instant,
+    pub failed_attempts: u8,
 }
 
 impl ActivePin {
@@ -189,6 +190,7 @@ impl ActivePin {
         Self {
             code: format!("{value:04}"),
             expires_at: Instant::now() + Duration::from_secs(PIN_TTL_SECS),
+            failed_attempts: 0,
         }
     }
 

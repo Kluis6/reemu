@@ -28,6 +28,7 @@ import {
   alvanistaRealtimeState,
   onAlvanistaRealtimeEvent,
   onAlvanistaRealtimeState,
+  type AlvanistaStatus,
   type PartnerMessage,
   type PartnerNotification,
   type PartnerNotificationsPage,
@@ -39,6 +40,7 @@ import { useRealtimeStore } from '../stores/useRealtimeStore'
 import { useToastStore, type ToastItem } from '../stores/useToastStore'
 import { useAlvanistaConnect } from './useAlvanistaConnect'
 import { useAlvanistaCachedStatus } from './useCreatorRadar'
+import { ALVANISTA_CACHED_KEY } from './useEffectiveProfile'
 
 /** Os dois escopos pedidos juntos no consentimento incremental. */
 export const REALTIME_SCOPES = ['notifications', 'chat']
@@ -58,6 +60,16 @@ export function realtimeToastsAllowed(prefs: RealtimePrefs, inGame = isOnPlayRou
   return !inGame || prefs.toastsInGame
 }
 
+function realtimeAccount(status: AlvanistaStatus | undefined) {
+  return status?.connected && !status.ended
+    ? JSON.stringify([status.username, status.connected_at])
+    : null
+}
+
+function activeRealtimeAccount(qc: QueryClient) {
+  return realtimeAccount(qc.getQueryData<AlvanistaStatus>(ALVANISTA_CACHED_KEY))
+}
+
 /** Conexão e escopos da sessão do Alvanista guardada no aparelho. */
 export function useRealtimeAccess() {
   const alva = useAlvanistaCachedStatus()
@@ -65,6 +77,7 @@ export function useRealtimeAccess() {
   const connected = Boolean(d?.connected && !d?.ended)
   const scopes = d?.scopes ?? []
   return {
+    account: realtimeAccount(d),
     connected,
     notifications: connected && scopes.includes('notifications'),
     chat: connected && scopes.includes('chat'),
@@ -91,15 +104,16 @@ export async function loadRealtimeSnapshot() {
  * não lidas no Rust (`unread_total`): marcar uma conversa como lida, aqui ou
  * em outro aparelho, não diz quantas eram.
  */
-export function refreshUnreadMessages(qc: QueryClient) {
+export function refreshUnreadMessages(qc: QueryClient, account = activeRealtimeAccount(qc)) {
+  if (account !== activeRealtimeAccount(qc)) return
   void alvanistaChatConversations({ page: 1, pageSize: CONVERSATIONS_PAGE_SIZE })
     .then((page) => {
-      qc.setQueryData(conversationsKey(1), page)
+      if (account === activeRealtimeAccount(qc)) qc.setQueryData(conversationsKey(account, 1), page)
     })
     .catch(() => {})
   void qc.invalidateQueries({
-    queryKey: CONVERSATIONS_KEY,
-    predicate: (q) => q.queryKey[2] !== 1,
+    queryKey: [...CONVERSATIONS_KEY, account],
+    predicate: (q) => q.queryKey[3] !== 1,
   })
 }
 
@@ -108,7 +122,7 @@ function updateThread(
   otherId: string,
   fn: (messages: ThreadMessage[], cache: ThreadCache) => ThreadMessage[],
 ) {
-  qc.setQueryData<ThreadCache>(threadKey(otherId), (old) =>
+  qc.setQueryData<ThreadCache>(threadKey(activeRealtimeAccount(qc), otherId), (old) =>
     old ? { ...old, messages: fn(old.messages, old) } : old,
   )
 }
@@ -122,7 +136,7 @@ function threadsOf(m: { senderId: string; recipientId: string }, selfId: string 
 function isOwnMessage(qc: QueryClient, m: PartnerMessage, selfId: string | null) {
   if (selfId) return m.senderId === selfId
   // Sem o `init` do stream ainda: é minha se já existe a conversa com quem recebeu.
-  return qc.getQueryData(threadKey(m.recipientId)) !== undefined
+  return qc.getQueryData(threadKey(activeRealtimeAccount(qc), m.recipientId)) !== undefined
 }
 
 function pushOnce(toast: ToastItem) {
@@ -134,7 +148,7 @@ function pushOnce(toast: ToastItem) {
 /** Marca uma notificação como lida: na lista do sino e no contador na hora; o
  *  retrato seguinte do Rust confirma. Só para as que estão não lidas. */
 export function markNotificationRead(qc: QueryClient, id: string) {
-  qc.setQueriesData<PartnerNotificationsPage>({ queryKey: NOTIFICATIONS_KEY }, (old) =>
+  qc.setQueriesData<PartnerNotificationsPage>({ queryKey: [...NOTIFICATIONS_KEY, activeRealtimeAccount(qc)] }, (old) =>
     old
       ? { ...old, items: markNotificationsRead(old.items, id), unread: Math.max(0, old.unread - 1) }
       : old,
@@ -149,7 +163,7 @@ export function markNotificationRead(qc: QueryClient, id: string) {
 }
 
 export async function markAllNotificationsRead(qc: QueryClient) {
-  qc.setQueriesData<PartnerNotificationsPage>({ queryKey: NOTIFICATIONS_KEY }, (old) =>
+  qc.setQueriesData<PartnerNotificationsPage>({ queryKey: [...NOTIFICATIONS_KEY, activeRealtimeAccount(qc)] }, (old) =>
     old ? { ...old, items: markNotificationsRead(old.items, null), unread: 0 } : old,
   )
   useRealtimeStore.getState().setUnreadNotifications(0)

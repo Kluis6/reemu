@@ -102,6 +102,7 @@ pub const ERR_SS_DEV_LOGIN: &str = "ss_dev_login";
 /// não há o que perguntar.
 fn screenscraper_system_id(system_id: &str) -> Option<u32> {
     Some(match system_id {
+        "bbcmicro" => 37,
         "nes" => 3,
         "snes" => 4,
         "n64" => 14,
@@ -172,6 +173,7 @@ fn screenscraper_system_id(system_id: &str) -> Option<u32> {
 /// WonderSwan/Color, NGP/Color, Atari 8-bit/XE).
 fn thegamesdb_platforms(system_id: &str) -> Option<&'static str> {
     Some(match system_id {
+        "bbcmicro" => "5013",
         "nes" => "7",
         "snes" => "6",
         "n64" => "3",
