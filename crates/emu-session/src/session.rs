@@ -818,6 +818,20 @@ impl EmuSession {
         self.shared.menu_requested.swap(false, Ordering::Relaxed)
     }
 
+    /// Sinaliza pedido de menu vindo de um controle remoto (TV Bluetooth / Wi-Fi).
+    pub fn request_remote_menu(&self) {
+        self.shared.menu_requested.store(true, Ordering::Relaxed);
+    }
+
+    /// Enfileira um pulso de navegação de menu vindo de um controle remoto.
+    pub fn push_remote_nav(&self, pulse: input_desktop::NavPulse) {
+        self.shared
+            .nav
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(pulse);
+    }
+
     /// Drena os eventos brutos de gamepad capturados em modo de binding
     /// (`input_desktop::capture`). O shell emite cada um pro frontend.
     pub fn take_captured_inputs(&self) -> Vec<domain::input::RawInputEvent> {
@@ -1039,6 +1053,10 @@ static KEYBOARD_PAD: RetroPadState = RetroPadState::new();
 /// Analógicos movidos por tecla (setas etc.). No snapshot, um stick do
 /// teclado fora do centro vence o do controle.
 static KEYBOARD_ANALOG: AnalogState = AnalogState::new();
+/// Controles remotos (Bluetooth na TV / Apple TV / Controle Wi-Fi via LAN),
+/// combinados em modo híbrido com os controles locais no `snapshot_input()`.
+static REMOTE_PAD: RetroPadState = RetroPadState::new();
+static REMOTE_ANALOG: AnalogState = AnalogState::new();
 
 /// Estado do RetroPad alimentado pelo controle (thread de gamepad).
 pub fn retropad() -> &'static RetroPadState {
@@ -1053,6 +1071,16 @@ pub fn keyboard_pad() -> &'static RetroPadState {
 /// Analógicos alimentados pelo teclado.
 pub fn keyboard_analog() -> &'static AnalogState {
     &KEYBOARD_ANALOG
+}
+
+/// Estado do RetroPad alimentado por controles remotos (TV / Wi-Fi).
+pub fn remote_pad() -> &'static RetroPadState {
+    &REMOTE_PAD
+}
+
+/// Analógicos e gatilhos alimentados por controles remotos (TV / Wi-Fi).
+pub fn remote_analog() -> &'static AnalogState {
+    &REMOTE_ANALOG
 }
 
 pub fn analog() -> &'static AnalogState {
@@ -1091,13 +1119,26 @@ fn collect_local_core_set_options(shared: &Shared) {
 
 fn snapshot_input() -> [PortInput; 4] {
     std::array::from_fn(|port| PortInput {
-        joypad_mask: PARENT_PAD.mask(port) | KEYBOARD_PAD.mask(port),
+        joypad_mask: PARENT_PAD.mask(port) | KEYBOARD_PAD.mask(port) | REMOTE_PAD.mask(port),
         sticks: {
             let pad = PARENT_ANALOG.sticks(port);
             let kb = KEYBOARD_ANALOG.sticks(port);
-            std::array::from_fn(|i| if kb[i] != (0, 0) { kb[i] } else { pad[i] })
+            let rem = REMOTE_ANALOG.sticks(port);
+            std::array::from_fn(|i| {
+                if kb[i] != (0, 0) {
+                    kb[i]
+                } else if rem[i] != (0, 0) {
+                    rem[i]
+                } else {
+                    pad[i]
+                }
+            })
         },
-        triggers: PARENT_ANALOG.triggers(port),
+        triggers: {
+            let local = PARENT_ANALOG.triggers(port);
+            let rem = REMOTE_ANALOG.triggers(port);
+            (local.0.max(rem.0), local.1.max(rem.1))
+        },
     })
 }
 

@@ -8,13 +8,25 @@ use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Limite de seguranca: ~30 min em 48 kHz estereo 16-bit (~345 MB).
 const MAX_TAP_DATA_BYTES: u32 = 360 * 1024 * 1024;
 
+pub type StreamAudioHook = Arc<dyn Fn(&[i16], u32) + Send + Sync>;
+
 static TAP_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TAP_WRITER: Mutex<Option<GameAudioWriter>> = Mutex::new(None);
+static STREAM_HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static STREAM_HOOK: Mutex<Option<StreamAudioHook>> = Mutex::new(None);
+
+/// Registra ou remove um consumidor de áudio em tempo real (ex.: transmissão LAN
+/// para TV / Cast). Custo zero (um `AtomicBool::load(Relaxed)`) quando `None`.
+pub fn set_stream_audio_hook(hook: Option<StreamAudioHook>) {
+    let active = hook.is_some();
+    *STREAM_HOOK.lock().unwrap_or_else(|p| p.into_inner()) = hook;
+    STREAM_HOOK_ACTIVE.store(active, Ordering::Release);
+}
 
 struct GameAudioWriter {
     path: PathBuf,
@@ -89,7 +101,17 @@ pub fn start_game_audio_capture(wav_path: &Path) -> Result<(), String> {
 }
 
 pub fn push_game_samples(samples: &[i16], core_sample_rate: u32) {
-    if !TAP_ACTIVE.load(Ordering::Relaxed) || samples.is_empty() {
+    if samples.is_empty() {
+        return;
+    }
+    if STREAM_HOOK_ACTIVE.load(Ordering::Relaxed) {
+        if let Ok(guard) = STREAM_HOOK.try_lock() {
+            if let Some(hook) = guard.as_ref() {
+                hook(samples, core_sample_rate);
+            }
+        }
+    }
+    if !TAP_ACTIVE.load(Ordering::Relaxed) {
         return;
     }
     let Ok(mut guard) = TAP_WRITER.try_lock() else {

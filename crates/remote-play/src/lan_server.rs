@@ -1,0 +1,590 @@
+//! Servidor HTTP + WebSocket na LAN (`47990`) para:
+//! - Clientes Google TV / Android TV / navegador (`/tv`);
+//! - Google Cast Custom Web Receiver (`/receiver`);
+//! - Controle Wi-Fi / ponte Bluetooth de celular (`/gamepad`);
+//! - API REST da biblioteca, capas e controle de sessão (`/api/v1/*`);
+//! - Stream MJPEG direto (`/stream/video.mjpg`) para fallback Cast Default Receiver;
+//! - Canais WebSocket de mídia em tempo real (`/ws/media`), gamepad binário
+//!   baixa latência (`/ws/input`) e sinalização WebRTC (`/ws/signal`).
+
+use crate::config::{ClientKind, InputMode, PairedClient};
+use crate::web_assets::{CAST_RECEIVER_HTML, TV_CLIENT_HTML, WIFI_GAMEPAD_HTML};
+use crate::{RemoteGamepadFrame, SharedCore};
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::Role;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
+
+pub async fn run_lan_server(core: Arc<SharedCore>, mut stop_rx: watch::Receiver<bool>) {
+    let port = core
+        .config
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .lan_port;
+    let Ok(listener) = TcpListener::bind(("0.0.0.0", port)).await else {
+        log::warn!("remote-play: porta LAN HTTP {port} indisponível");
+        return;
+    };
+    log::info!("remote-play: servidor LAN escutando em 0.0.0.0:{port}");
+
+    loop {
+        tokio::select! {
+            _ = stop_rx.changed() => break,
+            res = listener.accept() => {
+                if let Ok((stream, peer)) = res {
+                    let _ = stream.set_nodelay(true);
+                    let c = Arc::clone(&core);
+                    tokio::spawn(async move {
+                        let _ = handle_connection(stream, peer.ip().to_string(), c).await;
+                    });
+                }
+            }
+        }
+    }
+}
+
+struct RawHttpRequest {
+    method: String,
+    path: String,
+    query: HashMap<String, String>,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+async fn read_http_request(stream: &mut TcpStream) -> std::io::Result<Option<RawHttpRequest>> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 2048];
+    let header_end = loop {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = find_subsequence(&buf, b"\r\n\r\n") {
+            break pos;
+        }
+        if buf.len() > 64 * 1024 {
+            return Ok(None);
+        }
+    };
+
+    let head_str = String::from_utf8_lossy(&buf[..header_end]);
+    let mut lines = head_str.lines();
+    let Some(req_line) = lines.next() else {
+        return Ok(None);
+    };
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET").to_owned();
+    let target = parts.next().unwrap_or("/");
+    let (raw_path, qs) = target.split_once('?').unwrap_or((target, ""));
+    let path = percent_decode(raw_path);
+    let mut query = HashMap::new();
+    for pair in qs.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            query.insert(percent_decode(k), percent_decode(v));
+        }
+    }
+
+    let mut headers = HashMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+        }
+    }
+
+    let content_len = headers
+        .get("content-length")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(512 * 1024);
+
+    let mut body = buf[header_end + 4..].to_vec();
+    while body.len() < content_len {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(content_len);
+
+    Ok(Some(RawHttpRequest {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    }))
+}
+
+async fn handle_connection(
+    mut stream: TcpStream,
+    peer_ip: String,
+    core: Arc<SharedCore>,
+) -> std::io::Result<()> {
+    let Some(req) = read_http_request(&mut stream).await? else {
+        return Ok(());
+    };
+
+    // Upgrade WebSocket?
+    let is_ws = req
+        .headers
+        .get("upgrade")
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if is_ws {
+        let token = extract_token(&req);
+        if !core.verify_token(token.as_deref()) {
+            write_response(&mut stream, 401, "text/plain", b"unauthorized").await?;
+            return Ok(());
+        }
+        let Some(ws_key) = req.headers.get("sec-websocket-key") else {
+            write_response(&mut stream, 400, "text/plain", b"missing ws key").await?;
+            return Ok(());
+        };
+        let accept = derive_accept_key(ws_key.as_bytes());
+        let resp = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+        );
+        stream.write_all(resp.as_bytes()).await?;
+        stream.flush().await?;
+        let ws = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
+        match req.path.as_str() {
+            "/ws/media" => handle_ws_media(ws, core, peer_ip).await,
+            "/ws/input" => {
+                let name = req
+                    .query
+                    .get("name")
+                    .cloned()
+                    .unwrap_or_else(|| format!("Controle ({peer_ip})"));
+                handle_ws_input(ws, core, peer_ip, name).await;
+            }
+            "/ws/signal" => handle_ws_signal(ws).await,
+            _ => {}
+        }
+        return Ok(());
+    }
+
+    // CORS preflight para Custom Web Receiver rodando em domínio HTTPS externo
+    if req.method == "OPTIONS" {
+        let resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nConnection: close\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await?;
+        return Ok(());
+    }
+
+    // Páginas HTML públicas (autenticação por PIN ocorre dentro da página)
+    match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/") | ("GET", "/tv") => {
+            write_response(
+                &mut stream,
+                200,
+                "text/html; charset=utf-8",
+                TV_CLIENT_HTML.as_bytes(),
+            )
+            .await?;
+            return Ok(());
+        }
+        ("GET", "/receiver") => {
+            write_response(
+                &mut stream,
+                200,
+                "text/html; charset=utf-8",
+                CAST_RECEIVER_HTML.as_bytes(),
+            )
+            .await?;
+            return Ok(());
+        }
+        ("GET", "/gamepad") => {
+            write_response(
+                &mut stream,
+                200,
+                "text/html; charset=utf-8",
+                WIFI_GAMEPAD_HTML.as_bytes(),
+            )
+            .await?;
+            return Ok(());
+        }
+        ("POST", "/api/v1/pair") => {
+            handle_api_pair(&mut stream, &req.body, &core).await?;
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    // Endpoints protegidos por token (ou sessão ativa Cast)
+    let token = extract_token(&req);
+    if !core.verify_token(token.as_deref()) {
+        let body = br#"{"error":"unauthorized"}"#;
+        write_response(&mut stream, 401, "application/json", body).await?;
+        return Ok(());
+    }
+
+    match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/api/v1/info") => {
+            let host_name = core
+                .config
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .host_name
+                .clone();
+            let active_rom_id = core.library.as_ref().and_then(|l| l.active_rom_id());
+            let json = serde_json::json!({
+                "hostName": host_name,
+                "activeRomId": active_rom_id,
+                "viewers": core.media.viewer_count(),
+            })
+            .to_string();
+            write_response(&mut stream, 200, "application/json", json.as_bytes()).await?;
+        }
+        ("GET", "/api/v1/library") => {
+            let games = core
+                .library
+                .as_ref()
+                .map(|l| l.list_games())
+                .unwrap_or_default();
+            let json = serde_json::json!({ "games": games }).to_string();
+            write_response(&mut stream, 200, "application/json", json.as_bytes()).await?;
+        }
+        ("GET", p) if p.starts_with("/api/v1/covers/") => {
+            let rom_id = &p["/api/v1/covers/".len()..];
+            if let Some(bytes) = core.library.as_ref().and_then(|l| l.read_cover(rom_id)) {
+                let ct = if bytes.starts_with(b"\x89PNG") {
+                    "image/png"
+                } else {
+                    "image/jpeg"
+                };
+                write_response(&mut stream, 200, ct, &bytes).await?;
+            } else {
+                write_response(&mut stream, 404, "text/plain", b"no cover").await?;
+            }
+        }
+        ("POST", "/api/v1/session/launch") => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct LaunchBody {
+                rom_id: String,
+                core_id: Option<String>,
+            }
+            let Ok(payload) = serde_json::from_slice::<LaunchBody>(&req.body) else {
+                write_response(
+                    &mut stream,
+                    400,
+                    "application/json",
+                    br#"{"error":"bad json"}"#,
+                )
+                .await?;
+                return Ok(());
+            };
+            let res = core
+                .session_ctrl
+                .as_ref()
+                .ok_or_else(|| "sessão indisponível".to_owned())
+                .and_then(|c| c.launch_game(&payload.rom_id, payload.core_id.as_deref()));
+            match res {
+                Ok(()) => {
+                    write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#).await?
+                }
+                Err(e) => {
+                    let body = serde_json::json!({ "error": e }).to_string();
+                    write_response(&mut stream, 500, "application/json", body.as_bytes()).await?;
+                }
+            }
+        }
+        ("POST", "/api/v1/session/stop") => {
+            if let Some(ctrl) = core.session_ctrl.as_ref() {
+                let _ = ctrl.stop_game();
+            }
+            write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#).await?;
+        }
+        ("POST", "/api/v1/session/pause") => {
+            if let Some(ctrl) = core.session_ctrl.as_ref() {
+                let _ = ctrl.toggle_pause();
+            }
+            write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#).await?;
+        }
+        ("POST", "/api/v1/session/savestate") => {
+            if let Some(ctrl) = core.session_ctrl.as_ref() {
+                let _ = ctrl.quick_save();
+            }
+            write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#).await?;
+        }
+        ("POST", "/api/v1/session/loadstate") => {
+            if let Some(ctrl) = core.session_ctrl.as_ref() {
+                let _ = ctrl.quick_load();
+            }
+            write_response(&mut stream, 200, "application/json", br#"{"ok":true}"#).await?;
+        }
+        ("GET", "/stream/video.mjpg") => {
+            handle_mjpeg_stream(stream, core, peer_ip).await?;
+        }
+        _ => {
+            write_response(
+                &mut stream,
+                404,
+                "application/json",
+                br#"{"error":"not found"}"#,
+            )
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn handle_api_pair(
+    stream: &mut TcpStream,
+    body: &[u8],
+    core: &Arc<SharedCore>,
+) -> std::io::Result<()> {
+    #[derive(Deserialize)]
+    struct PairReq {
+        pin: String,
+        name: Option<String>,
+        kind: Option<ClientKind>,
+    }
+    let Ok(req) = serde_json::from_slice::<PairReq>(body) else {
+        write_response(
+            stream,
+            400,
+            "application/json",
+            br#"{"error":"invalid body"}"#,
+        )
+        .await?;
+        return Ok(());
+    };
+    if !core.validate_pin(&req.pin) {
+        write_response(
+            stream,
+            403,
+            "application/json",
+            br#"{"error":"PIN incorreto ou expirado"}"#,
+        )
+        .await?;
+        return Ok(());
+    }
+    let token = crate::config::generate_token();
+    let client = PairedClient {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: req.name.unwrap_or_else(|| "Cliente TV / Wi-Fi".to_owned()),
+        kind: req.kind.unwrap_or(ClientKind::GoogleTv),
+        secret_hash: crate::config::hash_secret(&token),
+        paired_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+    };
+    core.register_paired_client(client);
+    let resp = serde_json::json!({ "token": token }).to_string();
+    write_response(stream, 200, "application/json", resp.as_bytes()).await
+}
+
+async fn handle_mjpeg_stream(
+    mut stream: TcpStream,
+    core: Arc<SharedCore>,
+    peer_ip: String,
+) -> std::io::Result<()> {
+    let _viewer = core.media.add_viewer();
+    let _sess = core.register_active_session(format!("MJPEG ({peer_ip})"), ClientKind::Chromecast);
+    let mut rx = core.media.subscribe_video();
+
+    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=reemuframe\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
+    stream.write_all(hdr.as_bytes()).await?;
+
+    if let Some(first) = core.media.latest_video() {
+        write_mjpeg_part(&mut stream, &first.jpeg).await?;
+    }
+
+    loop {
+        match rx.recv().await {
+            Ok(frame) => {
+                if write_mjpeg_part(&mut stream, &frame.jpeg).await.is_err() {
+                    break;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
+async fn write_mjpeg_part(stream: &mut TcpStream, jpeg: &[u8]) -> std::io::Result<()> {
+    let part_hdr = format!(
+        "--reemuframe\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+        jpeg.len()
+    );
+    stream.write_all(part_hdr.as_bytes()).await?;
+    stream.write_all(jpeg).await?;
+    stream.write_all(b"\r\n").await?;
+    stream.flush().await
+}
+
+async fn handle_ws_media(ws: WebSocketStream<TcpStream>, core: Arc<SharedCore>, peer_ip: String) {
+    let _viewer = core.media.add_viewer();
+    let _sess = core.register_active_session(format!("TV ({peer_ip})"), ClientKind::GoogleTv);
+    let (mut sink, mut source) = ws.split();
+    let mut rx_v = core.media.subscribe_video();
+    let mut rx_a = core.media.subscribe_audio();
+
+    if let Some(first) = core.media.latest_video() {
+        let _ = sink
+            .send(Message::Binary(first.jpeg.as_ref().clone().into()))
+            .await;
+    }
+
+    loop {
+        tokio::select! {
+            msg = source.next() => {
+                match msg {
+                    Some(Ok(Message::Ping(p))) => { let _ = sink.send(Message::Pong(p)).await; }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    _ => {}
+                }
+            }
+            vf = rx_v.recv() => {
+                if let Ok(frame) = vf {
+                    if sink.send(Message::Binary(frame.jpeg.as_ref().clone().into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            af = rx_a.recv() => {
+                if let Ok(chunk) = af {
+                    if sink.send(Message::Binary(chunk.packet.as_ref().clone().into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn handle_ws_input(
+    ws: WebSocketStream<TcpStream>,
+    core: Arc<SharedCore>,
+    peer_ip: String,
+    name: String,
+) {
+    let controller_id = uuid::Uuid::new_v4().to_string();
+    let _pad_guard = core.register_remote_gamepad(controller_id.clone(), name, peer_ip, 0);
+    let (_, mut source) = ws.split();
+    let mut last_port: usize = 0;
+
+    while let Some(Ok(msg)) = source.next().await {
+        let mode = core
+            .config
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .input_mode;
+        if mode == InputMode::PcOnly {
+            continue;
+        }
+        match msg {
+            Message::Binary(bytes) if bytes.len() >= 18 && bytes[0] == 1 => {
+                let port = usize::from(bytes[1]).min(3);
+                last_port = port;
+                let mask = u16::from_le_bytes([bytes[2], bytes[3]]);
+                let lx = i16::from_le_bytes([bytes[4], bytes[5]]);
+                let ly = i16::from_le_bytes([bytes[6], bytes[7]]);
+                let rx = i16::from_le_bytes([bytes[8], bytes[9]]);
+                let ry = i16::from_le_bytes([bytes[10], bytes[11]]);
+                let l2 = u16::from_le_bytes([bytes[12], bytes[13]]);
+                let r2 = u16::from_le_bytes([bytes[14], bytes[15]]);
+                let menu = u16::from_le_bytes([bytes[16], bytes[17]]) != 0;
+
+                if let Some(sink) = core.input_sink.as_ref() {
+                    sink.apply_remote_gamepad(RemoteGamepadFrame {
+                        port,
+                        buttons_mask: mask,
+                        left_stick: (lx, ly),
+                        right_stick: (rx, ry),
+                        triggers: (l2, r2),
+                        menu_pressed: menu,
+                    });
+                }
+            }
+            Message::Text(txt) => {
+                if let Ok(frame) = serde_json::from_str::<RemoteGamepadFrame>(&txt) {
+                    last_port = frame.port.min(3);
+                    if let Some(sink) = core.input_sink.as_ref() {
+                        sink.apply_remote_gamepad(frame);
+                    }
+                }
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+
+    // Fail-safe: limpa botões e eixos da porta ao desconectar para evitar botão preso.
+    if let Some(sink) = core.input_sink.as_ref() {
+        sink.clear_remote_port(last_port);
+    }
+}
+
+async fn handle_ws_signal(ws: WebSocketStream<TcpStream>) {
+    let (mut sink, mut source) = ws.split();
+    while let Some(Ok(msg)) = source.next().await {
+        if let Message::Text(txt) = msg {
+            let reply = serde_json::json!({
+                "type": "capabilities",
+                "mode": "ws_media_fallback",
+                "note": "WebRTC ICE/DTLS em evolução na Fase 3; use /ws/media para vídeo+áudio ao vivo.",
+                "echo": txt.as_str(),
+            })
+            .to_string();
+            if sink.send(Message::Text(reply.into())).await.is_err() {
+                break;
+            }
+        }
+    }
+}
+
+fn extract_token(req: &RawHttpRequest) -> Option<String> {
+    if let Some(auth) = req.headers.get("authorization") {
+        if let Some(tok) = auth
+            .strip_prefix("Bearer ")
+            .or_else(|| auth.strip_prefix("bearer "))
+        {
+            return Some(tok.trim().to_owned());
+        }
+    }
+    req.query.get("token").cloned()
+}
+
+async fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Internal Server Error",
+    };
+    let header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    stream.write_all(body).await?;
+    stream.flush().await
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn percent_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={s}").as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| s.to_owned())
+}

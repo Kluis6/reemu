@@ -79,6 +79,7 @@ export const router = createHashRouter([
                   { path: 'metadata', lazy: page(() => import('./screens/settings/SettingsMetadata'), (m) => m.SettingsMetadata) },
                   { path: 'hotkeys', lazy: page(() => import('./screens/settings/SettingsHotkeys'), (m) => m.SettingsHotkeys) },
                   { path: 'controllers', lazy: page(() => import('./screens/settings/SettingsControllers'), (m) => m.SettingsControllers) },
+                  { path: 'tv', lazy: page(() => import('./screens/settings/SettingsRemotePlay'), (m) => m.SettingsRemotePlay) },
                   { path: 'cores', lazy: page(() => import('./screens/settings/SettingsCores'), (m) => m.SettingsCores) },
                   { path: 'cores/:coreId', lazy: page(() => import('./screens/settings/SettingsCoreDetail'), (m) => m.SettingsCoreDetail) },
                   { path: 'bios', lazy: page(() => import('./screens/settings/SettingsBios'), (m) => m.SettingsBios) },

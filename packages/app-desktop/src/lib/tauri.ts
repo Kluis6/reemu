@@ -1984,3 +1984,117 @@ export async function onPodcastTrayCommand(
     }
   })
 }
+
+// --- TV e Transmissão (Google Chromecast / Google TV / Apple TV Moonlight / Gamepad Wi-Fi) ---
+
+export type RemoteClientKind = 'chromecast' | 'google_tv' | 'apple_tv_moonlight' | 'wifi_gamepad'
+export type RemoteInputMode = 'hybrid' | 'pc_only' | 'remote_only'
+export type RemoteVideoResolution = 'p720' | 'p1080'
+export type RemoteEncoderPreference = 'auto' | 'nvenc' | 'amf' | 'qsv' | 'vaapi' | 'software'
+
+export interface RemotePairedClient {
+  id: string
+  name: string
+  kind: RemoteClientKind
+  secretHash: string
+  pairedAt: string
+}
+
+export interface RemotePlayConfig {
+  enabled: boolean
+  hostName: string
+  hostUuid: string
+  lanPort: number
+  moonlightEnabled: boolean
+  moonlightHttpPort: number
+  moonlightHttpsPort: number
+  moonlightRtspPort: number
+  chromecastEnabled: boolean
+  castAppId: string
+  inputMode: RemoteInputMode
+  resolution: RemoteVideoResolution
+  targetFps: number
+  bitrateKbps: number
+  jpegQuality: number
+  encoder: RemoteEncoderPreference
+  pairedClients: RemotePairedClient[]
+}
+
+export interface DiscoveredChromecast {
+  id: string
+  name: string
+  model: string
+  host: string
+  port: number
+  statusText: string
+}
+
+export interface ActiveCastSession {
+  deviceId: string
+  deviceName: string
+  host: string
+  port: number
+  appId: string
+  sessionId: string | null
+  transportId: string | null
+}
+
+export interface ActiveRemoteSession {
+  id: string
+  label: string
+  kind: RemoteClientKind
+  connectedAt: string
+}
+
+export interface ConnectedRemoteGamepad {
+  id: string
+  name: string
+  peerIp: string
+  port: number
+}
+
+export interface RemotePinStatus {
+  code: string
+  remainingSecs: number
+}
+
+export interface RemotePlayStatus {
+  running: boolean
+  lanIp: string
+  tvUrl: string
+  gamepadUrl: string
+  receiverUrl: string
+  config: RemotePlayConfig
+  activePin: RemotePinStatus | null
+  discoveredChromecasts: DiscoveredChromecast[]
+  activeCast: ActiveCastSession | null
+  activeSessions: ActiveRemoteSession[]
+  remoteGamepads: ConnectedRemoteGamepad[]
+  activeViewers: number
+}
+
+export const remotePlayStatus = () => invoke<RemotePlayStatus>('remote_play_status')
+
+export const remotePlayUpdateConfig = (config: RemotePlayConfig) =>
+  invoke<RemotePlayStatus>('remote_play_update_config', { config })
+
+export const remotePlayGeneratePin = () => invoke<RemotePinStatus>('remote_play_generate_pin')
+
+export const remotePlayRevokeClient = (clientId: string) =>
+  invoke<RemotePlayStatus>('remote_play_revoke_client', { clientId })
+
+export const remotePlayScanChromecasts = () =>
+  invoke<DiscoveredChromecast[]>('remote_play_scan_chromecasts')
+
+export const remotePlayCastTo = (deviceId: string) =>
+  invoke<ActiveCastSession>('remote_play_cast_to', { deviceId })
+
+export const remotePlayStopCast = () => invoke<void>('remote_play_stop_cast')
+
+export async function onRemotePlayStatus(
+  cb: (st: RemotePlayStatus) => void,
+): Promise<() => void> {
+  if (!inTauri) return () => { }
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<RemotePlayStatus>('remote-play-status', (e) => cb(e.payload))
+}
