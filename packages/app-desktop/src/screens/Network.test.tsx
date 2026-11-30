@@ -128,7 +128,7 @@ describe('Network screen', () => {
       username: `gamer_${String(i).padStart(2, '0')}`,
       avatarUrl: null,
       profileUrl: `https://www.alvanista.com/users/gamer_${String(i).padStart(2, '0')}`,
-      online: i === 0,
+      online: i < 2,
       playingNow:
         i === 0
           ? {
@@ -158,12 +158,20 @@ describe('Network screen', () => {
         </QueryClientProvider>,
       )
     })
-    // Spotlight section highlights online friend
-    await waitForView(() => expect(host.querySelector('[data-testid="network-spotlight"]')).toBeTruthy())
+    await waitForView(() => expect(host.querySelector('[data-testid="gamer-card-gamer_00"]')).toBeTruthy())
+    expect(host.querySelector('h2')).toBeNull()
     // Local search input marked for (Y) Buscar
     expect(host.querySelector('input[data-local-search]')).toBeTruthy()
     // Pagination renders when > 36 Gamers
     expect(host.querySelector('[data-testid="network-pagination"]')).toBeTruthy()
+
+    const active = [...host.querySelectorAll<HTMLButtonElement>('header button')].find(
+      (button) => button.textContent === i18n.t('network.scopeActive', { count: 2 }),
+    )!
+    await act(async () => active.click())
+    expect(active.getAttribute('aria-pressed')).toBe('true')
+    expect([...host.querySelectorAll('[data-testid^="gamer-card-"]')].map((card) => card.getAttribute('data-testid')))
+      .toEqual(['gamer-card-gamer_00', 'gamer-card-gamer_01'])
 
     // The whole card opens the internal route.
     const cardBtn = host.querySelector(

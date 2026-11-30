@@ -105,6 +105,9 @@ const remote = (id: string, over: Partial<PartnerNotification> = {}): PartnerNot
 const bell = () => host.querySelector('button')!
 const bodyButtons = () => [...document.body.querySelectorAll('button')]
 const byText = (text: string) => bodyButtons().find((b) => b.textContent?.includes(text))
+const tab = (name: string) =>
+  [...document.body.querySelectorAll<HTMLButtonElement>('button[role="tab"]')]
+    .find((button) => button.textContent?.startsWith(name))!
 
 async function openDrawer() {
   await act(async () => bell().click())
@@ -183,12 +186,15 @@ describe('NotificationBell', () => {
     expect(host.querySelector('.fui-CounterBadge')!.textContent).toBe('5')
   })
 
-  it('Alvanista section: click marks read, opens the URL and closes the drawer', async () => {
+  it('Alvanista tab: click marks read, opens the URL and closes the drawer', async () => {
     api.alvanistaCachedStatus.mockResolvedValue(CONNECTED)
     useRealtimeStore.setState({ unreadNotifications: 1 })
     await mount()
     await openDrawer()
     expect(api.alvanistaNotificationsList).toHaveBeenCalledWith({ page: 1, pageSize: 20, unreadOnly: false })
+    expect(tab('ReEmu').getAttribute('aria-selected')).toBe('true')
+    expect(byText('kess comentou no seu post n1.')).toBeUndefined()
+    await act(async () => tab('Alvanista').click())
     const unreadItem = byText('kess comentou no seu post n1.')!
     expect(unreadItem.hasAttribute('data-unread')).toBe(true)
     expect(byText('kess comentou no seu post n2.')!.hasAttribute('data-unread')).toBe(false)
@@ -210,8 +216,9 @@ describe('NotificationBell', () => {
     useRealtimeStore.setState({ unreadNotifications: 1 })
     await mount()
     await openDrawer()
-    expect(byText('ReEmu')).toBeUndefined() // título, não botão
-    expect(document.body.textContent).toContain('ReEmu')
+    expect(tab('ReEmu').querySelector('.fui-CounterBadge')?.textContent).toBe('1')
+    expect(tab('Alvanista').querySelector('.fui-CounterBadge')?.textContent).toBe('1')
+    expect(byText('Aviso')).toBeDefined()
 
     // fechar NÃO marca as do Alvanista
     await act(async () => document.body.querySelector<HTMLButtonElement>('[data-overlay-close]')!.click())
@@ -221,10 +228,17 @@ describe('NotificationBell', () => {
     expect(api.alvanistaNotificationMarkRead).not.toHaveBeenCalled()
 
     await openDrawer()
-    await act(async () => byText('Marcar todas como lidas')!.click())
+    expect(tab('ReEmu').querySelector('.fui-CounterBadge')).toBeNull()
+    await act(async () => tab('Alvanista').click())
+    expect(byText('Aviso')).toBeUndefined()
+    const markAll = byText('Marcar todas como lidas')!
+    expect(markAll.querySelector('svg')).toBeNull()
+    expect(byText('Abrir no Alvanista')!.querySelector('svg')).toBeNull()
+    await act(async () => markAll.click())
     await settle()
     expect(api.alvanistaNotificationsMarkAllRead).toHaveBeenCalledTimes(1)
     expect(useRealtimeStore.getState().unreadNotifications).toBe(0)
+    expect(tab('Alvanista').querySelector('.fui-CounterBadge')).toBeNull()
     expect(byText('kess comentou no seu post n1.')!.hasAttribute('data-unread')).toBe(false)
     expect(byText('Marcar todas como lidas')).toBeUndefined()
   })
@@ -234,6 +248,8 @@ describe('NotificationBell', () => {
     await mount()
     await openDrawer()
     const sw = document.body.querySelector<HTMLInputElement>('input[role="switch"]')!
+    expect(sw.closest('.fui-DrawerHeader')).not.toBeNull()
+    expect(sw.closest('.fui-DrawerBody')).toBeNull()
     await act(async () => sw.click())
     await settle()
     expect(api.alvanistaNotificationsList).toHaveBeenLastCalledWith({ page: 1, pageSize: 20, unreadOnly: true })
@@ -243,6 +259,7 @@ describe('NotificationBell', () => {
     api.alvanistaCachedStatus.mockResolvedValue({ ...CONNECTED, scopes: ['profile:read'] })
     await mount()
     await openDrawer()
+    await act(async () => tab('Alvanista').click())
     expect(api.alvanistaNotificationsList).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('Autorize as notificações')
     await act(async () => byText('Autorizar notificações e chat')!.click())

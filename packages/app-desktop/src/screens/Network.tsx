@@ -9,7 +9,6 @@ import {
   MenuPopover,
   MenuTrigger,
   SearchBox,
-  Switch,
   Text,
   makeStyles,
   mergeClasses,
@@ -29,7 +28,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
-import { SectionHeader } from '../components/SectionHeader'
+import { FilterSwitch } from '../components/FilterSwitch'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import {
@@ -39,7 +38,6 @@ import {
 } from '../hooks/useSocial'
 import {
   computeNetworkSummary,
-  curateSpotlightFriends,
   filterAndSortFriends,
   formatFriendActivity,
   type NetworkScopeFilter,
@@ -51,7 +49,6 @@ import { useConsoleHubStyles } from '../styles/consoleHub'
 import { usePagePanelStyles } from '../styles/pagePanel'
 
 const PAGE_SIZE = 36
-const SPOTLIGHT_LIMIT = 6
 const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
@@ -66,7 +63,6 @@ const useStyles = makeStyles({
     boxSizing: 'border-box',
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
     backgroundColor: 'var(--reemuSurface1)',
-    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   headerRow: {
     display: 'flex',
@@ -84,8 +80,7 @@ const useStyles = makeStyles({
   },
   stats: { fontVariantNumeric: 'tabular-nums' },
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
-  search: { minWidth: 'min(220px, 100%)' },
-  directory: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalXL },
+  search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   pane: { minHeight: 0 },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
   contactCard: { backgroundColor: 'var(--reemuSurface2)' },
@@ -94,10 +89,6 @@ const useStyles = makeStyles({
     width: '52px',
     height: '52px',
     flexShrink: 0,
-  },
-  avatarWrapSpotlight: {
-    width: '58px',
-    height: '58px',
   },
   avatar: {
     width: '100%',
@@ -175,12 +166,10 @@ function GamerCard({
   friend,
   showOnline,
   onSelect,
-  spotlight = false,
 }: {
   friend: PartnerFriend
   showOnline: boolean
   onSelect: (friend: PartnerFriend) => void
-  spotlight?: boolean
 }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
@@ -199,11 +188,11 @@ function GamerCard({
     <button
       type="button"
       className={mergeClasses(hub.interactiveCard, s.contactCard)}
-      data-testid={spotlight ? `gamer-spotlight-${friend.username}` : `gamer-card-${friend.username}`}
+      data-testid={`gamer-card-${friend.username}`}
       aria-label={ariaLabel}
       onClick={() => onSelect(friend)}
     >
-      <span className={mergeClasses(s.avatarWrap, spotlight && s.avatarWrapSpotlight)}>
+      <span className={s.avatarWrap}>
         {friend.avatarUrl ? (
           <img
             className={mergeClasses(s.avatar, visibleOnline && s.avatarOnlineRing)}
@@ -262,7 +251,7 @@ export function Network() {
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
-        <div className={mergeClasses(panel.card, panel.accentCard, s.panel)}>
+        <div className={mergeClasses(panel.card, s.panel)}>
           <NetworkDirectory pane={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)} />
         </div>
       </div>
@@ -315,10 +304,6 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   const summary = useMemo(
     () => computeNetworkSummary(rawList ?? [], showOnline),
-    [rawList, showOnline],
-  )
-  const spotlight = useMemo(
-    () => curateSpotlightFriends(rawList ?? [], showOnline, SPOTLIGHT_LIMIT),
     [rawList, showOnline],
   )
   const filtered = useMemo(
@@ -443,28 +428,18 @@ function NetworkDirectory({ pane }: { pane: string }) {
               </Caption1>
             )}
           </div>
-          <div className={hub.topActions}>
-            <Switch
-              checked={showOnline}
-              onChange={(_, d) => setShowOnline(d.checked)}
-              label={t('network.showOnlineToggle')}
-            />
-            <Button
-              appearance="secondary"
-              className={hub.solidBtn}
-              icon={<ArrowSyncRegular />}
-              disabled={friends.isFetching}
-              onClick={() => void friends.refetch()}
-            >
-              {t('network.refresh')}
-            </Button>
-          </div>
+          <FilterSwitch
+            label={t('network.showOnlineToggle')}
+            checked={showOnline}
+            onCheckedChange={setShowOnline}
+          />
         </div>
 
         <div className={s.filters}>
           <SearchBox
-            className={mergeClasses(hub.searchBox, s.search)}
+            className={s.search}
             appearance="filled-darker"
+            size="medium"
             data-local-search=""
             value={query}
             placeholder={t('network.searchPlaceholder')}
@@ -474,7 +449,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
           <div className={hub.scopeGroup}>
             <Button
-              size="small"
+              size="medium"
               appearance={effectiveScope === 'all' ? 'primary' : 'secondary'}
               aria-pressed={effectiveScope === 'all'}
               onClick={() => setScope('all')}
@@ -484,15 +459,15 @@ function NetworkDirectory({ pane }: { pane: string }) {
             {showOnline && (
               <>
                 <Button
-                  size="small"
+                  size="medium"
                   appearance={effectiveScope === 'online' ? 'primary' : 'secondary'}
                   aria-pressed={effectiveScope === 'online'}
                   onClick={() => setScope('online')}
                 >
-                  {t('network.scopeOnline', { count: summary.online })}
+                  {t('network.scopeActive', { count: summary.online })}
                 </Button>
                 <Button
-                  size="small"
+                  size="medium"
                   appearance={effectiveScope === 'playing' ? 'primary' : 'secondary'}
                   aria-pressed={effectiveScope === 'playing'}
                   onClick={() => setScope('playing')}
@@ -511,7 +486,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
             }}
           >
             <MenuTrigger disableButtonEnhancement>
-              <MenuButton size="small" appearance="secondary" icon={<ArrowSortRegular />}>
+              <MenuButton size="medium" appearance="secondary" icon={<ArrowSortRegular />}>
                 {t('network.sortLabel', { sort: t(`network.sort.${sort}`) })}
               </MenuButton>
             </MenuTrigger>
@@ -528,7 +503,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
           {hasActiveFilter && (
             <Button
-              size="small"
+              size="medium"
               appearance="subtle"
               icon={<DismissRegular />}
               onClick={clearFilters}
@@ -536,95 +511,80 @@ function NetworkDirectory({ pane }: { pane: string }) {
               {t('network.clearFilters')}
             </Button>
           )}
+          <Button
+            size="medium"
+            appearance="secondary"
+            className={hub.solidBtn}
+            icon={<ArrowSyncRegular />}
+            disabled={friends.isFetching}
+            onClick={() => void friends.refetch()}
+          >
+            {t('network.refresh')}
+          </Button>
         </div>
       </header>
 
-      <div ref={contactsPane} className={pane}>
-        <div className={s.directory}>
-          {spotlight.length > 0 && !hasActiveFilter && currentPage === 1 && (
-            <section className={hub.section} data-testid="network-spotlight">
-              <SectionHeader
-                title={t('network.spotlightTitle')}
-                subtitle={t('network.spotlightSubtitle')}
-                onCard
-              />
-              <div className={hub.spotlightGrid}>
-                {spotlight.map((friend) => (
-                  <GamerCard key={`spot-${friend.id}`} friend={friend} showOnline={showOnline} onSelect={openContact} spotlight />
-                ))}
-              </div>
-            </section>
-          )}
+      <div ref={contactsPane} className={mergeClasses(pane, hub.section)}>
+        {!rawList?.length ? (
+          <Text>{t('network.emptyHint')}</Text>
+        ) : pageItems.length === 0 ? (
+          <EmptyState
+            size="medium"
+            onCard
+            art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+            title={t('network.noMatchesTitle')}
+            action={
+              <Button appearance="secondary" onClick={clearFilters}>
+                {t('network.clearFilters')}
+              </Button>
+            }
+          >
+            {t('network.noMatchesHint')}
+          </EmptyState>
+        ) : (
+          <div className={hub.grid}>
+            {pageItems.map((friend) => (
+              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
+            ))}
+          </div>
+        )}
 
-          <section className={hub.section}>
-            <SectionHeader
-              title={t('network.directoryTitle')}
-              subtitle={t('network.directoryCount', { count: filtered.length })}
-              onCard
-            />
-
-            {!rawList?.length ? (
-              <Text>{t('network.emptyHint')}</Text>
-            ) : pageItems.length === 0 ? (
-              <EmptyState
-                size="medium"
-                onCard
-                art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-                title={t('network.noMatchesTitle')}
-                action={
-                  <Button appearance="secondary" onClick={clearFilters}>
-                    {t('network.clearFilters')}
-                  </Button>
-                }
-              >
-                {t('network.noMatchesHint')}
-              </EmptyState>
-            ) : (
-              <div className={hub.grid}>
-                {pageItems.map((friend) => (
-                  <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
-                ))}
-              </div>
-            )}
-
-            {totalPages > 1 && (
-              <div className={hub.paginationRow} data-testid="network-pagination">
-                <Button
-                  size="small"
-                  appearance="secondary"
-                  icon={<ChevronLeftRegular />}
-                  disabled={currentPage <= 1}
-                  onClick={() =>
-                    setPageState({
-                      filterKey,
-                      page: Math.max(1, currentPage - 1),
-                    })
-                  }
-                >
-                  {t('network.prevPage')}
-                </Button>
-                <Text weight="semibold">
-                  {t('network.pageIndicator', { page: currentPage, total: totalPages })}
-                </Text>
-                <Button
-                  size="small"
-                  appearance="secondary"
-                  icon={<ChevronRightRegular />}
-                  iconPosition="after"
-                  disabled={currentPage >= totalPages}
-                  onClick={() =>
-                    setPageState({
-                      filterKey,
-                      page: Math.min(totalPages, currentPage + 1),
-                    })
-                  }
-                >
-                  {t('network.nextPage')}
-                </Button>
-              </div>
-            )}
-          </section>
-        </div>
+        {totalPages > 1 && (
+          <div className={hub.paginationRow} data-testid="network-pagination">
+            <Button
+              size="small"
+              appearance="secondary"
+              icon={<ChevronLeftRegular />}
+              disabled={currentPage <= 1}
+              onClick={() =>
+                setPageState({
+                  filterKey,
+                  page: Math.max(1, currentPage - 1),
+                })
+              }
+            >
+              {t('network.prevPage')}
+            </Button>
+            <Text weight="semibold">
+              {t('network.pageIndicator', { page: currentPage, total: totalPages })}
+            </Text>
+            <Button
+              size="small"
+              appearance="secondary"
+              icon={<ChevronRightRegular />}
+              iconPosition="after"
+              disabled={currentPage >= totalPages}
+              onClick={() =>
+                setPageState({
+                  filterKey,
+                  page: Math.min(totalPages, currentPage + 1),
+                })
+              }
+            >
+              {t('network.nextPage')}
+            </Button>
+          </div>
+        )}
       </div>
     </>
   )

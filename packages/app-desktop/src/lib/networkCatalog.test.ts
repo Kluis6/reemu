@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeNetworkSummary,
-  curateSpotlightFriends,
   filterAndSortFriends,
   formatFriendActivity,
 } from './networkCatalog'
@@ -59,13 +58,10 @@ describe('networkCatalog', () => {
     })
   })
 
-  it('formats friend activity and curates online spotlight sorted by game rank', () => {
+  it('formats friend activity only when presence is visible', () => {
     expect(formatFriendActivity(sample[1], true)).toBe('Chrono Trigger · SNES')
     expect(formatFriendActivity(sample[1], false)).toBeNull()
 
-    const spot = curateSpotlightFriends(sample, true, 3)
-    expect(spot.map((f) => f.username)).toEqual(['kluis', 'mario', 'bruno'])
-    expect(curateSpotlightFriends(sample, false, 3)).toEqual([])
   })
 
   it('filters by username, game title, platform and scope, and sorts deterministically', () => {
@@ -93,6 +89,14 @@ describe('networkCatalog', () => {
       showOnline: true,
     })
     expect(playingOnly.map((f) => f.username)).toEqual(['kluis', 'mario', 'bruno'])
+
+    const active = filterAndSortFriends(sample, {
+      query: '',
+      scope: 'online',
+      sort: 'activity',
+      showOnline: true,
+    })
+    expect(active.map((f) => f.username)).toEqual(['kluis', 'mario', 'bruno', 'ana'])
 
     const alpha = filterAndSortFriends(sample, {
       query: '',

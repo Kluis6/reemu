@@ -82,27 +82,6 @@ function compareByUsername(a: PartnerFriend, b: PartnerFriend): number {
   return a.username.localeCompare(b.username, undefined, { sensitivity: 'base' })
 }
 
-/**
- * Seleciona até `limit` Gamers atualmente online para a faixa de destaque
- * ("Em atividade agora"). Quando toda a lista já cabe somente nos online
- * (ex.: 2 amigos e os 2 estão online), devolve vazio para não duplicar cartões.
- */
-export function curateSpotlightFriends(
-  friends: readonly PartnerFriend[],
-  showOnline: boolean,
-  limit = 6,
-): PartnerFriend[] {
-  if (!showOnline || friends.length === 0 || limit <= 0) return []
-  const onlineList = friends.filter((f) => f.online)
-  if (onlineList.length === 0 || onlineList.length === friends.length) return []
-  return [...onlineList]
-    .sort((a, b) => {
-      const diff = activityRank(b, true) - activityRank(a, true)
-      return diff !== 0 ? diff : compareByUsername(a, b)
-    })
-    .slice(0, limit)
-}
-
 export function filterAndSortFriends(
   friends: readonly PartnerFriend[],
   opts: {

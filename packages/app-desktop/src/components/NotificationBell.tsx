@@ -1,14 +1,15 @@
 import {
   Body1,
-  Body1Strong,
   Button,
   Caption1,
+  CounterBadge,
   DrawerBody,
   DrawerHeader,
   DrawerHeaderTitle,
   OverlayDrawer,
   Spinner,
-  Switch,
+  Tab,
+  TabList,
   Tooltip,
   makeStyles,
   mergeClasses,
@@ -17,17 +18,15 @@ import {
 import {
   AlertRegular,
   ArrowCircleUpRegular,
-  CheckmarkRegular,
   HeadphonesRegular,
   LiveRegular,
-  OpenRegular,
   PersonRegular,
   SparkleRegular,
   VideoRegular,
   WarningRegular,
 } from "@fluentui/react-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useNotificationStore, type AppNotification } from "../stores/useNotificationStore";
 import { useRealtimeStore } from "../stores/useRealtimeStore";
@@ -49,12 +48,14 @@ import {
 import { alvanistaNotificationsList, alvanistaOpenSite, type PartnerNotification } from "../lib/tauri";
 import { sysToast } from "../lib/toast";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
-import { floatingDrawer } from "../styles/xbox";
+import { floatingDrawer, useTabStyles } from "../styles/xbox";
 import { CloseButton } from "./CloseButton";
+import { FILTER_SWITCH_MIN_HEIGHT, FilterSwitch } from "./FilterSwitch";
 import { RailIconBadge } from "./RailIconBadge";
 
 const BODY_INSET = 10;
 const ITEM_INSET = 16;
+type NotificationTab = "reemu" | "alvanista";
 
 const useStyles = makeStyles({
   // Flutuante à esquerda, como o drawer de perfil e o menu de pausa.
@@ -67,20 +68,26 @@ const useStyles = makeStyles({
   // O Fluent puxa o botão de ação 8 px pra fora; aqui ele para na margem.
   header: {
     paddingInline: `${BODY_INSET}px`,
+    "::after": { display: "none" },
     "& .fui-DrawerHeaderTitle__action": { marginRight: 0 },
+  },
+  tabs: {
+    marginLeft: 0,
+    marginTop: tokens.spacingVerticalS,
+    '& .fui-Tab[aria-selected="true"]:focus .fui-CounterBadge': {
+      backgroundColor: "var(--reemuOnBrand)",
+      color: "var(--reemuBrandSolid)",
+    },
+  },
+  tabContent: { display: "inline-flex", alignItems: "center", gap: tokens.spacingHorizontalS },
+  tabBadge: {
+    lineHeight: 1,
+    // Compensa a posição óptica dos algarismos dentro do badge pequeno.
+    paddingBottom: "2px",
   },
   body: { paddingInline: `${BODY_INSET}px` },
   // Filtro "só não lidas" numa faixa preenchida, como no app Xbox.
-  filter: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    columnGap: tokens.spacingHorizontalM,
-    marginTop: "8px",
-    padding: `6px 4px 6px ${ITEM_INSET}px`,
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: tokens.colorNeutralBackground3,
-  },
+  filter: { marginTop: "8px" },
   // Folga em cima: o anel e o brilho do foco não encostam no filtro.
   list: {
     display: "flex",
@@ -137,6 +144,7 @@ const useStyles = makeStyles({
     objectFit: "cover",
     display: "block",
   },
+  avatarThumb: { borderRadius: tokens.borderRadiusCircular },
   itemText: { display: "flex", flexDirection: "column", rowGap: "2px", minWidth: 0 },
   // título e tempo na mesma linha
   itemHead: {
@@ -154,20 +162,17 @@ const useStyles = makeStyles({
     paddingTop: tokens.spacingVerticalM,
     paddingInline: `${ITEM_INSET}px`,
   },
-  // Título de cada seção (ReEmu / Alvanista) quando o Alvanista está conectado.
-  sectionHead: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    columnGap: tokens.spacingHorizontalS,
-    rowGap: "4px",
-    marginTop: "20px",
-    paddingInline: `${ITEM_INSET}px`,
+  sectionActions: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(170px, 100%), 1fr))",
+    gap: tokens.spacingHorizontalM,
+    marginTop: tokens.spacingVerticalM,
+    "--reemuControlFill": "var(--reemuSurface2)",
+    "--reemuControlFillHover": "var(--reemuSurface2Hover)",
+    "--reemuControlFillPressed": "var(--reemuSurface2Pressed)",
   },
-  sectionActions: { display: "inline-flex", flexWrap: "wrap", columnGap: "4px" },
-  // A lista logo abaixo de um título: menos folga em cima.
-  listUnderHead: { paddingTop: "8px" },
+  sectionAction: { minHeight: FILTER_SWITCH_MIN_HEIGHT, minWidth: 0, whiteSpace: "normal", textAlign: "center" },
+  listUnderHead: { paddingTop: tokens.spacingVerticalL },
   // Lida: o título perde o negrito e o tom principal.
   itemTitleRead: { fontWeight: tokens.fontWeightRegular, color: tokens.colorNeutralForeground2 },
   unreadDot: {
@@ -179,13 +184,19 @@ const useStyles = makeStyles({
     backgroundColor: "var(--reemuBrandAccent)",
     verticalAlign: "middle",
   },
-  // Trecho do comentário: duas linhas no máximo.
   clamp: {
     display: "-webkit-box",
     WebkitLineClamp: "2",
     WebkitBoxOrient: "vertical",
     overflow: "hidden",
     overflowWrap: "anywhere",
+  },
+  alvanistaPreview: {
+    display: "block",
+    minWidth: 0,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   // Convite, carregando e erro da seção do Alvanista.
   note: {
@@ -209,18 +220,20 @@ function ago(at: number): string {
 }
 
 /**
- * Seção "Alvanista" do drawer: as notificações mais novas da conta (relidas
+ * Aba "Alvanista" do drawer: as notificações mais novas da conta (relidas
  * ao abrir e a cada `notification` do stream), com "Marcar todas como lidas"
  * e "Abrir no Alvanista". Sem o escopo, o convite para autorizar. Fechar o
  * drawer não marca nada daqui como lido.
  */
 function AlvanistaSection({
-  open,
+  access,
+  query,
   onlyUnread,
   onOpened,
   consent,
 }: {
-  open: boolean;
+  access: ReturnType<typeof useRealtimeAccess>;
+  query: ReturnType<typeof useAlvanistaNotifications>;
   onlyUnread: boolean;
   /** Abriu uma notificação no navegador: o drawer fecha. */
   onOpened: () => void;
@@ -231,26 +244,32 @@ function AlvanistaSection({
   const s = useStyles();
   const qc = useQueryClient();
   const push = useToastStore((st) => st.push);
-  const access = useRealtimeAccess();
   const [markingAll, setMarkingAll] = useState(false);
-  // A seção monta com o drawer aberto e a lista está sempre velha
-  // (`staleTime: 0`): abrir relê; um `notification` do stream invalida.
-  const query = useQuery({
-    queryKey: notificationsKey(access.account, onlyUnread),
-    queryFn: () =>
-      alvanistaNotificationsList({ page: 1, pageSize: BELL_PAGE_SIZE, unreadOnly: onlyUnread }),
-    enabled: open && access.notifications,
-    retry: false,
-    staleTime: 0,
-  });
 
-  if (!access.connected) return null;
+  if (!access.ready) {
+    return (
+      <div className={s.note}>
+        <Spinner size="tiny" label={t("notifications.alvanistaLoading")} />
+      </div>
+    );
+  }
+
+  if (!access.connected) {
+    return (
+      <div className={s.note}>
+        <Caption1 className={s.hint}>{t("notifications.alvanistaConnectHint")}</Caption1>
+        <Button appearance="primary" disabledFocusable={consent.connecting} onClick={consent.connect}>
+          {consent.connecting ? t("realtime.connecting") : t("alvanista.signIn")}
+        </Button>
+      </div>
+    );
+  }
 
   const needsConsent =
     !access.notifications ||
     (query.isError && realtimeErrorCode(query.error) === "needs_consent");
   const items = query.data?.items ?? [];
-  const anyUnread = items.some((n) => !n.isRead);
+  const anyUnread = (query.data?.unread ?? 0) > 0;
 
   const markAll = () => {
     setMarkingAll(true);
@@ -265,30 +284,26 @@ function AlvanistaSection({
   };
 
   return (
-    <section aria-label={t("notifications.alvanistaSection")}>
-      <div className={s.sectionHead}>
-        <Body1Strong>{t("notifications.alvanistaSection")}</Body1Strong>
-        <span className={s.sectionActions}>
-          {!needsConsent && anyUnread && (
-            <Button
-              size="small"
-              appearance="subtle"
-              icon={markingAll ? <Spinner size="extra-tiny" /> : <CheckmarkRegular />}
-              disabledFocusable={markingAll}
-              onClick={markAll}
-            >
-              {t("notifications.alvanistaMarkAllRead")}
-            </Button>
-          )}
+    <>
+      <div className={s.sectionActions}>
+        {!needsConsent && anyUnread && (
           <Button
-            size="small"
-            appearance="subtle"
-            icon={<OpenRegular />}
-            onClick={() => void alvanistaOpenSite("notifications").catch(() => {})}
+            className={s.sectionAction}
+            appearance="secondary"
+            aria-busy={markingAll}
+            disabledFocusable={markingAll}
+            onClick={markAll}
           >
-            {t("notifications.alvanistaOpenSite")}
+            {t("notifications.alvanistaMarkAllRead")}
           </Button>
-        </span>
+        )}
+        <Button
+          className={s.sectionAction}
+          appearance="secondary"
+          onClick={() => void alvanistaOpenSite("notifications").catch(() => {})}
+        >
+          {t("notifications.alvanistaOpenSite")}
+        </Button>
       </div>
       {needsConsent ? (
         <div className={s.note}>
@@ -320,6 +335,9 @@ function AlvanistaSection({
         <div className={mergeClasses(s.list, s.listUnderHead)}>
           {items.map((n) => {
             const art = n.imageUrl ?? n.actorAvatarUrl;
+            const isAvatar = n.actorAvatarUrl
+              ? art === n.actorAvatarUrl
+              : Boolean(n.actorId && !art);
             const at = Date.parse(n.createdAt);
             return (
               <Button
@@ -331,7 +349,7 @@ function AlvanistaSection({
                 }
                 onClick={() => select(n)}
               >
-                <span className={s.thumb} aria-hidden>
+                <span className={mergeClasses(s.thumb, isAvatar && s.avatarThumb)} aria-hidden>
                   {art ? (
                     <img src={art} alt="" className={s.thumbImg} draggable={false} />
                   ) : n.actorId ? (
@@ -351,7 +369,9 @@ function AlvanistaSection({
                     {Number.isFinite(at) && <Caption1 className={s.time}>{ago(at)}</Caption1>}
                   </span>
                   {n.body && (
-                    <Body1 className={mergeClasses(s.summary, s.clamp)}>{n.body}</Body1>
+                    <Body1 className={mergeClasses(s.summary, s.alvanistaPreview)}>
+                      {n.body}
+                    </Body1>
                   )}
                 </span>
               </Button>
@@ -359,8 +379,23 @@ function AlvanistaSection({
           })}
         </div>
       )}
-    </section>
+    </>
   );
+}
+
+function useAlvanistaNotifications(
+  access: ReturnType<typeof useRealtimeAccess>,
+  open: boolean,
+  onlyUnread: boolean,
+) {
+  return useQuery({
+    queryKey: notificationsKey(access.account, onlyUnread),
+    queryFn: () =>
+      alvanistaNotificationsList({ page: 1, pageSize: BELL_PAGE_SIZE, unreadOnly: onlyUnread }),
+    enabled: open && access.notifications,
+    retry: false,
+    staleTime: 0,
+  });
 }
 
 /**
@@ -368,25 +403,40 @@ function AlvanistaSection({
  * versão nova, novidades depois de atualizar, shader removido por impedir o
  * jogo de aparecer, abertos num drawer. Contador = não lidas; fechar a lista
  * marca tudo como lido. Clicar num aviso abre o modal da atualização.
- * Conectado ao Alvanista, a seção de lá vem embaixo (`AlvanistaSection`) e o
- * contador soma as não lidas dela; fechar não marca as do Alvanista.
+ * As abas separam as duas fontes. O sino soma as não lidas das duas.
  */
 export function NotificationBell({ className }: { className?: string }) {
   const { t } = useTranslation();
   const s = useStyles();
+  const tabStyles = useTabStyles();
   const bell = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const tabId = useId();
   const navigate = useNavigate();
   const items = useNotificationStore((n) => n.items);
   const markAllRead = useNotificationStore((n) => n.markAllRead);
   const openDialog = useNotificationStore((n) => n.openDialog);
   const openShaderDialog = useNotificationStore((n) => n.openShaderDialog);
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<NotificationTab>("reemu");
   const [onlyUnread, setOnlyUnread] = useState(false);
   const access = useRealtimeAccess();
   const consent = useRealtimeConsent();
   const remoteUnread = useRealtimeStore((st) => st.unreadNotifications);
-  const unread = items.filter((i) => !i.read).length + (access.notifications ? remoteUnread : 0);
-  const shown = onlyUnread ? items.filter((i) => !i.read) : items;
+  const alvanistaQuery = useAlvanistaNotifications(access, open, onlyUnread);
+  const localUnread = items.filter((i) => !i.read);
+  const alvanistaUnread = access.notifications ? remoteUnread : 0;
+  const unread = localUnread.length + alvanistaUnread;
+  const shown = onlyUnread ? localUnread : items;
+  const tabs = [
+    { value: "reemu", label: t("notifications.reemuSection"), count: localUnread.length },
+    { value: "alvanista", label: t("notifications.alvanistaSection"), count: alvanistaUnread },
+  ] as const;
+
+  const openDrawer = () => {
+    setTab("reemu");
+    setOpen(true);
+  };
 
   // marca ao FECHAR: enquanto a lista está aberta o destaque de "não lida"
   // continua visível. O foco vindo do controle não volta sozinho ao sino.
@@ -419,12 +469,12 @@ export function NotificationBell({ className }: { className?: string }) {
             </RailIconBadge>
           }
           aria-label={unread > 0 ? t("notifications.titleUnread", { count: unread }) : t("notifications.title")}
-          onClick={() => setOpen(true)}
+          onClick={openDrawer}
         />
       </Tooltip>
       <OverlayDrawer
         open={open}
-        onOpenChange={(_, d) => (d.open ? setOpen(true) : close())}
+        onOpenChange={(_, d) => (d.open ? openDrawer() : close())}
         position="start"
         className={s.drawer}
         aria-label={t("notifications.title")}
@@ -435,65 +485,95 @@ export function NotificationBell({ className }: { className?: string }) {
           >
             {t("notifications.title")}
           </DrawerHeaderTitle>
-        </DrawerHeader>
-        <DrawerBody className={s.body}>
-          <label className={s.filter}>
-            <Body1>{t("notifications.onlyUnread")}</Body1>
-            <Switch checked={onlyUnread} onChange={(_, d) => setOnlyUnread(d.checked)} />
-          </label>
-          {access.connected && (
-            <div className={s.sectionHead}>
-              <Body1Strong>{t("notifications.reemuSection")}</Body1Strong>
-            </div>
-          )}
-          {shown.length === 0 ? (
-            <Caption1 className={s.empty}>
-              {items.length === 0 ? t("notifications.empty") : t("notifications.noUnread")}
-            </Caption1>
-          ) : (
-            <div className={mergeClasses(s.list, access.connected && s.listUnderHead)}>
-              {shown.map((n) => (
-                <Button
-                  key={n.id}
-                  className={s.item}
-                  onClick={() => select(n)}
-                >
-                  <span className={s.thumb} aria-hidden>
-                    {n.kind === "creatorRadar" ? (
-                      n.radar.artworkUrl ? (
-                        <img src={n.radar.artworkUrl} alt="" className={s.thumbImg} draggable={false} />
-                      ) : n.radar.kind === "live_stream" ? (
-                        <LiveRegular />
-                      ) : n.radar.kind === "podcast_episode" ? (
-                        <HeadphonesRegular />
-                      ) : (
-                        <VideoRegular />
-                      )
-                    ) : n.kind === "update" ? (
-                      <ArrowCircleUpRegular />
-                    ) : n.kind === "shaderFailed" || n.kind === "notice" ? (
-                      <WarningRegular />
-                    ) : (
-                      <SparkleRegular />
-                    )}
-                  </span>
-                  <span className={s.itemText}>
-                    <span className={s.itemHead}>
-                      <span className={s.itemTitle}>{n.title}</span>
-                      <Caption1 className={s.time}>{ago(n.at)}</Caption1>
-                    </span>
-                    <Body1 className={s.summary}>{n.summary}</Body1>
-                  </span>
-                </Button>
-              ))}
-            </div>
-          )}
-          <AlvanistaSection
-            open={open}
-            onlyUnread={onlyUnread}
-            onOpened={close}
-            consent={consent}
+          <TabList
+            className={mergeClasses(tabStyles.tabs, s.tabs)}
+            aria-label={t("notifications.title")}
+            selectedValue={tab}
+            onTabSelect={(_, { value }) => {
+              setTab(value === "alvanista" ? "alvanista" : "reemu");
+              if (body.current) body.current.scrollTop = 0;
+            }}
+          >
+            {tabs.map(({ value, label, count }) => (
+              <Tab
+                key={value}
+                id={`${tabId}-tab-${value}`}
+                value={value}
+                aria-controls={`${tabId}-panel-${value}`}
+                aria-label={count > 0 ? t("notifications.tabUnread", { label, count }) : label}
+              >
+                <span className={s.tabContent}>
+                  {label}
+                  {count > 0 && (
+                    <CounterBadge className={s.tabBadge} aria-hidden count={count} overflowCount={count} size="small" color="brand" />
+                  )}
+                </span>
+              </Tab>
+            ))}
+          </TabList>
+          <FilterSwitch
+            className={s.filter}
+            label={t("notifications.onlyUnread")}
+            checked={onlyUnread}
+            onCheckedChange={setOnlyUnread}
           />
+        </DrawerHeader>
+        <DrawerBody ref={body} className={s.body}>
+          <div role="tabpanel" id={`${tabId}-panel-reemu`} aria-labelledby={`${tabId}-tab-reemu`} hidden={tab !== "reemu"}>
+            {tab === "reemu" && (shown.length === 0 ? (
+              <Caption1 className={s.empty}>
+                {items.length === 0 ? t("notifications.empty") : t("notifications.noUnread")}
+              </Caption1>
+            ) : (
+              <div className={s.list}>
+                {shown.map((n) => (
+                  <Button
+                    key={n.id}
+                    className={s.item}
+                    onClick={() => select(n)}
+                  >
+                    <span className={s.thumb} aria-hidden>
+                      {n.kind === "creatorRadar" ? (
+                        n.radar.artworkUrl ? (
+                          <img src={n.radar.artworkUrl} alt="" className={s.thumbImg} draggable={false} />
+                        ) : n.radar.kind === "live_stream" ? (
+                          <LiveRegular />
+                        ) : n.radar.kind === "podcast_episode" ? (
+                          <HeadphonesRegular />
+                        ) : (
+                          <VideoRegular />
+                        )
+                      ) : n.kind === "update" ? (
+                        <ArrowCircleUpRegular />
+                      ) : n.kind === "shaderFailed" || n.kind === "notice" ? (
+                        <WarningRegular />
+                      ) : (
+                        <SparkleRegular />
+                      )}
+                    </span>
+                    <span className={s.itemText}>
+                      <span className={s.itemHead}>
+                        <span className={s.itemTitle}>{n.title}</span>
+                        <Caption1 className={s.time}>{ago(n.at)}</Caption1>
+                      </span>
+                      <Body1 className={s.summary}>{n.summary}</Body1>
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div role="tabpanel" id={`${tabId}-panel-alvanista`} aria-labelledby={`${tabId}-tab-alvanista`} hidden={tab !== "alvanista"}>
+            {tab === "alvanista" && (
+              <AlvanistaSection
+                access={access}
+                query={alvanistaQuery}
+                onlyUnread={onlyUnread}
+                onOpened={close}
+                consent={consent}
+              />
+            )}
+          </div>
         </DrawerBody>
       </OverlayDrawer>
     </>
