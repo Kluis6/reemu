@@ -108,6 +108,7 @@ struct ErrorBody {
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    sse_http: reqwest::Client,
     api: String,
     store: Store,
 }
@@ -122,15 +123,21 @@ impl Client {
         let builder = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .user_agent(concat!("ReEmu/", env!("CARGO_PKG_VERSION")));
+        let sse_builder = reqwest::Client::builder()
+            .connect_timeout(TIMEOUT)
+            .user_agent(concat!("ReEmu/", env!("CARGO_PKG_VERSION")));
         // Os testes falam com um servidor local: sem proxy do ambiente.
         #[cfg(test)]
-        let builder = builder.no_proxy();
+        let (builder, sse_builder) = (builder.no_proxy(), sse_builder.no_proxy());
         Self {
             // Sem TLS/backend o cliente não sobe; melhor falhar alto do que
             // cair num cliente sem timeout nem User-Agent.
             http: builder
                 .build()
                 .expect("cliente HTTP do Alvanista (reqwest) não pôde ser criado"),
+            sse_http: sse_builder
+                .build()
+                .expect("cliente SSE do Alvanista (reqwest) não pôde ser criado"),
             api: api.trim_end_matches('/').to_owned(),
             store,
         }
@@ -465,6 +472,62 @@ impl Client {
             ));
         }
         Ok(())
+    }
+
+    pub(crate) async fn open_authed_sse(&self, path: &str) -> Result<reqwest::Response> {
+        match self.store.has_session().await {
+            Ok(true) => {}
+            Ok(false) => return Err(ClientError::AuthEnded),
+            Err(e) => return Err(ClientError::Transient(e.to_string())),
+        }
+        let mut tokens = match self.store.load().await {
+            Ok(Some(loaded)) => loaded.tokens,
+            Ok(None) => {
+                self.session_ended().await;
+                return Err(ClientError::AuthEnded);
+            }
+            Err(e) => return Err(ClientError::Transient(e.to_string())),
+        };
+
+        let mut resp = self
+            .sse_http
+            .get(format!("{}{path}", self.api))
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .header(reqwest::header::CACHE_CONTROL, "no-cache")
+            .bearer_auth(&tokens.access_token)
+            .send()
+            .await
+            .map_err(transport)?;
+
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            tokens = self.refresh(&tokens).await?;
+            resp = self
+                .sse_http
+                .get(format!("{}{path}", self.api))
+                .header(reqwest::header::ACCEPT, "text/event-stream")
+                .header(reqwest::header::CACHE_CONTROL, "no-cache")
+                .bearer_auth(&tokens.access_token)
+                .send()
+                .await
+                .map_err(transport)?;
+        }
+
+        let status = resp.status();
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(self.end_unauthorized().await);
+        }
+        if status.is_success() {
+            return Ok(resp);
+        }
+
+        let parsed = resp.json::<serde_json::Value>().await.ok();
+        let code = parsed.as_ref().and_then(partner_error_code);
+        if status == StatusCode::FORBIDDEN {
+            return Err(ClientError::Rejected(
+                code.unwrap_or("insufficient_scope").to_owned(),
+            ));
+        }
+        Err(ClientError::Transient(format!("HTTP {}", status.as_u16())))
     }
 
     async fn end_unauthorized(&self) -> ClientError {

@@ -31,6 +31,7 @@ pub mod presence;
 mod profile;
 mod ra;
 mod radar;
+mod realtime;
 mod shader_failure;
 mod shader_pack;
 mod social;
@@ -139,6 +140,11 @@ pub fn run() {
                 })
                 .unwrap_or_default();
             app.manage(std::sync::Arc::new(gamelog::GamelogState::new(
+                base.clone(),
+            )));
+            // Notificações e chat do Alvanista: preferências dos avisos num
+            // arquivo da pasta de dados; o stream sobe no `refresh_on_start`.
+            app.manage(std::sync::Arc::new(realtime::RealtimeState::new(
                 base.clone(),
             )));
             if let Some(pool) = db.as_ref() {
@@ -524,6 +530,20 @@ pub fn run() {
             radar::alvanista_radar_report_listen,
             radar::alvanista_radar_open_external,
             radar::podcast_set_playback_state,
+            realtime::alvanista_realtime_state,
+            realtime::alvanista_set_realtime_prefs,
+            realtime::alvanista_realtime_reconnect,
+            realtime::alvanista_realtime_set_language,
+            realtime::alvanista_notifications_list,
+            realtime::alvanista_notification_mark_read,
+            realtime::alvanista_notifications_mark_all_read,
+            realtime::alvanista_open_notification_url,
+            realtime::alvanista_chat_conversations,
+            realtime::alvanista_chat_thread,
+            realtime::alvanista_chat_send,
+            realtime::alvanista_chat_mark_read,
+            realtime::alvanista_chat_delete_message,
+            realtime::alvanista_chat_typing,
             system::get_system_settings,
             commands::get_hardware_info,
             commands::shader_preview_source,

@@ -312,6 +312,18 @@ impl Alvanista {
             .await
     }
 
+    pub(crate) async fn partner_sse(&self, path: &str) -> Result<reqwest::Response, ClientError> {
+        if !self.has_session().await {
+            return Err(ClientError::AuthEnded);
+        }
+        let res = self.client.open_authed_sse(path).await;
+        if matches!(res, Err(ClientError::AuthEnded)) {
+            let _ = self.store().mirror_clear().await;
+            self.forget_save_device(true).await;
+        }
+        res
+    }
+
     /// Cancela a tentativa em andamento (se houver).
     pub fn cancel(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -811,6 +823,7 @@ pub fn refresh_on_start(app: &AppHandle) {
         refresh_profile_now(&app).await;
         home::refresh_home_on_start(&app).await;
         crate::presence::spawn_on_start(app.clone());
+        crate::realtime::spawn_on_start(app.clone());
         crate::catalog::spawn_on_start(app.clone());
         crate::radar::spawn_on_start(app.clone());
         // O cloud save começa depois: a primeira passada usa o par que a
@@ -845,6 +858,8 @@ fn allowed_extra_scope(s: &str) -> Option<&'static str> {
         config::SCOPE_ACHIEVEMENTS_READ => Some(config::SCOPE_ACHIEVEMENTS_READ),
         config::SCOPE_GAMELOG => Some(config::SCOPE_GAMELOG),
         config::SCOPE_ROSTER => Some(config::SCOPE_ROSTER),
+        config::SCOPE_NOTIFICATIONS => Some(config::SCOPE_NOTIFICATIONS),
+        config::SCOPE_CHAT => Some(config::SCOPE_CHAT),
         _ => None,
     }
 }
@@ -884,6 +899,7 @@ pub async fn alvanista_connect(
     };
     if res.is_ok() {
         crate::presence::notify_connected(&app);
+        crate::realtime::notify_auth_changed(&app);
         crate::catalog::trigger_in_background(&app, crate::catalog::PassScope::All);
         crate::radar::notify_connected(&app);
     }
@@ -903,7 +919,9 @@ pub async fn alvanista_cached_status(app: AppHandle) -> Result<AlvanistaStatus, 
 
 #[tauri::command]
 pub async fn alvanista_disconnect(app: AppHandle) -> Result<(), String> {
-    state_of(&app)?.disconnect().await
+    let res = state_of(&app)?.disconnect().await;
+    crate::realtime::notify_auth_changed(&app);
+    res
 }
 
 #[tauri::command]
@@ -937,6 +955,8 @@ fn site_page_url(page: &str) -> Option<String> {
             "sync" => Some("/sync"),
             "plans" => Some("/plans"),
             "collection" => Some("/collection"),
+            "notifications" => Some("/notifications"),
+            "chat" => Some("/chat"),
             "checkins" => Some("/checkins"),
             "rankings" => Some("/rankings"),
             _ => None,

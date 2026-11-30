@@ -1,0 +1,1510 @@
+//! Comunicação em tempo real do Alvanista no ReEmu:
+//! - Stream SSE autenticado (`GET /api/partner/v1/realtime/stream`) com
+//!   reconexão automática com espera crescente; parado, não gasta CPU;
+//! - Notificações gerais (`/api/partner/v1/notifications*`, escopo
+//!   `notifications`) no sino lateral e nos toasts;
+//! - Chat direto (`/api/partner/v1/chat/*`, escopo `chat`): conversas,
+//!   envio, leitura e exclusão de mensagens, indicador de digitação e quem
+//!   está online entre os Gamers conectados.
+//!
+//! O stream não conta como presença: quem diz se a pessoa está online é o
+//! `POST /presence` (`crate::presence`). Todo id que chega aqui é um AlvaID.
+
+use crate::alvanista::client::ClientError;
+use crate::alvanista::{config, open_in_browser, Alvanista};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Notify;
+
+pub const REALTIME_STATE_EVENT: &str = "alvanista-realtime-state";
+pub const REALTIME_PUSH_EVENT: &str = "alvanista-realtime-event";
+
+const PREFS_FILE: &str = "alvanista_realtime_prefs.json";
+const SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(65);
+const MAX_SSE_BUFFER_BYTES: usize = 256 * 1024;
+const BACKOFF_STEPS_SECS: [u64; 5] = [2, 5, 15, 30, 60];
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimePrefsFile {
+    #[serde(default = "default_true")]
+    pub toasts_enabled: bool,
+    #[serde(default = "default_true")]
+    pub toasts_in_game: bool,
+}
+
+impl Default for RealtimePrefsFile {
+    fn default() -> Self {
+        Self {
+            toasts_enabled: true,
+            toasts_in_game: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimePrefsDto {
+    pub toasts_enabled: bool,
+    pub toasts_in_game: bool,
+}
+
+impl From<&RealtimePrefsFile> for RealtimePrefsDto {
+    fn from(p: &RealtimePrefsFile) -> Self {
+        Self {
+            toasts_enabled: p.toasts_enabled,
+            toasts_in_game: p.toasts_in_game,
+        }
+    }
+}
+
+fn read_prefs_file(data_dir: &Path) -> RealtimePrefsFile {
+    std::fs::read(data_dir.join(PREFS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<RealtimePrefsFile>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn write_prefs_file(data_dir: &Path, prefs: &RealtimePrefsFile) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(prefs).map_err(|e| e.to_string())?;
+    std::fs::write(data_dir.join(PREFS_FILE), bytes).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Default)]
+struct LiveCounters {
+    stream_connected: bool,
+    self_id: Option<String>,
+    unread_notifications: i64,
+    unread_messages: i64,
+    online_friend_ids: HashSet<String>,
+}
+
+pub struct RealtimeState {
+    data_dir: PathBuf,
+    prefs: Mutex<RealtimePrefsFile>,
+    live: Mutex<LiveCounters>,
+    /// Idioma da interface (`pt`, `en`, `es`): o servidor escreve os títulos
+    /// das notificações nele. `None` = o idioma da conta no Alvanista.
+    lang: Mutex<Option<String>>,
+    wake: Notify,
+    worker_started: AtomicBool,
+}
+
+impl RealtimeState {
+    pub fn new(data_dir: PathBuf) -> Self {
+        let prefs = read_prefs_file(&data_dir);
+        Self {
+            data_dir,
+            prefs: Mutex::new(prefs),
+            live: Mutex::new(LiveCounters::default()),
+            lang: Mutex::new(None),
+            wake: Notify::new(),
+            worker_started: AtomicBool::new(false),
+        }
+    }
+
+    /// Acorda o worker. `notify_one` guarda o aviso se ninguém estiver
+    /// esperando naquele instante (ex.: no meio da conexão); com
+    /// `notify_waiters` ele se perdia e o worker dormia até o próximo.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Guarda o idioma; devolve `true` se mudou.
+    fn set_lang(&self, raw: &str) -> bool {
+        let next = normalize_lang(raw);
+        let mut guard = self.lang.lock().unwrap_or_else(|p| p.into_inner());
+        if *guard == next {
+            return false;
+        }
+        *guard = next;
+        true
+    }
+
+    fn lang(&self) -> Option<String> {
+        self.lang.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn snapshot(&self) -> RealtimeStateSnapshotDto {
+        let prefs = self.prefs.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let mut online_friend_ids: Vec<String> = live.online_friend_ids.into_iter().collect();
+        online_friend_ids.sort();
+        RealtimeStateSnapshotDto {
+            stream_connected: live.stream_connected,
+            self_id: live.self_id,
+            unread_notifications: live.unread_notifications.max(0),
+            unread_messages: live.unread_messages.max(0),
+            online_friend_ids,
+            prefs: RealtimePrefsDto::from(&prefs),
+        }
+    }
+
+    pub fn set_prefs(
+        &self,
+        toasts_enabled: Option<bool>,
+        toasts_in_game: Option<bool>,
+    ) -> Result<RealtimePrefsDto, String> {
+        let mut guard = self.prefs.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(v) = toasts_enabled {
+            guard.toasts_enabled = v;
+        }
+        if let Some(v) = toasts_in_game {
+            guard.toasts_in_game = v;
+        }
+        write_prefs_file(&self.data_dir, &guard)?;
+        Ok(RealtimePrefsDto::from(&*guard))
+    }
+
+    fn reset_disconnected(&self, clear_counts: bool) {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        live.stream_connected = false;
+        if clear_counts {
+            live.self_id = None;
+            live.unread_notifications = 0;
+            live.unread_messages = 0;
+            live.online_friend_ids.clear();
+        }
+    }
+
+    fn apply_frame(&self, frame: &PartnerSseFrame) -> Option<RealtimeEventDto> {
+        match frame.event_type.as_str() {
+            "init" => {
+                let parsed: InitWire = serde_json::from_value(frame.data.clone()).ok()?;
+                let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+                live.stream_connected = true;
+                if !parsed.self_id.trim().is_empty() {
+                    live.self_id = Some(parsed.self_id);
+                }
+                live.unread_notifications = parsed.unread_notifications.max(0);
+                live.unread_messages = parsed.unread_messages.max(0);
+                live.online_friend_ids = parsed
+                    .online_friend_ids
+                    .into_iter()
+                    .filter(|s| s.starts_with("alva_"))
+                    .collect();
+                None
+            }
+            "notification" => {
+                let wire: PartnerNotificationWire =
+                    serde_json::from_value(frame.data.clone()).ok()?;
+                let dto: PartnerNotificationDto = wire.into();
+                if !dto.is_read {
+                    let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+                    live.unread_notifications = live.unread_notifications.saturating_add(1);
+                }
+                Some(RealtimeEventDto {
+                    event_type: "notification".into(),
+                    notification: Some(dto),
+                    ..Default::default()
+                })
+            }
+            "new_message" => {
+                let wire: PartnerMessageWire = serde_json::from_value(frame.data.clone()).ok()?;
+                let dto: PartnerMessageDto = wire.into();
+                {
+                    let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+                    let sent_by_me = live.self_id.as_deref() == Some(dto.sender_id.as_str());
+                    if !sent_by_me && !dto.is_read && !dto.deleted {
+                        live.unread_messages = live.unread_messages.saturating_add(1);
+                    }
+                }
+                Some(RealtimeEventDto {
+                    event_type: "new_message".into(),
+                    message: Some(dto),
+                    ..Default::default()
+                })
+            }
+            "delete_message" => {
+                let parsed: DeleteMessageWire = serde_json::from_value(frame.data.clone()).ok()?;
+                Some(RealtimeEventDto {
+                    event_type: "delete_message".into(),
+                    delete_message: Some(DeleteMessageEventDto {
+                        message_id: parsed.message_id,
+                        deleted_by: parsed.deleted_by,
+                        sender_id: parsed.sender_id,
+                        recipient_id: parsed.recipient_id,
+                    }),
+                    ..Default::default()
+                })
+            }
+            "message_read" => {
+                // Leitura feita pela própria conta (outra aba, outro aparelho)
+                // não diz quantas eram: a tela recarrega as conversas e o
+                // contador volta certo de `unread_total`.
+                let parsed: MessageReadWire = serde_json::from_value(frame.data.clone()).ok()?;
+                Some(RealtimeEventDto {
+                    event_type: "message_read".into(),
+                    message_read: Some(MessageReadEventDto {
+                        reader_id: parsed.reader_id,
+                        thread_with: parsed.thread_with,
+                    }),
+                    ..Default::default()
+                })
+            }
+            "typing" => {
+                let parsed: TypingWire = serde_json::from_value(frame.data.clone()).ok()?;
+                Some(RealtimeEventDto {
+                    event_type: "typing".into(),
+                    typing: Some(TypingEventDto {
+                        user_id: parsed.user_id,
+                        username: parsed.username,
+                    }),
+                    ..Default::default()
+                })
+            }
+            "presence_online" => {
+                let parsed: PresenceUserWire = serde_json::from_value(frame.data.clone()).ok()?;
+                if !parsed.user_id.starts_with("alva_") {
+                    return None;
+                }
+                {
+                    let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+                    live.online_friend_ids.insert(parsed.user_id.clone());
+                }
+                Some(RealtimeEventDto {
+                    event_type: "presence_online".into(),
+                    presence_user_id: Some(parsed.user_id),
+                    ..Default::default()
+                })
+            }
+            "presence_offline" => {
+                let parsed: PresenceUserWire = serde_json::from_value(frame.data.clone()).ok()?;
+                if !parsed.user_id.starts_with("alva_") {
+                    return None;
+                }
+                {
+                    let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+                    live.online_friend_ids.remove(&parsed.user_id);
+                }
+                Some(RealtimeEventDto {
+                    event_type: "presence_offline".into(),
+                    presence_user_id: Some(parsed.user_id),
+                    ..Default::default()
+                })
+            }
+            // O servidor descartou eventos porque o app ficou para trás: a
+            // interface relê as listas e os contadores.
+            "resync" => Some(RealtimeEventDto {
+                event_type: "resync".into(),
+                ..Default::default()
+            }),
+            "friend_event" => {
+                let kind = frame
+                    .data
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("friend_updated")
+                    .to_owned();
+                Some(RealtimeEventDto {
+                    event_type: "friend_event".into(),
+                    friend_event_kind: Some(kind),
+                    ..Default::default()
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+// --- Parser incremental de Server-Sent Events (SSE) ------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartnerSseFrame {
+    pub event_type: String,
+    pub data: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct RawEnvelope {
+    #[serde(rename = "type")]
+    event_type: String,
+    #[serde(default)]
+    data: serde_json::Value,
+}
+
+#[derive(Default)]
+pub struct SseParser {
+    buf: Vec<u8>,
+    data_lines: Vec<String>,
+}
+
+impl SseParser {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push_chunk(&mut self, chunk: &[u8]) -> Vec<PartnerSseFrame> {
+        if self.buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
+            self.buf.clear();
+            self.data_lines.clear();
+            return Vec::new();
+        }
+        self.buf.extend_from_slice(chunk);
+
+        let mut out = Vec::new();
+        while let Some(nl_pos) = self.buf.iter().position(|&b| b == b'\n') {
+            let mut line_bytes: Vec<u8> = self.buf.drain(..=nl_pos).collect();
+            if line_bytes.last() == Some(&b'\n') {
+                line_bytes.pop();
+            }
+            if line_bytes.last() == Some(&b'\r') {
+                line_bytes.pop();
+            }
+            let line = String::from_utf8_lossy(&line_bytes);
+
+            if line.is_empty() {
+                if !self.data_lines.is_empty() {
+                    let joined = self.data_lines.join("\n");
+                    self.data_lines.clear();
+                    if let Ok(env) = serde_json::from_str::<RawEnvelope>(&joined) {
+                        out.push(PartnerSseFrame {
+                            event_type: env.event_type,
+                            data: env.data,
+                        });
+                    }
+                }
+                continue;
+            }
+
+            if line.starts_with(':') {
+                continue;
+            }
+
+            if let Some(rest) = line.strip_prefix("data:") {
+                let payload = rest.strip_prefix(' ').unwrap_or(rest);
+                self.data_lines.push(payload.to_owned());
+            }
+        }
+        out
+    }
+}
+
+// --- DTOs para o frontend React --------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeStateSnapshotDto {
+    pub stream_connected: bool,
+    pub self_id: Option<String>,
+    pub unread_notifications: i64,
+    pub unread_messages: i64,
+    pub online_friend_ids: Vec<String>,
+    pub prefs: RealtimePrefsDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerNotificationDto {
+    pub id: String,
+    /// Tipo do evento no Alvanista (`social.comment`, `social.like`…).
+    pub kind: String,
+    /// Frase pronta, no idioma pedido (ex.: "kess comentou no seu post.").
+    pub title: String,
+    /// Trecho do conteúdo (o comentário, a mensagem); pode vir vazio.
+    pub body: String,
+    pub actor_id: Option<String>,
+    pub actor_username: Option<String>,
+    pub actor_avatar_url: Option<String>,
+    /// Arte do aviso (badge, conquista), só `https`.
+    pub image_url: Option<String>,
+    /// Onde a notificação abre no site; sempre do domínio do Alvanista.
+    pub web_url: Option<String>,
+    pub is_read: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerNotificationsPageDto {
+    pub items: Vec<PartnerNotificationDto>,
+    pub total: i64,
+    pub unread: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerMessageDto {
+    pub id: i64,
+    pub message_id: String,
+    pub sender_id: String,
+    pub sender_username: Option<String>,
+    pub sender_avatar_url: Option<String>,
+    pub recipient_id: String,
+    pub body: String,
+    pub is_read: bool,
+    pub is_system: bool,
+    pub deleted: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerConversationDto {
+    pub other_id: String,
+    pub other_username: String,
+    pub other_avatar_url: Option<String>,
+    pub online: bool,
+    pub unread_count: i64,
+    pub last_message: Option<PartnerMessageDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerConversationsPageDto {
+    pub items: Vec<PartnerConversationDto>,
+    pub total: i64,
+    pub unread_total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerChatThreadDto {
+    pub other_id: String,
+    pub other_username: String,
+    pub other_avatar_url: Option<String>,
+    pub online: bool,
+    pub is_friend: bool,
+    pub items: Vec<PartnerMessageDto>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteMessageEventDto {
+    pub message_id: i64,
+    pub deleted_by: String,
+    pub sender_id: String,
+    pub recipient_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageReadEventDto {
+    pub reader_id: String,
+    pub thread_with: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypingEventDto {
+    pub user_id: String,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeEventDto {
+    pub event_type: String,
+    pub notification: Option<PartnerNotificationDto>,
+    pub message: Option<PartnerMessageDto>,
+    pub delete_message: Option<DeleteMessageEventDto>,
+    pub message_read: Option<MessageReadEventDto>,
+    pub typing: Option<TypingEventDto>,
+    pub presence_user_id: Option<String>,
+    pub friend_event_kind: Option<String>,
+}
+
+// --- Wire structs do backend Alvanista (`/api/partner/v1/*`) ---------------
+
+#[derive(Deserialize)]
+struct InitWire {
+    #[serde(default)]
+    self_id: String,
+    #[serde(default)]
+    unread_notifications: i64,
+    #[serde(default)]
+    unread_messages: i64,
+    #[serde(default)]
+    online_friend_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct PartnerNotificationWire {
+    id: String,
+    #[serde(rename = "type", default)]
+    kind: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    actor_id: Option<String>,
+    #[serde(default)]
+    actor_username: Option<String>,
+    #[serde(default)]
+    actor_avatar_url: Option<String>,
+    #[serde(default)]
+    image_url: Option<String>,
+    #[serde(default)]
+    web_url: Option<String>,
+    #[serde(default)]
+    is_read: bool,
+    #[serde(default)]
+    created_at: String,
+}
+
+impl From<PartnerNotificationWire> for PartnerNotificationDto {
+    fn from(w: PartnerNotificationWire) -> Self {
+        Self {
+            id: w.id,
+            kind: w.kind,
+            title: w.title,
+            body: w.body,
+            actor_id: w.actor_id.filter(|s| !s.is_empty()),
+            actor_username: w.actor_username.filter(|s| !s.is_empty()),
+            actor_avatar_url: w.actor_avatar_url.filter(|s| !s.is_empty()),
+            image_url: w.image_url.filter(|s| s.starts_with("https://")),
+            web_url: w.web_url.filter(|s| !s.is_empty()),
+            is_read: w.is_read,
+            created_at: w.created_at,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct NotificationsPageWire {
+    #[serde(default)]
+    items: Vec<PartnerNotificationWire>,
+    #[serde(default)]
+    total: i64,
+    #[serde(default)]
+    unread: i64,
+    #[serde(default)]
+    page: u32,
+    #[serde(default)]
+    page_size: u32,
+}
+
+#[derive(Deserialize)]
+struct PartnerMessageWire {
+    id: i64,
+    #[serde(default)]
+    message_id: String,
+    #[serde(default)]
+    sender_id: String,
+    #[serde(default)]
+    sender_username: Option<String>,
+    #[serde(default)]
+    sender_avatar_url: Option<String>,
+    #[serde(default)]
+    recipient_id: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    is_read: bool,
+    #[serde(default)]
+    is_system: bool,
+    #[serde(default)]
+    deleted: bool,
+    #[serde(default)]
+    created_at: String,
+}
+
+impl From<PartnerMessageWire> for PartnerMessageDto {
+    fn from(w: PartnerMessageWire) -> Self {
+        Self {
+            id: w.id,
+            message_id: w.message_id,
+            sender_id: w.sender_id,
+            sender_username: w.sender_username.filter(|s| !s.is_empty()),
+            sender_avatar_url: w.sender_avatar_url.filter(|s| !s.is_empty()),
+            recipient_id: w.recipient_id,
+            body: w.body,
+            is_read: w.is_read,
+            is_system: w.is_system,
+            deleted: w.deleted,
+            created_at: w.created_at,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PartnerConversationWire {
+    other_id: String,
+    #[serde(default)]
+    other_username: String,
+    #[serde(default)]
+    other_avatar_url: Option<String>,
+    #[serde(default)]
+    online: bool,
+    #[serde(default)]
+    unread_count: i64,
+    #[serde(default)]
+    last_message: Option<PartnerMessageWire>,
+}
+
+#[derive(Deserialize)]
+struct ConversationsPageWire {
+    #[serde(default)]
+    items: Vec<PartnerConversationWire>,
+    #[serde(default)]
+    total: i64,
+    #[serde(default)]
+    unread_total: i64,
+    #[serde(default)]
+    page: u32,
+    #[serde(default)]
+    page_size: u32,
+}
+
+#[derive(Deserialize)]
+struct ChatThreadWire {
+    other_id: String,
+    #[serde(default)]
+    other_username: String,
+    #[serde(default)]
+    other_avatar_url: Option<String>,
+    #[serde(default)]
+    online: bool,
+    #[serde(default)]
+    is_friend: bool,
+    #[serde(default)]
+    items: Vec<PartnerMessageWire>,
+    #[serde(default)]
+    total: i64,
+    #[serde(default)]
+    page: u32,
+    #[serde(default)]
+    page_size: u32,
+}
+
+#[derive(Deserialize)]
+struct DeleteMessageWire {
+    message_id: i64,
+    #[serde(default)]
+    deleted_by: String,
+    #[serde(default)]
+    sender_id: String,
+    #[serde(default)]
+    recipient_id: String,
+}
+
+#[derive(Deserialize)]
+struct MessageReadWire {
+    #[serde(default)]
+    reader_id: String,
+    #[serde(default)]
+    thread_with: String,
+}
+
+#[derive(Deserialize)]
+struct TypingWire {
+    #[serde(default)]
+    user_id: String,
+    #[serde(default)]
+    username: String,
+}
+
+#[derive(Deserialize)]
+struct PresenceUserWire {
+    #[serde(default)]
+    user_id: String,
+}
+
+// --- Helpers de erro e validação -------------------------------------------
+
+/// `pt-BR` → `pt`, `en-US` → `en`. Só letras, até 8: o valor vai numa query.
+fn normalize_lang(raw: &str) -> Option<String> {
+    let base = raw.trim().split(['-', '_']).next().unwrap_or_default();
+    if base.is_empty() || base.len() > 8 || !base.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some(base.to_ascii_lowercase())
+}
+
+fn stream_path(lang: Option<&str>) -> String {
+    match lang {
+        Some(l) => format!("/api/partner/v1/realtime/stream?lang={l}"),
+        None => "/api/partner/v1/realtime/stream".to_owned(),
+    }
+}
+
+fn is_valid_alva_id(raw: &str) -> bool {
+    let s = raw.trim();
+    let Some(rest) = s.strip_prefix("alva_") else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest.len() <= 80
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn map_client_error(err: ClientError) -> String {
+    match err {
+        ClientError::AuthEnded => "no_account".to_owned(),
+        ClientError::Transient(_) => "offline".to_owned(),
+        ClientError::Rejected(code) => {
+            if code == "insufficient_scope" {
+                "needs_consent".to_owned()
+            } else {
+                code
+            }
+        }
+    }
+}
+
+fn map_non_success(status: u16, body: &serde_json::Value) -> String {
+    let code = body
+        .get("error")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    match (status, code) {
+        (401, _) => "no_account".into(),
+        (403, "insufficient_scope") => "needs_consent".into(),
+        (403, "not_friends") => "not_friends".into(),
+        (403, _) => "forbidden".into(),
+        (404, _) => "not_found".into(),
+        (429, _) => "rate_limited".into(),
+        _ if !code.is_empty() => code.to_owned(),
+        _ => "failed".into(),
+    }
+}
+
+async fn has_realtime_scope(alva: &Alvanista) -> bool {
+    if !alva.has_session().await {
+        return false;
+    }
+    let st = alva.cached_status().await;
+    st.connected
+        && !st.ended
+        && st
+            .scopes
+            .iter()
+            .any(|s| s == config::SCOPE_NOTIFICATIONS || s == config::SCOPE_CHAT)
+}
+
+fn emit_state<R: tauri::Runtime>(app: &AppHandle<R>) {
+    if let Some(rt) = app.try_state::<Arc<RealtimeState>>() {
+        let _ = app.emit(REALTIME_STATE_EVENT, rt.snapshot());
+    }
+}
+
+// --- Loop SSE resiliente em segundo plano ----------------------------------
+
+pub fn notify_auth_changed(app: &AppHandle) {
+    if let Some(rt) = app.try_state::<Arc<RealtimeState>>() {
+        rt.wake();
+    }
+}
+
+pub fn spawn_on_start(app: AppHandle) {
+    let Some(rt) = app.try_state::<Arc<RealtimeState>>() else {
+        return;
+    };
+    if rt.worker_started.swap(true, Ordering::SeqCst) {
+        rt.wake();
+        return;
+    }
+    let rt_clone = Arc::clone(&rt);
+    tauri::async_runtime::spawn(async move {
+        run_sse_worker(app, rt_clone).await;
+    });
+}
+
+async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
+    let mut backoff_idx: usize = 0;
+
+    loop {
+        let Some(alva) = app.try_state::<Alvanista>() else {
+            return;
+        };
+
+        if !has_realtime_scope(&alva).await {
+            let has_sess = alva.has_session().await;
+            rt.reset_disconnected(!has_sess);
+            emit_state(&app);
+            rt.wake.notified().await;
+            backoff_idx = 0;
+            continue;
+        }
+
+        match alva.partner_sse(&stream_path(rt.lang().as_deref())).await {
+            Ok(mut resp) => {
+                backoff_idx = 0;
+                {
+                    let mut live = rt.live.lock().unwrap_or_else(|p| p.into_inner());
+                    live.stream_connected = true;
+                }
+                emit_state(&app);
+
+                let mut parser = SseParser::new();
+                loop {
+                    tokio::select! {
+                        _ = rt.wake.notified() => {
+                            // Mudanca de sessao/escopos ou pedido explicito de reconexao.
+                            break;
+                        }
+                        chunk_res = tokio::time::timeout(SSE_IDLE_TIMEOUT, resp.chunk()) => {
+                            match chunk_res {
+                                Ok(Ok(Some(bytes))) => {
+                                    for frame in parser.push_chunk(&bytes) {
+                                        let maybe_ev = rt.apply_frame(&frame);
+                                        emit_state(&app);
+                                        if let Some(ev) = maybe_ev {
+                                            let _ = app.emit(REALTIME_PUSH_EVENT, &ev);
+                                        }
+                                    }
+                                }
+                                Ok(Ok(None)) | Ok(Err(_)) | Err(_) => {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                rt.reset_disconnected(false);
+                emit_state(&app);
+            }
+            Err(ClientError::AuthEnded) => {
+                rt.reset_disconnected(true);
+                emit_state(&app);
+                rt.wake.notified().await;
+                backoff_idx = 0;
+                continue;
+            }
+            Err(ClientError::Rejected(_)) => {
+                rt.reset_disconnected(false);
+                emit_state(&app);
+                rt.wake.notified().await;
+                backoff_idx = 0;
+                continue;
+            }
+            Err(ClientError::Transient(_)) => {
+                rt.reset_disconnected(false);
+                emit_state(&app);
+            }
+        }
+
+        let wait_secs = BACKOFF_STEPS_SECS[backoff_idx.min(BACKOFF_STEPS_SECS.len() - 1)];
+        backoff_idx = (backoff_idx + 1).min(BACKOFF_STEPS_SECS.len() - 1);
+        tokio::select! {
+            _ = rt.wake.notified() => {
+                backoff_idx = 0;
+            }
+            _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+        }
+    }
+}
+
+// --- Logica compartilhada REST (testavel sem AppHandle<Wry>) ---------------
+
+async fn fetch_notifications_core(
+    rt: &RealtimeState,
+    alva: &Alvanista,
+    page: u32,
+    page_size: u32,
+    unread_only: bool,
+    category: Option<&str>,
+) -> Result<PartnerNotificationsPageDto, String> {
+    let p = page.max(1);
+    let ps = page_size.clamp(1, 50);
+    let query = {
+        let mut qs = url::form_urlencoded::Serializer::new(String::new());
+        qs.append_pair("page", &p.to_string());
+        qs.append_pair("page_size", &ps.to_string());
+        if unread_only {
+            qs.append_pair("unread_only", "true");
+        }
+        if let Some(cat) = category.map(str::trim).filter(|s| !s.is_empty()) {
+            qs.append_pair("category", cat);
+        }
+        if let Some(lang) = rt.lang() {
+            qs.append_pair("lang", &lang);
+        }
+        qs.finish()
+    };
+    let path = format!("/api/partner/v1/notifications?{query}");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::GET, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let parsed: NotificationsPageWire =
+        serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
+    {
+        let mut live = rt.live.lock().unwrap_or_else(|p| p.into_inner());
+        live.unread_notifications = parsed.unread.max(0);
+    }
+    Ok(PartnerNotificationsPageDto {
+        items: parsed.items.into_iter().map(Into::into).collect(),
+        total: parsed.total,
+        unread: parsed.unread,
+        page: parsed.page.max(p),
+        page_size: parsed.page_size.max(ps),
+    })
+}
+
+async fn mark_notification_read_core(
+    rt: &RealtimeState,
+    alva: &Alvanista,
+    notification_id: &str,
+) -> Result<(), String> {
+    let clean = notification_id.trim();
+    if clean.is_empty() || clean.len() > 80 || clean.contains('/') {
+        return Err("invalid_request".into());
+    }
+    let path = format!("/api/partner/v1/notifications/{clean}/read");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::POST, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    {
+        let mut live = rt.live.lock().unwrap_or_else(|p| p.into_inner());
+        live.unread_notifications = (live.unread_notifications - 1).max(0);
+    }
+    Ok(())
+}
+
+async fn mark_all_notifications_read_core(
+    rt: &RealtimeState,
+    alva: &Alvanista,
+) -> Result<i64, String> {
+    let (status, val) = alva
+        .partner_json(
+            reqwest::Method::POST,
+            "/api/partner/v1/notifications/read-all",
+            None,
+        )
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let updated = val.get("updated").and_then(|v| v.as_i64()).unwrap_or(0);
+    {
+        let mut live = rt.live.lock().unwrap_or_else(|p| p.into_inner());
+        live.unread_notifications = 0;
+    }
+    Ok(updated)
+}
+
+async fn fetch_conversations_core(
+    rt: &RealtimeState,
+    alva: &Alvanista,
+    page: u32,
+    page_size: u32,
+) -> Result<PartnerConversationsPageDto, String> {
+    let p = page.max(1);
+    let ps = page_size.clamp(1, 50);
+    let path = format!("/api/partner/v1/chat/conversations?page={p}&page_size={ps}");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::GET, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let parsed: ConversationsPageWire =
+        serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
+    {
+        let mut live = rt.live.lock().unwrap_or_else(|p| p.into_inner());
+        live.unread_messages = parsed.unread_total.max(0);
+        for c in &parsed.items {
+            if c.online && is_valid_alva_id(&c.other_id) {
+                live.online_friend_ids.insert(c.other_id.clone());
+            }
+        }
+    }
+    Ok(PartnerConversationsPageDto {
+        items: parsed
+            .items
+            .into_iter()
+            .map(|c| PartnerConversationDto {
+                other_id: c.other_id,
+                other_username: c.other_username,
+                other_avatar_url: c.other_avatar_url.filter(|s| !s.is_empty()),
+                online: c.online,
+                unread_count: c.unread_count.max(0),
+                last_message: c.last_message.map(Into::into),
+            })
+            .collect(),
+        total: parsed.total,
+        unread_total: parsed.unread_total.max(0),
+        page: parsed.page.max(p),
+        page_size: parsed.page_size.max(ps),
+    })
+}
+
+async fn fetch_chat_thread_core(
+    alva: &Alvanista,
+    alva_id: &str,
+    page: u32,
+    page_size: u32,
+) -> Result<PartnerChatThreadDto, String> {
+    let clean = alva_id.trim();
+    if !is_valid_alva_id(clean) {
+        return Err("invalid_request".into());
+    }
+    let p = page.max(1);
+    let ps = page_size.clamp(1, 100);
+    let path = format!("/api/partner/v1/chat/threads/{clean}?page={p}&page_size={ps}");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::GET, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let parsed: ChatThreadWire = serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
+    Ok(PartnerChatThreadDto {
+        other_id: parsed.other_id,
+        other_username: parsed.other_username,
+        other_avatar_url: parsed.other_avatar_url.filter(|s| !s.is_empty()),
+        online: parsed.online,
+        is_friend: parsed.is_friend,
+        items: parsed.items.into_iter().map(Into::into).collect(),
+        total: parsed.total,
+        page: parsed.page.max(p),
+        page_size: parsed.page_size.max(ps),
+    })
+}
+
+async fn send_chat_message_core(
+    alva: &Alvanista,
+    recipient_id: &str,
+    body: &str,
+) -> Result<PartnerMessageDto, String> {
+    let clean_recipient = recipient_id.trim();
+    let clean_body = body.trim();
+    if !is_valid_alva_id(clean_recipient)
+        || clean_body.is_empty()
+        || clean_body.chars().count() > 4000
+    {
+        return Err("invalid_request".into());
+    }
+    let payload = serde_json::json!({
+        "recipient_id": clean_recipient,
+        "body": clean_body,
+    });
+    let (status, val) = alva
+        .partner_json(
+            reqwest::Method::POST,
+            "/api/partner/v1/chat/messages",
+            Some(&payload),
+        )
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let parsed: PartnerMessageWire =
+        serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
+    Ok(parsed.into())
+}
+
+// --- Comandos Tauri --------------------------------------------------------
+
+#[tauri::command]
+pub fn alvanista_realtime_state(
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+) -> RealtimeStateSnapshotDto {
+    rt.snapshot()
+}
+
+#[tauri::command]
+pub fn alvanista_set_realtime_prefs(
+    app: AppHandle,
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+    toasts_enabled: Option<bool>,
+    toasts_in_game: Option<bool>,
+) -> Result<RealtimePrefsDto, String> {
+    let next = rt.set_prefs(toasts_enabled, toasts_in_game)?;
+    emit_state(&app);
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn alvanista_realtime_reconnect(app: AppHandle) {
+    spawn_on_start(app);
+}
+
+/// A interface avisa o idioma ao abrir e a cada troca. Mudou com o stream
+/// aberto: reconecta, para os próximos títulos já virem no idioma novo.
+#[tauri::command]
+pub fn alvanista_realtime_set_language(rt: tauri::State<'_, Arc<RealtimeState>>, lang: String) {
+    if rt.set_lang(&lang) && rt.worker_started.load(Ordering::SeqCst) {
+        rt.wake();
+    }
+}
+
+#[tauri::command]
+pub async fn alvanista_notifications_list(
+    app: AppHandle,
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+    unread_only: Option<bool>,
+    category: Option<String>,
+) -> Result<PartnerNotificationsPageDto, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let out = fetch_notifications_core(
+        &rt,
+        &alva,
+        page.unwrap_or(1),
+        page_size.unwrap_or(25),
+        unread_only.unwrap_or(false),
+        category.as_deref(),
+    )
+    .await?;
+    emit_state(&app);
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn alvanista_notification_mark_read(
+    app: AppHandle,
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+    notification_id: String,
+) -> Result<(), String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    mark_notification_read_core(&rt, &alva, &notification_id).await?;
+    emit_state(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn alvanista_notifications_mark_all_read(
+    app: AppHandle,
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+) -> Result<i64, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let updated = mark_all_notifications_read_core(&rt, &alva).await?;
+    emit_state(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn alvanista_open_notification_url(url: String) -> Result<(), String> {
+    open_in_browser(url.trim())
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_conversations(
+    app: AppHandle,
+    rt: tauri::State<'_, Arc<RealtimeState>>,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<PartnerConversationsPageDto, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let out =
+        fetch_conversations_core(&rt, &alva, page.unwrap_or(1), page_size.unwrap_or(30)).await?;
+    emit_state(&app);
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_thread(
+    app: AppHandle,
+    alva_id: String,
+    page: Option<u32>,
+    page_size: Option<u32>,
+) -> Result<PartnerChatThreadDto, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    fetch_chat_thread_core(&alva, &alva_id, page.unwrap_or(1), page_size.unwrap_or(50)).await
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_send(
+    app: AppHandle,
+    recipient_id: String,
+    body: String,
+) -> Result<PartnerMessageDto, String> {
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    send_chat_message_core(&alva, &recipient_id, &body).await
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_mark_read(app: AppHandle, alva_id: String) -> Result<(), String> {
+    let clean = alva_id.trim();
+    if !is_valid_alva_id(clean) {
+        return Err("invalid_request".into());
+    }
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let path = format!("/api/partner/v1/chat/threads/{clean}/read");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::PUT, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_delete_message(app: AppHandle, message_id: i64) -> Result<(), String> {
+    if message_id <= 0 {
+        return Err("invalid_request".into());
+    }
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let path = format!("/api/partner/v1/chat/messages/{message_id}");
+    let (status, val) = alva
+        .partner_json(reqwest::Method::DELETE, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn alvanista_chat_typing(app: AppHandle, recipient_id: String) -> Result<(), String> {
+    let clean = recipient_id.trim();
+    if !is_valid_alva_id(clean) {
+        return Err("invalid_request".into());
+    }
+    let alva = app
+        .try_state::<Alvanista>()
+        .ok_or_else(|| "no_account".to_owned())?;
+    let payload = serde_json::json!({ "recipient_id": clean });
+    let (status, val) = alva
+        .partner_json(
+            reqwest::Method::POST,
+            "/api/partner/v1/chat/typing",
+            Some(&payload),
+        )
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lang_is_normalized_before_it_reaches_a_query() {
+        assert_eq!(normalize_lang("pt-BR").as_deref(), Some("pt"));
+        assert_eq!(normalize_lang("en_US").as_deref(), Some("en"));
+        assert_eq!(normalize_lang(" ES ").as_deref(), Some("es"));
+        assert_eq!(normalize_lang(""), None);
+        assert_eq!(normalize_lang("pt&x=1"), None);
+        assert_eq!(
+            stream_path(Some("pt")),
+            "/api/partner/v1/realtime/stream?lang=pt"
+        );
+        assert_eq!(stream_path(None), "/api/partner/v1/realtime/stream");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = RealtimeState::new(tmp.path().to_path_buf());
+        assert!(rt.set_lang("pt-BR"));
+        assert!(!rt.set_lang("pt"), "o mesmo idioma não reconecta");
+        assert_eq!(rt.lang().as_deref(), Some("pt"));
+    }
+
+    #[test]
+    fn resync_frame_reaches_the_interface() {
+        let mut parser = SseParser::new();
+        let frames = parser.push_chunk(b"data: {\"type\":\"resync\",\"data\":{}}\n\n");
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = RealtimeState::new(tmp.path().to_path_buf());
+        let ev = rt.apply_frame(&frames[0]).expect("resync vira evento");
+        assert_eq!(ev.event_type, "resync");
+    }
+
+    #[test]
+    fn notification_image_only_keeps_https() {
+        let wire: PartnerNotificationWire = serde_json::from_value(serde_json::json!({
+            "id": "n1", "type": "sync.achievement_unlocked", "title": "t",
+            "image_url": "http://cdn.example/x.png", "is_read": false,
+            "created_at": "2026-11-30T00:00:00Z"
+        }))
+        .unwrap();
+        let dto: PartnerNotificationDto = wire.into();
+        assert_eq!(dto.image_url, None);
+        assert_eq!(dto.kind, "sync.achievement_unlocked");
+    }
+
+    #[test]
+    fn sse_parser_handles_split_chunks_comments_and_multiple_frames() {
+        let mut parser = SseParser::new();
+        assert!(parser.push_chunk(b": heartbeat\n\n").is_empty());
+
+        let part1 = b"data: {\"type\":\"init\",\"data\":{\"self_id\":\"alva_me\",";
+        let part2 = b"\"unread_notifications\":4,\"unread_messages\":2,\"online_friend_ids\":[\"alva_f1\"]}}\r\n\r\n";
+        assert!(parser.push_chunk(part1).is_empty());
+        let frames = parser.push_chunk(part2);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].event_type, "init");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = RealtimeState::new(tmp.path().to_path_buf());
+        assert!(rt.apply_frame(&frames[0]).is_none());
+        let snap = rt.snapshot();
+        assert!(snap.stream_connected);
+        assert_eq!(snap.self_id.as_deref(), Some("alva_me"));
+        assert_eq!(snap.unread_notifications, 4);
+        assert_eq!(snap.unread_messages, 2);
+        assert_eq!(snap.online_friend_ids, vec!["alva_f1".to_owned()]);
+
+        let msg_chunk = br#"data: {"type":"new_message","data":{"id":7,"message_id":"m7","sender_id":"alva_f1","sender_username":"kess","recipient_id":"alva_me","body":"Oi!","is_read":false,"is_system":false,"deleted":false,"created_at":"2026-11-29T16:00:00Z"}}
+
+data: {"type":"presence_offline","data":{"user_id":"alva_f1"}}
+
+"#;
+        let next_frames = parser.push_chunk(msg_chunk);
+        assert_eq!(next_frames.len(), 2);
+        let ev1 = rt.apply_frame(&next_frames[0]).unwrap();
+        assert_eq!(ev1.event_type, "new_message");
+        assert_eq!(ev1.message.unwrap().body, "Oi!");
+        assert_eq!(rt.snapshot().unread_messages, 3);
+
+        let ev2 = rt.apply_frame(&next_frames[1]).unwrap();
+        assert_eq!(ev2.event_type, "presence_offline");
+        assert!(rt.snapshot().online_friend_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn sse_stream_and_chat_notifications_rest_roundtrip() {
+        use crate::alvanista::client::Client;
+        use crate::alvanista::store::test_support::{store_with, tokens, MemSecrets, SERIAL};
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::Instant;
+
+        let _serial = SERIAL.lock().await;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+
+        std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < until {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let raw = String::from_utf8_lossy(&buf);
+                let first = raw.lines().next().unwrap_or_default();
+                if first.starts_with("GET /api/partner/v1/realtime/stream ") {
+                    let sse = concat!(
+                        ": heartbeat\n\n",
+                        "data: {\"type\":\"init\",\"data\":{\"self_id\":\"alva_me\",\"unread_notifications\":1,\"unread_messages\":0,\"online_friend_ids\":[]}}\n\n",
+                        "data: {\"type\":\"notification\",\"data\":{\"id\":\"n1\",\"type\":\"social.comment\",\"title\":\"Novo comentario\",\"body\":\"Show!\",\"actor_id\":\"alva_kess\",\"actor_username\":\"kess\",\"is_read\":false,\"created_at\":\"2026-11-29T16:00:00Z\"}}\n\n"
+                    );
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                        sse.len()
+                    );
+                } else if first.starts_with("POST /api/partner/v1/chat/messages ") {
+                    let body = r#"{"id":99,"message_id":"u99","sender_id":"alva_me","recipient_id":"alva_kess","body":"Bora jogar!","is_read":false,"is_system":false,"deleted":false,"created_at":"2026-11-29T16:01:00Z"}"#;
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                } else if first.starts_with("GET /api/partner/v1/notifications?") {
+                    let body = r#"{"items":[{"id":"n1","type":"social.comment","title":"Novo comentario","body":"Show!","actor_id":"alva_kess","actor_username":"kess","is_read":false,"created_at":"2026-11-29T16:00:00Z"}],"total":1,"unread":1,"page":1,"page_size":20}"#;
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                }
+            }
+        });
+
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let alva = Alvanista::new(Client::with_api(base, store));
+        alva.store()
+            .start_session(
+                &tokens("rt_tok"),
+                &["profile:read", "notifications", "chat"],
+            )
+            .await
+            .unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let rt = RealtimeState::new(tmp.path().to_path_buf());
+
+        let mut resp = alva
+            .partner_sse("/api/partner/v1/realtime/stream")
+            .await
+            .unwrap();
+        let mut parser = SseParser::new();
+        let mut events = Vec::new();
+        while let Some(c) = resp.chunk().await.unwrap() {
+            for f in parser.push_chunk(&c) {
+                if let Some(ev) = rt.apply_frame(&f) {
+                    events.push(ev);
+                }
+            }
+        }
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type, "notification");
+        assert_eq!(rt.snapshot().unread_notifications, 2);
+
+        let page = fetch_notifications_core(&rt, &alva, 1, 20, false, None)
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(rt.snapshot().unread_notifications, 1);
+
+        let sent = send_chat_message_core(&alva, "alva_kess", "Bora jogar!")
+            .await
+            .unwrap();
+        assert_eq!(sent.id, 99);
+        assert_eq!(sent.recipient_id, "alva_kess");
+    }
+}
