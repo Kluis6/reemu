@@ -876,6 +876,9 @@ pub fn decoration_image(state: State<'_, AppState>) -> tauri::ipc::Response {
 /// Guarda uma cópia do frame pra thumbnail do save state — no máximo 1×/500ms
 /// (o clone de um frame grande custa; a frescura do thumb não precisa de 60fps).
 fn cache_thumb_frame(state: &AppState, w: u32, h: u32, rgba: &[u8]) {
+    if crate::remote_play::should_sample_video_frame() {
+        crate::remote_play::push_video_frame(w, h, rgba);
+    }
     if crate::gamelog::should_sample_video_frame() {
         crate::gamelog::push_video_frame(w, h, rgba.to_vec());
     }

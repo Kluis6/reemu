@@ -379,7 +379,7 @@ pub(crate) fn nav_pulse_name(p: input_desktop::NavPulse) -> &'static str {
 /// QuickSave (`save = true`) / QuickLoad no slot [`QUICK_SLOT`] do jogo
 /// carregado agora. Numa task async — o resultado volta pro frontend por
 /// `hotkey-action` (toast).
-fn spawn_quick_state<R: tauri::Runtime>(app: AppHandle<R>, save: bool) {
+pub(crate) fn spawn_quick_state<R: tauri::Runtime>(app: AppHandle<R>, save: bool) {
     tauri::async_runtime::spawn(async move {
         let action = if save { "quick_save" } else { "quick_load" };
         let result = quick_state(&app, save).await;

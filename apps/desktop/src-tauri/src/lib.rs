@@ -31,6 +31,7 @@ pub mod presence;
 mod profile;
 mod ra;
 mod radar;
+mod remote_play;
 mod shader_failure;
 mod shader_pack;
 mod social;
@@ -190,7 +191,7 @@ pub fn run() {
                 let dirs = {
                     let state = app.state::<AppState>();
                     sync::engine::Dirs {
-                        data: base,
+                        data: base.clone(),
                         saves: state.save_dir.clone(),
                         system: state.system_dir.clone(),
                         shaders: state.shaders_dir.clone(),
@@ -206,6 +207,7 @@ pub fn run() {
                 // acessa a rede.
                 alvanista::refresh_on_start(app.handle());
             }
+            remote_play::init(app.handle(), &base);
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -524,6 +526,13 @@ pub fn run() {
             radar::alvanista_radar_report_listen,
             radar::alvanista_radar_open_external,
             radar::podcast_set_playback_state,
+            remote_play::remote_play_status,
+            remote_play::remote_play_update_config,
+            remote_play::remote_play_generate_pin,
+            remote_play::remote_play_revoke_client,
+            remote_play::remote_play_scan_chromecasts,
+            remote_play::remote_play_cast_to,
+            remote_play::remote_play_stop_cast,
             system::get_system_settings,
             commands::get_hardware_info,
             commands::shader_preview_source,
@@ -918,9 +927,16 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                             if let Some(fp) = gpu.as_mut() {
                                 let t = std::time::Instant::now();
                                 fp.render_to_surface(Some(f));
-                                if gamelog::should_sample_video_frame() {
+                                let want_gamelog = gamelog::should_sample_video_frame();
+                                let want_remote = remote_play::should_sample_video_frame();
+                                if want_gamelog || want_remote {
                                     if let Some((cw, ch, rgba)) = fp.capture_surface_frame() {
-                                        gamelog::push_video_frame(cw, ch, rgba);
+                                        if want_remote {
+                                            remote_play::push_video_frame(cw, ch, &rgba);
+                                        }
+                                        if want_gamelog {
+                                            gamelog::push_video_frame(cw, ch, rgba);
+                                        }
                                     }
                                 }
                                 // Tarefa A4: uma vez por segundo, manda o
