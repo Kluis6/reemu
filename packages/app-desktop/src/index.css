@@ -304,7 +304,7 @@ html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select,
    pro limite de um campo. A cor do texto do tema a 50% passa disso nos
    claros e nos escuros; o alto contraste define `--reemuFieldStroke` (o
    traço branco dele). Fora: as buscas sem borda a pedido
-   (`.reemu-list-search`, busca do topo `.reemu-no-ring`). */
+   (`.reemu-list-search`, `.reemu-no-ring`). */
 :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select__select, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search) {
   border-color: var(--reemuFieldStroke, color-mix(in srgb, var(--colorNeutralForeground1) 50%, transparent)) !important;
 }
@@ -405,8 +405,7 @@ html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
   font-family: var(--reemuFontDisplay) !important;
 }
 
-/* A busca da topbar e o filtro do catálogo de cores dispensam o anel externo
-   nos campos que usam `reemu-no-ring`. */
+/* Campos com `reemu-no-ring` dispensam o anel externo. */
 .reemu-no-ring:has(:focus-visible),
 html[data-nav-focus] .reemu-no-ring:focus-within {
   outline: none !important;

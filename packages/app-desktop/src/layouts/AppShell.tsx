@@ -325,8 +325,7 @@ export function AppShell() {
             )}
             <SearchBox
               ref={searchRef}
-              // `reemu-no-ring`: busca sem o anel de foco (index.css)
-              className={mergeClasses("reemu-no-ring", s.search)}
+              className={s.search}
               data-nav-skip
               appearance="filled-darker"
               value={search.query}

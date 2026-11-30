@@ -409,6 +409,7 @@ export const useShellStyles = makeStyles({
   search: {
     position: "absolute",
     borderRadius: tokens.borderRadiusCircular,
+    "--reemuFocusRadius": tokens.borderRadiusCircular,
     left: "50%",
     transform: "translateX(-50%)",
     // 500 epx, como a busca do app Xbox — centralizada na área à direita da
@@ -419,7 +420,26 @@ export const useShellStyles = makeStyles({
     maxWidth: "calc(100% - 480px)",
     minWidth: "160px",
     backgroundColor: `${tokens.colorNeutralBackground2} !important`,
+    ":hover:not(:focus-within)": {
+      backgroundColor: `color-mix(in srgb, ${tokens.colorNeutralBackground2}, ${tokens.colorNeutralForeground1} 8%) !important`,
+    },
+    ":focus-within": {
+      backgroundColor: `color-mix(in srgb, ${tokens.colorNeutralBackground2}, ${tokens.colorNeutralForeground1} 14%) !important`,
+    },
     "& input::placeholder": { color: tokens.colorNeutralForeground2, opacity: 1 },
+    "& .fui-SearchBox__dismiss": {
+      width: "22px",
+      height: "22px",
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: tokens.borderRadiusCircular,
+      "& > svg, & > .fui-Icon-font": { fontSize: "16px" },
+      '&:not([aria-disabled="true"]):is(:hover, :focus)': {
+        outline: `2px solid ${tokens.colorBrandStroke1} !important`,
+        outlineOffset: "-2px !important",
+      },
+      "&::before": { display: "none" },
+    },
     "::after": { display: "none" },
   },
   // Relógio do app Xbox no modo XBOX (print a 1366×768): "08:20" com 46 de
