@@ -878,10 +878,31 @@ struct ReserveUploadWire {
 struct PlaySessionSyncRespWire {
     #[serde(default)]
     session_id: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_opt_id_as_string")]
     checkin_id: Option<String>,
     #[serde(default)]
     post_id: Option<String>,
+}
+
+/// O Alvanista devolve `checkin_id` como numero. Declarado so como texto, o
+/// parse da resposta inteira falhava sempre que a sessao ja tinha cartao, e
+/// `session_id` e `post_id` se perdiam junto. Aceita numero, texto ou nulo.
+fn de_opt_id_as_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IdWire {
+        Num(i64),
+        Text(String),
+    }
+    Ok(
+        Option::<IdWire>::deserialize(deserializer)?.map(|id| match id {
+            IdWire::Num(n) => n.to_string(),
+            IdWire::Text(s) => s,
+        }),
+    )
 }
 
 fn map_client_error(err: ClientError) -> String {
@@ -3032,6 +3053,44 @@ pub async fn gamelog_upload_local_screenshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_session_sync_response_accepts_a_numeric_checkin_id() {
+        // O formato que a API devolve quando a sessao tem cartao.
+        let parsed: PlaySessionSyncRespWire = serde_json::from_value(serde_json::json!({
+            "session_id": 42,
+            "checkin_id": 1234,
+            "post_id": "11111111-2222-3333-4444-555555555555",
+            "reopened": true
+        }))
+        .expect("resposta com checkin_id numerico");
+        assert_eq!(parsed.session_id, Some(42));
+        assert_eq!(parsed.checkin_id.as_deref(), Some("1234"));
+        assert_eq!(
+            parsed.post_id.as_deref(),
+            Some("11111111-2222-3333-4444-555555555555")
+        );
+    }
+
+    #[test]
+    fn play_session_sync_response_accepts_text_null_and_missing_checkin_id() {
+        let text: PlaySessionSyncRespWire =
+            serde_json::from_value(serde_json::json!({ "session_id": 1, "checkin_id": "77" }))
+                .expect("checkin_id em texto");
+        assert_eq!(text.checkin_id.as_deref(), Some("77"));
+
+        let null: PlaySessionSyncRespWire =
+            serde_json::from_value(serde_json::json!({ "session_id": 1, "checkin_id": null }))
+                .expect("checkin_id nulo");
+        assert_eq!(null.checkin_id, None);
+
+        // Sem cartao a API omite o campo.
+        let missing: PlaySessionSyncRespWire =
+            serde_json::from_value(serde_json::json!({ "session_id": 1 })).expect("sem checkin_id");
+        assert_eq!(missing.session_id, Some(1));
+        assert_eq!(missing.checkin_id, None);
+        assert_eq!(missing.post_id, None);
+    }
 
     #[test]
     fn local_screenshots_discovery_path_guard_and_ledger_roundtrip() {
