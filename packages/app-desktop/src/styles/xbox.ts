@@ -218,6 +218,8 @@ export const useShellStyles = makeStyles({
   },
   railItem: {
     position: "relative",
+    borderRadius: tokens.borderRadiusLarge,
+    "--reemuFocusRadius": tokens.borderRadiusLarge,
     // !important: essa classe também vai num <Button> do Fluent (botão de
     // fechar) — o Button tem width/height/padding/minWidth próprios (do
     // tamanho "medium" default) que competiam com isso e deixavam ele fora
@@ -357,6 +359,8 @@ export const useShellStyles = makeStyles({
   // injeta width/height/padding próprios do tamanho "medium" depois da nossa
   // classe.
   navIconBtn: {
+    borderRadius: tokens.borderRadiusLarge,
+    "--reemuFocusRadius": tokens.borderRadiusLarge,
     width: `${M.TARGET_MIN}px !important`,
     height: `${M.TARGET_MIN}px !important`,
     minWidth: "0 !important",
@@ -401,23 +405,10 @@ export const useShellStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorNeutralBackground3 },
     ":disabled": { opacity: 0.4, cursor: "default" },
   },
-  // Posicionamento (pílula centralizada, independente do conteúdo lateral) —
-  // borda e raio ficam com o padrão do `<SearchBox>` do Fluent
-  // (`appearance="filled-darker"` já pega essas do tema sozinho); só o FUNDO
-  // é sobrescrito abaixo pro mesmo tom da sidebar (`colorNeutralBackground2`)
-  // em vez do `colorNeutralBackground3` que "filled-darker" traria.
-  //
-  // O foco o Fluent resolve sozinho, sem outline: a barrinha animada embaixo
-  // do `<Input>` (base do SearchBox), na cor do tema.
-  // Busca aberta pelo controle (Y): o foco do DOM fica nas teclas do
-  // teclado na tela, mas o campo mostra o foco padrão do Fluent (a linha na
-  // cor de destaque embaixo, o `::after` do Input em `:focus-within`), pra
-  // ficar claro onde o texto está indo.
-  searchTyping: {
-    "::after": { transform: "scaleX(1) !important" },
-  },
+  // Busca global em cápsula, centralizada pela caixa e com o fundo da sidebar.
   search: {
     position: "absolute",
+    borderRadius: tokens.borderRadiusCircular,
     left: "50%",
     transform: "translateX(-50%)",
     // 500 epx, como a busca do app Xbox — centralizada na área à direita da
@@ -428,6 +419,8 @@ export const useShellStyles = makeStyles({
     maxWidth: "calc(100% - 480px)",
     minWidth: "160px",
     backgroundColor: `${tokens.colorNeutralBackground2} !important`,
+    "& input::placeholder": { color: tokens.colorNeutralForeground2, opacity: 1 },
+    "::after": { display: "none" },
   },
   // Relógio do app Xbox no modo XBOX (print a 1366×768): "08:20" com 46 de
   // largura e algarismos de 14 de altura, branco, regular — 20 px na Segoe
@@ -438,6 +431,7 @@ export const useShellStyles = makeStyles({
     position: "relative",
     top: "1px",
     color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
+    textShadow: "var(--reemuWallpaperTextShadow, none)",
     fontVariantNumeric: "tabular-nums",
     fontFamily: "var(--reemuFontDisplay)",
     fontSize: "20px",
@@ -525,7 +519,7 @@ export const useBrowseStyles = makeStyles({
   section: { marginTop: `${M.SECTION_GAP}px` },
   // Prateleira em destaque dentro de um card, como "Transmita seu próprio
   // jogo" no app Xbox (print a 3840×2160, 3,07 px por epx: 32 epx do card
-  // aos cards de jogo; os cantos usam o raio padrão do ReEmu, 4 px). O card fica dentro das margens da
+  // aos cards de jogo). O card fica dentro das margens da
   // página (mesmas bordas do destaque e das outras prateleiras) e o
   // conteúdo dentro dele com o mesmo padding nos 4 lados — a prateleira
   // mede a própria largura (`Shelf`) e reajusta quantos cards cabem e o
@@ -541,8 +535,7 @@ export const useBrowseStyles = makeStyles({
   // próprio jogo" do app Xbox).
   featured: {
     padding: "32px",
-    // raio padrão do ReEmu (4 px); antes 16, o do card do app Xbox
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: tokens.borderRadiusLarge,
     backgroundColor: tokens.colorNeutralBackground2,
     // Destaque do tema (`reemuBrandAccent`) a 35%, não a marca a 14%: com a
     // marca o canto ficava de 1,07:1 a 1,49:1 do fundo do card e o degradê
@@ -551,6 +544,9 @@ export const useBrowseStyles = makeStyles({
     backgroundImage: `linear-gradient(135deg, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBrandAccent) 35%) 0%, ${tokens.colorNeutralBackground2} 60%)`,
     // sem sombra nem borda (pedidos do usuário): a separação da página é só
     // o tom do card
+  },
+  featuredPlayed: {
+    backgroundImage: `linear-gradient(135deg, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBg3) 35%) 0%, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBg4) 24%) 34%, ${tokens.colorNeutralBackground2} 60%)`,
   },
 
   grid: {
@@ -752,9 +748,7 @@ export const useCardStyles = makeStyles({
     display: "block",
     border: "none",
     backgroundColor: "transparent",
-    // Raio padrão do Fluent (`--fui-Card--border-radius` no tamanho
-    // "medium" resolve pra isto) — não um valor customizado.
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: tokens.borderRadiusLarge,
     // SEM overflow:hidden aqui — quem clipa a arte/zoom é o `.art`
     // (embaixo), não o card inteiro.
     padding: 0,
@@ -793,7 +787,7 @@ export const useCardStyles = makeStyles({
       content: '""',
       position: "absolute",
       inset: "-4px",
-      borderRadius: `calc(${tokens.borderRadiusMedium} + 4px)`,
+      borderRadius: `calc(${tokens.borderRadiusLarge} + 4px)`,
       boxShadow: FOCUS_GLOW,
       opacity: 0,
       transitionProperty: "opacity",
@@ -832,7 +826,7 @@ export const useCardStyles = makeStyles({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: "inherit",
     overflowX: "hidden",
     overflowY: "hidden",
     backgroundImage: cardGradient,
@@ -875,10 +869,9 @@ export const useCardStyles = makeStyles({
     bottom: 0,
     // Cantos de baixo arredondados igual à arte — o card não clipa
     // (`overflow` fica na `.art`), então quem tem que ficar arredondado
-    // por conta própria é cada camada. Raio padrão do Fluent, igual ao
-    // `.card`/`.art`.
-    borderBottomLeftRadius: tokens.borderRadiusMedium,
-    borderBottomRightRadius: tokens.borderRadiusMedium,
+    // por conta própria é cada camada. Os cantos seguem a caixa do card.
+    borderBottomLeftRadius: "inherit",
+    borderBottomRightRadius: "inherit",
     display: "flex",
     flexDirection: "column",
     rowGap: "1px",
@@ -887,7 +880,7 @@ export const useCardStyles = makeStyles({
     paddingLeft: "10px",
     paddingRight: "10px",
     backgroundImage:
-      "linear-gradient(0deg, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.65) 55%, transparent 100%)",
+      "linear-gradient(to top, rgb(0 0 0 / 94%), rgb(0 0 0 / 72%) calc(100% - 18px), transparent)",
     opacity: 0,
     transform: "translateY(6px)",
     transitionProperty: "opacity, transform",
@@ -897,9 +890,9 @@ export const useCardStyles = makeStyles({
     "@media (prefers-reduced-motion: reduce)": { transform: "none" },
   },
   titleText: {
-    fontSize: tokens.fontSizeBase200,
-    fontWeight: tokens.fontWeightRegular,
-    lineHeight: 1.2,
+    fontSize: tokens.fontSizeBase400,
+    fontWeight: tokens.fontWeightSemibold,
+    lineHeight: tokens.lineHeightBase400,
     color: "#ffffff",
     display: "-webkit-box",
     WebkitLineClamp: 2,
@@ -908,8 +901,9 @@ export const useCardStyles = makeStyles({
     overflowY: "hidden",
   },
   subText: {
-    fontSize: tokens.fontSizeBase100,
-    color: "#ffffff",
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    color: "#e0e0e0",
     whiteSpace: "nowrap",
     overflowX: "hidden",
     textOverflow: "ellipsis",
@@ -1306,6 +1300,10 @@ export const useDetailStyles = makeStyles({
     rowGap: "10px",
     alignItems: "end",
     flexWrap: "wrap",
+    "& .fui-Button": {
+      borderRadius: tokens.borderRadiusLarge,
+      "--reemuFocusRadius": tokens.borderRadiusLarge,
+    },
     // O `[tabindex]:focus` global do `.app` (useShellStyles) não cobre
     // `<button>` puro (o `<Button>` do Fluent não recebe `tabindex` — só
     // `a`/`input`/elementos com `tabindex` explícito ganham o anel dali).
@@ -1333,7 +1331,7 @@ export const useDetailStyles = makeStyles({
       content: '""',
       position: "absolute",
       inset: "-4px",
-      borderRadius: `calc(${tokens.borderRadiusMedium} + 4px)`,
+      borderRadius: `calc(${tokens.borderRadiusLarge} + 4px)`,
       boxShadow: FOCUS_GLOW,
       pointerEvents: "none",
     },
@@ -1459,7 +1457,7 @@ export const useDetailStyles = makeStyles({
     paddingBottom: "14px",
     paddingLeft: "16px",
     paddingRight: "16px",
-    borderRadius: shell.radius,
+    borderRadius: shell.radiusLg,
     // Borda na MESMA cor do fundo (pedido do usuário) — fica "sem borda"
     // visualmente, sem tirar a propriedade (mantém a caixa com o mesmo
     // tamanho de antes, sem o realce de contorno).

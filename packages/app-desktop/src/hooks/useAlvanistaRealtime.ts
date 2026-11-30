@@ -79,6 +79,9 @@ export function useRealtimeAccess() {
   return {
     account: realtimeAccount(d),
     connected,
+    username: d?.username,
+    connectedAt: d?.connected_at,
+    friends: connected && scopes.includes('friends:read'),
     notifications: connected && scopes.includes('notifications'),
     chat: connected && scopes.includes('chat'),
     ready: !alva.isLoading,

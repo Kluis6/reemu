@@ -10,6 +10,8 @@ import {
   LibraryRegular,
   LiveFilled,
   LiveRegular,
+  PeopleFilled,
+  PeopleRegular,
   PowerRegular,
   SettingsFilled,
   SettingsRegular,
@@ -22,7 +24,7 @@ import {
   mergeClasses,
   tokens,
 } from "@fluentui/react-components";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatedBackground } from "../components/AnimatedBackground";
@@ -33,7 +35,6 @@ import { useWallpaperStore } from "../stores/useWallpaperStore";
 import { Clock } from "../components/Clock";
 import { GamepadStatus } from "../components/GamepadStatus";
 import { NetworkStatus } from "../components/NetworkStatus";
-import { NetworkDrawer } from "../components/NetworkDrawer";
 import { NotificationBell } from "../components/NotificationBell";
 import { PowerMenuDialog } from "../components/PowerMenuDialog";
 import { ProfileDrawer } from "../components/ProfileDrawer";
@@ -64,13 +65,13 @@ import { RailIconBadge } from "../components/RailIconBadge";
 import { useSettingsBadges } from "../hooks/useSettingsBadges";
 import { SETTINGS_SECTIONS } from "./settingsSections";
 import { useSearchStore } from "../stores/useSearchStore";
+import { RAIL_ICON } from "../styles/metrics";
 import { useShellStyles } from "../styles/xbox";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 
 const useLocalStyles = makeStyles({
-  // ícones da sidebar com o border-radius padrão do botão do Fluent
-  // Cantos de 6 epx, como o item ativo da rail do app Xbox.
-  railRadius: { borderRadius: tokens.borderRadiusLarge, position: "relative" },
+  // O desenho de People ocupa menos altura no SVG que os demais ícones.
+  railNetworkIcon: { fontSize: `${RAIL_ICON + 4}px` },
   topbarControls: { display: "contents" },
   // Voltar/Fullscreen: mesmo tom de fundo da sidebar (`rail`,
   // `colorNeutralBackground2`) no fundo E na borda — a borda fica sempre da
@@ -120,6 +121,24 @@ const RAIL = [
     label: "nav.library",
   },
   {
+    to: "/settings",
+    // NÃO `end: true`: "/settings" sozinho nunca é a rota renderizada — o
+    // índice redireciona pra "/settings/perfil" (ver router.tsx), então com
+    // `end` o NavLink nunca batia e o ícone nunca acendia em nenhuma
+    // subpágina de Configurações.
+    end: false,
+    icon: <SettingsRegular />,
+    activeIcon: <SettingsFilled />,
+    label: "nav.settings",
+  },
+  {
+    to: "/rede",
+    end: false,
+    icon: <PeopleRegular />,
+    activeIcon: <PeopleFilled />,
+    label: "nav.network",
+  },
+  {
     to: "/radar",
     end: true,
     icon: <LiveRegular />,
@@ -133,17 +152,6 @@ const RAIL = [
     icon: <ChatRegular />,
     activeIcon: <ChatFilled />,
     label: "nav.messages",
-  },
-  {
-    to: "/settings",
-    // NÃO `end: true`: "/settings" sozinho nunca é a rota renderizada — o
-    // índice redireciona pra "/settings/perfil" (ver router.tsx), então com
-    // `end` o NavLink nunca batia e o ícone nunca acendia em nenhuma
-    // subpágina de Configurações.
-    end: false,
-    icon: <SettingsRegular />,
-    activeIcon: <SettingsFilled />,
-    label: "nav.settings",
   },
 ] as const;
 
@@ -187,6 +195,7 @@ export function AppShell() {
   const unreadMessages = useRealtimeStore((st) => st.unreadMessages);
   const messagesBadgeCount = realtimeAccess.chat ? unreadMessages : 0;
   const hasPodcastDock = usePodcastPlayerStore((st) => st.track !== null);
+  const scrollsInsidePagePanel = /^\/(?:radar|rede)\/?$/.test(pathname);
   const search = useSearchStore();
   const searchRef = useRef<HTMLInputElement>(null);
   // Rolagem por wheel é NATIVA (o WebKitGTK já entrega inércia/suavidade
@@ -225,7 +234,7 @@ export function AppShell() {
             próprio (o do `railItem`) — estados e foco padrão. */}
         <Button
           appearance="transparent"
-          className={mergeClasses(s.railItem, l.railRadius, s.railBrand)}
+          className={mergeClasses(s.railItem, s.railBrand)}
           aria-label={t("shell.profile")}
           aria-haspopup="dialog"
           onClick={() => setProfileOpen(true)}
@@ -256,33 +265,32 @@ export function AppShell() {
                 ? t("chat.railUnread", { count })
                 : t(it.label);
           return (
-            <Tooltip key={it.to} positioning={TOOLTIP_POSITION} content={label} relationship="label">
-              <NavLink
-                to={it.to}
-                end={it.end}
-                className={mergeClasses(s.railItem, l.railRadius)}
-                aria-label={label}
-              >
-                {({ isActive }) => (
-                  <RailIconBadge count={count}>{isActive ? it.activeIcon : it.icon}</RailIconBadge>
-                )}
-              </NavLink>
-            </Tooltip>
+            <Fragment key={it.to}>
+              {it.to === "/rede" && <div className={s.railSep} aria-hidden />}
+              <Tooltip positioning={TOOLTIP_POSITION} content={label} relationship="label">
+                <NavLink
+                  to={it.to}
+                  end={it.end}
+                  className={mergeClasses(s.railItem, it.to === "/rede" && l.railNetworkIcon)}
+                  aria-label={label}
+                >
+                  {({ isActive }) => (
+                    <RailIconBadge count={count}>{isActive ? it.activeIcon : it.icon}</RailIconBadge>
+                  )}
+                </NavLink>
+              </Tooltip>
+            </Fragment>
           );
         })}
-        <div className={s.railSep} aria-hidden />
-        <NetworkDrawer
-          className={mergeClasses(s.railItem, l.railRadius)}
-        />
         <div className={s.railSpacer} />
 
         <NotificationBell
-          className={mergeClasses(s.railItem, s.railButtonIcon, l.railRadius)}
+          className={mergeClasses(s.railItem, s.railButtonIcon)}
         />
         <div className={s.railSep} />
         <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.shutdown")} relationship="label">
           <Button
-            className={mergeClasses(s.railItem, s.railButtonIcon, l.railRadius)}
+            className={mergeClasses(s.railItem, s.railButtonIcon)}
             onClick={() => setPowerOpen(true)}
             aria-label={t("shell.shutdown")}
             appearance="subtle"
@@ -318,7 +326,7 @@ export function AppShell() {
             <SearchBox
               ref={searchRef}
               // `reemu-no-ring`: busca sem o anel de foco (index.css)
-              className={mergeClasses("reemu-no-ring", s.search, search.keyboard && !search.keyboardTarget && s.searchTyping)}
+              className={mergeClasses("reemu-no-ring", s.search)}
               data-nav-skip
               appearance="filled-darker"
               value={search.query}
@@ -369,7 +377,7 @@ export function AppShell() {
           </div>
         </div>
         <div
-          className={mergeClasses(s.scroll, hasPodcastDock && l.scrollWithPodcastDock)}
+          className={mergeClasses(s.scroll, hasPodcastDock && !scrollsInsidePagePanel && l.scrollWithPodcastDock)}
           ref={scrollRef}
           data-nav-content={pathname.startsWith("/rom/") ? "bleed" : ""}
         >

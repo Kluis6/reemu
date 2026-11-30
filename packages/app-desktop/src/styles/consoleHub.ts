@@ -74,7 +74,7 @@ export const useConsoleHubStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
     padding: tokens.spacingHorizontalXL,
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: tokens.borderRadiusLarge,
     backgroundColor: 'var(--reemuSurface1)',
     backgroundImage:
       'linear-gradient(135deg, color-mix(in srgb, var(--reemuSurface1), var(--reemuBrandAccent) 22%) 0%, var(--reemuSurface1) 58%)',
@@ -230,7 +230,8 @@ export const useConsoleHubStyles = makeStyles({
     gap: tokens.spacingHorizontalM,
     width: '100%',
     padding: tokens.spacingHorizontalM,
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: tokens.borderRadiusLarge,
+    '--reemuFocusRadius': tokens.borderRadiusLarge,
     border: 'none',
     backgroundColor: 'var(--reemuSurface1)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',

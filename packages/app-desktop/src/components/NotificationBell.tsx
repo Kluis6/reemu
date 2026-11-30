@@ -147,10 +147,10 @@ const useStyles = makeStyles({
   },
   itemTitle: { fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground1 },
   summary: { color: tokens.colorNeutralForeground2 },
-  time: { color: tokens.colorNeutralForeground3, whiteSpace: "nowrap", flexShrink: 0 },
+  time: { color: tokens.colorNeutralForeground2, whiteSpace: "nowrap", flexShrink: 0 },
   empty: {
     display: "block",
-    color: tokens.colorNeutralForeground3,
+    color: tokens.colorNeutralForeground2,
     paddingTop: tokens.spacingVerticalM,
     paddingInline: `${ITEM_INSET}px`,
   },
@@ -351,7 +351,7 @@ function AlvanistaSection({
                     {Number.isFinite(at) && <Caption1 className={s.time}>{ago(at)}</Caption1>}
                   </span>
                   {n.body && (
-                    <Caption1 className={mergeClasses(s.summary, s.clamp)}>{n.body}</Caption1>
+                    <Body1 className={mergeClasses(s.summary, s.clamp)}>{n.body}</Body1>
                   )}
                 </span>
               </Button>
@@ -482,7 +482,7 @@ export function NotificationBell({ className }: { className?: string }) {
                       <span className={s.itemTitle}>{n.title}</span>
                       <Caption1 className={s.time}>{ago(n.at)}</Caption1>
                     </span>
-                    <Caption1 className={s.summary}>{n.summary}</Caption1>
+                    <Body1 className={s.summary}>{n.summary}</Body1>
                   </span>
                 </Button>
               ))}

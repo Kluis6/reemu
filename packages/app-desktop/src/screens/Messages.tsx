@@ -14,7 +14,6 @@ import {
   MessageBarBody,
   Spinner,
   Textarea,
-  Title2,
   Title3,
   makeStyles,
   mergeClasses,
@@ -31,7 +30,6 @@ import {
   DismissRegular,
   ImageRegular,
   OpenRegular,
-  PeopleRegular,
   SendRegular,
 } from '@fluentui/react-icons'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -41,17 +39,19 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import {
   messagesRouteFor,
+  MESSAGES_ROUTE,
   refreshUnreadMessages,
   useRealtimeAccess,
   useRealtimeConsent,
 } from '../hooks/useAlvanistaRealtime'
+import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
+import { useAlvanistaFriends } from '../hooks/useSocial'
 import {
   composeMessageBody,
   fileNameOf,
   isChatImagePath,
   parseMessageBody,
 } from '../lib/chatImages'
-import { navigateBack } from '../lib/focusNav'
 import {
   CHAT_MAX_CHARS,
   CONVERSATIONS_KEY,
@@ -95,9 +95,11 @@ import { DIALOG_FADE_ONLY } from '../lib/motion'
 import { useRealtimeStore } from '../stores/useRealtimeStore'
 import { useToastStore } from '../stores/useToastStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
-import { PAGE_PAD_B, PAGE_TOP } from '../styles/metrics'
+import { usePagePanelStyles } from '../styles/pagePanel'
 
 const EMPTY_MESSAGES: ThreadMessage[] = []
+const COMPACT = '@media (max-width: 860px)'
+
 /**
  * Espaço que a imagem ocupa no texto (`![Imagem](https://cdn…/…-rs.webp)`,
  * uns 110 caracteres): com anexo, o texto tem esse tanto a menos de limite.
@@ -107,6 +109,66 @@ const IMAGE_MD_RESERVE = 200
 type ViewedImage = { url: string; alt: string }
 
 const useStyles = makeStyles({
+  columns: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(260px, 32%) minmax(0, 1fr)',
+    [COMPACT]: { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 3fr) minmax(0, 2fr)' },
+  },
+  columnsActive: {
+    [COMPACT]: { gridTemplateRows: 'minmax(0, 1fr)' },
+  },
+  contacts: {
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
+    minWidth: 0,
+    borderInlineEndWidth: '1px',
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: tokens.colorNeutralStroke2,
+    [COMPACT]: { borderInlineEndWidth: 0, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+  },
+  contactsHidden: { [COMPACT]: { display: 'none' } },
+  contactsHead: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalS,
+    padding: tokens.spacingHorizontalL,
+    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  contactsTitle: { margin: 0, fontSize: tokens.fontSizeBase500, lineHeight: tokens.lineHeightBase500 },
+  contactsList: {
+    flex: 1,
+    overflowY: 'auto',
+    padding: tokens.spacingHorizontalM,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalS,
+  },
+  groupTitle: {
+    margin: '8px 4px 0',
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase300,
+    fontWeight: tokens.fontWeightSemibold,
+  },
+  selectedContact: { backgroundColor: 'var(--reemuSurface2Selected) !important' },
+  info: { margin: 0, color: tokens.colorNeutralForeground2 },
+  chatPane: {
+    minWidth: 0,
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: tokens.colorNeutralBackground2,
+  },
+  centeredState: {
+    margin: 'auto',
+    paddingBlock: tokens.spacingVerticalM,
+    overflowY: 'auto',
+    '& h2': { margin: 0 },
+  },
+  emptyIcon: { display: 'block', fontSize: '56px' },
+  threadActions: { display: 'flex', gap: tokens.spacingHorizontalS, alignItems: 'center', marginInlineStart: 'auto' },
   avatarWrap: { position: 'relative', width: '52px', height: '52px', flexShrink: 0 },
   avatarWrapSm: { width: '44px', height: '44px' },
   avatar: {
@@ -165,26 +227,22 @@ const useStyles = makeStyles({
     alignItems: 'flex-end',
     gap: '6px',
     flexShrink: 0,
-    color: tokens.colorNeutralForeground3,
+    color: tokens.colorNeutralForeground2,
   },
-  // Conversa aberta: cabeçalho, mensagens que rolam e o campo fixo embaixo,
-  // na altura útil da página (o `.scroll` da casca já tem as margens).
   threadPage: {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    gap: tokens.spacingVerticalM,
-    height: `calc(100vh - var(--reemuPageTop, ${PAGE_TOP}px) - var(--reemuScrollPadB, ${PAGE_PAD_B}px) - var(--reemuInsetY, 0px))`,
-    minHeight: '420px',
+    flex: 1,
+    minHeight: 0,
   },
   threadHead: {
     display: 'flex',
     alignItems: 'center',
     gap: tokens.spacingHorizontalM,
     padding: tokens.spacingHorizontalM,
-    borderRadius: tokens.borderRadiusMedium,
     backgroundColor: 'var(--reemuSurface1)',
-    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
+    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   threadHeadText: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
   threadName: { margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
@@ -197,9 +255,6 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
     padding: tokens.spacingHorizontalM,
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
-    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
     // o rolar do gamepad (scrollIntoView) desliza
     scrollBehavior: 'smooth',
   },
@@ -216,12 +271,13 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     gap: '4px',
-    maxWidth: 'min(640px, 72vw)',
+    minWidth: 0,
+    maxWidth: 'min(640px, 100%)',
     padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
     borderRadius: tokens.borderRadiusLarge,
     overflowWrap: 'anywhere',
   },
-  bubbleOther: { backgroundColor: 'var(--reemuSurface2)', color: tokens.colorNeutralForeground1 },
+  bubbleOther: { backgroundColor: 'var(--reemuSurface1)', color: tokens.colorNeutralForeground1 },
   bubbleOwn: {
     backgroundColor: tokens.colorBrandBackground,
     color: tokens.colorNeutralForegroundOnBrand,
@@ -233,9 +289,21 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
     fontStyle: 'italic',
   },
-  body: { whiteSpace: 'pre-wrap' },
+  body: {
+    whiteSpace: 'pre-wrap',
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
+  },
+  meta: {
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    alignSelf: 'flex-end',
+  },
+  metaOther: { color: tokens.colorNeutralForeground2 },
   imageBtn: {
     display: 'block',
+    alignSelf: 'flex-start',
+    maxWidth: 'min(360px, 100%)',
     padding: 0,
     border: 'none',
     background: 'none',
@@ -245,7 +313,7 @@ const useStyles = makeStyles({
   },
   image: {
     display: 'block',
-    maxWidth: 'min(360px, 60vw)',
+    maxWidth: '100%',
     maxHeight: '280px',
     borderRadius: tokens.borderRadiusMedium,
     objectFit: 'contain',
@@ -284,12 +352,11 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusLarge,
     border: '2px dashed var(--reemuBrandAccent)',
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    color: tokens.colorNeutralForeground1,
+    color: '#fff',
     fontSize: tokens.fontSizeBase400,
     fontWeight: tokens.fontWeightSemibold,
     pointerEvents: 'none',
   },
-  meta: { fontSize: tokens.fontSizeBase100, opacity: 0.8, alignSelf: 'flex-end' },
   systemOpen: { alignSelf: 'flex-start', fontStyle: 'normal' },
   rowActions: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px' },
   deleteBtn: {
@@ -302,11 +369,9 @@ const useStyles = makeStyles({
     alignItems: 'flex-end',
     gap: tokens.spacingHorizontalS,
     padding: tokens.spacingHorizontalM,
-    borderRadius: tokens.borderRadiusMedium,
     backgroundColor: 'var(--reemuSurface1)',
-    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
-    ['--colorNeutralBackground2' as string]: 'var(--reemuSurface2)',
-    ['--colorNeutralBackground3' as string]: 'var(--reemuSurface3)',
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+    ':global(.reemu-app:has(.reemu-hints)) &': { paddingBottom: '52px' },
   },
   composerField: { display: 'flex', flexDirection: 'column', gap: '4px', flexGrow: 1, minWidth: 0 },
   textarea: { width: '100%', '& textarea': { maxHeight: '160px' } },
@@ -359,65 +424,71 @@ function ChatAvatar({
   )
 }
 
-function BackButton() {
+function ThreadHeader({ name, avatar, online = false, typing = false }: {
+  name?: string
+  avatar?: string | null
+  online?: boolean
+  typing?: boolean
+}) {
   const { t } = useTranslation()
-  const c = useConsoleHubStyles()
+  const s = useStyles()
   const navigate = useNavigate()
   return (
-    <Button
-      appearance="secondary"
-      className={c.solidBtn}
-      icon={<ChevronLeftRegular />}
-      onClick={() => navigateBack(navigate)}
-    >
-      {t('hints.back')}
-    </Button>
-  )
-}
-
-function OpenSiteButton() {
-  const { t } = useTranslation()
-  const c = useConsoleHubStyles()
-  return (
-    <Button
-      appearance="secondary"
-      className={c.solidBtn}
-      icon={<OpenRegular />}
-      onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
-    >
-      {t('chat.openOnAlvanista')}
-    </Button>
+    <header className={s.threadHead}>
+      <Button
+        appearance="subtle"
+        icon={<ChevronLeftRegular />}
+        aria-label={t('chat.backToContacts')}
+        title={t('chat.backToContacts')}
+        onClick={() => void navigate(MESSAGES_ROUTE, { replace: true })}
+      />
+      {name && (
+        <>
+          <ChatAvatar username={name} url={avatar ?? null} online={online} small />
+          <div className={s.threadHeadText}>
+            <Title3 as="h2" className={s.threadName}>{name}</Title3>
+            <Caption1 className={s.threadStatus} aria-live="polite">
+              {typing ? t('chat.typing') : online ? t('chat.onlineBadge') : ''}
+            </Caption1>
+          </div>
+        </>
+      )}
+      <div className={s.threadActions}>
+        <Button
+          appearance="subtle"
+          icon={<OpenRegular />}
+          aria-label={t('chat.openOnAlvanista')}
+          title={t('chat.openOnAlvanista')}
+          onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
+        />
+      </div>
+    </header>
   )
 }
 
 /** Sem conta (entrar já pede os escopos) ou sem o escopo `chat`. */
 function AccessGate({ connected }: { connected: boolean }) {
   const { t } = useTranslation()
-  const c = useConsoleHubStyles()
+  const s = useStyles()
   const { connect, connecting } = useRealtimeConsent()
   return (
-    <div className={c.page}>
-      <div className={c.topRow}>
-        <BackButton />
-      </div>
-      <div className={c.empty}>
-        <EmptyState
-          icon={<ChatRegular />}
-          title={connected ? t('chat.consentTitle') : t('chat.notConnectedTitle')}
-          action={
-            <Button appearance="primary" disabledFocusable={connecting} onClick={connect}>
-              {connecting
-                ? t('realtime.connecting')
-                : connected
-                  ? t('realtime.consentAction')
-                  : t('chat.connectAction')}
-            </Button>
-          }
-        >
-          {connected ? t('chat.consentDesc') : t('chat.notConnectedDesc')}
-        </EmptyState>
-      </div>
-    </div>
+    <EmptyState
+      className={s.centeredState}
+      art={<ChatRegular className={s.emptyIcon} />}
+      onCard
+      title={connected ? t('chat.consentTitle') : t('chat.notConnectedTitle')}
+      action={
+        <Button appearance="primary" disabledFocusable={connecting} onClick={connect}>
+          {connecting
+            ? t('realtime.connecting')
+            : connected
+              ? t('realtime.consentAction')
+              : t('chat.connectAction')}
+        </Button>
+      }
+    >
+      {connected ? t('chat.consentDesc') : t('chat.notConnectedDesc')}
+    </EmptyState>
   )
 }
 
@@ -496,12 +567,14 @@ function MessageBody({
   )
 }
 
-function ConversationCard({ conv }: { conv: PartnerConversation }) {
+function ConversationCard({ conv, selected }: { conv: PartnerConversation; selected: boolean }) {
   const { t, i18n } = useTranslation()
   const c = useConsoleHubStyles()
   const s = useStyles()
   const navigate = useNavigate()
-  const online = useRealtimeStore((st) => st.onlineFriendIds.includes(conv.otherId))
+  const online = useRealtimeStore((st) =>
+    st.streamConnected ? st.onlineFriendIds.includes(conv.otherId) : conv.online || st.onlineFriendIds.includes(conv.otherId),
+  )
   const typing = useRealtimeStore((st) => Boolean(st.typing[conv.otherId]))
   const last = conv.lastMessage
   const unread = conv.unreadCount
@@ -519,7 +592,8 @@ function ConversationCard({ conv }: { conv: PartnerConversation }) {
   return (
     <button
       type="button"
-      className={c.interactiveCard}
+      className={mergeClasses(c.interactiveCard, selected && s.selectedContact)}
+      aria-current={selected ? 'true' : undefined}
       data-testid={`conversation-${conv.otherId}`}
       aria-label={
         unread > 0
@@ -538,166 +612,137 @@ function ConversationCard({ conv }: { conv: PartnerConversation }) {
             </Badge>
           )}
         </span>
-        <Caption1
+        <Body1
           className={mergeClasses(s.previewLine, unread > 0 && s.previewUnread, typing && s.typingLine)}
         >
           {line}
-        </Caption1>
+        </Body1>
       </span>
       <span className={s.trailing} aria-hidden>
         {last && <Caption1>{formatWhen(last.createdAt, i18n.language)}</Caption1>}
-        {unread > 0 ? (
-          <CounterBadge count={unread} overflowCount={99} size="small" color="brand" />
-        ) : (
-          <ChevronRightRegular />
-        )}
+        {unread > 0 && <CounterBadge count={unread} overflowCount={99} size="small" color="brand" />}
       </span>
     </button>
   )
 }
 
-function ConversationList({ account }: { account: string | null }) {
+function ConversationList({
+  access,
+  selected,
+}: {
+  access: ReturnType<typeof useRealtimeAccess>
+  selected: string | null
+}) {
   const { t } = useTranslation()
   const c = useConsoleHubStyles()
   const s = useStyles()
   const [page, setPage] = useState(1)
-  const streamConnected = useRealtimeStore((st) => st.streamConnected)
-  const onlineCount = useRealtimeStore((st) => st.onlineFriendIds.length)
+  const { connect, connecting } = useAlvanistaConnect({ scopes: ['friends:read'] })
+  const friends = useAlvanistaFriends(access.friends, access.username, access.connectedAt)
   const query = useQuery({
-    queryKey: conversationsKey(account, page),
+    queryKey: conversationsKey(access.account, page),
     queryFn: () => alvanistaChatConversations({ page, pageSize: CONVERSATIONS_PAGE_SIZE }),
     retry: false,
     staleTime: 0,
     placeholderData: keepPreviousData,
   })
 
-  if (query.isError && realtimeErrorCode(query.error) === 'needs_consent') {
-    return <AccessGate connected />
-  }
-
   const data = query.data
   const totalPages =
     data && data.pageSize > 0 ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
+  const conversations = data?.items ?? []
+  const conversationIds = new Set(conversations.map((conv) => conv.otherId))
+  const otherFriends = (friends.data ?? []).filter((friend) => isAlvaId(friend.id) && !conversationIds.has(friend.id))
+  const needsFriendsConsent = !access.friends || realtimeErrorCode(friends.error) === 'needs_consent'
 
   return (
-    <div className={c.page}>
-      <div className={c.topRow}>
-        <BackButton />
-        <div className={c.topActions}>
-          <OpenSiteButton />
-          <Button
-            appearance="secondary"
-            className={c.solidBtn}
-            icon={<ArrowClockwiseRegular />}
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            {t('chat.refresh')}
-          </Button>
-        </div>
+    <aside className={mergeClasses(s.contacts, !!selected && s.contactsHidden)} aria-label={t('chat.contacts')}>
+      <div className={s.contactsHead}>
+        <h2 className={s.contactsTitle}>{t('chat.contacts')}</h2>
+        <Button
+          appearance="subtle"
+          icon={<ArrowClockwiseRegular />}
+          aria-label={t('chat.refresh')}
+          title={t('chat.refresh')}
+          disabled={query.isFetching || friends.isFetching}
+          onClick={() => {
+            void query.refetch()
+            if (access.friends) void friends.refetch()
+          }}
+        />
       </div>
-
-      <section className={c.heroCard} aria-label={t('chat.title')}>
-        <div className={c.heroHeader}>
-          <div className={c.heroIdentity}>
-            <span className={c.heroIconBadge} aria-hidden>
-              <ChatRegular />
-            </span>
-            <div className={c.heroMeta}>
-              <div className={c.heroTitleLine}>
-                <Title2 as="h1">{t('chat.title')}</Title2>
-                <span className={c.heroPill}>
-                  {streamConnected ? t('chat.liveBadge') : t('chat.reconnectingBadge')}
-                </span>
-              </div>
-              <Body1>{t('chat.subtitle')}</Body1>
-            </div>
-          </div>
-        </div>
-        <div className={c.statsGrid}>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <ChatRegular className={c.statAccentIcon} aria-hidden />
-              {data?.total ?? 0}
-            </span>
-            <Caption1 className={c.statLabel}>{t('chat.statConversations')}</Caption1>
-          </div>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <ChatRegular className={c.statAccentIcon} aria-hidden />
-              {data?.unreadTotal ?? 0}
-            </span>
-            <Caption1 className={c.statLabel}>{t('chat.statUnread')}</Caption1>
-          </div>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <PeopleRegular className={c.statAccentIcon} aria-hidden />
-              {onlineCount}
-            </span>
-            <Caption1 className={c.statLabel}>{t('chat.statOnline')}</Caption1>
-          </div>
-        </div>
-      </section>
-
-      {query.isLoading ? (
-        <div className={s.center}>
-          <Spinner label={t('chat.loading')} />
-        </div>
-      ) : query.isError || !data ? (
-        <div className={c.empty}>
-          <EmptyState
-            icon={<ChatRegular />}
-            title={t('chat.errorTitle')}
-            action={
-              <Button appearance="primary" onClick={() => void query.refetch()}>
-                {t('realtime.retry')}
-              </Button>
-            }
-          >
-            {t(realtimeErrorKey(query.error))}
-          </EmptyState>
-        </div>
-      ) : data.items.length === 0 ? (
-        <div className={c.empty}>
-          <EmptyState icon={<ChatRegular />} title={t('chat.emptyTitle')}>
-            {t('chat.emptyDesc')}
-          </EmptyState>
-        </div>
-      ) : (
-        <section className={c.section} aria-label={t('chat.title')}>
-          <div className={c.grid}>
-            {data.items.map((conv) => (
-              <ConversationCard key={conv.otherId} conv={conv} />
+      <div className={s.contactsList}>
+        {query.isLoading ? (
+          <Spinner size="small" label={t('chat.loading')} />
+        ) : query.isError ? (
+          realtimeErrorCode(query.error) === 'needs_consent' ? (
+            <AccessGate connected />
+          ) : (
+            <Body1 as="p" className={s.info}>{t('chat.errorTitle')}</Body1>
+          )
+        ) : (
+          <>
+            <h3 className={s.groupTitle}>{t('chat.statConversations')}</h3>
+            {conversations.length === 0 && <Body1 as="p" className={s.info}>{t('chat.emptyTitle')}</Body1>}
+            {conversations.map((conv) => (
+              <ConversationCard key={conv.otherId} conv={conv} selected={selected === conv.otherId} />
             ))}
-          </div>
-          {totalPages > 1 && (
-            <div className={c.paginationRow}>
-              <Button
-                appearance="secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t('chat.prevPage')}
-              </Button>
-              <Caption1>{t('chat.pageIndicator', { page, total: totalPages })}</Caption1>
-              <Button
-                appearance="secondary"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t('chat.nextPage')}
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
-    </div>
+            {totalPages > 1 && (
+              <div className={c.paginationRow}>
+                <Button
+                  appearance="subtle"
+                  icon={<ChevronLeftRegular />}
+                  aria-label={t('chat.prevPage')}
+                  disabled={page <= 1 || query.isPlaceholderData}
+                  onClick={() => setPage(page - 1)}
+                />
+                <Caption1>{t('chat.pageIndicator', { page, total: totalPages })}</Caption1>
+                <Button
+                  appearance="subtle"
+                  icon={<ChevronRightRegular />}
+                  aria-label={t('chat.nextPage')}
+                  disabled={page >= totalPages || query.isPlaceholderData}
+                  onClick={() => setPage(page + 1)}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        <h3 className={s.groupTitle}>{t('chat.gamers')}</h3>
+        {needsFriendsConsent ? (
+          <Button appearance="secondary" disabledFocusable={connecting} onClick={connect}>
+            {t(connecting ? 'realtime.connecting' : 'chat.allowContacts')}
+          </Button>
+        ) : friends.isLoading ? (
+          <Spinner size="small" label={t('chat.loadingContacts')} />
+        ) : friends.isError ? (
+          <Body1 as="p" className={s.info}>{t('chat.contactsError')}</Body1>
+        ) : otherFriends.length === 0 ? (
+          <Body1 as="p" className={s.info}>{t('chat.noMoreContacts')}</Body1>
+        ) : (
+          otherFriends.map((friend) => (
+            <ConversationCard
+              key={friend.id}
+              selected={selected === friend.id}
+              conv={{
+                otherId: friend.id,
+                otherUsername: friend.username,
+                otherAvatarUrl: friend.avatarUrl,
+                online: friend.online,
+                unreadCount: 0,
+                lastMessage: null,
+              }}
+            />
+          ))
+        )}
+      </div>
+    </aside>
   )
 }
 
 function ChatThread({ account, otherId }: { account: string | null; otherId: string }) {
   const { t, i18n } = useTranslation()
-  const c = useConsoleHubStyles()
   const s = useStyles()
   const qc = useQueryClient()
   const push = useToastStore((st) => st.push)
@@ -954,43 +999,41 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   }
 
   if (sendNeedsConsent || (query.isError && realtimeErrorCode(query.error) === 'needs_consent')) {
-    return <AccessGate connected />
+    return (
+      <>
+        <ThreadHeader />
+        <AccessGate connected />
+      </>
+    )
   }
 
   if (query.isLoading) {
     return (
-      <div className={c.page}>
-        <div className={c.topRow}>
-          <BackButton />
-        </div>
+      <>
+        <ThreadHeader />
         <LoadingState label={t('chat.loadingThread')} />
-      </div>
+      </>
     )
   }
 
   if (query.isError || !cache) {
     return (
-      <div className={c.page}>
-        <div className={c.topRow}>
-          <BackButton />
-          <div className={c.topActions}>
-            <OpenSiteButton />
-          </div>
-        </div>
-        <div className={c.empty}>
-          <EmptyState
-            icon={<ChatRegular />}
-            title={t('chat.threadErrorTitle')}
-            action={
-              <Button appearance="primary" onClick={() => void query.refetch()}>
-                {t('realtime.retry')}
-              </Button>
-            }
-          >
-            {t(realtimeErrorKey(query.error))}
-          </EmptyState>
-        </div>
-      </div>
+      <>
+        <ThreadHeader />
+        <EmptyState
+          className={s.centeredState}
+          onCard
+          icon={<ChatRegular />}
+          title={t('chat.threadErrorTitle')}
+          action={
+            <Button appearance="primary" onClick={() => void query.refetch()}>
+              {t('realtime.retry')}
+            </Button>
+          }
+        >
+          {t(realtimeErrorKey(query.error))}
+        </EmptyState>
+      </>
     )
   }
 
@@ -1006,24 +1049,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
           {t('chat.dropImage')}
         </div>
       )}
-      <div className={c.topRow}>
-        <BackButton />
-        <div className={c.topActions}>
-          <OpenSiteButton />
-        </div>
-      </div>
-
-      <section className={s.threadHead} aria-label={name}>
-        <ChatAvatar username={name} url={cache.otherAvatarUrl} online={online} small />
-        <div className={s.threadHeadText}>
-          <Title3 as="h1" className={s.threadName}>
-            {name}
-          </Title3>
-          <Caption1 className={s.threadStatus} aria-live="polite">
-            {typing ? t('chat.typing') : online ? t('chat.onlineBadge') : ''}
-          </Caption1>
-        </div>
-      </section>
+      <ThreadHeader name={name} avatar={cache.otherAvatarUrl} online={online} typing={Boolean(typing)} />
 
       {/* Focável: com o foco aqui, o stick direito (e as setas) rolam a conversa. */}
       <div
@@ -1087,7 +1113,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
                 ) : (
                   <MessageBody body={m.body} onOpenImage={setViewer} onImageLoad={keepBottom} />
                 )}
-                <span className={s.meta}>
+                <span className={mergeClasses(s.meta, !own && s.metaOther)}>
                   {m.tempId
                     ? m.failed
                       ? t('chat.sendFailed', { reason: t(realtimeErrorKey(m.failed)) })
@@ -1271,12 +1297,42 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
  * `useAlvanistaRealtimeEvents` (montado na raiz), que atualiza estes caches.
  */
 export function Messages() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const access = useRealtimeAccess()
+  const panel = usePagePanelStyles()
+  const s = useStyles()
   const other = params.get('c')
+  const selected = isAlvaId(other) ? other : null
 
-  if (!access.ready) return <LoadingState />
-  if (!access.chat) return <AccessGate connected={access.connected} />
-  if (isAlvaId(other)) return <ChatThread key={JSON.stringify([access.account, other])} account={access.account} otherId={other} />
-  return <ConversationList key={access.account} account={access.account} />
+  return (
+    <div className={panel.root}>
+      <div className={panel.page}>
+        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('chat.title')}</h1>
+        {!access.ready || !access.chat ? (
+          <div className={panel.card}>
+            {access.ready ? <AccessGate connected={access.connected} /> : <LoadingState />}
+          </div>
+        ) : (
+          <div className={mergeClasses(panel.card, s.columns, !!selected && s.columnsActive)}>
+            <ConversationList key={access.account} access={access} selected={selected} />
+            <section className={s.chatPane} aria-label={t('chat.conversationPanel')}>
+              {selected ? (
+                <ChatThread key={JSON.stringify([access.account, selected])} account={access.account} otherId={selected} />
+              ) : (
+                <EmptyState
+                  className={s.centeredState}
+                  art={<ChatRegular className={s.emptyIcon} />}
+                  onCard
+                  title={t('chat.selectContact')}
+                >
+                  {t('chat.subtitle')}
+                </EmptyState>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }

@@ -142,7 +142,7 @@ kbd {
   right: -6px !important;
   bottom: -6px !important;
   left: -6px !important;
-  border-radius: calc(var(--borderRadiusMedium) + 6px) !important;
+  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 6px) !important;
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent) !important;
 }
 
@@ -188,7 +188,7 @@ kbd {
   inset: -4px;
   /* o raio do anel (outline a 3 px de distância, 3 de traço): o do botão + 4 (o brilho nasce 2 px por baixo do anel, ver `FOCUS_GLOW`).
      Com `inherit` os cantos do brilho ficavam mais retos que os do anel. */
-  border-radius: calc(var(--borderRadiusMedium) + 4px);
+  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 4px);
   box-shadow: 0 0 12px transparent;
   pointer-events: none;
 }
@@ -209,7 +209,7 @@ html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus:
   inset: -4px;
   /* o raio do anel (outline a 3 px de distância, 3 de traço): o do botão + 4 (o brilho nasce 2 px por baixo do anel, ver `FOCUS_GLOW`).
      Com `inherit` os cantos do brilho ficavam mais retos que os do anel. */
-  border-radius: calc(var(--borderRadiusMedium) + 4px);
+  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 4px);
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent);
   pointer-events: none;
 }
@@ -405,11 +405,8 @@ html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
   font-family: var(--reemuFontDisplay) !important;
 }
 
-/* Campos sem o anel de foco (`reemu-no-ring`, pedido do usuário): a busca da
-   topbar e o filtro do catálogo de cores. O campo já marca o foco com a
-   barra embaixo do Fluent, e na busca da topbar, com o controle, quem recebe
-   o foco é o teclado na tela. A regra 3 da seção "foco" acima é que punha o
-   anel. */
+/* A busca da topbar e o filtro do catálogo de cores dispensam o anel externo
+   nos campos que usam `reemu-no-ring`. */
 .reemu-no-ring:has(:focus-visible),
 html[data-nav-focus] .reemu-no-ring:focus-within {
   outline: none !important;
@@ -499,7 +496,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: calc(var(--borderRadiusMedium) + 4px);
+  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 4px);
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent);
   pointer-events: none;
 }
@@ -581,7 +578,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   content: "";
   position: absolute;
   inset: -4px;
-  border-radius: calc(var(--borderRadiusMedium) + 4px);
+  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 4px);
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent);
   pointer-events: none;
 }
@@ -629,6 +626,7 @@ html [data-nav-topbar] {
 /* Texto e indicadores expostos diretamente ao papel de parede. */
 .reemu-app:has(> [data-wallpaper-visible]) :is(.reemu-on-wallpaper, .reemu-topbar-status) {
   --reemuWallpaperText: #fff;
+  --reemuWallpaperTextShadow: 0 1px 3px rgb(0 0 0 / 85%);
 }
 
 /* A lista vai até a borda da tela e a folga fica por dentro dela: com margem, os

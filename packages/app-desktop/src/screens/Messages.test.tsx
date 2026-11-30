@@ -36,6 +36,7 @@ const api = vi.hoisted(() => ({
   alvanistaChatSend: vi.fn(),
   alvanistaChatDeleteMessage: vi.fn(),
   alvanistaChatTyping: vi.fn(),
+  alvanistaFriends: vi.fn(),
   alvanistaOpenSite: vi.fn(),
   alvanistaChatUploadImage: vi.fn(),
   alvanistaOpenChatImage: vi.fn(),
@@ -78,7 +79,7 @@ const CONNECTED: AlvanistaStatus = {
   connected_at: null,
   device_label: null,
   save_sync: null,
-  scopes: ['profile:read', 'notifications', 'chat'],
+  scopes: ['profile:read', 'notifications', 'chat', 'friends:read'],
 }
 
 const IMG = 'https://cdn.alvanista.com/content-images/0c7e/1764460000-ab12cd34-rs.webp'
@@ -195,6 +196,7 @@ beforeEach(() => {
   api.alvanistaRealtimeSetLanguage.mockResolvedValue(undefined)
   api.alvanistaChatMarkRead.mockResolvedValue(undefined)
   api.alvanistaChatTyping.mockResolvedValue(undefined)
+  api.alvanistaFriends.mockResolvedValue([])
   api.alvanistaChatDeleteMessage.mockResolvedValue(undefined)
   api.alvanistaOpenSite.mockResolvedValue(undefined)
   api.alvanistaOpenChatImage.mockResolvedValue(undefined)
@@ -263,12 +265,32 @@ describe('Messages', () => {
     const rex = host.querySelector('[data-testid="conversation-alva_rex"]')!
     expect(rex.textContent).toContain('Você: valeu')
     expect(rex.textContent).not.toContain('Online')
-    expect(byText('Voltar')).toBeTruthy()
+    expect(host.querySelector('[aria-label="Painel de conversa"] h2')?.textContent).toBe('Selecione um contato para conversar')
 
     await act(async () => kess.click())
     await settle()
     expect(api.alvanistaChatThread).toHaveBeenCalledWith('alva_kess', { page: 1, pageSize: 30 })
     expect(bubbles()).toHaveLength(2)
+    expect(host.querySelector('[data-testid="conversation-alva_kess"]')?.getAttribute('aria-current')).toBe('true')
+    expect(host.querySelector('[data-testid="conversation-alva_rex"]')).toBeTruthy()
+    expect(host.querySelector('[aria-label="Painel de conversa"] h2')?.textContent).toBe('kess')
+  })
+
+  it('opens a Gamer who has not started a conversation, alongside existing conversations', async () => {
+    api.alvanistaFriends.mockResolvedValue([
+      { id: 'alva_kess', username: 'kess', avatarUrl: null, online: true },
+      { id: 'alva_new', username: 'new', avatarUrl: null, online: false },
+    ])
+    await mount('/mensagens')
+    expect(host.querySelectorAll('[data-testid="conversation-alva_kess"]')).toHaveLength(1)
+    const contact = host.querySelector<HTMLButtonElement>('[data-testid="conversation-alva_new"]')!
+    expect(contact.textContent).toContain('Sem mensagens')
+    await act(async () => contact.click())
+    await settle()
+    expect(api.alvanistaChatThread).toHaveBeenCalledWith('alva_new', { page: 1, pageSize: 30 })
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Voltar para os contatos"]')!.click())
+    await settle()
+    expect(host.querySelector('[aria-label="Painel de conversa"] h2')?.textContent).toBe('Selecione um contato para conversar')
   })
 
   it('asks for the chat scope when it is missing', async () => {

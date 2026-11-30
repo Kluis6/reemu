@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { RouteTransition } from "../components/RouteTransition";
 import { listCoreCatalog } from "../lib/tauri";
-import * as M from "../styles/metrics";
+import { usePagePanelStyles } from "../styles/pagePanel";
 import { SETTINGS_SECTIONS } from "./settingsSections";
 
 // Em `/settings` fica só o título e o hub de cards (`SettingsHome`); numa
@@ -22,24 +22,6 @@ import { SETTINGS_SECTIONS } from "./settingsSections";
 // mesma não rola. `vh` já está em px da interface: o tamanho vem do zoom
 // nativo do webview (`uiScale.ts`).
 const useStyles = makeStyles({
-  // O hub e o card da categoria descem até a área segura de baixo (32 px da
-  // borda). A `.scroll` reserva 88 px embaixo pra barra de dicas do
-  // controle, mas ela só ocupa o canto direito; a margem negativa devolve os
-  // 56 de diferença pra `.scroll` não ganhar rolagem. Com controle
-  // conectado a altura é a mesma: a barra de dicas flutua por cima do canto
-  // inferior direito do card, como no app Xbox (pedido do usuário,
-  // 2026-10-11 — antes a página encolhia 56 px pra ela).
-  root: {
-    height: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${M.PAGE_TOP}px) - ${M.SAFE_Y}px)`,
-    marginBottom: `-${M.PAGE_PAD_B - M.SAFE_Y}px`,
-    minHeight: "240px",
-  },
-  page: {
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    rowGap: tokens.spacingVerticalXL,
-  },
   // Caminho das configurações com o `Breadcrumb` do Fluent 2
   // (nav + lista ordenada, divisores fora do foco, `aria-current` no último
   // — fluent2.microsoft.design/components/web/react/core/breadcrumb/usage),
@@ -85,44 +67,6 @@ const useStyles = makeStyles({
     display: "flex",
     flexDirection: "column",
   },
-  // Card do conteúdo: `Background1` com sombra baixa; os de dentro usam
-  // `Background2`, redefinido abaixo pra ter contraste em qualquer tema.
-  card: {
-    flexGrow: 1,
-    minHeight: 0,
-    display: "flex",
-    // `Background1`, um pouco mais fechado nos temas claros (`liftTokens`)
-    backgroundColor: "var(--reemuSurface1)",
-    // Sem borda e sem sombra (pedido do usuário, como no modo XBOX): o card
-    // se destaca da página só pela cor (a superfície, `reemuSurface1`).
-    borderRadius: tokens.borderRadiusMedium,
-    overflow: "hidden",
-    // Camadas de dentro (cards, linhas, campos): os tokens do Fluent viram
-    // os `reemuSurface*` do tema — um passo fixo e sempre mais claro que o
-    // fundo do card, em qualquer tema (ver `liftTokens` em themes.ts). Os
-    // componentes do Fluent leem esses mesmos tokens (variáveis CSS), então
-    // tudo aqui dentro acompanha.
-    "--colorNeutralBackground2": "var(--reemuSurface2)",
-    "--colorNeutralBackground2Hover": "var(--reemuSurface2Hover)",
-    "--colorNeutralBackground2Pressed": "var(--reemuSurface2Pressed)",
-    "--colorNeutralBackground2Selected": "var(--reemuSurface2Selected)",
-    // campos (`filled-darker`) e superfícies de 3º nível
-    "--colorNeutralBackground3": "var(--reemuSurface3)",
-    "--colorNeutralBackground3Hover": "var(--reemuSurface3Hover)",
-    "--colorNeutralBackground3Pressed": "var(--reemuSurface3Pressed)",
-    "--colorNeutralBackground3Selected": "var(--reemuSurface3Selected)",
-  },
-  // Área que rola, dentro do card. Mesmo scrollbar da `.scroll` do shell.
-  pane: {
-    flexGrow: 1,
-    minWidth: 0,
-    overflowY: "auto",
-    scrollbarGutter: "stable",
-    padding: tokens.spacingHorizontalXXL,
-    paddingRight: `calc(${tokens.spacingHorizontalXXL} - ${M.SCROLLBAR_W}px)`,
-    // O fim da lista sobe além da barra de dicas, que flutua sobre o card.
-    paddingBottom: `${M.PAGE_PAD_B - M.SAFE_Y + 24}px`,
-  },
   paneFixed: {
     minHeight: 0,
     overflow: "hidden",
@@ -158,6 +102,7 @@ const HUB_SECTIONS = new Set(["aparencia", "sistema"]);
 export function SettingsLayout() {
   const { t } = useTranslation();
   const styles = useStyles();
+  const panel = usePagePanelStyles();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   // mesma condição da barra de dicas (`ButtonHints`)
@@ -228,8 +173,8 @@ export function SettingsLayout() {
   }
 
   return (
-    <div className={styles.root}>
-      <div className={styles.page}>
+    <div className={panel.root}>
+      <div className={panel.page}>
         <Breadcrumb
           className={mergeClasses(styles.crumbs, "reemu-on-wallpaper")}
           // Na raiz (`/settings`) o título é estático e o foco entra direto nos cards;
@@ -273,8 +218,8 @@ export function SettingsLayout() {
               {(HUB_SECTIONS.has(section.key) && !sub) || (decorations && !detail) ? (
                 <Outlet />
               ) : (
-                <div className={styles.card}>
-                  <div className={mergeClasses(styles.pane, fixedCatalog && styles.paneFixed)}>
+                <div className={panel.card}>
+                  <div className={mergeClasses(panel.pane, fixedCatalog && styles.paneFixed)}>
                     <div
                       className={mergeClasses(
                         styles.content,

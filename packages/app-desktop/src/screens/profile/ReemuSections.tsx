@@ -33,9 +33,13 @@ const useStyles = makeStyles({
     paddingTop: '10px',
   },
   statValue: { fontSize: '26px', fontFamily: 'var(--reemuFontDisplay)', lineHeight: 1.2 },
-  statLabel: { color: tokens.colorNeutralForeground3, fontSize: '12.5px', marginTop: '2px' },
+  statLabel: { color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200, marginTop: '2px' },
   invite: { color: tokens.colorNeutralForeground2 },
-  achievementsTitle: { fontSize: '16px', lineHeight: '22px', fontWeight: tokens.fontWeightRegular },
+  achievementsTitle: {
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
+    fontWeight: tokens.fontWeightSemibold,
+  },
   sectionAction: { whiteSpace: 'nowrap' },
   summary: {
     display: 'flex',
@@ -106,7 +110,8 @@ const useStyles = makeStyles({
   },
   barName: {
     display: 'block',
-    fontSize: '16px',
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
     fontWeight: tokens.fontWeightSemibold,
     overflow: 'hidden',
     textOverflow: 'ellipsis',

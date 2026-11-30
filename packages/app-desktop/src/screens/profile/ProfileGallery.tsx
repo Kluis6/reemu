@@ -8,16 +8,12 @@ import { SectionHeader } from '../../components/SectionHeader'
 import { DIALOG_FADE_ONLY } from '../../lib/motion'
 
 const PREVIEW_SIZE = 9
-const tileCorners = {
-  '& .fui-Card, & [data-art]': { borderRadius: '10px' },
-}
 
 const useStyles = makeStyles({
   section: { maxWidth: '450px', overflowWrap: 'anywhere' },
   heading: { fontSize: '20px', lineHeight: '24px', fontWeight: tokens.fontWeightRegular },
   button: { whiteSpace: 'nowrap' },
   preview: {
-    ...tileCorners,
     display: 'grid',
     gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
     gap: 'clamp(10px, 1.4vw, 16px)',
@@ -27,7 +23,7 @@ const useStyles = makeStyles({
     maxHeight: 'min(600px, calc(100vh - 36px))',
     padding: 0,
     overflow: 'hidden',
-    borderRadius: '16px',
+    borderRadius: tokens.borderRadiusXLarge,
   },
   backdrop: { backgroundColor: 'rgba(0, 0, 0, 0.67)' },
   body: {
@@ -37,14 +33,14 @@ const useStyles = makeStyles({
     rowGap: 0,
     padding: '10px 22px 0',
     '& .fui-DialogTitle__action .fui-Button': {
-      borderRadius: '8px',
+      borderRadius: tokens.borderRadiusLarge,
+      '--reemuFocusRadius': tokens.borderRadiusLarge,
       backgroundColor: tokens.colorNeutralBackground3,
     },
   },
   title: { padding: '4px 0 12px', margin: 0, fontSize: '20px', lineHeight: '28px', fontWeight: tokens.fontWeightRegular },
   content: { overflowY: 'auto', scrollbarGutter: 'stable' },
   fullGrid: {
-    ...tileCorners,
     display: 'grid',
     gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
     gap: '14px',

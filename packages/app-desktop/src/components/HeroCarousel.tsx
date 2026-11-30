@@ -44,7 +44,8 @@ const useStyles = makeStyles({
     height: '288px',
     // janela baixa: os jogos continuam aparecendo sem rolar
     '@media (max-height: 700px)': { height: '220px' },
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: tokens.borderRadiusLarge,
+    '--reemuFocusRadius': tokens.borderRadiusLarge,
     backgroundImage: 'linear-gradient(135deg, #1a1a1f 0%, #101014 100%)',
     // viewport/slider/card do `Carousel` ocupam a altura toda. O recorte
     // (cantos e o que passa da borda) fica no viewport, não na raiz: o
@@ -52,7 +53,7 @@ const useStyles = makeStyles({
     '& .fui-CarouselViewport, & .fui-CarouselSlider': { height: '100%' },
     '& .fui-CarouselViewport': {
       overflow: 'hidden',
-      borderRadius: tokens.borderRadiusMedium,
+      borderRadius: 'inherit',
     },
   },
   card: { height: '100%' },
@@ -179,10 +180,10 @@ const useStyles = makeStyles({
   // Setas do `CarouselNavContainer` (layout "overlay-expanded": nas laterais,
   // no meio da altura). 40 epx com ícone de 24: a seta das prateleiras do app
   // Xbox tem 45 epx e um chevron de ~23 epx; com 32/16 ficava pequena.
-  // Formato dos outros botões do ReEmu (pedido do usuário): quadrado com o
-  // raio padrão (`borderRadiusMedium`), não o círculo do Fluent.
+  // O botão de navegação usa os mesmos cantos dos cards.
   arrow: {
-    borderRadius: `${tokens.borderRadiusMedium} !important`,
+    borderRadius: `${tokens.borderRadiusLarge} !important`,
+    '--reemuFocusRadius': tokens.borderRadiusLarge,
     backgroundColor: 'rgba(0,0,0,0.45) !important',
     color: '#ffffff !important',
     width: '40px !important',

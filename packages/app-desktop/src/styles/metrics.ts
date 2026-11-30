@@ -92,7 +92,9 @@ export const SECTION_TITLE_GAP = 24;
 /** Do fim de uma fileira ao topo do próximo cabeçalho. */
 export const SECTION_GAP = 64;
 
-/** Raio único do app: 4 px, o mesmo dos botões e campos do Fluent
- *  (`borderRadiusMedium`; o tema põe todos os raios do Fluent nisso). */
+/** Raios em pixels efetivos. Os cards, a sidebar e os controles da topbar
+ *  nas capturas 4K do modo Xbox medem cerca de 24 pixels físicos a 3×. */
+export const RADIUS_SM = 2;
 export const RADIUS = 4;
-export const RADIUS_LG = 4;
+export const RADIUS_LG = 8;
+export const RADIUS_XL = 12;

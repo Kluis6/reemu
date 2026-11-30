@@ -1,4 +1,4 @@
-import { Body1, Caption1, makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
+import { Body1, makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
 import { useEffect, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -116,7 +116,7 @@ export function CompactProfileHeader({
       </span>
       <div className={styles.text}>
         <Body1 as="span" className={styles.name}>{profile.name}</Body1>
-        <Caption1 className={styles.summary}>{summary}</Caption1>
+        <Body1 className={styles.summary}>{summary}</Body1>
       </div>
     </header>,
     topbar,

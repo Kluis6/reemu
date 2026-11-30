@@ -75,14 +75,13 @@ const useLocalStyles = makeStyles({
     boxShadow: "inset 0 0 0 1px var(--reemuCardStroke)",
     // raio padrão do ReEmu (o mesmo da `.art` que o recorta): sem ele o traço
     // reto era cortado no arco e o canto ficava sem borda
-    borderRadius: tokens.borderRadiusMedium,
+    borderRadius: "inherit",
   },
   noArtTitle: {
     color: tokens.colorNeutralForeground1,
-    fontWeight: tokens.fontWeightRegular,
-    // texto principal: mínimo de 15 epx do guia de TV
-    fontSize: "15px",
-    lineHeight: 1.25,
+    fontWeight: tokens.fontWeightSemibold,
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
     overflowWrap: "anywhere",
     display: "-webkit-box",
     WebkitLineClamp: "3",
@@ -90,8 +89,9 @@ const useLocalStyles = makeStyles({
     overflow: "hidden",
   },
   noArtSub: {
-    color: tokens.colorNeutralForeground3,
-    fontSize: "12px",
+    color: tokens.colorNeutralForeground2,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
   },
 });
 

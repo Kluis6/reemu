@@ -1,0 +1,73 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
+import { PAGE_PAD_B, PAGE_TOP, SAFE_Y, SCROLLBAR_W } from "./metrics";
+
+export const usePagePanelStyles = makeStyles({
+  // O painel desce até a margem segura. A margem negativa compensa a reserva
+  // de espaço que a área de rolagem da casca faz para os atalhos do controle.
+  root: {
+    height: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${PAGE_TOP}px) - ${SAFE_Y}px)`,
+    marginBottom: `-${PAGE_PAD_B - SAFE_Y}px`,
+    minHeight: "240px",
+  },
+  page: {
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    rowGap: tokens.spacingVerticalXL,
+  },
+  title: {
+    margin: 0,
+    // Corresponde à borda de 1 px dos botões no breadcrumb de Configurações.
+    paddingBlock: "1px",
+    color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
+    textShadow: "var(--reemuWallpaperTextShadow, none)",
+    fontFamily: "var(--reemuFontDisplay)",
+    fontSize: tokens.fontSizeHero700,
+    lineHeight: tokens.lineHeightHero700,
+    fontWeight: tokens.fontWeightBold,
+  },
+  // As superfícies internas têm contraste com o fundo principal do painel.
+  card: {
+    flexGrow: 1,
+    minHeight: 0,
+    display: "flex",
+    // `Background1`, um pouco mais fechado nos temas claros (`liftTokens`)
+    backgroundColor: "var(--reemuSurface1)",
+    // Sem borda e sem sombra (pedido do usuário, como no modo XBOX): o card
+    // se destaca da página só pela cor (a superfície, `reemuSurface1`).
+    borderRadius: tokens.borderRadiusLarge,
+    overflow: "hidden",
+    // Camadas de dentro (cards, linhas, campos): os tokens do Fluent viram
+    // os `reemuSurface*` do tema — um passo fixo e sempre mais claro que o
+    // fundo do card, em qualquer tema (ver `liftTokens` em themes.ts). Os
+    // componentes do Fluent leem esses mesmos tokens (variáveis CSS), então
+    // tudo aqui dentro acompanha.
+    "--colorNeutralBackground2": "var(--reemuSurface2)",
+    "--colorNeutralBackground2Hover": "var(--reemuSurface2Hover)",
+    "--colorNeutralBackground2Pressed": "var(--reemuSurface2Pressed)",
+    "--colorNeutralBackground2Selected": "var(--reemuSurface2Selected)",
+    // campos (`filled-darker`) e superfícies de 3º nível
+    "--colorNeutralBackground3": "var(--reemuSurface3)",
+    "--colorNeutralBackground3Hover": "var(--reemuSurface3Hover)",
+    "--colorNeutralBackground3Pressed": "var(--reemuSurface3Pressed)",
+    "--colorNeutralBackground3Selected": "var(--reemuSurface3Selected)",
+  },
+  accentCard: {
+    backgroundImage:
+      "linear-gradient(135deg, color-mix(in srgb, var(--reemuSurface1), var(--reemuBrandAccent) 22%), var(--reemuSurface1) 58%)",
+  },
+  pane: {
+    flexGrow: 1,
+    minWidth: 0,
+    overflowY: "auto",
+    scrollbarGutter: "stable",
+    padding: tokens.spacingHorizontalXXL,
+    paddingRight: `calc(${tokens.spacingHorizontalXXL} - ${SCROLLBAR_W}px)`,
+    // Permite rolar os últimos controles acima da barra de atalhos.
+    paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24}px`,
+  },
+  paneWithPlayer: {
+    paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24 + 92}px`,
+    scrollPaddingBottom: "140px",
+  },
+});

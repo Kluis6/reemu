@@ -12,6 +12,17 @@ describe('THEME_FAMILIES', () => {
   })
 })
 
+describe('raios dos componentes', () => {
+  it.each(Object.entries(THEMES))('mantém a geometria do ReEmu no tema %s', (_, { theme }) => {
+    expect([
+      theme.borderRadiusSmall,
+      theme.borderRadiusMedium,
+      theme.borderRadiusLarge,
+      theme.borderRadiusXLarge,
+    ]).toEqual(['2px', '4px', '8px', '12px'])
+  })
+})
+
 /** Razão de contraste WCAG 2.x entre duas cores `#rrggbb`. */
 function contrast(a: string, b: string): number {
   const lum = (hex: string) => {

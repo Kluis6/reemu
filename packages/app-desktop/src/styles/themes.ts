@@ -24,6 +24,7 @@ import {
   type BrandVariants,
   type Theme,
 } from "@fluentui/react-components";
+import { RADIUS, RADIUS_LG, RADIUS_SM, RADIUS_XL } from "./metrics";
 
 // ---------------------------------------------------------------- rampas ----
 
@@ -927,16 +928,22 @@ interface ThemeOverrides {
   lift?: ReEmuLiftTokens;
 }
 
-/** Tipografia do app Xbox do Windows: corpo de 14 epx (o `Base300` padrão
- *  do Fluent, ex.: "Pesquisar jogos…", "Compre e jogue agora" nas capturas
- *  em 1366×768). Só o menor (`Base100`, 10 no Fluent) sobe pra 12 — o app
- *  não usa texto abaixo disso. */
+/** Escala de leitura do ReEmu para legendas, informações secundárias e corpo. */
 const tvType: Partial<Theme> = {
   fontSizeBase100: "12px",
   lineHeightBase100: "16px",
+  fontSizeBase200: "13px",
+  lineHeightBase200: "18px",
 };
 
 const wallpaperVeil = "radial-gradient(ellipse at center, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.24))";
+
+const cornerRadii = {
+  borderRadiusSmall: `${RADIUS_SM}px`,
+  borderRadiusMedium: `${RADIUS}px`,
+  borderRadiusLarge: `${RADIUS_LG}px`,
+  borderRadiusXLarge: `${RADIUS_XL}px`,
+};
 
 function make(
   ramp: BrandVariants,
@@ -950,13 +957,7 @@ function make(
     ...(light ? createLightTheme(ramp) : createDarkTheme(ramp)),
     ...(o.neutrals ?? (light ? consoleLight : consoleDark)),
     ...tvType,
-    // Um raio só no app inteiro: 4 px (o `borderRadiusMedium` do Fluent),
-    // inclusive nos componentes do Fluent que usam Small/Large/XLarge
-    // (diálogos, menus, cards). Circular (avatar, switch) fica como é.
-    borderRadiusSmall: "4px",
-    borderRadiusMedium: "4px",
-    borderRadiusLarge: "4px",
-    borderRadiusXLarge: "4px",
+    ...cornerRadii,
     // Fundo da casca: o stop mais "fraco" do gradiente é sempre igual ao
     // `colorNeutralBackground1` (o rail usa esse mesmo tom — ver `xbox.ts`),
     // só o outro stop clareia (escuro) ou clareia mais ainda (claro).
@@ -1052,6 +1053,8 @@ function makeHighContrast(): ReEmuTheme {
   const bg = t.colorNeutralBackground1;
   return {
     ...t,
+    ...tvType,
+    ...cornerRadii,
     reemuAppBg: bg,
     reemuAccentSoft: "rgba(255, 255, 255, 0.12)",
     reemuSurfaceSoft: bg,

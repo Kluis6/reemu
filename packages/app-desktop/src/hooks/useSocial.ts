@@ -6,7 +6,6 @@ export const ALVANISTA_FRIENDS_KEY = ['alvanista-friends'] as const
 export const ALVANISTA_ACHIEVEMENTS_KEY = ['alvanista-achievements'] as const
 
 const SHOW_ONLINE_STORAGE_KEY = 'reemu.network.showOnline'
-const SHOW_ONLINE_EVENT = 'reemu-network-show-online'
 const FRIENDS_ONLINE_POLL_MS = 60_000
 
 function isDocumentForeground(): boolean {
@@ -85,20 +84,14 @@ export function useNetworkShowOnline(): [boolean, (next: boolean) => void] {
     }
   })
 
-  useEffect(() => {
-    const sync = (event: Event) => setShowOnlineState((event as CustomEvent<boolean>).detail)
-    window.addEventListener(SHOW_ONLINE_EVENT, sync)
-    return () => window.removeEventListener(SHOW_ONLINE_EVENT, sync)
-  }, [])
-
   const setShowOnline = useCallback((next: boolean) => {
+    setShowOnlineState(next)
     try {
       if (next) window.localStorage.setItem(SHOW_ONLINE_STORAGE_KEY, '1')
       else window.localStorage.removeItem(SHOW_ONLINE_STORAGE_KEY)
     } catch {
       // ignora ambiente sem localStorage
     }
-    window.dispatchEvent(new CustomEvent(SHOW_ONLINE_EVENT, { detail: next }))
   }, [])
 
   return [showOnline, setShowOnline]

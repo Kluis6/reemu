@@ -11,25 +11,21 @@ import {
   SearchBox,
   Switch,
   Text,
-  Title2,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowLeftRegular,
   ArrowSortRegular,
   ArrowSyncRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   DismissRegular,
   GamesRegular,
-  GlobeRegular,
   PeopleRegular,
-  PulseRegular,
 } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
@@ -41,7 +37,6 @@ import {
   useAlvanistaFriends,
   useNetworkShowOnline,
 } from '../hooks/useSocial'
-import { navigateBack } from '../lib/focusNav'
 import {
   computeNetworkSummary,
   curateSpotlightFriends,
@@ -51,13 +46,49 @@ import {
   type NetworkSortMode,
 } from '../lib/networkCatalog'
 import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
+import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
+import { usePagePanelStyles } from '../styles/pagePanel'
 
 const PAGE_SIZE = 36
 const SPOTLIGHT_LIMIT = 6
 const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
+  panel: { flexDirection: 'column' },
+  header: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalM,
+    flexShrink: 0,
+    maxHeight: '55%',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    backgroundColor: 'var(--reemuSurface1)',
+    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  headerRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalM,
+  },
+  summary: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
+    color: tokens.colorNeutralForeground2,
+  },
+  stats: { fontVariantNumeric: 'tabular-nums' },
+  filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
+  search: { minWidth: 'min(220px, 100%)' },
+  directory: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalXL },
+  pane: { minHeight: 0 },
+  empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
+  contactCard: { backgroundColor: 'var(--reemuSurface2)' },
   avatarWrap: {
     position: 'relative',
     width: '52px',
@@ -135,13 +166,6 @@ const useStyles = makeStyles({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  drawerBody: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spacingVerticalM,
-    alignItems: 'flex-start',
-  },
-  drawerList: { display: 'grid', width: '100%', gap: tokens.spacingVerticalS },
   dim: {
     color: tokens.colorNeutralForeground2,
   },
@@ -174,7 +198,7 @@ function GamerCard({
   return (
     <button
       type="button"
-      className={hub.interactiveCard}
+      className={mergeClasses(hub.interactiveCard, s.contactCard)}
       data-testid={spotlight ? `gamer-spotlight-${friend.username}` : `gamer-card-${friend.username}`}
       aria-label={ariaLabel}
       onClick={() => onSelect(friend)}
@@ -228,20 +252,37 @@ function GamerCard({
 }
 
 /** Tela Minha rede (`/rede`): Gamers conectados no Alvanista, somente leitura (D166, D169). */
-export function Network({ drawer }: { drawer?: { search: string; onClose: (restoreFocus?: boolean) => void } }) {
+export function Network() {
+  const { t } = useTranslation()
+  const panel = usePagePanelStyles()
+  const s = useStyles()
+  const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
+
+  return (
+    <div className={panel.root} data-testid="network-screen">
+      <div className={panel.page}>
+        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
+        <div className={mergeClasses(panel.card, panel.accentCard, s.panel)}>
+          <NetworkDirectory pane={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NetworkDirectory({ pane }: { pane: string }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
   const navigate = useNavigate()
   const openContact = (friend: PartnerFriend) => {
-    drawer?.onClose(false)
     navigate(`/rede/${encodeURIComponent(friend.id)}`)
   }
   const [showOnline, setShowOnline] = useNetworkShowOnline()
-  const [pageQuery, setQuery] = useState('')
-  const query = drawer?.search ?? pageQuery
+  const [query, setQuery] = useState('')
   const [scope, setScope] = useState<NetworkScopeFilter>('all')
   const [sort, setSort] = useState<NetworkSortMode>('activity')
+  const contactsPane = useRef<HTMLDivElement>(null)
   const [pageState, setPageState] = useState<{ filterKey: string; page: number }>({
     filterKey: '',
     page: 1,
@@ -300,6 +341,10 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
   const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
   const hasActiveFilter = query.trim().length > 0 || effectiveScope !== 'all'
 
+  useLayoutEffect(() => {
+    if (contactsPane.current) contactsPane.current.scrollTop = 0
+  }, [filterKey, currentPage])
+
   const clearFilters = () => {
     setQuery('')
     setScope('all')
@@ -308,101 +353,12 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
 
   if (alva.isLoading) return <LoadingState />
 
-  if (drawer) {
-    const status = (hint: string, action?: ReactNode) => (
-      <div className={s.drawerBody}>
-        <Text role="status">{hint}</Text>
-        {action}
-      </div>
-    )
-    if (alva.isError && !alva.data) {
-      return status(t('network.offlineHint'), <Button onClick={() => void alva.refetch()}>{t('network.retry')}</Button>)
-    }
-    if (!connected) {
-      return status(t('network.notConnectedHint'), (
-        <Button appearance="primary" onClick={() => {
-          drawer.onClose()
-          navigate('/settings/perfil')
-        }}>
-          {t('network.openProfileSettings')}
-        </Button>
-      ))
-    }
-    if (needsConsent) {
-      return status(t(connecting ? 'network.connecting' : 'network.consentHint'), connecting
-        ? <Button onClick={cancel}>{t('network.cancelConnect')}</Button>
-        : <Button appearance="primary" onClick={connect}>{t('network.connectButton')}</Button>)
-    }
-    if (friends.isLoading) return <LoadingState />
-    if (friends.isError && !rawList) {
-      return status(t('network.offlineHint'), <Button onClick={() => void friends.refetch()}>{t('network.retry')}</Button>)
-    }
-    if (summary.total === 0) return status(t('network.emptyHint'))
-    return (
-      <div className={s.drawerBody}>
-        <Caption1 className={s.dim}>
-          {showOnline
-            ? t('network.countWithOnline', { total: summary.total, online: summary.online })
-            : t('network.countTotal', { total: summary.total })}
-        </Caption1>
-        <div className={hub.topActions}>
-          <Switch
-            checked={showOnline}
-            onChange={(_, data) => setShowOnline(data.checked)}
-            label={t('network.showOnlineToggle')}
-          />
-          <Button
-            className={hub.solidBtn}
-            icon={<ArrowSyncRegular />}
-            disabled={friends.isFetching}
-            onClick={() => void friends.refetch()}
-          >
-            {t('network.refresh')}
-          </Button>
-        </div>
-        {filtered.length === 0 ? (
-          <Caption1 role="status">{t('network.noMatches')}</Caption1>
-        ) : (
-          <div className={s.drawerList}>
-            {filtered.map((friend) => <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />)}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  const topBar = (
-    <div className={hub.topRow}>
-      <Button
-        appearance="secondary"
-        className={hub.solidBtn}
-        icon={<ArrowLeftRegular />}
-        onClick={() => navigateBack(navigate)}
-      >
-        {t('hints.back')}
-      </Button>
-      {connected && !needsConsent && (
-        <div className={hub.topActions}>
-          <Button
-            appearance="secondary"
-            className={hub.solidBtn}
-            icon={<ArrowSyncRegular />}
-            disabled={friends.isFetching}
-            onClick={() => void friends.refetch()}
-          >
-            {t('network.refresh')}
-          </Button>
-        </div>
-      )}
-    </div>
-  )
-
   if (!connected) {
     return (
-      <div className={hub.page}>
-        {topBar}
+      <div className={pane}>
         <EmptyState
-          className={hub.empty}
+          className={s.empty}
+          onCard
           size="large"
           art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
           artAccent
@@ -421,10 +377,10 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
 
   if (needsConsent) {
     return (
-      <div className={hub.page}>
-        {topBar}
+      <div className={pane}>
         <EmptyState
-          className={hub.empty}
+          className={s.empty}
+          onCard
           size="large"
           art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
           artAccent
@@ -449,12 +405,12 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
 
   if (friends.isLoading) return <LoadingState />
 
-  if (errCode === 'offline') {
+  if (errCode) {
     return (
-      <div className={hub.page}>
-        {topBar}
+      <div className={pane}>
         <EmptyState
-          className={hub.empty}
+          className={s.empty}
+          onCard
           size="large"
           art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
           artAccent
@@ -471,121 +427,48 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
     )
   }
 
-  const list = rawList ?? []
-
-  if (list.length === 0) {
-    return (
-      <div className={hub.page}>
-        {topBar}
-        <EmptyState
-          className={hub.empty}
-          size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t('nav.network')}
-        >
-          {t('network.emptyHint')}
-        </EmptyState>
-      </div>
-    )
-  }
-
   return (
-    <div className={hub.page} data-testid="network-screen">
-      {topBar}
-
-      <section className={hub.heroCard}>
-        <div className={hub.heroHeader}>
-          <div className={hub.heroIdentity}>
-            <span className={hub.heroIconBadge} aria-hidden>
-              <PeopleRegular />
-            </span>
-            <div className={hub.heroMeta}>
-              <div className={hub.heroTitleLine}>
-                <Title2>{t('nav.network')}</Title2>
-                <span className={hub.heroPill}>
-                  {showOnline ? t('network.modeRealtime') : t('network.modeQuiet')}
-                </span>
-              </div>
-              <Caption1 className={s.dim}>
-                {showOnline
-                  ? t('network.countWithOnline', {
-                      total: summary.total,
-                      online: summary.online,
-                    })
-                  : t('network.countTotal', { total: summary.total })}
+    <>
+      <header className={s.header}>
+        <div className={s.headerRow}>
+          <div className={s.summary}>
+            <Text weight="semibold" className={s.stats}>
+              {showOnline
+                ? t('network.countWithOnline', { total: summary.total, online: summary.online })
+                : t('network.countTotal', { total: summary.total })}
+            </Text>
+            {showOnline && (
+              <Caption1 className={s.stats}>
+                {t('network.statPlatforms')} <strong>{summary.platforms}</strong>
               </Caption1>
-            </div>
+            )}
           </div>
-
-          <div className={hub.heroActions}>
+          <div className={hub.topActions}>
             <Switch
               checked={showOnline}
               onChange={(_, d) => setShowOnline(d.checked)}
               label={t('network.showOnlineToggle')}
             />
+            <Button
+              appearance="secondary"
+              className={hub.solidBtn}
+              icon={<ArrowSyncRegular />}
+              disabled={friends.isFetching}
+              onClick={() => void friends.refetch()}
+            >
+              {t('network.refresh')}
+            </Button>
           </div>
         </div>
 
-        <div className={hub.statsGrid}>
-          <div className={hub.statItem}>
-            <span className={hub.statValueRow}>
-              <PeopleRegular className={hub.statAccentIcon} aria-hidden />
-              <span>{summary.total}</span>
-            </span>
-            <span className={hub.statLabel}>{t('network.statTotal')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <span className={hub.statValueRow}>
-              <PulseRegular className={hub.statAccentIcon} aria-hidden />
-              <span>{showOnline ? summary.online : '--'}</span>
-            </span>
-            <span className={hub.statLabel}>{t('network.statOnline')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <span className={hub.statValueRow}>
-              <GamesRegular className={hub.statAccentIcon} aria-hidden />
-              <span>{showOnline ? summary.playing : '--'}</span>
-            </span>
-            <span className={hub.statLabel}>{t('network.statPlaying')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <span className={hub.statValueRow}>
-              <GlobeRegular className={hub.statAccentIcon} aria-hidden />
-              <span>{showOnline ? summary.platforms : '--'}</span>
-            </span>
-            <span className={hub.statLabel}>{t('network.statPlatforms')}</span>
-          </div>
-        </div>
-      </section>
-
-      {spotlight.length > 0 && !hasActiveFilter && currentPage === 1 && (
-        <section className={hub.section} data-testid="network-spotlight">
-          <SectionHeader
-            title={t('network.spotlightTitle')}
-            subtitle={t('network.spotlightSubtitle')}
-          />
-          <div className={hub.spotlightGrid}>
-            {spotlight.map((friend) => (
-              <GamerCard key={`spot-${friend.id}`} friend={friend} showOnline={showOnline} onSelect={openContact} spotlight />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className={hub.section}>
-        <SectionHeader
-          title={t('network.directoryTitle')}
-          subtitle={t('network.directoryCount', { count: filtered.length })}
-        />
-
-        <div className={hub.toolbar}>
+        <div className={s.filters}>
           <SearchBox
-            className={hub.searchBox}
+            className={mergeClasses(hub.searchBox, s.search)}
             appearance="filled-darker"
             data-local-search=""
             value={query}
             placeholder={t('network.searchPlaceholder')}
+            aria-label={t('network.searchPlaceholder')}
             onChange={(_, d) => setQuery(d.value)}
           />
 
@@ -593,6 +476,7 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
             <Button
               size="small"
               appearance={effectiveScope === 'all' ? 'primary' : 'secondary'}
+              aria-pressed={effectiveScope === 'all'}
               onClick={() => setScope('all')}
             >
               {t('network.scopeAll', { count: summary.total })}
@@ -602,6 +486,7 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
                 <Button
                   size="small"
                   appearance={effectiveScope === 'online' ? 'primary' : 'secondary'}
+                  aria-pressed={effectiveScope === 'online'}
                   onClick={() => setScope('online')}
                 >
                   {t('network.scopeOnline', { count: summary.online })}
@@ -609,6 +494,7 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
                 <Button
                   size="small"
                   appearance={effectiveScope === 'playing' ? 'primary' : 'secondary'}
+                  aria-pressed={effectiveScope === 'playing'}
                   onClick={() => setScope('playing')}
                 >
                   {t('network.scopePlaying', { count: summary.playing })}
@@ -651,65 +537,95 @@ export function Network({ drawer }: { drawer?: { search: string; onClose: (resto
             </Button>
           )}
         </div>
+      </header>
 
-        {pageItems.length === 0 ? (
-          <EmptyState
-            size="medium"
-            art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-            title={t('network.noMatchesTitle')}
-            action={
-              <Button appearance="secondary" onClick={clearFilters}>
-                {t('network.clearFilters')}
-              </Button>
-            }
-          >
-            {t('network.noMatchesHint')}
-          </EmptyState>
-        ) : (
-          <div className={hub.grid}>
-            {pageItems.map((friend) => (
-              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
-            ))}
-          </div>
-        )}
+      <div ref={contactsPane} className={pane}>
+        <div className={s.directory}>
+          {spotlight.length > 0 && !hasActiveFilter && currentPage === 1 && (
+            <section className={hub.section} data-testid="network-spotlight">
+              <SectionHeader
+                title={t('network.spotlightTitle')}
+                subtitle={t('network.spotlightSubtitle')}
+                onCard
+              />
+              <div className={hub.spotlightGrid}>
+                {spotlight.map((friend) => (
+                  <GamerCard key={`spot-${friend.id}`} friend={friend} showOnline={showOnline} onSelect={openContact} spotlight />
+                ))}
+              </div>
+            </section>
+          )}
 
-        {totalPages > 1 && (
-          <div className={hub.paginationRow} data-testid="network-pagination">
-            <Button
-              size="small"
-              appearance="secondary"
-              icon={<ChevronLeftRegular />}
-              disabled={currentPage <= 1}
-              onClick={() =>
-                setPageState({
-                  filterKey,
-                  page: Math.max(1, currentPage - 1),
-                })
-              }
-            >
-              {t('network.prevPage')}
-            </Button>
-            <Text weight="semibold">
-              {t('network.pageIndicator', { page: currentPage, total: totalPages })}
-            </Text>
-            <Button
-              size="small"
-              appearance="secondary"
-              icon={<ChevronRightRegular />}
-              iconPosition="after"
-              disabled={currentPage >= totalPages}
-              onClick={() =>
-                setPageState({
-                  filterKey,
-                  page: Math.min(totalPages, currentPage + 1),
-                })
-              }
-            >
-              {t('network.nextPage')}
-            </Button>
-          </div>
-        )}
-      </section>
-    </div>
+          <section className={hub.section}>
+            <SectionHeader
+              title={t('network.directoryTitle')}
+              subtitle={t('network.directoryCount', { count: filtered.length })}
+              onCard
+            />
+
+            {!rawList?.length ? (
+              <Text>{t('network.emptyHint')}</Text>
+            ) : pageItems.length === 0 ? (
+              <EmptyState
+                size="medium"
+                onCard
+                art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+                title={t('network.noMatchesTitle')}
+                action={
+                  <Button appearance="secondary" onClick={clearFilters}>
+                    {t('network.clearFilters')}
+                  </Button>
+                }
+              >
+                {t('network.noMatchesHint')}
+              </EmptyState>
+            ) : (
+              <div className={hub.grid}>
+                {pageItems.map((friend) => (
+                  <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
+                ))}
+              </div>
+            )}
+
+            {totalPages > 1 && (
+              <div className={hub.paginationRow} data-testid="network-pagination">
+                <Button
+                  size="small"
+                  appearance="secondary"
+                  icon={<ChevronLeftRegular />}
+                  disabled={currentPage <= 1}
+                  onClick={() =>
+                    setPageState({
+                      filterKey,
+                      page: Math.max(1, currentPage - 1),
+                    })
+                  }
+                >
+                  {t('network.prevPage')}
+                </Button>
+                <Text weight="semibold">
+                  {t('network.pageIndicator', { page: currentPage, total: totalPages })}
+                </Text>
+                <Button
+                  size="small"
+                  appearance="secondary"
+                  icon={<ChevronRightRegular />}
+                  iconPosition="after"
+                  disabled={currentPage >= totalPages}
+                  onClick={() =>
+                    setPageState({
+                      filterKey,
+                      page: Math.min(totalPages, currentPage + 1),
+                    })
+                  }
+                >
+                  {t('network.nextPage')}
+                </Button>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </>
   )
 }

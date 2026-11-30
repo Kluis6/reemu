@@ -6,7 +6,7 @@ const useStyles = makeStyles({
   item: {
     aspectRatio: '1 / 1',
     width: '100%',
-    borderRadius: shell.radius,
+    borderRadius: shell.radiusLg,
   },
 })
 

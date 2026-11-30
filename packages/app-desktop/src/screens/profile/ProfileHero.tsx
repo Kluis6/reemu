@@ -57,9 +57,17 @@ const useStyles = makeStyles({
     overflowWrap: 'anywhere',
     fontFamily: 'var(--reemuFontDisplay)',
     fontSize: 'clamp(30px, 3vw, 42px)',
+    fontWeight: tokens.fontWeightSemibold,
     lineHeight: 1.15,
+    textShadow: '0 1px 5px var(--reemuPage)',
   },
-  bio: { maxWidth: '58ch', overflowWrap: 'anywhere' },
+  bio: {
+    maxWidth: '58ch',
+    overflowWrap: 'anywhere',
+    fontSize: tokens.fontSizeBase400,
+    lineHeight: tokens.lineHeightBase400,
+    textShadow: '0 1px 4px var(--reemuPage)',
+  },
   muted: { color: tokens.colorNeutralForeground2 },
   badge: { alignSelf: 'flex-start' },
   chips: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
@@ -79,6 +87,7 @@ const useStyles = makeStyles({
     flexWrap: 'wrap',
     columnGap: '14px',
     color: tokens.colorNeutralForeground2,
+    textShadow: '0 1px 4px var(--reemuPage)',
   },
   actions: {
     flex: '0 0 max(220px, 28%)',
@@ -198,10 +207,10 @@ export function ProfileHero({
             </div>
           )}
           {(location || memberYear != null) && connected && (
-            <Caption1 className={s.meta} data-testid="profile-meta">
+            <Body1 className={s.meta} data-testid="profile-meta">
               {location && <span>{location}</span>}
               {memberYear != null && <span>{t('profilePage.memberSince', { year: memberYear })}</span>}
-            </Caption1>
+            </Body1>
           )}
           {!connected && <Caption1 className={s.muted}>{t('profilePage.localMeta')}</Caption1>}
           {connected && status?.offline && (

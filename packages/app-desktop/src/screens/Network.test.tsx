@@ -188,9 +188,8 @@ describe('Network screen', () => {
     host.remove()
   })
 
-  it('loads a contact URL directly and respects the presence setting from the drawer', async () => {
+  it('loads a contact URL directly, hides presence by default, and requires consent', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const onClose = vi.fn()
     tauriMocks.alvanistaFriends.mockResolvedValue([{
       id: 'contact-1',
       username: 'player',
@@ -211,29 +210,14 @@ describe('Network screen', () => {
               <Routes>
                 <Route path="/rede/:contactId" element={<ContactProfile />} />
               </Routes>
-              <Network drawer={{ search: '', onClose }} />
             </MemoryRouter>
           </FluentProvider>
         </QueryClientProvider>,
       )
     })
-    await waitForView(() => {
-      expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player')
-      expect(host.querySelector('input[type="checkbox"]')).toBeTruthy()
-    })
-    const activityTitle = i18n.t('network.contactActivityTitle')
-    expect(host.textContent).not.toContain(activityTitle)
-    const toggle = host.querySelector<HTMLInputElement>('input[type="checkbox"]')
-    await act(async () => toggle?.click())
-    expect([...host.querySelectorAll('section h2')].find((heading) => heading.textContent === activityTitle)
-      ?.closest('section')?.textContent).toContain('Chrono Trigger')
-    await act(async () => toggle?.click())
-    expect(host.textContent).not.toContain(activityTitle)
-
-    const card = host.querySelector<HTMLButtonElement>('[data-testid="gamer-card-player"]')
-    expect(card).toBeTruthy()
-    await act(async () => card?.click())
-    expect(onClose).toHaveBeenCalledWith(false)
+    await waitForView(() => expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player'))
+    expect(host.textContent).not.toContain(i18n.t('network.contactActivityTitle'))
+    expect(host.textContent).not.toContain('Chrono Trigger')
     expect(tauriMocks.alvanistaOpenUser).not.toHaveBeenCalled()
 
     await act(async () => {

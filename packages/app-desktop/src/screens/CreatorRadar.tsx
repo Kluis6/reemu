@@ -9,7 +9,6 @@ import {
   MenuTrigger,
   SearchBox,
   Spinner,
-  Title2,
   Title3,
   makeStyles,
   mergeClasses,
@@ -64,11 +63,14 @@ import {
   usePodcastPlayerStore,
 } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
+import { usePagePanelStyles } from '../styles/pagePanel'
 
 const PAGE_SIZE = 36
 const EMPTY_RADAR_ITEMS: RadarItem[] = []
 
 const useLocalStyles = makeStyles({
+  consent: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
+  content: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalXL },
   toolbar: { justifyContent: 'flex-end' },
   thumbWrap: {
     position: 'relative',
@@ -352,6 +354,25 @@ function CommunityEpisodesDialog({
 
 export function CreatorRadar() {
   const { t } = useTranslation()
+  const panel = usePagePanelStyles()
+  const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
+
+  return (
+    <div className={panel.root}>
+      <div className={panel.page}>
+        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('creatorRadar.title')}</h1>
+        <div className={mergeClasses(panel.card, panel.accentCard)}>
+          <div className={mergeClasses(panel.pane, hasPlayer && panel.paneWithPlayer)}>
+            <RadarContent />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function RadarContent() {
+  const { t } = useTranslation()
   const c = useConsoleHubStyles()
   const l = useLocalStyles()
   const qc = useQueryClient()
@@ -506,24 +527,23 @@ export function CreatorRadar() {
 
   if (!connected || !hasScope || needsConsentFromApi) {
     return (
-      <div className={c.page}>
-        <EmptyState
-          size="large"
-          className={c.empty}
-          art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
-          action={
-            <Button appearance="primary" disabled={connecting} onClick={connect}>
-              {t(connecting
-                ? 'creatorRadar.connecting'
-                : connected ? 'creatorRadar.authorizeAction' : 'creatorRadar.connectAction')}
-            </Button>
-          }
-        >
-          {t(connected ? 'creatorRadar.consentDesc' : 'creatorRadar.notConnectedDesc')}
-        </EmptyState>
-      </div>
+      <EmptyState
+        size="large"
+        className={l.consent}
+        onCard
+        art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        artAccent
+        title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
+        action={
+          <Button appearance="primary" disabled={connecting} onClick={connect}>
+            {t(connecting
+              ? 'creatorRadar.connecting'
+              : connected ? 'creatorRadar.authorizeAction' : 'creatorRadar.connectAction')}
+          </Button>
+        }
+      >
+        {t(connected ? 'creatorRadar.consentDesc' : 'creatorRadar.notConnectedDesc')}
+      </EmptyState>
     )
   }
 
@@ -541,7 +561,7 @@ export function CreatorRadar() {
     query.trim().length === 0
 
   return (
-    <div className={c.page}>
+    <div className={l.content}>
       <div className={mergeClasses(c.topActions, l.toolbar)}>
         {summary.unseenCount > 0 && (
           <Button
@@ -571,12 +591,11 @@ export function CreatorRadar() {
               <LiveRegular />
             </span>
             <div className={c.heroMeta}>
-              <div className={c.heroTitleLine}>
-                <Title2 as="h1">{t('creatorRadar.title')}</Title2>
-                {feedQuery.data?.offline && (
+              {feedQuery.data?.offline && (
+                <div className={c.heroTitleLine}>
                   <span className={c.heroPill}>{t('creatorRadar.offlineBadge')}</span>
-                )}
-              </div>
+                </div>
+              )}
               <Body1>{t('creatorRadar.subtitle')}</Body1>
             </div>
           </div>
@@ -775,6 +794,7 @@ export function CreatorRadar() {
       ) : feedQuery.isError ? (
         <div className={c.empty}>
           <EmptyState
+            onCard
             icon={<LiveRegular />}
             title={t('creatorRadar.errorTitle')}
             action={
@@ -789,6 +809,7 @@ export function CreatorRadar() {
       ) : items.length === 0 ? (
         <div className={c.empty}>
           <EmptyState
+            onCard
             icon={<LiveRegular />}
             title={t('creatorRadar.emptyFeedTitle')}
           >
@@ -798,6 +819,7 @@ export function CreatorRadar() {
       ) : filtered.length === 0 ? (
         <div className={c.empty}>
           <EmptyState
+            onCard
             icon={<FilterRegular />}
             title={t('creatorRadar.noMatchesTitle')}
             action={

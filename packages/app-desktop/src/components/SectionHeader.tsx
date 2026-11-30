@@ -26,6 +26,7 @@ const useStyles = makeStyles({
   heading: {
     minWidth: 0,
     color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
+    textShadow: 'var(--reemuWallpaperTextShadow, none)',
   },
   row: {
     display: 'flex',
@@ -89,6 +90,7 @@ const useStyles = makeStyles({
     marginTop: `${SECTION_SUB_GAP}px`,
     fontSize: `${SECTION_SUB}px`,
     lineHeight: `${SECTION_SUB_LINE}px`,
+    color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground2})`,
   },
 })
 
