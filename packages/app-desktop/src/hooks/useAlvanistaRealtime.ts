@@ -13,7 +13,7 @@ import {
   markDeleted,
   markNotificationsRead,
   markReadFrom,
-  preview,
+  messagePreview,
   threadKey,
   upsertMessages,
   type ThreadCache,
@@ -188,7 +188,7 @@ function notificationToast(qc: QueryClient, n: PartnerNotification): ToastItem {
     source: 'System',
     variant: 'Info',
     title: n.title,
-    message: n.body ? preview(n.body) : '',
+    message: n.body ? messagePreview(n.body, i18n.t('chat.imagePreview')) : '',
     durationMs: TOAST_MS,
     action: n.webUrl
       ? { label: i18n.t('realtime.toastView'), onClick: () => openNotification(qc, n) }
@@ -203,7 +203,9 @@ function messageToast(m: PartnerMessage, go: (to: string) => void): ToastItem {
     source: 'System',
     variant: 'Info',
     title: i18n.t('realtime.toastMessageTitle', { user }),
-    message: m.isSystem ? i18n.t('realtime.toastSystemMessage') : preview(m.body),
+    message: m.isSystem
+      ? i18n.t('realtime.toastSystemMessage')
+      : messagePreview(m.body, i18n.t('chat.imagePreview')),
     durationMs: TOAST_MS,
     // Durante o jogo, "Responder" sairia da partida: o aviso só informa.
     action: isOnPlayRoute()
