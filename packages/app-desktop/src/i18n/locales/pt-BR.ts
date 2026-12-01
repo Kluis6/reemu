@@ -1913,8 +1913,6 @@ const ptBR = {
     unmappedTitle: 'Jogo ainda não vinculado ao catálogo do Alvanista',
     unmappedHint: 'Suas capturas de tela, áudios e vídeos são salvos localmente. Vincule esta ROM a um título da GameKave/Alvanista para sincronizar com o Meu Log e criar a thread automática da sessão.',
     quotaLabel: 'Armazenamento do Meu Log: {{used}} de {{quota}}',
-    itemCount_one: '{{count}} registro',
-    itemCount_other: '{{count}} registros',
     emptyItems: 'Nenhum registro no Meu Log para este jogo ainda.',
     attachToSession: 'Publicar na sessão',
     kinds: {

@@ -1912,8 +1912,6 @@ const en: Messages = {
     unmappedTitle: 'Game not yet linked to the Alvanista catalog',
     unmappedHint: 'Your screenshots, audio notes, and videos are saved locally. Link this ROM to a GameKave/Alvanista title to sync with My Log and open automatic session threads.',
     quotaLabel: 'My Log storage: {{used}} of {{quota}}',
-    itemCount_one: '{{count}} entry',
-    itemCount_other: '{{count}} entries',
     emptyItems: 'No My Log entries for this game yet.',
     attachToSession: 'Post to session',
     kinds: {

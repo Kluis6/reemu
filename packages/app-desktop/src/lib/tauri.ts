@@ -1621,7 +1621,6 @@ export interface GamelogRuntimeState {
 export interface GamelogUsage {
   usedBytes: number
   quotaBytes: number
-  itemCount: number
 }
 
 export interface GamelogMedia {

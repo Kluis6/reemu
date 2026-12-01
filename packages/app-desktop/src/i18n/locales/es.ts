@@ -1912,8 +1912,6 @@ const es: Messages = {
     unmappedTitle: 'Juego aún no vinculado al catálogo de Alvanista',
     unmappedHint: 'Tus capturas, audios y videos se guardan localmente. Vincula esta ROM a un título de GameKave/Alvanista para sincronizar con Mi Log y crear el hilo automático de la sesión.',
     quotaLabel: 'Almacenamiento de Mi Log: {{used}} de {{quota}}',
-    itemCount_one: '{{count}} registro',
-    itemCount_other: '{{count}} registros',
     emptyItems: 'Aún no hay registros en Mi Log para este juego.',
     attachToSession: 'Publicar en la sesión',
     kinds: {
