@@ -14,7 +14,7 @@
 
 use crate::config::{ClientKind, PairedClient};
 use crate::SharedCore;
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
 use rand::RngExt;
 use rcgen::{CertificateParams, DnType, KeyPair};
@@ -617,8 +617,8 @@ fn aes_ecb_encrypt(key: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let padded_len = data.len().div_ceil(16).max(1) * 16;
     let mut buf = vec![0u8; padded_len];
     buf[..data.len()].copy_from_slice(data);
-    for chunk in buf.chunks_exact_mut(16) {
-        cipher.encrypt_block(chunk.into());
+    for block in buf.as_chunks_mut::<16>().0 {
+        cipher.encrypt_block(block.into());
     }
     buf
 }
@@ -626,8 +626,8 @@ fn aes_ecb_encrypt(key: &[u8; 16], data: &[u8]) -> Vec<u8> {
 fn aes_ecb_decrypt(key: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let cipher = Aes128::new(key.into());
     let mut buf = data.to_vec();
-    for chunk in buf.chunks_exact_mut(16) {
-        cipher.decrypt_block(chunk.into());
+    for block in buf.as_chunks_mut::<16>().0 {
+        cipher.decrypt_block(block.into());
     }
     buf
 }
