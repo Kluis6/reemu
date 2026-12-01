@@ -5,7 +5,7 @@
 
 use crate::hash::{FileRomHasher, RomHashes};
 use crate::systems::{
-    explicit_computer_media, folder_only_exts, system_for_rom_entry, X68000_DISK_EXTS,
+    explicit_folder_media, folder_only_exts, system_for_rom_entry, X68000_DISK_EXTS,
 };
 use sevenz_rust2::{ArchiveReader, Password};
 use std::io::{BufReader, Read};
@@ -165,21 +165,7 @@ fn sniff_archived_disc_prefix(mut reader: impl std::io::Read) -> Option<&'static
     if filled == 0 {
         return None;
     }
-    let head = &buf[..filled];
-    if head.len() >= 0x20
-        && head[0x18..0x1C] != [0x5D, 0x1C, 0x9E, 0xA3]
-        && head[0x1C..0x20] == [0xC2, 0x33, 0x9F, 0x3D]
-    {
-        return Some("gamecube");
-    }
-    if (head.starts_with(b"RVZ\x01") || head.starts_with(b"WIA\x01"))
-        && head.len() >= 0xD8
-        && u32::from_be_bytes([head[0x48], head[0x49], head[0x4A], head[0x4B]]) == 1
-        && head[0x58 + 0x1C..0x58 + 0x20] == [0xC2, 0x33, 0x9F, 0x3D]
-    {
-        return Some("gamecube");
-    }
-    crate::disc_sniff::sniff_header_bytes(head)
+    crate::disc_sniff::sniff_header_bytes(&buf[..filled])
 }
 
 fn archive_entry_system(
@@ -189,9 +175,16 @@ fn archive_entry_system(
     folder_system: Option<&str>,
 ) -> Option<&'static str> {
     if folder_system == Some("apple_ii") {
-        return explicit_computer_media(folder_system, ext);
+        return explicit_folder_media(folder_system, ext);
     }
-    if let Some(system) = explicit_computer_media(folder_system, ext) {
+    if matches!(folder_system, Some("gamecube" | "wii"))
+        && matches!(ext.to_ascii_lowercase().as_str(), "iso" | "rvz" | "wia")
+    {
+        return sniff_archived_disc_prefix(reader)
+            .filter(|sys| matches!(*sys, "gamecube" | "wii"))
+            .or_else(|| archive_disc_folder_system(folder_system));
+    }
+    if let Some(system) = explicit_folder_media(folder_system, ext) {
         return Some(system);
     }
     if folder_system == Some("x68000")

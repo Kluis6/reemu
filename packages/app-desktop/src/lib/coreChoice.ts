@@ -1,4 +1,5 @@
 import type { InstalledCore } from './tauri'
+import { isLibretroScanPlatform } from './platform'
 
 // Cores validados com um arquivo de jogo e a BIOS na pasta do sistema.
 // Alguns anunciam .bs/.st só para subsistemas ou omitem a extensão no probe.
@@ -19,6 +20,7 @@ dedicatedArcadeCores.add(midwayCore)
 
 export function requiresCompatibleCore(systemId: string | undefined, ext: string, arcadeBoard?: string): boolean {
   return systemId === 'laserdisc' || systemId === 'zx81' || systemId === 'arduboy'
+    || (!!systemId && isLibretroScanPlatform(systemId))
     || systemId === 'uzebox' || systemId === 'vaporspec' || systemId === 'gametank'
     || systemId === 'megaduck' || systemId === 'handheld_electronic'
     || systemId === 'arcadia' || systemId === 'vc4000' || systemId === 'elektor'

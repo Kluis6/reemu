@@ -693,6 +693,88 @@ async fn disc_extension_disambiguated_by_folder_name() {
 }
 
 #[tokio::test]
+async fn catalogues_platforms_independently_of_installed_cores() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let mut wii_iso = [0; 32];
+    wii_iso[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+    // Acervos do Dolphin podem guardar GameCube e Wii na mesma pasta.
+    write(path, "GameCube/Wii game.iso", &wii_iso);
+    write(path, "Wii backup.wbfs", b"WBFS");
+    write(path, "PS3 game.iso", b"PS3_GAME\0PLAYSTATION");
+    write(path, "PS3 copy/PS3_GAME/USRDIR/EBOOT.BIN", b"boot");
+    write(path, "PS3 copy/PS3_GAME/PS3_DISC.SFB", b"metadata");
+    write(path, "3DS game.3ds", b"cart");
+    write(path, "Wii U game.wua", b"disc");
+    write(path, "Vita game.vpk", b"package");
+    write(path, "Xbox 360 game.xex", b"XEX2");
+    write(path, "Atari game.xex", b"\xff\xff\x00\x06");
+    write(path, "Xbox/Original.iso", b"disc");
+    write(path, "Amstrad PCW/Game.dsk", b"floppy");
+    write(path, "Commodore PET/Game.d64", b"shared-with-c64");
+    write(path, "Fujitsu - FM Towns/Game.cue", b"sheet");
+    write(path, "Unknown.iso", b"disc");
+    write(path, "Unrelated.bin", b"binary");
+    write(path, "Unrelated.dsk", b"disk");
+    let zip_path = path.join("Wii archive.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+    zip.start_file("Wii archived.iso", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut zip, &wii_iso).unwrap();
+    zip.finish().unwrap();
+
+    let model3_path = path.join("Sega Model 3/Game.zip");
+    std::fs::create_dir_all(model3_path.parent().unwrap()).unwrap();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(model3_path).unwrap());
+    zip.start_file("chip.1", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    std::io::Write::write_all(&mut zip, b"chip").unwrap();
+    zip.finish().unwrap();
+
+    let repo = db::RomsRepo::new(db::connect_in_memory().await.unwrap());
+    let report = scan_into(&repo, path, 0, |_| {}).await.unwrap();
+    for (system, total) in [
+        ("wii", 3),
+        ("ps3", 2),
+        ("n3ds", 1),
+        ("wiiu", 1),
+        ("psvita", 1),
+        ("xbox360", 1),
+        ("atari8bit", 1),
+        ("xbox", 1),
+        ("model3", 1),
+        ("amstrad_pcw", 1),
+        ("pet", 1),
+        ("fm_towns", 1),
+        ("disc", 1),
+    ] {
+        assert_eq!(
+            repo.list_by_system(system).await.unwrap().len(),
+            total,
+            "{system}"
+        );
+    }
+    assert_eq!(report.added, 16, "{report:?}");
+
+    let ps3 = repo
+        .find_by_path(&path.join("PS3 game.iso").to_string_lossy())
+        .await
+        .unwrap()
+        .unwrap();
+    repo.set_system(&ps3.id, "psx").await.unwrap();
+    let rescan = scan_into(&repo, path, 1, |_| {}).await.unwrap();
+    assert_eq!(rescan.reclassified, 1);
+    assert_eq!(rescan.added, 0);
+    assert!(repo.list_by_system("psx").await.unwrap().is_empty());
+    assert!(repo
+        .list_by_system("ps3")
+        .await
+        .unwrap()
+        .iter()
+        .any(|rom| rom.id == ps3.id));
+}
+
+#[tokio::test]
 async fn arcade_zip_without_a_cartridge_entry_is_catalogued_by_folder() {
     let dir = scratch_dir();
     let set_bytes = b"fake-mame-romset-bytes";

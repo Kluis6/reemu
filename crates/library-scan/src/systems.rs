@@ -95,7 +95,7 @@ pub fn system_for_extension(ext: &str) -> Option<&'static str> {
         "pbp" | "cso" => "psp",
         "gcm" | "gcz" | "tgc" => "gamecube",
         "iso" | "cue" | "chd" | "mdf" | "m3u" | "img" | "ccd" | "nrg" | "rvz" | "wia" => "disc",
-        _ => return None,
+        _ => return crate::libretro_platforms::by_extension(ext),
     })
 }
 
@@ -105,6 +105,12 @@ pub(crate) fn system_for_rom_entry(
     mut reader: impl Read,
 ) -> Option<&'static str> {
     match ext.to_ascii_lowercase().as_str() {
+        "xex" => {
+            let mut header = [0; 4];
+            let xbox =
+                reader.read_exact(&mut header).is_ok() && matches!(&header, b"XEX1" | b"XEX2");
+            Some(if xbox { "xbox360" } else { "atari8bit" })
+        }
         "neo" => {
             let mut header = [0; 4];
             reader.read_exact(&mut header).ok()?;
@@ -383,7 +389,7 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         | "finalburnneo" | "finalburn" | "fbalpha" | "fb alpha" | "fba2012" | "fbalpha2012"
         | "mame2000" | "mame2003" | "mame 2003" | "mame2003-plus" | "mame2003plus"
         | "mame 2003-plus" | "mame2010" | "mame2015" | "mame2016" | "mamearcade" => "arcade",
-        _ => return None,
+        _ => return crate::libretro_platforms::by_folder(n),
     })
 }
 
@@ -431,7 +437,7 @@ pub fn folder_only_exts(system_id: &str) -> &'static [&'static str] {
 
 /// Mídias compartilhadas só indicam a plataforma quando a pasta informa a
 /// máquina, inclusive dentro de ZIP e 7z.
-pub(crate) fn explicit_computer_media(
+pub(crate) fn explicit_folder_media(
     folder_system: Option<&str>,
     ext: &str,
 ) -> Option<&'static str> {
@@ -450,7 +456,7 @@ pub(crate) fn explicit_computer_media(
             ],
         ),
         "apple_ii" => ("apple_ii", APPLE_II_DISK_EXTS),
-        _ => return None,
+        _ => return crate::libretro_platforms::folder_media(folder_system, ext),
     };
     extensions
         .iter()

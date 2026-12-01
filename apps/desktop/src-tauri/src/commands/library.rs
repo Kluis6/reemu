@@ -248,7 +248,7 @@ async fn list_roms_from_pool(pool: &db::Db) -> Result<Vec<RomDto>, AppError> {
                     "handheld_electronic" => ext == "mgw",
                     "arcadia" | "vc4000" => ext == "bin",
                     "elektor" => ext == "tvc",
-                    _ => false,
+                    sys => library_scan::is_libretro_scan_platform(sys),
                 });
             let arcade_board = if r.system_id == "arcade" {
                 library_scan::arcade_board_from_path(rom_path)

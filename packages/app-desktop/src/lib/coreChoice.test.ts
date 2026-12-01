@@ -19,6 +19,17 @@ const cores = [
 ]
 
 describe('rankCores', () => {
+  it('exige que o core declare a plataforma e o formato reconhecidos pelo scanner', () => {
+    const dolphin = core('dolphin_libretro', 'Dolphin', ['iso', 'rvz'], ['gamecube'])
+    const beetle = core('mednafen_psx_libretro', 'Beetle PSX', ['iso'], ['psx'])
+    const wiiCore = core('wii_test_libretro', 'Wii test', ['rvz'], ['wii'])
+    const installed = [dolphin, beetle, wiiCore]
+
+    expect(rankCores(installed, 'wii', 'rvz')).toEqual([wiiCore])
+    expect(rankCores(installed, 'wii', 'iso')).toEqual([])
+    expect(rankCores(installed, 'ps3', 'iso')).toEqual([])
+  })
+
   it('escolhe o core LaserDisc pela mídia e descarta extensões de outros sistemas', () => {
     const dirksimple = core('dirksimple_libretro', 'DirkSimple', ['ogv', 'dirksimple'], ['laserdisc'])
     const hypseus = core('hypseushw_libretro', 'HypseusHW', ['txt', 'zip'], ['laserdisc'])

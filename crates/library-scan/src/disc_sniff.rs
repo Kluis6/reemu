@@ -246,12 +246,14 @@ fn sniff_bytes(b: &[u8]) -> Option<&'static str> {
         return Some("3do");
     }
     // RVZ / WIA: o cabeçalho já traz `disc_type` (1 = GameCube, 2 = Wii).
-    // Um disco de Wii fica no balde genérico até a etapa do Wii entrar.
     if is_rvz_or_wia(b) {
+        if b.get(0x48..0x4C) == Some(&2u32.to_be_bytes()) && b.get(0x70..0x74) == Some(&WII_MAGIC) {
+            return Some("wii");
+        }
         return gc_disc_header(b).map(|_| "gamecube");
     }
-    if b.len() >= 0x1C && b[0x18..0x1C] == WII_MAGIC {
-        return None;
+    if b.get(0x18..0x1C) == Some(&WII_MAGIC) {
+        return Some("wii");
     }
     if gc_disc_header(b).is_some() {
         return Some("gamecube");
@@ -274,10 +276,7 @@ fn sniff_bytes(b: &[u8]) -> Option<&'static str> {
     if has(head, b"PC Engine CD-ROM SYSTEM") {
         return Some("pcenginecd");
     }
-    // Sony — a área de licença/`SYSTEM.CNF` costuma cair nesses 256 KiB.
-    // PS3 primeiro: o ReEmu não tem core de PS3, mas o disco carrega marcas
-    // "PLAYSTATION" que caíam no PS1 abaixo — e o jogo abria no core errado.
-    // Sem sistema, fica no balde genérico em vez de mentir.
+    // Sony — identifica PS3 antes da marca genérica PLAYSTATION do PS1.
     if [
         &b"PS3_GAME"[..],
         b"PS3_DISC.SFB",
@@ -288,7 +287,7 @@ fn sniff_bytes(b: &[u8]) -> Option<&'static str> {
     .iter()
     .any(|sig| has(b, sig))
     {
-        return None;
+        return Some("ps3");
     }
     if has(b, b"PSP_GAME") || has(b, b"UMD_DATA.BIN") {
         return Some("psp");
@@ -360,7 +359,7 @@ fn sniff_via_sectors(path: &Path) -> Option<&'static str> {
         }
     }
     if iso9660::lookup(&mut reader, &["PS3_GAME"]).is_some() {
-        return None;
+        return Some("ps3");
     }
     if iso9660::lookup(&mut reader, &["PSP_GAME", "PARAM.SFO"]).is_some() {
         return Some("psp");
@@ -409,7 +408,7 @@ mod tests {
         b[100..111].copy_from_slice(b"PLAYSTATION");
         assert_eq!(sniff_bytes(&b), Some("psx"));
         b[2000..2008].copy_from_slice(b"PS3_GAME");
-        assert_eq!(sniff_bytes(&b), None);
+        assert_eq!(sniff_bytes(&b), Some("ps3"));
     }
 
     #[test]
@@ -421,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_gamecube_iso_and_rvz_without_claiming_wii() {
+    fn distinguishes_gamecube_and_wii_in_iso_rvz_and_wia() {
         let mut gc_iso = vec![0u8; 0x80];
         gc_iso[0..6].copy_from_slice(b"GALE01");
         gc_iso[0x1C..0x20].copy_from_slice(&[0xC2, 0x33, 0x9F, 0x3D]);
@@ -430,7 +429,7 @@ mod tests {
         let mut wii_iso = vec![0u8; 0x80];
         wii_iso[0..6].copy_from_slice(b"RSBE01");
         wii_iso[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
-        assert_eq!(sniff_bytes(&wii_iso), None);
+        assert_eq!(sniff_bytes(&wii_iso), Some("wii"));
 
         let mut gc_rvz = vec![0u8; 0x100];
         gc_rvz[0..4].copy_from_slice(b"RVZ\x01");
@@ -442,6 +441,10 @@ mod tests {
         let mut wii_rvz = gc_rvz.clone();
         wii_rvz[0x48..0x4C].copy_from_slice(&2u32.to_be_bytes());
         assert_eq!(sniff_bytes(&wii_rvz), None);
+        wii_rvz[0x58..0x58 + wii_iso.len()].copy_from_slice(&wii_iso);
+        assert_eq!(sniff_bytes(&wii_rvz), Some("wii"));
+        wii_rvz[..4].copy_from_slice(b"WIA\x01");
+        assert_eq!(sniff_bytes(&wii_rvz), Some("wii"));
     }
 
     #[test]

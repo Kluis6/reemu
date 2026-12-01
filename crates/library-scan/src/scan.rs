@@ -4,7 +4,7 @@ use crate::archive::{is_supported_archive, peek_archive, peek_neo_cartridge};
 use crate::identity::identify;
 use crate::sector::ext_of;
 use crate::systems::{
-    arcade_board_from_path, explicit_computer_media, folder_only_exts, folder_only_flat,
+    arcade_board_from_path, explicit_folder_media, folder_only_exts, folder_only_flat,
     system_for_extension, system_for_rom_entry, system_from_folder_name, AMBIGUOUS_DISC_EXTS,
 };
 use domain::library::{dirksimple_game_id, Rom, RomRepository, DIRKSIMPLE_OFFICIAL_GAMES};
@@ -55,7 +55,10 @@ fn system_from_folder_ext(path: &Path, root: &Path, ext: &str) -> Option<&'stati
 const WHOLE_ARCHIVE_SYSTEMS: &[&str] = &["arcade", "naomi", "atomiswave"];
 
 fn is_whole_archive(system_id: &str, ext: &str) -> bool {
-    WHOLE_ARCHIVE_SYSTEMS.contains(&system_id) || (system_id == "x68000" && ext == "zip")
+    WHOLE_ARCHIVE_SYSTEMS.contains(&system_id)
+        || (system_id == "x68000" && ext == "zip")
+        || (is_supported_archive(ext)
+            && crate::libretro_platforms::folder_media(Some(system_id), ext).is_some())
 }
 
 /// Calcula a identidade de um arquivo cujo `system_id` já está gravado na
@@ -252,10 +255,23 @@ fn recognized(path: &Path, root: &Path) -> bool {
     system_for_rom_file(path, &ext).is_some()
         || is_supported_archive(&ext)
         || system_from_folder_ext(path, root, &ext).is_some()
-        || explicit_computer_media(folder_system, &ext).is_some()
+        || explicit_folder_media(folder_system, &ext).is_some()
 }
 
 fn system_for_rom_file(path: &Path, ext: &str) -> Option<&'static str> {
+    if ext == "bin"
+        && path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("EBOOT.BIN"))
+        && path.parent().is_some_and(|dir| {
+            named_dir(dir, "usrdir")
+                && dir
+                    .parent()
+                    .is_some_and(|parent| named_dir(parent, "ps3_game"))
+        })
+    {
+        return Some("ps3");
+    }
     if ext == "txt" {
         return is_daphne_framefile(path).then_some("laserdisc");
     }
@@ -264,7 +280,7 @@ fn system_for_rom_file(path: &Path, ext: &str) -> Option<&'static str> {
             .is_some_and(|id| DIRKSIMPLE_OFFICIAL_GAMES.contains(&id.as_str()))
             .then_some("laserdisc");
     }
-    if !matches!(ext, "st" | "xdf" | "dim" | "p" | "neo") {
+    if !matches!(ext, "st" | "xdf" | "dim" | "p" | "neo" | "xex") {
         return system_for_extension(ext);
     }
     let file = std::fs::File::open(path).ok()?;
@@ -441,8 +457,14 @@ where
         if is_prboom_data(path, &ext, folder_system) {
             continue;
         }
+        let nintendo_disc = matches!(folder_system, Some("gamecube" | "wii"))
+            && matches!(ext.as_str(), "iso" | "rvz" | "wia");
+        let identified_nintendo = nintendo_disc
+            .then(|| crate::disc_sniff::sniff_disc_system(path))
+            .flatten()
+            .filter(|sys| matches!(*sys, "gamecube" | "wii"));
         let (system_id, archived_entry): (&str, Option<String>) = if let Some(sys) =
-            explicit_computer_media(folder_system, &ext)
+            identified_nintendo.or_else(|| explicit_folder_media(folder_system, &ext))
         {
             (sys, None)
         } else if AMBIGUOUS_DISC_EXTS.contains(&ext.as_str()) {
@@ -450,6 +472,7 @@ where
             // sistema específico da extensão (`.gdi`→dreamcast, `.pbp`→psp);
             // (3) assinatura no conteúdo do arquivo; (4) balde genérico.
             let sys = folder_system
+                .filter(|sys| !crate::is_libretro_scan_platform(sys))
                 .or_else(|| system_for_extension(&ext).filter(|s| *s != "disc"))
                 .or_else(|| crate::disc_sniff::identify(path))
                 .unwrap_or("disc");

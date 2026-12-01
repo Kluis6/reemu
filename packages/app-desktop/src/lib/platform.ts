@@ -1,5 +1,19 @@
 import i18n from "../i18n";
 import type { RomEntry } from "./bindings/RomEntry";
+import libretroPlatformData from "../../../../crates/library-scan/src/libretro-platforms.txt?raw";
+
+const LIBRETRO_LABELS = new Map(
+  libretroPlatformData.split(/\r?\n/)
+    .filter((line) => line && !line.startsWith("#"))
+    .map((line) => {
+      const [id, name] = line.split("|");
+      return [id, name] as const;
+    }),
+);
+
+export function isLibretroScanPlatform(systemId: string): boolean {
+  return LIBRETRO_LABELS.has(systemId);
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   "arcade-cps1": "Capcom CPS-1",
@@ -109,11 +123,11 @@ export function platformLabel(systemId: string): string {
   // "Disco" (ROM sem plataforma identificada) é o único rótulo traduzível;
   // o resto são nomes próprios de console.
   if (systemId === "disc") return i18n.t("platform.disc");
-  return LABELS[systemId] ?? CATEGORY_LABELS[systemId] ?? systemId.toUpperCase();
+  return LABELS[systemId] ?? CATEGORY_LABELS[systemId] ?? LIBRETRO_LABELS.get(systemId) ?? systemId.toUpperCase();
 }
 
 /** `[systemId, rótulo]` de todas as plataformas conhecidas, ordenado pelo
  *  rótulo — pro seletor de plataforma na edição manual de uma ROM. */
 export function knownPlatforms(): [string, string][] {
-  return Object.entries(LABELS).sort((a, b) => a[1].localeCompare(b[1]));
+  return [...Object.entries(LABELS), ...LIBRETRO_LABELS].sort((a, b) => a[1].localeCompare(b[1]));
 }
