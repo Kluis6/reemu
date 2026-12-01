@@ -693,7 +693,6 @@ pub struct GamelogRuntimeStateDto {
 pub struct GamelogUsageDto {
     pub used_bytes: i64,
     pub quota_bytes: i64,
-    pub item_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -763,14 +762,23 @@ pub struct LocalScreenshotsUploadReportDto {
 
 // --- Wire structs do backend Alvanista / GameKave --------------------------
 
+// A cota segue o `Usage` do GameKave: bytes usados e cota em MiB. Ele nao
+// conta itens. Os campos sao obrigatorios para que um formato diferente vire
+// erro, e nao uma cota zero que esconde a barra sem avisar.
 #[derive(Deserialize)]
 struct UsageWire {
-    #[serde(default)]
-    used_bytes: i64,
-    #[serde(default)]
-    quota_bytes: i64,
-    #[serde(default)]
-    item_count: i64,
+    bytes_used: i64,
+    quota_mb: i64,
+}
+
+impl From<UsageWire> for GamelogUsageDto {
+    fn from(u: UsageWire) -> Self {
+        const MIB: i64 = 1024 * 1024;
+        Self {
+            used_bytes: u.bytes_used,
+            quota_bytes: u.quota_mb.saturating_mul(MIB),
+        }
+    }
 }
 
 // O item segue o `LogItem` do GameKave (`gamekave-gamelog/src/models.rs`),
@@ -2361,11 +2369,7 @@ pub async fn gamelog_usage(app: AppHandle) -> Result<GamelogUsageDto, String> {
         return Err(map_non_success(status, &val));
     }
     let u: UsageWire = serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
-    Ok(GamelogUsageDto {
-        used_bytes: u.used_bytes,
-        quota_bytes: u.quota_bytes,
-        item_count: u.item_count,
-    })
+    Ok(u.into())
 }
 
 #[tauri::command]
@@ -3665,5 +3669,34 @@ mod tests {
             items[2].media[0].poster_url.as_deref(),
             Some("https://cdn/p.jpg")
         );
+    }
+
+    #[test]
+    fn gamekave_usage_parses_into_the_quota_bar() {
+        // Formato do `Usage` do GameKave, repassado sem mudanca pelo proxy
+        // partner: bytes usados e cota em MiB. Os limites de video e audio
+        // so vem quando o proxy manda os cabecalhos de midia.
+        let usage: UsageWire = serde_json::from_str(
+            r#"{"bytes_used":52428800,"quota_mb":500,"object_max_mb":10,"video_max_mb":100,"audio_max_mb":25}"#,
+        )
+        .expect("cota do GameKave");
+        let dto: GamelogUsageDto = usage.into();
+        assert_eq!(dto.used_bytes, 50 * 1024 * 1024);
+        assert_eq!(dto.quota_bytes, 500 * 1024 * 1024);
+
+        let usage: UsageWire = serde_json::from_str(
+            r#"{"bytes_used":0,"quota_mb":1024,"object_max_mb":10,"video_max_mb":null,"audio_max_mb":null}"#,
+        )
+        .expect("cota sem limites de midia");
+        let dto: GamelogUsageDto = usage.into();
+        assert_eq!(dto.used_bytes, 0);
+        assert_eq!(dto.quota_bytes, 1024 * 1024 * 1024);
+
+        // O formato que o ReEmu esperava antes nao existe no GameKave; lido
+        // com default, virava cota zero e a barra sumia.
+        assert!(serde_json::from_str::<UsageWire>(
+            r#"{"used_bytes":10,"quota_bytes":20,"item_count":2}"#
+        )
+        .is_err());
     }
 }

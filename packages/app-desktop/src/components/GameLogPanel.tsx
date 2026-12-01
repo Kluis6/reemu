@@ -1095,18 +1095,13 @@ export function GameLogPanel({
 
       {/* Cota de armazenamento do Meu Log */}
       {connected && hasScope && usage && usage.quotaBytes > 0 && (
-        <div className={s.card}>
-          <div className={s.spaceBetween}>
-            <Caption1>
-              {t('gamelog.quotaLabel', {
-                used: formatBytes(usage.usedBytes),
-                quota: formatBytes(usage.quotaBytes),
-              })}
-            </Caption1>
-            <Caption1 className={s.muted}>
-              {t('gamelog.itemCount', { count: usage.itemCount })}
-            </Caption1>
-          </div>
+        <div className={s.card} data-testid="gamelog-quota">
+          <Caption1>
+            {t('gamelog.quotaLabel', {
+              used: formatBytes(usage.usedBytes),
+              quota: formatBytes(usage.quotaBytes),
+            })}
+          </Caption1>
           <div className={s.quotaTrack} aria-hidden>
             <div className={s.quotaFill} style={{ width: `${quotaPct}%` }} />
           </div>

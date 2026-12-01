@@ -111,7 +111,6 @@ describe('GameLogPanel', () => {
     mocks.gamelogUsage.mockResolvedValue({
       usedBytes: 50 * 1024 * 1024,
       quotaBytes: 500 * 1024 * 1024,
-      itemCount: 2,
     })
     mocks.gamelogListItems.mockResolvedValue({
       items: [
@@ -178,6 +177,21 @@ describe('GameLogPanel', () => {
     })
 
     expect(mocks.gamelogCaptureScreenshot).toHaveBeenCalledTimes(1)
+    await view.unmount()
+  })
+
+  it('mostra o uso da cota do Meu Log sem contar itens que o servidor nao informa', async () => {
+    const view = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: false,
+    })
+
+    const card = view.host.querySelector('[data-testid="gamelog-quota"]')
+    expect(card).toBeTruthy()
+    expect(card!.textContent).toContain('50 MB')
+    expect(card!.textContent).toContain('500 MB')
+    expect(card!.textContent).not.toMatch(/\d+\s+(registros?|entry|entries)/i)
     await view.unmount()
   })
 
