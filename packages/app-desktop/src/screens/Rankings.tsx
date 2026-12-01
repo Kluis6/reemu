@@ -7,15 +7,12 @@ import {
   MessageBarBody,
   SearchBox,
   Spinner,
-  Switch,
   Text,
-  Title2,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowLeftRegular,
   ArrowSyncRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
@@ -23,11 +20,11 @@ import {
   PeopleRegular,
   TrophyRegular,
 } from '@fluentui/react-icons'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
-import { ProfileAvatar } from '../components/ProfileAvatar'
+import { FilterSwitch } from '../components/FilterSwitch'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import {
   RANKING_PLATFORMS,
@@ -43,24 +40,65 @@ import {
   type AlvanistaRankingWindow,
 } from '../lib/tauri'
 import { errorToast } from '../lib/toast'
+import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useToastStore } from '../stores/useToastStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
+import { usePagePanelStyles } from '../styles/pagePanel'
 
 const PER_PAGE = 50
 
 const useStyles = makeStyles({
+  panel: { flexDirection: 'column' },
+  header: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalM,
+    flexShrink: 0,
+    maxHeight: '55%',
+    boxSizing: 'border-box',
+    overflowY: 'auto',
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+  },
+  headerRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
+  },
+  summary: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
+    color: tokens.colorNeutralForeground2,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  filters: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
+  },
+  search: { flex: '1 1 220px', minWidth: 'min(220px, 100%)' },
+  pane: { minHeight: 0 },
+  empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
   list: {
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
   },
   rowCard: {
     justifyContent: 'space-between',
+    backgroundColor: 'var(--reemuSurface2)',
   },
   rowSelf: {
     boxShadow: 'inset 0 0 0 2px var(--reemuBrandAccent)',
     backgroundImage:
-      'linear-gradient(90deg, color-mix(in srgb, var(--reemuSurface1), var(--reemuBrandAccent) 16%) 0%, var(--reemuSurface1) 60%)',
+      'linear-gradient(90deg, color-mix(in srgb, var(--reemuSurface2), var(--reemuBrandAccent) 16%) 0%, var(--reemuSurface2) 60%)',
   },
   rowLeft: {
     display: 'flex',
@@ -76,7 +114,7 @@ const useStyles = makeStyles({
     height: '32px',
     paddingInline: '8px',
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface2)',
+    backgroundColor: 'var(--reemuSurface3)',
     color: tokens.colorNeutralForeground1,
     fontFamily: 'var(--reemuFontDisplay)',
     fontWeight: tokens.fontWeightSemibold,
@@ -156,13 +194,8 @@ const useStyles = makeStyles({
     alignItems: 'center',
     justifyContent: 'center',
     gap: tokens.spacingHorizontalM,
+    flexWrap: 'wrap',
     paddingTop: tokens.spacingVerticalS,
-  },
-  filterDivider: {
-    width: '1px',
-    height: '24px',
-    backgroundColor: tokens.colorNeutralStroke2,
-    flexShrink: 0,
   },
 })
 
@@ -176,6 +209,9 @@ export function Rankings() {
   const { t, i18n } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
+  const panel = usePagePanelStyles()
+  const paneRef = useRef<HTMLDivElement>(null)
+  const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
   const navigate = useNavigate()
   const push = useToastStore((st) => st.push)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -243,128 +279,113 @@ export function Rankings() {
     return entries.filter((e) => e.username.toLowerCase().includes(normalizedSearch))
   }, [entries, normalizedSearch])
 
-  if (prefsLoading) return <LoadingState />
+  useLayoutEffect(() => {
+    if (paneRef.current) paneRef.current.scrollTop = 0
+  }, [page, platform, scope, windowParam, normalizedSearch])
 
-  const topBar = (
-    <div className={hub.topRow}>
-      <Button
-        appearance="secondary"
-        className={hub.solidBtn}
-        icon={<ArrowLeftRegular />}
-        onClick={() => navigate('/perfil')}
-      >
-        {t('hints.back')}
-      </Button>
-      <div className={hub.topActions}>
-        {connected && alvaParticipatesRankings && (
-          <Switch
-            checked={reemuRankingsEnabled}
-            label={t('rankings.hideInReemuQuick')}
-            onChange={(_, d) =>
-              setRankingsEnabled.mutate(d.checked, {
-                onError: (e) => push(errorToast(e, 'saveChanges')),
-              })
-            }
-          />
-        )}
-        {canShowAlvanistaRankings && (
-          <Button
-            appearance="secondary"
-            className={hub.solidBtn}
-            icon={<ArrowSyncRegular />}
-            disabled={rankingsQuery.isFetching}
-            onClick={() => void rankingsQuery.refetch()}
-          >
-            {t('network.refresh')}
-          </Button>
-        )}
-        {connected && (
-          <Button
-            appearance="secondary"
-            className={hub.solidBtn}
-            icon={<OpenRegular />}
-            onClick={() => void alvanistaOpenSite('rankings').catch(() => {})}
-          >
-            {t('rankings.openOnWeb')}
-          </Button>
-        )}
-      </div>
+  const actions = (
+    <div className={hub.topActions}>
+      {connected && alvaParticipatesRankings && (
+        <FilterSwitch
+          checked={reemuRankingsEnabled}
+          label={t('rankings.hideInReemuQuick')}
+          onCheckedChange={(checked) =>
+            setRankingsEnabled.mutate(checked, {
+              onError: (e) => push(errorToast(e, 'saveChanges')),
+            })
+          }
+        />
+      )}
+      {canShowAlvanistaRankings && (
+        <Button
+          appearance="secondary"
+          className={hub.solidBtn}
+          icon={<ArrowSyncRegular />}
+          disabled={rankingsQuery.isFetching}
+          onClick={() => void rankingsQuery.refetch()}
+        >
+          {t('network.refresh')}
+        </Button>
+      )}
+      {connected && (
+        <Button
+          appearance="secondary"
+          className={hub.solidBtn}
+          icon={<OpenRegular />}
+          onClick={() => void alvanistaOpenSite('rankings').catch(() => {})}
+        >
+          {t('rankings.openOnWeb')}
+        </Button>
+      )}
     </div>
   )
 
-  if (!connected) {
-    return (
-      <div className={hub.page}>
-        {topBar}
-        <div className={hub.empty}>
-          <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '44px' }} />}
-            artAccent
-            title={t('rankings.notConnectedTitle')}
-            action={
-              <Button appearance="primary" onClick={() => navigate('/settings/perfil')}>
-                {t('network.openProfileSettings')}
-              </Button>
-            }
-          >
-            {t('rankings.notConnectedHint')}
-          </EmptyState>
-        </div>
-      </div>
+  let unavailable: ReactNode = null
+  if (prefsLoading) {
+    unavailable = <LoadingState />
+  } else if (!connected) {
+    unavailable = (
+      <EmptyState
+        onCard
+        className={s.empty}
+        size="large"
+        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        artAccent
+        title={t('rankings.notConnectedTitle')}
+        action={
+          <Button appearance="primary" onClick={() => navigate('/settings/perfil')}>
+            {t('network.openProfileSettings')}
+          </Button>
+        }
+      >
+        {t('rankings.notConnectedHint')}
+      </EmptyState>
     )
-  }
-
-  if (!alvaParticipatesRankings || errCode === 'rankings_disabled') {
-    return (
-      <div className={hub.page}>
-        {topBar}
-        <div className={hub.empty}>
-          <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '44px' }} />}
-            artAccent
-            title={t('rankings.disabledOnAlvanistaTitle')}
-            action={
-              <Button
-                appearance="primary"
-                onClick={() => void alvanistaOpenSite('privacy').catch(() => {})}
-              >
-                {t('rankings.manageOnAlvanista')}
-              </Button>
-            }
+  } else if (!alvaParticipatesRankings || errCode === 'rankings_disabled') {
+    unavailable = (
+      <EmptyState
+        onCard
+        className={s.empty}
+        size="large"
+        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        artAccent
+        title={t('rankings.disabledOnAlvanistaTitle')}
+        action={
+          <Button
+            appearance="primary"
+            onClick={() => void alvanistaOpenSite('privacy').catch(() => {})}
           >
-            {t('rankings.disabledOnAlvanistaHint')}
-          </EmptyState>
-        </div>
-      </div>
+            {t('rankings.manageOnAlvanista')}
+          </Button>
+        }
+      >
+        {t('rankings.disabledOnAlvanistaHint')}
+      </EmptyState>
     )
-  }
-
-  if (!reemuRankingsEnabled) {
-    return (
-      <div className={hub.page}>
-        {topBar}
-        <div className={hub.empty}>
-          <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '44px' }} />}
-            artAccent
-            title={t('rankings.locallyDisabledTitle')}
-            action={
-              <Button
-                appearance="primary"
-                onClick={() =>
-                  setRankingsEnabled.mutate(true, {
-                    onError: (e) => push(errorToast(e, 'saveChanges')),
-                  })
-                }
-              >
-                {t('rankings.enableInReemuButton')}
-              </Button>
+  } else if (!reemuRankingsEnabled) {
+    unavailable = (
+      <EmptyState
+        onCard
+        className={s.empty}
+        size="large"
+        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        artAccent
+        title={t('rankings.locallyDisabledTitle')}
+        action={
+          <Button
+            appearance="primary"
+            onClick={() =>
+              setRankingsEnabled.mutate(true, {
+                onError: (e) => push(errorToast(e, 'saveChanges')),
+              })
             }
           >
-            {t('rankings.locallyDisabledHint')}
-          </EmptyState>
-        </div>
-      </div>
+            {t('rankings.enableInReemuButton')}
+          </Button>
+        }
+      >
+        {t('rankings.locallyDisabledHint')}
+      </EmptyState>
     )
   }
 
@@ -389,122 +410,68 @@ export function Rankings() {
 
   const selfUsernameLower = status?.username?.toLowerCase() ?? ''
 
-  return (
-    <div className={hub.page} data-testid="rankings-screen">
-      {topBar}
-
-      <section className={hub.heroCard}>
-        <div className={hub.heroHeader}>
-          <div className={hub.heroIdentity}>
-            {status?.username ? (
-              <ProfileAvatar
-                profile={{
-                  name: status.username,
-                  avatar: 'preset:1',
-                  avatarUrl: status.avatar_url,
-                }}
-                size={64}
-                tier={status.card?.identity?.tier?.colors}
-              />
-            ) : (
-              <span className={hub.heroIconBadge} aria-hidden>
-                <TrophyRegular />
-              </span>
-            )}
-            <div className={hub.heroMeta}>
-              <div className={hub.heroTitleLine}>
-                <Title2 as="h1">{t('rankings.title')}</Title2>
-                <span className={hub.heroPill}>
-                  {`${activeScopeLabel} · ${t(`rankings.windows.${windowParam}`)}`}
-                </span>
-              </div>
-              <Caption1>{t('rankings.subtitle')}</Caption1>
-            </div>
-          </div>
-        </div>
-
-        <div className={hub.statsGrid}>
-          <div className={hub.statItem}>
-            <div className={hub.statValueRow}>
-              <TrophyRegular className={hub.statAccentIcon} aria-hidden />
-              <span>{displayRank}</span>
-            </div>
-            <span className={hub.statLabel}>{t('rankings.yourRankLabel')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <div className={hub.statValueRow}>
-              <span>{displayScore}</span>
-            </div>
-            <span className={hub.statLabel}>{t('rankings.yourXpLabel')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <div className={hub.statValueRow}>
-              <span>{displayLevel != null ? String(displayLevel) : '-'}</span>
-            </div>
-            <span className={hub.statLabel}>{t('rankings.yourLevelLabel')}</span>
-          </div>
-          <div className={hub.statItem}>
-            <div className={hub.statValueRow}>
-              <span>{t(`rankings.windows.${windowParam}`)}</span>
-            </div>
-            <span className={hub.statLabel}>{t('rankings.activeWindowLabel')}</span>
-          </div>
-        </div>
-      </section>
-
-      <div className={hub.toolbar}>
-        <SearchBox
-          data-local-search=""
-          className={hub.searchBox}
-          placeholder={t('rankings.searchPlaceholder')}
-          value={search}
-          onChange={(_, d) => setSearch(d.value)}
-        />
-        <div className={hub.scopeGroup} role="group" aria-label={t('rankings.activeWindowLabel')}>
-          {(['alltime', 'monthly'] as const).map((w) => (
-            <Button
-              key={w}
-              size="small"
-              appearance={windowParam === w ? 'primary' : 'secondary'}
-              onClick={() => updateFilter({ window: w })}
-            >
-              {t(`rankings.windows.${w}`)}
-            </Button>
-          ))}
-        </div>
-        <span className={s.filterDivider} aria-hidden />
-        <div className={hub.scopeGroup} role="group" aria-label={t('rankings.title')}>
+  const filters = (
+    <div className={s.filters}>
+      <SearchBox
+        data-local-search=""
+        aria-label={t('rankings.searchPlaceholder')}
+        appearance="filled-darker"
+        className={s.search}
+        placeholder={t('rankings.searchPlaceholder')}
+        value={search}
+        onChange={(_, d) => setSearch(d.value)}
+      />
+      <div className={hub.scopeGroup} role="group" aria-label={t('rankings.activeWindowLabel')}>
+        {(['alltime', 'monthly'] as const).map((w) => (
           <Button
-            size="small"
-            appearance={scope === 'global' ? 'primary' : 'secondary'}
-            onClick={() => updateFilter({ scope: 'global' })}
+            key={w}
+            size="medium"
+            appearance={windowParam === w ? 'primary' : 'secondary'}
+            aria-pressed={windowParam === w}
+            onClick={() => updateFilter({ window: w })}
           >
-            {t('rankings.scopes.global')}
+            {t(`rankings.windows.${w}`)}
           </Button>
-          <Button
-            size="small"
-            appearance={scope === 'friends' ? 'primary' : 'secondary'}
-            icon={<PeopleRegular />}
-            onClick={() => updateFilter({ scope: 'friends' })}
-          >
-            {t('rankings.scopes.friends')}
-          </Button>
-          {RANKING_PLATFORMS.map((p) => {
-            const active = scope === 'platform' && platform === p
-            return (
-              <Button
-                key={p}
-                size="small"
-                appearance={active ? 'primary' : 'secondary'}
-                onClick={() => updateFilter({ scope: 'platform', platform: p })}
-              >
-                {t(`rankings.platforms.${p}`)}
-              </Button>
-            )
-          })}
-        </div>
+        ))}
       </div>
+      <div className={hub.scopeGroup} role="group" aria-label={t('rankings.title')}>
+        <Button
+          size="medium"
+          appearance={scope === 'global' ? 'primary' : 'secondary'}
+          aria-pressed={scope === 'global'}
+          onClick={() => updateFilter({ scope: 'global' })}
+        >
+          {t('rankings.scopes.global')}
+        </Button>
+        <Button
+          size="medium"
+          appearance={scope === 'friends' ? 'primary' : 'secondary'}
+          aria-pressed={scope === 'friends'}
+          icon={<PeopleRegular />}
+          onClick={() => updateFilter({ scope: 'friends' })}
+        >
+          {t('rankings.scopes.friends')}
+        </Button>
+        {RANKING_PLATFORMS.map((p) => {
+          const active = scope === 'platform' && platform === p
+          return (
+            <Button
+              key={p}
+              size="medium"
+              appearance={active ? 'primary' : 'secondary'}
+              aria-pressed={active}
+              onClick={() => updateFilter({ scope: 'platform', platform: p })}
+            >
+              {t(`rankings.platforms.${p}`)}
+            </Button>
+          )
+        })}
+      </div>
+    </div>
+  )
 
+  const board = (
+    <>
       {friendsConsent.outcome && (
         <MessageBar intent="warning">
           <MessageBarBody>{t(`alvanista.${friendsConsent.outcome}`)}</MessageBarBody>
@@ -515,6 +482,7 @@ export function Rankings() {
         <LoadingState />
       ) : errCode === 'needs_consent' && scope === 'friends' ? (
         <EmptyState
+          onCard
           art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
           artAccent
           title={t('rankings.friendsConsentTitle')}
@@ -535,6 +503,7 @@ export function Rankings() {
         </EmptyState>
       ) : rankingsQuery.isError ? (
         <EmptyState
+          onCard
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
           artAccent
           title={t('rankings.title')}
@@ -548,6 +517,7 @@ export function Rankings() {
         </EmptyState>
       ) : entries.length === 0 ? (
         <EmptyState
+          onCard
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
           artAccent
           title={activeScopeLabel}
@@ -556,6 +526,7 @@ export function Rankings() {
         </EmptyState>
       ) : filteredEntries.length === 0 ? (
         <EmptyState
+          onCard
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
           artAccent
           title={t('rankings.noSearchMatches', { query: search.trim() })}
@@ -567,7 +538,7 @@ export function Rankings() {
         />
       ) : (
         <>
-          <div className={s.list} data-testid="rankings-entries">
+          <ol className={s.list} role="list" data-testid="rankings-entries">
             {filteredEntries.map((entry) => {
               const isSelf =
                 Boolean(selfUsernameLower) &&
@@ -581,57 +552,58 @@ export function Rankings() {
                       ? s.rankBronze
                       : undefined
               return (
-                <button
-                  key={`${entry.id}-${entry.rank}`}
-                  type="button"
-                  className={mergeClasses(
-                    hub.interactiveCard,
-                    s.rowCard,
-                    isSelf && s.rowSelf,
-                  )}
-                  aria-label={t('rankings.openUserAria', { user: entry.username })}
-                  onClick={() => void alvanistaOpenUser(entry.username).catch(() => {})}
-                >
-                  <div className={s.rowLeft}>
-                    <span className={mergeClasses(s.rankBadge, rankClass)}>
-                      {`#${entry.rank}`}
-                    </span>
-                    {entry.avatarUrl ? (
-                      <img
-                        className={s.avatar}
-                        src={entry.avatarUrl}
-                        alt=""
-                        loading="lazy"
-                      />
-                    ) : (
-                      <span className={s.avatarInitial} aria-hidden>
-                        {entry.username.slice(0, 1).toUpperCase()}
-                      </span>
+                <li key={`${entry.id}-${entry.rank}`}>
+                  <button
+                    type="button"
+                    className={mergeClasses(
+                      hub.interactiveCard,
+                      s.rowCard,
+                      isSelf && s.rowSelf,
                     )}
-                    <div className={s.userCol}>
-                      <div className={s.userLine}>
-                        <Body1 className={s.username}>{entry.username}</Body1>
-                        {isSelf && (
-                          <Badge appearance="filled" color="brand">
-                            {t('rankings.youBadge')}
-                          </Badge>
-                        )}
-                        <span className={hub.surfacePill}>
-                          {t('rankings.levelPill', { level: entry.level })}
+                    aria-label={t('rankings.openUserAria', { user: entry.username })}
+                    onClick={() => void alvanistaOpenUser(entry.username).catch(() => {})}
+                  >
+                    <div className={s.rowLeft}>
+                      <span className={mergeClasses(s.rankBadge, rankClass)}>
+                        {`#${entry.rank}`}
+                      </span>
+                      {entry.avatarUrl ? (
+                        <img
+                          className={s.avatar}
+                          src={entry.avatarUrl}
+                          alt=""
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span className={s.avatarInitial} aria-hidden>
+                          {entry.username.slice(0, 1).toUpperCase()}
                         </span>
+                      )}
+                      <div className={s.userCol}>
+                        <div className={s.userLine}>
+                          <Body1 className={s.username}>{entry.username}</Body1>
+                          {isSelf && (
+                            <Badge appearance="filled" color="brand">
+                              {t('rankings.youBadge')}
+                            </Badge>
+                          )}
+                          <span className={hub.surfacePill}>
+                            {t('rankings.levelPill', { level: entry.level })}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div className={s.rowRight}>
-                    <Text className={s.scoreText}>
-                      {t('rankings.xpUnit', { score: entry.score.toLocaleString(locale) })}
-                    </Text>
-                    <OpenRegular className={s.openIcon} aria-hidden />
-                  </div>
-                </button>
+                    <div className={s.rowRight}>
+                      <Text className={s.scoreText}>
+                        {t('rankings.xpUnit', { score: entry.score.toLocaleString(locale) })}
+                      </Text>
+                      <OpenRegular className={s.openIcon} aria-hidden />
+                    </div>
+                  </button>
+                </li>
               )
             })}
-          </div>
+          </ol>
 
           {(page > 1 || rankingsQuery.data?.hasMore) && (
             <div className={s.pagination}>
@@ -659,6 +631,37 @@ export function Rankings() {
           )}
         </>
       )}
+    </>
+  )
+
+  return (
+    <div className={panel.root} data-testid="rankings-screen">
+      <div className={panel.page}>
+        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('rankings.title')}</h1>
+        <div className={mergeClasses(panel.card, s.panel)}>
+          {!prefsLoading && connected && (
+            <header className={s.header}>
+              <div className={s.headerRow}>
+                {!unavailable && (
+                  <div className={s.summary}>
+                    <Text weight="semibold">{t('rankings.yourRankLabel')} {displayRank}</Text>
+                    <Text>{t('rankings.xpUnit', { score: displayScore })}</Text>
+                    {displayLevel != null && <Text>{t('rankings.levelPill', { level: displayLevel })}</Text>}
+                  </div>
+                )}
+                {actions}
+              </div>
+              {!unavailable && filters}
+            </header>
+          )}
+          <div
+            ref={paneRef}
+            className={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)}
+          >
+            {unavailable ?? board}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

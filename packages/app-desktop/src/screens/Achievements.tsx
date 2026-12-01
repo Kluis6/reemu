@@ -33,7 +33,7 @@ import {
   TrophyRegular,
 } from '@fluentui/react-icons'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
@@ -62,8 +62,9 @@ import {
   raStatus,
   type RaGameView,
 } from '../lib/tauri'
+import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useSearchStore } from '../stores/useSearchStore'
-import { PAGE_PAD_B, PAGE_TOP } from '../styles/metrics'
+import { usePagePanelStyles } from '../styles/pagePanel'
 import { useBrowseStyles, useTabStyles } from '../styles/xbox'
 import { pickText } from './profile/profileData'
 
@@ -75,13 +76,25 @@ const GAME_ACHIEVEMENTS_STALE_MS = 2 * 60 * 1000
 const SORT_KEYS: readonly AchievementSortMode[] = ['activity', 'title', 'playtime', 'recent']
 
 const useStyles = makeStyles({
-  page: {
+  panel: { flexDirection: 'column' },
+  header: {
+    flexShrink: 0,
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+  },
+  pane: {
+    minHeight: 0,
+  },
+  content: {
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalXL,
-    minHeight: `calc(100vh - var(--reemuPageTop, ${PAGE_TOP}px) - var(--reemuScrollPadB, ${PAGE_PAD_B}px) - var(--reemuInsetY, 0px))`,
+    minHeight: '100%',
   },
-  empty: { flexGrow: 1, minHeight: 0 },
+  empty: {
+    flexGrow: 1,
+    minHeight: 0,
+    paddingBlock: tokens.spacingVerticalXL,
+  },
   solidBtn: {
     backgroundColor: `${tokens.colorNeutralBackground2} !important`,
     border: `1px solid ${tokens.colorNeutralBackground2} !important`,
@@ -95,10 +108,8 @@ const useStyles = makeStyles({
     },
   },
   tabsAligned: {
-    marginLeft: '0 !important',
-    '& .fui-Tab:is(:hover, :focus, :active)': {
-      '--reemuWallpaperText': tokens.colorNeutralForeground1,
-    },
+    marginLeft: 0,
+    flexWrap: 'wrap',
   },
   heroCard: {
     display: 'flex',
@@ -106,12 +117,10 @@ const useStyles = makeStyles({
     gap: tokens.spacingVerticalL,
     padding: tokens.spacingHorizontalXL,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
+    backgroundColor: 'var(--reemuSurface2)',
     backgroundImage:
-      'linear-gradient(135deg, color-mix(in srgb, var(--reemuSurface1), var(--reemuBrandAccent) 22%) 0%, var(--reemuSurface1) 58%)',
+      'linear-gradient(135deg, color-mix(in srgb, var(--reemuSurface2), var(--reemuBrandAccent) 22%) 0%, var(--reemuSurface2) 58%)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
-    ['--colorNeutralBackground2' as string]: 'var(--reemuSurface2)',
-    ['--colorNeutralBackground3' as string]: 'var(--reemuSurface3)',
   },
   heroHeader: {
     display: 'flex',
@@ -222,13 +231,11 @@ const useStyles = makeStyles({
     gap: '10px',
     padding: tokens.spacingHorizontalM,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
+    backgroundColor: 'var(--reemuSurface2)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
-    ['--colorNeutralBackground2' as string]: 'var(--reemuSurface2)',
-    ['--colorNeutralBackground3' as string]: 'var(--reemuSurface3)',
   },
   searchBox: {
-    minWidth: '220px',
+    minWidth: 'min(220px, 100%)',
     maxWidth: '320px',
     flexGrow: 1,
   },
@@ -269,7 +276,7 @@ const useStyles = makeStyles({
     padding: tokens.spacingHorizontalM,
     borderRadius: tokens.borderRadiusMedium,
     border: 'none',
-    backgroundColor: 'var(--reemuSurface1)',
+    backgroundColor: 'var(--reemuSurface2)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
     color: tokens.colorNeutralForeground1,
     textAlign: 'left',
@@ -406,7 +413,7 @@ const useStyles = makeStyles({
   pageLabel: {
     padding: '6px 14px',
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
+    backgroundColor: 'var(--reemuSurface2)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
     color: tokens.colorNeutralForeground1,
     fontSize: '13px',
@@ -418,7 +425,7 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalM,
     padding: tokens.spacingHorizontalM,
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: 'var(--reemuSurface1)',
+    backgroundColor: 'var(--reemuSurface2)',
     boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
   },
   achIcon: {
@@ -607,11 +614,14 @@ function AchievementGameCard({
 /** Conquistas do jogador (`/conquistas`): RetroAchievements local + visão multiplataforma do Alvanista (D170). */
 export function Achievements() {
   const { t, i18n } = useTranslation()
+  const panel = usePagePanelStyles()
   const s = useStyles()
   const b = useBrowseStyles()
   const tb = useTabStyles()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
+  const panelId = useId()
 
   const [tab, setTab] = useState<'ra' | 'alvanista'>('ra')
   const [localQuery, setLocalQuery] = useState('')
@@ -796,17 +806,18 @@ export function Achievements() {
     setPage(1)
   }
 
-  if (status.isLoading || alva.isLoading) return <LoadingState />
-
   const renderRetroAchievements = () => {
+    if (status.isLoading) return <LoadingState />
+
     if (!status.data?.connected) {
       return (
         <EmptyState
+          onCard
           size="large"
           className={s.empty}
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
           artAccent
-          title={t('nav.achievements')}
+          title={t('achievements.notConnectedTitle')}
           action={
             <Button appearance="primary" onClick={() => navigate('/settings/conquistas')}>
               {t('achievements.openSettings')}
@@ -898,6 +909,7 @@ export function Achievements() {
           <LoadingState />
         ) : curatedGames.length === 0 ? (
           <EmptyState
+            onCard
             size="medium"
             art={<GamesRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
             artAccent
@@ -915,6 +927,7 @@ export function Achievements() {
             {!hasActiveFilters && spotlightGames.length > 0 && (
               <section className={s.section} data-testid="ra-continue-section">
                 <SectionHeader
+                  onCard
                   title={t('achievementsHub.continueTitle')}
                   subtitle={t('achievementsHub.continueSubtitle')}
                 />
@@ -935,6 +948,7 @@ export function Achievements() {
 
             <section className={s.section} data-testid="ra-library-section">
               <SectionHeader
+                onCard
                 title={t('achievementsHub.libraryTitle')}
                 right={
                   <span className={b.shelfCount}>
@@ -1043,6 +1057,7 @@ export function Achievements() {
 
               {filteredGames.length === 0 ? (
                 <EmptyState
+                  onCard
                   size="medium"
                   art={<GamesRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
                   artAccent
@@ -1108,9 +1123,12 @@ export function Achievements() {
   }
 
   const renderAlvanistaAchievements = () => {
+    if (alva.isLoading) return <LoadingState />
+
     if (!alvaConnected) {
       return (
         <EmptyState
+          onCard
           size="large"
           className={s.empty}
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
@@ -1130,6 +1148,7 @@ export function Achievements() {
     if (alvaNeedsConsent) {
       return (
         <EmptyState
+          onCard
           size="large"
           className={s.empty}
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
@@ -1157,6 +1176,7 @@ export function Achievements() {
     if (alvaErr === 'offline') {
       return (
         <EmptyState
+          onCard
           size="large"
           className={s.empty}
           art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
@@ -1253,6 +1273,7 @@ export function Achievements() {
 
         {data.recent.length === 0 ? (
           <EmptyState
+            onCard
             size="medium"
             art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
             artAccent
@@ -1262,7 +1283,7 @@ export function Achievements() {
           </EmptyState>
         ) : (
           <section className={s.section}>
-            <SectionHeader title={t('achievements.alvanistaRecentTitle')} />
+            <SectionHeader onCard title={t('achievements.alvanistaRecentTitle')} />
 
             {(data.stats.byPlatform.length > 1 || data.recent.length >= 6) && (
               <div className={s.toolbar}>
@@ -1304,6 +1325,7 @@ export function Achievements() {
 
             {filteredRecent.length === 0 ? (
               <EmptyState
+                onCard
                 size="medium"
                 art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
                 artAccent
@@ -1376,17 +1398,36 @@ export function Achievements() {
   }
 
   return (
-    <div className={s.page}>
-      <TabList
-        className={mergeClasses(tb.tabs, s.tabsAligned, 'reemu-on-wallpaper')}
-        selectedValue={tab}
-        onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
-      >
-        <Tab value="ra">RetroAchievements</Tab>
-        <Tab value="alvanista">{t('achievements.alvanistaTab')}</Tab>
-      </TabList>
-
-      {tab === 'ra' ? renderRetroAchievements() : renderAlvanistaAchievements()}
+    <div className={panel.root}>
+      <div className={panel.page}>
+        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.achievements')}</h1>
+        <div className={mergeClasses(panel.card, s.panel)}>
+          <header className={s.header}>
+            <TabList
+              aria-label={t('nav.achievements')}
+              className={mergeClasses(tb.tabs, s.tabsAligned)}
+              selectedValue={tab}
+              onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
+            >
+              <Tab value="ra" id={`${panelId}-ra`} aria-controls={panelId}>RetroAchievements</Tab>
+              <Tab value="alvanista" id={`${panelId}-alvanista`} aria-controls={panelId}>
+                {t('achievements.alvanistaTab')}
+              </Tab>
+            </TabList>
+          </header>
+          <div
+            key={tab}
+            id={panelId}
+            role="tabpanel"
+            aria-labelledby={`${panelId}-${tab}`}
+            className={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)}
+          >
+            <div className={s.content}>
+              {tab === 'ra' ? renderRetroAchievements() : renderAlvanistaAchievements()}
+            </div>
+          </div>
+        </div>
+      </div>
 
       <FullscreenDialog
         open={Boolean(selectedRom)}

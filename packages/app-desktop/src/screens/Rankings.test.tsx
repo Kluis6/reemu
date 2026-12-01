@@ -184,6 +184,10 @@ describe('Rankings screen', () => {
 
   it('renders Global XP ranking, filters by network/window, and opens user profile', async () => {
     await mount()
+    const list = host.querySelector('ol[data-testid="rankings-entries"]')
+    expect(host.querySelector('h1')?.textContent).toBe('Rankings')
+    expect(list?.querySelectorAll('li')).toHaveLength(2)
+    expect(list?.parentElement?.previousElementSibling?.querySelector('input')).toBeTruthy()
     expect(host.textContent).toContain('#2')
     expect(host.textContent).toContain('champ')
     expect(host.textContent).toContain('toymak3r')
