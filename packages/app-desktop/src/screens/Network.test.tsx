@@ -166,7 +166,7 @@ describe('Network screen', () => {
     expect(host.querySelector('[data-testid="network-pagination"]')).toBeTruthy()
 
     const active = [...host.querySelectorAll<HTMLButtonElement>('header button')].find(
-      (button) => button.textContent === i18n.t('network.scopeActive', { count: 2 }),
+      (button) => button.textContent === i18n.t('network.scopeOnline', { count: 2 }),
     )!
     await act(async () => active.click())
     expect(active.getAttribute('aria-pressed')).toBe('true')

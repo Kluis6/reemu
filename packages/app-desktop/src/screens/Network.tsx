@@ -464,7 +464,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
                   aria-pressed={effectiveScope === 'online'}
                   onClick={() => setScope('online')}
                 >
-                  {t('network.scopeActive', { count: summary.online })}
+                  {t('network.scopeOnline', { count: summary.online })}
                 </Button>
                 <Button
                   size="medium"

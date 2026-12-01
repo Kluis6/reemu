@@ -1837,7 +1837,7 @@ const ptBR = {
     searchPlaceholder: 'Buscar Gamer, jogo ou plataforma…',
     clearFilters: 'Limpar filtros',
     scopeAll: 'Todos ({{count}})',
-    scopeActive: 'Em atividade ({{count}})',
+    scopeOnline: 'Online ({{count}})',
     scopePlaying: 'Jogando ({{count}})',
     sortLabel: 'Ordenar: {{sort}}',
     sort: {

@@ -1836,7 +1836,7 @@ const es: Messages = {
     searchPlaceholder: 'Buscar Gamer, juego o plataforma…',
     clearFilters: 'Limpiar filtros',
     scopeAll: 'Todos ({{count}})',
-    scopeActive: 'En actividad ({{count}})',
+    scopeOnline: 'En línea ({{count}})',
     scopePlaying: 'Jugando ({{count}})',
     sortLabel: 'Ordenar: {{sort}}',
     sort: {
