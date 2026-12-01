@@ -47,6 +47,7 @@ import {
   isLiveKind,
   isPodcastKind,
   pickLiveSpotlight,
+  radarItemArtwork,
   summarizeRadarFeed,
   type RadarScope,
 } from '../lib/creatorRadarCatalog'
@@ -462,7 +463,7 @@ function RadarContent() {
           communitySlug: item.community.slug,
           publisherHandle: item.publisher.handle,
           audioUrl: item.media.audioUrl,
-          artworkUrl: item.media.artworkUrl ?? item.publisher.avatarUrl ?? null,
+          artworkUrl: radarItemArtwork(item),
           postUrl: item.media.postUrl ?? null,
           durationS: durS,
           initialResumeS: resumeS,
@@ -665,8 +666,7 @@ function RadarContent() {
           <Title3 as="h2">{t('creatorRadar.liveSpotlightTitle')}</Title3>
           <div className={c.spotlightGrid}>
             {liveSpotlight.map((item, idx) => {
-              const thumb =
-                item.media.thumbnailUrl ?? item.media.artworkUrl ?? item.publisher.avatarUrl
+              const thumb = radarItemArtwork(item)
               return (
                 <button
                   key={`spot-${item.id}`}
@@ -684,8 +684,7 @@ function RadarContent() {
                   <span className={l.cardBody}>
                     <Body1 className={l.cardTitle}>{item.title}</Body1>
                     <Caption1 className={l.cardSub}>
-                      {item.community.name}
-                      {item.publisher.handle ? ` · @${item.publisher.handle}` : ''}
+                      {item.community.name || item.community.slug}
                     </Caption1>
                     <span className={l.badgeRow}>
                       <span className={l.liveBadge}>{t('creatorRadar.liveNowBadge')}</span>
@@ -847,8 +846,7 @@ function RadarContent() {
               const isPodcast = isPodcastKind(item.kind)
               const isLive = isLiveKind(item.kind)
               const isCurrent = isPodcast && currentTrack?.id === item.id
-              const thumb =
-                item.media.artworkUrl ?? item.media.thumbnailUrl ?? item.publisher.avatarUrl
+              const thumb = radarItemArtwork(item)
               const durS = item.media.durationS ?? 0
               const effResume = isPodcast
                 ? resolveEffectiveResumeS(
@@ -882,8 +880,7 @@ function RadarContent() {
                   <span className={l.cardBody}>
                     <Body1 className={l.cardTitle}>{item.title}</Body1>
                     <Caption1 className={l.cardSub}>
-                      {item.community.name}
-                      {item.publisher.handle ? ` · @${item.publisher.handle}` : ''}
+                      {item.community.name || item.community.slug}
                     </Caption1>
 
                     <span className={l.badgeRow}>

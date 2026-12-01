@@ -179,6 +179,15 @@ export function summarizeRadarFeed(items: RadarItem[]): RadarSummary {
   }
 }
 
+/**
+ * A imagem de um item do Radar: a arte do episódio, a miniatura do vídeo ou,
+ * sem as duas (toda live), o logo da comunidade. O avatar de quem publicou
+ * nunca entra: o item é da comunidade, não do admin que ligou o canal.
+ */
+export function radarItemArtwork(item: RadarItem): string | null {
+  return item.media.artworkUrl ?? item.media.thumbnailUrl ?? item.community.iconUrl ?? null
+}
+
 export function pickLiveSpotlight(items: RadarItem[], limit = 4): RadarItem[] {
   return items
     .filter((it) => isLiveKind(it.kind))

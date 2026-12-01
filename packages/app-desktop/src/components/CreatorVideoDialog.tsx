@@ -272,10 +272,8 @@ export function CreatorVideoDialog({
                 {t('creatorRadar.liveNowBadge')}
               </span>
             )}
-            <Body1>{item.community.name}</Body1>
-            <Caption1>
-              {item.publisher.handle ? `@${item.publisher.handle}` : item.community.slug}
-            </Caption1>
+            <Body1>{item.community.name || item.community.slug}</Body1>
+            <Caption1>{item.community.slug}</Caption1>
           </div>
           <Caption1>{t('creatorRadar.embedFallbackNote')}</Caption1>
         </div>
