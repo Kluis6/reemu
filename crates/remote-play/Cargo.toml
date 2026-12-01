@@ -18,7 +18,7 @@ tokio-tungstenite = "0.26"
 futures-util = "0.3"
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem"] }
 socket2 = "0.6"
-jpeg-encoder = "0.6"
+jpeg-encoder = "0.7"
 aes = "0.8"
 sha2 = "0.10"
 hex = "0.4"
