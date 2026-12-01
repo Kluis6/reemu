@@ -16,7 +16,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-pki-types = "1"
 tokio-tungstenite = "0.26"
 futures-util = "0.3"
-rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 socket2 = "0.6"
 jpeg-encoder = "0.7"
 aes = "0.8"
