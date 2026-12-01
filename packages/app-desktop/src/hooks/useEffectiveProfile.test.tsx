@@ -270,6 +270,21 @@ describe('ProfileDrawer', () => {
     expect(chip.style.backgroundColor).toBe(probe.style.backgroundColor)
   })
 
+  it('renders recent badges below the profile banner', async () => {
+    api.alvanistaCachedStatus.mockResolvedValue({
+      ...ON,
+      card: { badges: { count: 1, recent: [{ name: 'Badge', icon_url: 'https://cdn.alvanista.com/badge.png' }] } },
+    })
+    await mount(<Drawer />)
+
+    const badges = document.body.querySelector('[data-testid="drawer-badges"]')
+    const badge = badges?.querySelector('img')
+    expect(badge?.alt).toBe('Badge')
+    expect(badge?.getAttribute('title')).toBeNull()
+    expect(badge?.parentElement?.tabIndex).toBe(0)
+    expect(badges?.previousElementSibling?.querySelector('h2')?.textContent).toBe('toy')
+  })
+
   it('disconnected: the local name and bio, theme colors in the banner', async () => {
     await mount(<Drawer />)
     const text = document.body.textContent ?? ''

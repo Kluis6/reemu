@@ -45,15 +45,16 @@ const useStyles = makeStyles({
   banner: {
     position: "relative",
     flexShrink: 0,
+  },
+  bannerArt: {
+    position: "absolute",
+    inset: 0,
     backgroundImage: `linear-gradient(160deg, var(--reemuBrandAccent) 0%, ${tokens.colorBrandBackground} 100%)`,
     backgroundSize: "cover",
     backgroundPosition: "center",
-  },
-  // véu para o texto se separar de qualquer imagem
-  bannerShade: {
-    position: "absolute",
-    inset: 0,
-    backgroundImage: `linear-gradient(180deg, transparent 0%, ${tokens.colorNeutralBackground1} 75%)`,
+    // A capa se dissolve sobre o degradê do próprio drawer.
+    maskImage: "linear-gradient(to bottom, #000 30%, rgb(0 0 0 / 15%) 72%, transparent)",
+    pointerEvents: "none",
   },
   // linha de cima: o nível à esquerda e a marca da conta à direita
   top: {
@@ -73,13 +74,14 @@ const useStyles = makeStyles({
     padding: "8px 24px 16px",
     position: "relative",
     textAlign: "center",
+    color: tokens.colorNeutralForeground1,
   },
   avatar: {
     borderRadius: tokens.borderRadiusCircular,
     boxShadow: `0 0 0 4px ${tokens.colorNeutralBackground2}`,
   },
-  name: { margin: 0, overflowWrap: "anywhere" },
-  bio: { color: tokens.colorNeutralForeground3, overflowWrap: "anywhere" },
+  name: { margin: 0, color: "inherit", overflowWrap: "anywhere" },
+  profileText: { color: tokens.colorNeutralForeground2, overflowWrap: "anywhere" },
   nameRow: {
     // o respiro abaixo do avatar (fora dele: com o anel do plano, margem no
     // avatar entraria no invólucro do anel)
@@ -97,21 +99,45 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground3,
     color: tokens.colorNeutralForeground1,
   },
-  reino: { color: tokens.colorNeutralForeground2 },
   // fileira das badges recentes do Alvanista
   badges: {
-    position: "relative",
     display: "flex",
     justifyContent: "center",
-    columnGap: "16px",
+    flexWrap: "wrap",
+    gap: "12px 16px",
     margin: "0 16px",
     padding: "12px",
-    borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: tokens.colorNeutralBackground3,
+    background: "transparent",
     // nenhuma imagem carregou: sem a faixa vazia
     ":empty": { display: "none" },
   },
-  badge: { width: "48px", height: "48px", objectFit: "contain" },
+  badgeFrame: {
+    position: "relative",
+    display: "inline-flex",
+    padding: "3px",
+    borderRadius: tokens.borderRadiusCircular,
+    overflow: "hidden",
+    // Suaviza as cores da própria arte e recorta só o anel.
+    "::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      backgroundImage: "var(--badge-art)",
+      backgroundSize: "cover",
+      backgroundPosition: "center",
+      backgroundRepeat: "repeat",
+      filter: "blur(7px)",
+      maskImage: "radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px))",
+      pointerEvents: "none",
+    },
+  },
+  badge: {
+    position: "relative",
+    width: "48px",
+    height: "48px",
+    borderRadius: tokens.borderRadiusCircular,
+    objectFit: "cover",
+  },
   // Lista só de texto, sem caixa em repouso, como no Xbox.
   list: {
     display: "flex",
@@ -187,11 +213,12 @@ export function ProfileDrawer({
       aria-label={t("shell.profile")}
     >
       <DrawerBody className={s.body}>
-        <div
-          className={s.banner}
-          style={bannerUrl ? { backgroundImage: `url(${JSON.stringify(bannerUrl)})` } : undefined}
-        >
-          <div className={s.bannerShade} aria-hidden />
+        <div className={s.banner}>
+          <div
+            aria-hidden
+            className={s.bannerArt}
+            style={bannerUrl ? { backgroundImage: `url(${JSON.stringify(bannerUrl)})` } : undefined}
+          />
           <div className={s.top}>
             {level != null && <span className={s.chip}>{t("profilePage.chipLevel", { level })}</span>}
             {connected && <img className={s.symbol} src={symbol} alt="" aria-hidden draggable={false} />}
@@ -212,17 +239,23 @@ export function ProfileDrawer({
                 </span>
               )}
             </div>
-            {reino && <Caption1 className={s.reino}>{reino}</Caption1>}
-            {profile.bio && <Caption1 className={s.bio}>{profile.bio}</Caption1>}
+            {reino && <Caption1 className={s.profileText}>{reino}</Caption1>}
+            {profile.bio && <Caption1 className={s.profileText}>{profile.bio}</Caption1>}
           </div>
-          {badges.length > 0 && (
-            <div className={s.badges} data-testid="drawer-badges">
-              {badges.map((b, i) => (
-                <BadgeIcon key={`${b.name}-${i}`} badge={b} className={s.badge} />
-              ))}
-            </div>
-          )}
         </div>
+
+        {badges.length > 0 && (
+          <div className={s.badges} data-testid="drawer-badges">
+            {badges.map((b, i) => (
+              <BadgeIcon
+                key={`${b.icon_url}-${i}`}
+                badge={b}
+                className={s.badge}
+                frameClassName={s.badgeFrame}
+              />
+            ))}
+          </div>
+        )}
 
         <div className={s.list}>
           {item("/perfil", t("shell.myProfile"))}
