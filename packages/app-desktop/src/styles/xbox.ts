@@ -1334,7 +1334,7 @@ export const useDetailStyles = makeStyles({
     // padrão do reemu direto no `:focus` (não só `:focus-visible`: o pulso
     // do gamepad foca via `.focus()` sem keydown).
     "& .fui-Button[data-fui-focus-visible]": {
-      border: "1px solid transparent !important",
+      border: "1px solid var(--reemuHeroActionBorder, transparent) !important",
       boxShadow: "none !important",
     },
     // Hover igual ao foco, como no card de jogo (pedido do usuário): anel e
@@ -1356,22 +1356,12 @@ export const useDetailStyles = makeStyles({
       pointerEvents: "none",
     },
   },
-  // Favoritar/Editar/Informações: `appearance="secondary"` sem a borda
-  // visível do Fluent. `1px solid transparent` (NÃO `border: none`) sempre
-  // — inclusive em repouso, não só no foco. O botão "Jogar" ao lado
-  // (`appearance="primary"`) já reserva 1px de borda transparente o tempo
-  // todo; com `border: none` aqui, esses 3 botões ficavam 2px menores que o
-  // "Jogar" em repouso, e a regra de foco em `.actions` (acima) reintroduzia
-  // o 1px só quando focados — essa mudança de tamanho no exato instante do
-  // foco/desfoco era o "piscar" percebido. Reservando o mesmo 1px sempre, o
-  // tamanho fica idêntico ao "Jogar" em qualquer estado.
-  noBorderButton: {
-    border: "1px solid transparent !important",
-  },
-  // Favoritar/Editar/Informações: icon-only, quadrados de 56 epx (a altura
+  // Favoritar/Editar/Informações/Remover: icon-only, quadrados de 56 epx (a altura
   // do "Jogar" ao lado; o "…" do app Xbox tem 56×55). `max-width` porque o
   // Fluent injeta um próprio que vence o `width` mesmo com `!important`.
   heroActionBtn: {
+    "--reemuHeroActionBorder": `color-mix(in srgb, ${tokens.colorNeutralForeground1} 24%, transparent)`,
+    border: "1px solid var(--reemuHeroActionBorder) !important",
     width: `${HERO_BTN_H}px !important`,
     height: `${HERO_BTN_H}px !important`,
     minWidth: "0 !important",
@@ -1423,13 +1413,12 @@ export const useDetailStyles = makeStyles({
   // destaca visualmente que está favoritado.
   // ícone (não texto): o destaque do tema, 3:1 garantido (`pickAccent`)
   favIconOn: { color: "var(--reemuBrandAccent)" },
-  // Botão "Jogar": 180×56 epx com texto de 14 regular, como o
-  // "Reproduzir" do app Xbox (180×55).
+  // Botão "Jogar": 180×56 epx com texto de 14.
   playBtn: {
     minWidth: "180px !important",
     height: `${HERO_BTN_H}px !important`,
     fontSize: `${tokens.fontSizeBase300} !important`,
-    fontWeight: `${tokens.fontWeightRegular} !important`,
+    "--reemuButtonFontWeight": tokens.fontWeightSemibold,
     // foco igual ao do card de jogo: clareia como no hover do `primary`
     ":focus": { backgroundColor: tokens.colorBrandBackgroundHover },
   },

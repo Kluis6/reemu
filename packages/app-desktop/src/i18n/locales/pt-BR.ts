@@ -374,20 +374,14 @@ const ptBR = {
   },
   game: {
     preset: {
-      title: 'Predefinição',
+      title: 'Presets gráficos',
       performance: 'Desempenho',
       normal: 'Normal',
       quality: 'Qualidade',
       custom: 'Personalizado',
       customTitle: 'Opções do core para este jogo',
-      customHint: 'As opções deste jogo abrem em Personalizado.',
-      performanceHint: 'Menos resolução e pulo automático de quadros, para rodar mais leve. Vale ao abrir o jogo.',
-      normalHint: 'Usa as opções gerais deste core.',
-      qualityHint: 'Mais resolução e filtros. Exige uma GPU melhor. Vale ao abrir o jogo.',
       needsRun: 'Jogue uma vez para liberar as predefinições deste core.',
-      performanceResolutionHint: 'Usa a resolução padrão do core. Por enquanto, muda só a resolução. Vale ao abrir o jogo.',
-      qualityResolutionHint: 'Aumenta a resolução. Exige uma GPU melhor. Por enquanto, muda só a resolução. Vale ao abrir o jogo.',
-      noOptions: 'Este core não tem opção de resolução para ajustar.',
+      supportHint: 'A disponibilidade varia conforme o core.',
     },
     image: {
       aspect: 'Proporção da imagem',

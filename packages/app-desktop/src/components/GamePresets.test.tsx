@@ -76,6 +76,9 @@ describe('GamePresets', () => {
   it('every core keeps the four buttons; without a resolution option, the presets stay off', async () => {
     api.getCoreOptions.mockResolvedValue([option('x', ['a', 'b'])])
     await mount('snes9x_libretro')
+    const group = host.querySelector('[role="radiogroup"]')
+    expect(group?.previousElementSibling?.textContent).toContain('Presets gráficos')
+    expect(group?.previousElementSibling?.textContent).toContain('A disponibilidade varia conforme o core.')
     expect(radios().map((b) => b.textContent)).toEqual(['Desempenho', 'Normal', 'Qualidade', 'Personalizado'])
     expect(radio('Qualidade').disabled).toBe(true)
     expect(radio('Normal').getAttribute('aria-checked')).toBe('true')

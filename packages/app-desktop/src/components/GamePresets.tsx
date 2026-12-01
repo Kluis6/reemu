@@ -1,6 +1,6 @@
-import { Button, Caption1, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Button, Caption1, Text, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { corePreset, detectLevel, presetChanges, presetHasOptions, type PresetLevel } from "../lib/corePresets";
 import { getCoreOptions, setCoreOption } from "../lib/tauri";
@@ -14,6 +14,12 @@ const LEVELS = ["performance", "normal", "quality"] as const;
 
 const useStyles = makeStyles({
   root: { display: "flex", flexDirection: "column", rowGap: tokens.spacingVerticalM },
+  header: {
+    display: "flex",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    gap: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalS}`,
+  },
   row: {
     display: "grid",
     gridAutoFlow: "column",
@@ -32,6 +38,8 @@ const useStyles = makeStyles({
  */
 export function GamePresets({ coreId, romId }: { coreId: string; romId: string }) {
   const { t } = useTranslation();
+  const titleId = useId();
+  const hintId = useId();
   const s = useStyles();
   const btn = useModalButtonStyles();
   const qc = useQueryClient();
@@ -82,21 +90,18 @@ export function GamePresets({ coreId, romId }: { coreId: string; romId: string }
 
   return (
     <div className={s.root}>
-      <div className={s.row} role="radiogroup" aria-label={t("game.preset.title")}>
+      <div className={s.header}>
+        <Text id={titleId} weight="semibold">{t("game.preset.title")}</Text>
+        <Caption1 id={hintId} className={s.hint}>
+          {t(needsRun ? "game.preset.needsRun" : "game.preset.supportHint")}
+        </Caption1>
+      </div>
+      <div className={s.row} role="radiogroup" aria-labelledby={titleId} aria-describedby={hintId}>
         {LEVELS.map((p) =>
           button(p, () => apply.mutate(p), needsRun || apply.isPending || (p !== "normal" && !hasOptions)),
         )}
         {button("custom", () => setCustomOpen(true))}
       </div>
-      <Caption1 className={s.hint}>
-        {needsRun
-          ? t("game.preset.needsRun")
-          : !hasOptions
-            ? t("game.preset.noOptions")
-            : preset.resolutionOnly && level !== "normal" && level !== "custom"
-              ? t(`game.preset.${level}ResolutionHint`)
-              : t(`game.preset.${level}Hint`)}
-      </Caption1>
       <FullscreenDialog
         open={customOpen}
         onClose={() => setCustomOpen(false)}

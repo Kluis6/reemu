@@ -704,10 +704,9 @@ html[data-nav-focus] .reemu-block :is(.fui-Switch, .fui-Slider):focus-within {
   border-radius: var(--borderRadiusCircular);
 }
 
-/* Pesos como no dashboard do console (capturas e vídeos de referência): texto de
-   botão regular, inclusive no botão principal. O semibold fica para títulos. */
+/* Botões usam peso regular por padrão. Ações com ênfase podem definir seu peso. */
 :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):not(.fui-BreadcrumbButton) {
-  font-weight: var(--fontWeightRegular) !important;
+  font-weight: var(--reemuButtonFontWeight, var(--fontWeightRegular)) !important;
 }
 
 /* Reduzir movimento (Configurações › Sistema): vale além do ajuste do sistema. */

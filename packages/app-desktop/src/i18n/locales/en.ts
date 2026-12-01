@@ -373,20 +373,14 @@ const en: Messages = {
   },
   game: {
     preset: {
-      title: 'Preset',
+      title: 'Graphics presets',
       performance: 'Performance',
       normal: 'Normal',
       quality: 'Quality',
       custom: 'Custom',
       customTitle: 'Core options for this game',
-      customHint: "This game's options open from Custom.",
-      performanceHint: 'Lower resolution and automatic frame skipping, to run lighter. Applies when the game opens.',
-      normalHint: "Uses this core's general options.",
-      qualityHint: 'Higher resolution and filters. Needs a stronger GPU. Applies when the game opens.',
       needsRun: 'Play once to unlock the presets for this core.',
-      performanceResolutionHint: 'Uses the core default resolution. For now, it only changes the resolution. Applies when the game opens.',
-      qualityResolutionHint: 'Raises the resolution. Needs a stronger GPU. For now, it only changes the resolution. Applies when the game opens.',
-      noOptions: 'This core has no resolution option to adjust.',
+      supportHint: 'Availability varies by core.',
     },
     image: {
       aspect: 'Image aspect ratio',

@@ -625,7 +625,7 @@ export function RomDetail() {
               <Button
                 size="large"
                 appearance="secondary"
-                className={mergeClasses(s.noBorderButton, s.heroActionBtn)}
+                className={s.heroActionBtn}
                 icon={
                   isGroupFavorite ? (
                     <HeartFilled className={s.favIconOn} />
@@ -641,7 +641,7 @@ export function RomDetail() {
               <Button
                 size="large"
                 appearance="secondary"
-                className={mergeClasses(s.noBorderButton, s.heroActionBtn)}
+                className={s.heroActionBtn}
                 icon={<EditRegular />}
                 onClick={openEdit}
               />
@@ -650,7 +650,7 @@ export function RomDetail() {
               <Button
                 size="large"
                 appearance="secondary"
-                className={mergeClasses(s.noBorderButton, s.heroActionBtn)}
+                className={s.heroActionBtn}
                 icon={<InfoRegular />}
                 onClick={() => setInfoOpen(true)}
               />
@@ -669,7 +669,6 @@ export function RomDetail() {
                 size="large"
                 appearance={confirmRemove ? "primary" : "secondary"}
                 className={mergeClasses(
-                  s.noBorderButton,
                   s.heroActionBtn,
                   confirmRemove && s.dangerConfirm,
                 )}
