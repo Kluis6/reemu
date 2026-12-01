@@ -14,7 +14,7 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "ma
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = "1"
-tokio-tungstenite = "0.26"
+tokio-tungstenite = "0.30"
 futures-util = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 socket2 = "0.6"
