@@ -41,5 +41,8 @@ export default defineConfig({
     // não resolve; processar pelo Vite, como no app, resolve.
     server: { deps: { inline: [/@fluentui/, 'tabster'] } },
     setupFiles: ['./src/test-setup.ts'],
+    // O Vitest entrega todo CSS importado como texto vazio. As regras globais
+    // de foco são lidas por `styles/focusScrollRegion.test.ts`.
+    css: { include: [/\/src\/index\.css/] },
   },
 })
