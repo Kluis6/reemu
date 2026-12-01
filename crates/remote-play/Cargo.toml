@@ -19,7 +19,7 @@ futures-util = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
 socket2 = "0.6"
 jpeg-encoder = "0.7"
-aes = "0.8"
+aes = "0.9"
 sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"
