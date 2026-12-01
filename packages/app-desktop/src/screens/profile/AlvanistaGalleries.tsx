@@ -1,8 +1,9 @@
-import { Button, makeStyles, tokens } from '@fluentui/react-components'
+import { Button, makeStyles } from '@fluentui/react-components'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { AchievementSeal } from '../../components/AchievementSeal'
 import { GameCard } from '../../components/GameCard'
 import { useAlvanistaConnect } from '../../hooks/useAlvanistaConnect'
 import { collectionErrorCode } from '../../hooks/useCollection'
@@ -12,7 +13,6 @@ import {
   alvanistaCollectionStatus, alvanistaOpenGame, alvanistaOpenSite, alvanistaOpenUser,
   alvanistaProfileCheckins, type AlvanistaStatus, type RomEntry,
 } from '../../lib/tauri'
-import { BadgeIcon } from './AlvanistaCardBlock'
 import { ProfileGallery } from './ProfileGallery'
 import { pickText } from './profileData'
 
@@ -20,17 +20,7 @@ const COLLECTION_BATCH_SIZE = 200
 const GAME_UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 
 const useStyles = makeStyles({
-  badge: {
-    display: 'grid',
-    justifyItems: 'center',
-    alignContent: 'start',
-    gap: '6px',
-    margin: 0,
-    minWidth: 0,
-    textAlign: 'center',
-    fontSize: tokens.fontSizeBase200,
-  },
-  icon: { width: '82%', aspectRatio: '1', objectFit: 'contain' },
+  seal: { width: '82%', justifySelf: 'center', alignSelf: 'start' },
   galleryActions: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' },
 })
 
@@ -231,10 +221,12 @@ export function AlvanistaGalleries({ status, roms }: { status: AlvanistaStatus; 
             ? t('profilePage.recentBadgesHint', { count: badges.count })
             : undefined}
           items={badges.recent.map((badge, index) => (
-            <figure key={`${badge.name}-${index}`} className={s.badge}>
-              <BadgeIcon badge={badge} className={s.icon} />
-              <figcaption>{pickText(badge.names, i18n.language) ?? badge.name}</figcaption>
-            </figure>
+            <AchievementSeal
+              key={`${badge.name}-${index}`}
+              src={badge.icon_url}
+              name={pickText(badge.names, i18n.language) ?? badge.name}
+              className={s.seal}
+            />
           ))}
         />
       ) : null}

@@ -217,7 +217,9 @@ describe('HeroCarousel with Alvanista highlights', () => {
     expect(host!.textContent).not.toContain('Jogo antigo da sessao passada')
     expect(host!.textContent).toContain('Nova badge no Alvanista')
     expect(host!.textContent).toContain('Colecionador')
-    expect(host!.querySelector('img[src="https://cdn.alvanista.com/badge.png"]')).toBeTruthy()
+    const badge = host!.querySelector<HTMLImageElement>('img[src="https://cdn.alvanista.com/badge.png"]')
+    expect(badge?.parentElement?.style.getPropertyValue('--badge-art')).toContain('https://cdn.alvanista.com/badge.png')
+    expect(badge?.parentElement?.hasAttribute('tabindex')).toBe(false)
   })
 
   it('validates the 30-minute playing_now freshness helper', () => {

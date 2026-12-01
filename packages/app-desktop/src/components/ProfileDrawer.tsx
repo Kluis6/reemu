@@ -17,10 +17,10 @@ import symbol from "../assets/alvanista-symbol.svg";
 import { ALVANISTA_CACHED_KEY } from "../hooks/useEffectiveProfile";
 import { useCompetitiveStatus } from "../hooks/useRankings";
 import { alvanistaCachedStatus, quitApp, type Profile } from "../lib/tauri";
-import { BadgeIcon } from "../screens/profile/AlvanistaCardBlock";
 import { tierAccent } from "../lib/tierRing";
 import { pickText, readableInk } from "../screens/profile/profileData";
 import { floatingDrawer } from "../styles/xbox";
+import { AchievementSeal } from "./AchievementSeal";
 import { CloseButton } from "./CloseButton";
 import { ProfileAvatar } from "./ProfileAvatar";
 
@@ -110,33 +110,6 @@ const useStyles = makeStyles({
     background: "transparent",
     // nenhuma imagem carregou: sem a faixa vazia
     ":empty": { display: "none" },
-  },
-  badgeFrame: {
-    position: "relative",
-    display: "inline-flex",
-    padding: "3px",
-    borderRadius: tokens.borderRadiusCircular,
-    overflow: "hidden",
-    // Suaviza as cores da própria arte e recorta só o anel.
-    "::before": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      backgroundImage: "var(--badge-art)",
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "repeat",
-      filter: "blur(7px)",
-      maskImage: "radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px))",
-      pointerEvents: "none",
-    },
-  },
-  badge: {
-    position: "relative",
-    width: "48px",
-    height: "48px",
-    borderRadius: tokens.borderRadiusCircular,
-    objectFit: "cover",
   },
   // Lista só de texto, sem caixa em repouso, como no Xbox.
   list: {
@@ -247,11 +220,10 @@ export function ProfileDrawer({
         {badges.length > 0 && (
           <div className={s.badges} data-testid="drawer-badges">
             {badges.map((b, i) => (
-              <BadgeIcon
+              <AchievementSeal
                 key={`${b.icon_url}-${i}`}
-                badge={b}
-                className={s.badge}
-                frameClassName={s.badgeFrame}
+                src={b.icon_url}
+                name={pickText(b.names, i18n.language) ?? b.name}
               />
             ))}
           </div>

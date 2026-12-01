@@ -22,6 +22,7 @@ import type {
 } from '../lib/tauri'
 import { useTranslation } from 'react-i18next'
 import { pickText } from '../screens/profile/profileData'
+import { AchievementSeal } from './AchievementSeal'
 
 const ADVANCE_MS = 7000
 const MAX_NEWS_SLIDES = 2
@@ -97,9 +98,9 @@ const useStyles = makeStyles({
     right: '68px',
     top: '50%',
     transform: 'translateY(-50%)',
-    width: '92px',
-    height: '92px',
-    objectFit: 'contain',
+    width: '100px',
+    '--badge-ring-width': '5px',
+    '--badge-ring-gap': '2px',
     zIndex: 1,
     pointerEvents: 'none',
   },
@@ -258,9 +259,10 @@ function AlvaSlideMedia({
 }) {
   const s = useStyles()
   const [imgBroken, setImgBroken] = useState(false)
-  const [badgeBroken, setBadgeBroken] = useState(false)
   const showImg = Boolean(imageUrl && !imgBroken)
-  const showBadge = Boolean(badgeIconUrl && !badgeBroken)
+  const fallback = showImg ? null : (
+    <img className={s.alvaMark} src={symbol} alt="" aria-hidden draggable={false} />
+  )
 
   return (
     <>
@@ -273,16 +275,13 @@ function AlvaSlideMedia({
           onError={() => setImgBroken(true)}
         />
       )}
-      {showBadge ? (
-        <img
+      {badgeIconUrl ? (
+        <AchievementSeal
           className={s.badgeArt}
-          src={badgeIconUrl!}
-          alt=""
-          onError={() => setBadgeBroken(true)}
+          src={badgeIconUrl}
+          fallback={fallback}
         />
-      ) : (
-        !showImg && <img className={s.alvaMark} src={symbol} alt="" aria-hidden draggable={false} />
-      )}
+      ) : fallback}
     </>
   )
 }
