@@ -144,11 +144,12 @@ describe('CreatorRadar screen and notifications', () => {
             slug: 'snes-brasil',
             name: 'SNES Brasil',
             url: 'https://www.alvanista.com/communities/snes-brasil',
+            iconUrl: 'https://cdn.alvanista.com/communities/snes-brasil.png',
           },
           publisher: {
             id: 'alva_1',
             handle: 'speedrunner',
-            avatarUrl: null,
+            avatarUrl: 'https://cdn.alvanista.com/avatars/speedrunner.png',
             creatorFlairs: [],
           },
           publishedAt: '2026-11-29T12:50:00Z',
@@ -178,6 +179,7 @@ describe('CreatorRadar screen and notifications', () => {
             slug: 'sega-club',
             name: 'Sega Club',
             url: 'https://www.alvanista.com/communities/sega-club',
+            iconUrl: null,
           },
           publisher: {
             id: 'alva_2',
@@ -210,6 +212,16 @@ describe('CreatorRadar screen and notifications', () => {
 
     // Exibe o botao de retomada com o tempo vindo do servidor (860s -> 14:20)
     expect(host.textContent).toContain('Continuar de 14:20')
+
+    // A live sai com o logo e o nome da comunidade, nunca com o admin que ligou o canal
+    const liveCard = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Maratona Chrono Trigger 100%'),
+    )!
+    expect(liveCard.querySelector('img')?.getAttribute('src')).toBe(
+      'https://cdn.alvanista.com/communities/snes-brasil.png',
+    )
+    expect(liveCard.textContent).toContain('SNES Brasil')
+    expect(host.textContent).not.toContain('@speedrunner')
 
     // Campo de busca local declarado com data-local-search para o atalho (Y) Buscar
     const searchInput = host.querySelector('input[data-local-search]')

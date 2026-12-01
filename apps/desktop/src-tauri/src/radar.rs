@@ -49,6 +49,10 @@ pub struct RadarCommunityDto {
     pub slug: String,
     pub name: String,
     pub url: Option<String>,
+    /// Logo da comunidade, já no tamanho de cartão. É a cara de todo item do
+    /// Radar: uma live, um episódio ou um vídeo é da comunidade, não do admin
+    /// que ligou o canal. `None` quando a comunidade nunca subiu um.
+    pub icon_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +238,8 @@ struct RosterCommunityWire {
     name: String,
     #[serde(default)]
     url: Option<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -622,6 +628,7 @@ fn map_wire_feed(
                     slug: it.community.slug,
                     name: it.community.name,
                     url: it.community.url.filter(|s| !s.trim().is_empty()),
+                    icon_url: it.community.icon_url.filter(|s| !s.trim().is_empty()),
                 },
                 publisher: RadarPublisherDto {
                     id: it.publisher.id,
@@ -690,12 +697,14 @@ pub fn compute_new_notifications(
                     community_slug: item.community.slug.clone(),
                     publisher_handle: item.publisher.handle.clone(),
                     published_at: item.published_at.clone(),
+                    // Uma live não tem arte própria: o aviso sai com o logo da
+                    // comunidade. O avatar de quem publicou nunca entra aqui.
                     artwork_url: item
                         .media
                         .artwork_url
                         .clone()
                         .or_else(|| item.media.thumbnail_url.clone())
-                        .or_else(|| item.publisher.avatar_url.clone()),
+                        .or_else(|| item.community.icon_url.clone()),
                 });
             }
         }
@@ -1438,11 +1447,12 @@ mod tests {
                     slug: "speed".into(),
                     name: "Speed".into(),
                     url: None,
+                    icon_url: Some("https://cdn.alvanista.com/communities/speed.png".into()),
                 },
                 publisher: RadarPublisherDto {
                     id: "alva_1".into(),
                     handle: "runner".into(),
-                    avatar_url: None,
+                    avatar_url: Some("https://cdn.alvanista.com/avatars/runner.png".into()),
                     creator_flairs: vec![],
                 },
                 published_at: "2026-11-29T12:00:00Z".into(),
@@ -1458,6 +1468,7 @@ mod tests {
                     slug: "speed".into(),
                     name: "Speed".into(),
                     url: None,
+                    icon_url: None,
                 },
                 publisher: RadarPublisherDto {
                     id: "alva_1".into(),
@@ -1475,6 +1486,11 @@ mod tests {
         let (first_notifs, baseline_ids) = compute_new_notifications(&sample, None);
         assert_eq!(first_notifs.len(), 1);
         assert_eq!(first_notifs[0].id, "live-1");
+        // A live sem arte sai com o logo da comunidade, nunca com o avatar do admin.
+        assert_eq!(
+            first_notifs[0].artwork_url.as_deref(),
+            Some("https://cdn.alvanista.com/communities/speed.png")
+        );
         assert_eq!(baseline_ids, vec!["live-1".to_owned(), "pod-1".to_owned()]);
 
         // Carga seguinte com novo episodio: notifica o novo episodio!

@@ -5,6 +5,7 @@ import {
   filterRadarItems,
   formatMediaDuration,
   pickLiveSpotlight,
+  radarItemArtwork,
   resolveVideoEmbed,
   summarizeRadarFeed,
 } from './creatorRadarCatalog'
@@ -20,6 +21,7 @@ function sampleItem(overrides: Partial<RadarItem>): RadarItem {
       slug: 'retro-club',
       name: 'Retro Club',
       url: 'https://www.alvanista.com/communities/retro-club',
+      iconUrl: null,
     },
     publisher: {
       id: 'alva_1',
@@ -131,5 +133,54 @@ describe('creatorRadarCatalog', () => {
 
     expect(formatMediaDuration(860)).toBe('14:20')
     expect(formatMediaDuration(3665)).toBe('1:01:05')
+  })
+})
+
+describe('radarItemArtwork', () => {
+  it('uma live sem arte sai com o logo da comunidade, nunca com o avatar de quem publicou', () => {
+    const live = sampleItem({
+      kind: 'live_stream',
+      community: {
+        id: 'comm-1',
+        slug: 'retro-club',
+        name: 'Retro Club',
+        url: null,
+        iconUrl: 'https://cdn.alvanista.com/communities/retro-club.png',
+      },
+      publisher: {
+        id: 'alva_1',
+        handle: 'toymaker',
+        avatarUrl: 'https://cdn.alvanista.com/avatars/toymaker.png',
+        creatorFlairs: [],
+      },
+    })
+    expect(radarItemArtwork(live)).toBe('https://cdn.alvanista.com/communities/retro-club.png')
+
+    const noLogo = sampleItem({
+      kind: 'live_stream',
+      publisher: {
+        id: 'alva_1',
+        handle: 'toymaker',
+        avatarUrl: 'https://cdn.alvanista.com/avatars/toymaker.png',
+        creatorFlairs: [],
+      },
+    })
+    expect(radarItemArtwork(noLogo)).toBeNull()
+  })
+
+  it('episódio e vídeo preferem a própria arte ao logo da comunidade', () => {
+    const base = sampleItem({})
+    const episode = sampleItem({
+      community: { ...base.community, iconUrl: 'https://cdn.alvanista.com/communities/retro-club.png' },
+      media: { ...base.media, artworkUrl: 'https://cdn.alvanista.com/podcasts/ep1.jpg' },
+    })
+    expect(radarItemArtwork(episode)).toBe('https://cdn.alvanista.com/podcasts/ep1.jpg')
+
+    const video = sampleItem({
+      kind: 'video',
+      community: { ...base.community, iconUrl: 'https://cdn.alvanista.com/communities/retro-club.png' },
+      media: { ...base.media, thumbnailUrl: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' },
+    })
+    expect(radarItemArtwork(video)).toBe('https://i.ytimg.com/vi/abc/hqdefault.jpg')
   })
 })
