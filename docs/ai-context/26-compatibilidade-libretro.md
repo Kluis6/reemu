@@ -14,8 +14,8 @@ continuam na fila.
 
 O [inventário por core](inventario-libretro.md) cruza o catálogo do ReEmu,
 os metadados oficiais e os índices do buildbot. São **261 IDs
-publicados para Windows ou Linux x64**, com **157 no catálogo** e
-**104 faltando**. Há mais **95 IDs
+publicados para Windows ou Linux x64**, com **160 no catálogo** e
+**101 faltando**. Há mais **95 IDs
 oficiais** sem pacote nesses dois índices. Cada ID faltante tem uma
 tarefa inicial e a situação do pacote. A disponibilidade de um binário
 e a compatibilidade comprovada no ReEmu são verificações distintas.

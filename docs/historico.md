@@ -568,6 +568,21 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-01 — CoolbarEmu no Windows x64**. Core adicionado ao catálogo.
+  A biblioteca reconhece CBE pela pasta Coolbar e o loader abre a mídia
+  avulsa ou extraída de ZIP e 7z. [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-12-01 — Elektronika BK no Windows x64**. Core adicionado ao
+  catálogo. A biblioteca reconhece BIN, IMG, DSK e BKD pela pasta.
+  A extração preserva o nome de entrada para os modos BASIC e FOCAL.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-12-01 — BBKEmu no Windows x64**. Core de BBK Electronic Dictionary
+  adicionado ao catálogo. A biblioteca reconhece GAM em pastas BBK, e o
+  loader extrai o GAM de ZIP ou 7z. A tela de BIOS separa os arquivos do
+  A4980 e do A4988, com caminhos que respeitam as maiúsculas e minúsculas
+  exigidas pelo core. [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
 - **2026-11-29 — b2 no Windows x64**. BBC Micro entrou no catálogo com
   disquetes SSD e DSD avulsos ou compactados. Instalação, varredura e
   abertura pela biblioteca passaram sem BIOS externa. A extração preserva

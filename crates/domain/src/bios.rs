@@ -621,6 +621,119 @@ const SNES: &[BiosFile] = &[
     },
 ];
 
+// As ROMs obrigatórias dependem da opção bk_model.
+const BK: &[BiosFile] = &[
+    BiosFile {
+        filename: "MONIT10.ROM",
+        subfolder: Some("bk"),
+        md5: &["95f8c41c6abf7640e35a6a03cecebd01"],
+        required: false,
+        note: "Monitor do BK-0010 e BK-0010.01",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FOCAL10.ROM",
+        subfolder: Some("bk"),
+        md5: &["5737f972e8638831ab71e9139abae052"],
+        required: false,
+        note: "ROM FOCAL do BK-0010",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "BASIC10.ROM",
+        subfolder: Some("bk"),
+        md5: &["3fa774326d75410a065659aea80252f0"],
+        required: false,
+        note: "ROM BASIC do BK-0010.01",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "DISK_327.ROM",
+        subfolder: Some("bk"),
+        md5: &["5015228eeeb238e65da8edcd1b6dfac7"],
+        required: false,
+        note: "Controlador de disquete dos modelos com FDD",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "B11M_BOS.ROM",
+        subfolder: Some("bk"),
+        md5: &["fe4627d1e3a1535874085050733263e7"],
+        required: false,
+        note: "ROM de sistema do BK-0011M",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "B11M_EXT.ROM",
+        subfolder: Some("bk"),
+        md5: &["dc52f365d56fa1951f5d35b1101b9e3f"],
+        required: false,
+        note: "Extensão da ROM de sistema do BK-0011M",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "BAS11M_0.ROM",
+        subfolder: Some("bk"),
+        md5: &["946f6f23ded03c0e26187f0b3ca75993"],
+        required: false,
+        note: "Primeira ROM BASIC do BK-0011M",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "BAS11M_1.ROM",
+        subfolder: Some("bk"),
+        md5: &["1e6637f32aa7d1de03510030cac40bcf"],
+        required: false,
+        note: "Segunda ROM BASIC do BK-0011M",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "TERAK.ROM",
+        subfolder: Some("bk"),
+        md5: &[],
+        required: false,
+        note: "ROM de inicialização do Terak 8510/a",
+        any_of: &[],
+    },
+];
+
+// O core exige o par do modelo selecionado em bbkemu_model. Os caminhos
+// completos permitem importar arquivos de mesmo nome sem misturar os modelos.
+const BBK: &[BiosFile] = &[
+    BiosFile {
+        filename: "a4980/8.BIN",
+        subfolder: Some("bbkemu"),
+        md5: &[],
+        required: false,
+        note: "ROM de fontes obrigatória para o modelo A4980 do BBKEmu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "a4980/E.BIN",
+        subfolder: Some("bbkemu"),
+        md5: &[],
+        required: false,
+        note: "ROM do sistema obrigatória para o modelo A4980 do BBKEmu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "a4988/8.BIN",
+        subfolder: Some("bbkemu"),
+        md5: &[],
+        required: false,
+        note: "ROM de fontes obrigatória para o modelo A4988 do BBKEmu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "a4988/E.BIN",
+        subfolder: Some("bbkemu"),
+        md5: &[],
+        required: false,
+        note: "ROM do sistema obrigatória para o modelo A4988 do BBKEmu",
+        any_of: &[],
+    },
+];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -678,12 +791,16 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "msx" => MSX,
         "nds" => NDS,
         "gamecube" => GAMECUBE,
+        "bbk" => BBK,
+        "bk" => BK,
         _ => &[],
     }
 }
 
 /// Sistemas da tabela à mão (ver `known_systems` pra lista completa).
 const HANDWRITTEN_SYSTEMS: &[&str] = &[
+    "bbk",
+    "bk",
     "psx",
     "saturn",
     "dreamcast",

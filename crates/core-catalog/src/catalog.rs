@@ -655,6 +655,9 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("rust_dos_libretro", "Rust-DOS", "MS-DOS", "GPLv2+"),
     sw("applewin_libretro", "AppleWin", "Apple II", "GPLv2"),
     sw("b2_libretro", "b2", "Acorn BBC Micro / Master", "GPLv3"),
+    sw("bbkemu_libretro", "BBKEmu", "BBK Electronic Dictionary", "GPLv3+"),
+    sw("bk_libretro", "bk", "Elektronika BK-0010 / BK-0011M", "HPND"),
+    sw("coolbaremu_libretro", "CoolbarEmu", "Coolbar", "BSD-3-Clause"),
 ];
 
 pub fn find(core_id: &str) -> Option<&'static CatalogEntry> {
@@ -759,6 +762,9 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("enterprise"), "enterprise");
     add(has("apple ii"), "apple_ii");
     add(has("bbc micro"), "bbcmicro");
+    add(has("bbk electronic dictionary"), "bbk");
+    add(has("elektronika bk"), "bk");
+    add(word("coolbar"), "coolbar");
     add(word("doom"), "doom");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
@@ -1105,6 +1111,9 @@ mod tests {
         assert_eq!(system_ids("rust_dos_libretro"), vec!["dos"]);
         assert_eq!(system_ids("applewin_libretro"), vec!["apple_ii"]);
         assert_eq!(system_ids("b2_libretro"), vec!["bbcmicro"]);
+        assert_eq!(system_ids("bbkemu_libretro"), vec!["bbk"]);
+        assert_eq!(system_ids("bk_libretro"), vec!["bk"]);
+        assert_eq!(system_ids("coolbaremu_libretro"), vec!["coolbar"]);
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
@@ -1798,6 +1807,187 @@ mod tests {
         "180 quadros com imagem, sem suporte a save state".into()
     }
 
+    fn coolbaremu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("coolbaremu-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let media = cores_dir.join("coolbaremu-smoke");
+        let program = crate::smoke_roms::coolbar_program();
+        std::fs::write(media.with_extension("cbe"), &program).unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("auxiliar.gba", options).unwrap();
+        zip.write_all(b"outra plataforma").unwrap();
+        zip.start_file("teste.CBE", options).unwrap();
+        zip.write_all(&program).unwrap();
+        zip.finish().unwrap();
+
+        let run = |ext| {
+            let content = media.with_extension(ext);
+            run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "coolbaremu_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            )
+        };
+        for ext in ["cbe", "zip"] {
+            let (status, output, detail) = run(ext);
+            let rendered = output
+                .lines()
+                .any(|line| line == "REEMU_RUN_CENTER\t255\t0\t0");
+            let state = output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_OK\t30\t30\t") && line.ends_with("\tok"));
+            if !status.is_some_and(|status| status.success()) || !rendered || !state {
+                return format!("FALHA: boot CoolbarEmu ({ext}): {output}{detail}");
+            }
+        }
+        std::fs::write(media.with_extension("cbe"), b"CBE truncado").unwrap();
+        let (status, output, detail) = run("cbe");
+        if status.and_then(|status| status.code()) != Some(2) || !output.contains("REEMU_RUN_ERR\t")
+        {
+            return format!("FALHA: CoolbarEmu com CBE truncado: {output}{detail}");
+        }
+        "30 quadros em CBE e ZIP sem BIOS, save state ok".into()
+    }
+
+    fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("bk-system");
+        let firmware = system.join("bk");
+        std::fs::create_dir_all(&firmware).unwrap();
+        let media = cores_dir.join("bk-smoke");
+        // Cabeçalho BIN (endereço $0200, 16 bytes) e código PDP-11 que
+        // preenche a memória de vídeo e trava em um branch para si mesmo.
+        let words = [
+            0o1000u16, 0o20, 0o12700, 0o40000, 0o12701, 0o20000, 0o12720, 0o177777, 0o77103, 0o777,
+        ];
+        let program: Vec<_> = words.into_iter().flat_map(u16::to_le_bytes).collect();
+        std::fs::write(media.with_extension("bin"), &program).unwrap();
+        let run = |ext| {
+            let content = media.with_extension(ext);
+            run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "bk_libretro".as_ref(),
+                    content.as_os_str(),
+                    "12".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            )
+        };
+        let (status, output, detail) = run("bin");
+        if status.and_then(|status| status.code()) != Some(2) || !output.contains("REEMU_RUN_ERR\t")
+        {
+            return format!("FALHA: Elektronika BK sem firmware: {output}{detail}");
+        }
+
+        // O monitor sintético espera o core instalar o programa de teste.
+        let mut monitor = [0; 8192];
+        monitor[..2].copy_from_slice(&0o777u16.to_le_bytes());
+        std::fs::write(firmware.join("MONIT10.ROM"), monitor).unwrap();
+        std::fs::write(firmware.join("FOCAL10.ROM"), [0; 24576]).unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("auxiliar.gba", options).unwrap();
+        zip.write_all(b"outra plataforma").unwrap();
+        zip.start_file("teste.BIN", options).unwrap();
+        zip.write_all(&program).unwrap();
+        zip.finish().unwrap();
+
+        for ext in ["bin", "zip"] {
+            let (status, output, detail) = run(ext);
+            let rendered = output
+                .lines()
+                .any(|line| line == "REEMU_RUN_CENTER\t255\t0\t0");
+            let state = output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_OK\t12\t") && line.ends_with("\tok"));
+            if !status.is_some_and(|status| status.success()) || !rendered || !state {
+                return format!("FALHA: boot Elektronika BK ({ext}): {output}{detail}");
+            }
+        }
+        "12 quadros em BIN e ZIP com firmware sintético e save state ok".into()
+    }
+
+    fn bbkemu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("bbkemu-system");
+        let model = system.join("bbkemu/a4980");
+        std::fs::create_dir_all(&model).unwrap();
+        let media = cores_dir.join("bbkemu-smoke");
+        // Cabeçalho GAM com entrada em $5046, seguida de JMP $5046.
+        let mut program = [0; 0x49];
+        program[0x40..0x42].copy_from_slice(&0x5046u16.to_le_bytes());
+        program[0x46..].copy_from_slice(&[0x4c, 0x46, 0x50]);
+        std::fs::write(media.with_extension("gam"), program).unwrap();
+        let run = |ext| {
+            let content = media.with_extension(ext);
+            run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "bbkemu_libretro".as_ref(),
+                    content.as_os_str(),
+                    "60".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            )
+        };
+        let (status, output, detail) = run("gam");
+        if status.and_then(|status| status.code()) != Some(2) || !output.contains("REEMU_RUN_ERR\t")
+        {
+            return format!("FALHA: BBKEmu sem firmware: {output}{detail}");
+        }
+
+        // Firmware sintético para exercitar o loader sem distribuir dumps.
+        let blank_rom = vec![0; 2 * 1024 * 1024];
+        for filename in ["8.BIN", "E.BIN"] {
+            std::fs::write(model.join(filename), &blank_rom).unwrap();
+        }
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("auxiliar.gba", options).unwrap();
+        zip.write_all(b"outra plataforma").unwrap();
+        zip.start_file("teste.GAM", options).unwrap();
+        zip.write_all(&program).unwrap();
+        zip.finish().unwrap();
+
+        for ext in ["gam", "zip"] {
+            let (status, output, detail) = run(ext);
+            let ran = output.lines().any(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                matches!(fields.as_slice(), ["REEMU_RUN_OK", "60", "60", audio, "ok" | "diferente"]
+                    if audio.parse::<usize>().is_ok_and(|samples| samples > 0))
+            });
+            if !status.is_some_and(|status| status.success()) || !ran {
+                return format!("FALHA: boot BBKEmu ({ext}): {output}{detail}");
+            }
+        }
+        "60 quadros em GAM e ZIP com firmware sintético e save state aceito".into()
+    }
+
     fn b2_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::ffi::OsStr;
         use std::io::Write;
@@ -2383,6 +2573,9 @@ mod tests {
                 ("rust_dos_libretro", "ok") => rust_dos_smoke(&host, &path, &cores_dir),
                 ("applewin_libretro", "ok") => applewin_smoke(&host, &path, &cores_dir),
                 ("b2_libretro", "ok") => b2_smoke(&host, &path, &cores_dir),
+                ("bbkemu_libretro", "ok") => bbkemu_smoke(&host, &path, &cores_dir),
+                ("bk_libretro", "ok") => bk_smoke(&host, &path, &cores_dir),
+                ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
                 _ => game,
             };
             let game = match known_broken(c.id) {

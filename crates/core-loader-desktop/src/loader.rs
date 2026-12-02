@@ -470,6 +470,16 @@ impl DesktopCoreLoader {
                 // b2 procura [PROGRAMA] no nome do disquete para iniciar via CHAIN.
                 crate::archive::extract_rom(archive, &temp, Some(&["ssd", "dsd"]))
                     .and_then(|disk| disk.keep_entry_filename(&temp))
+            } else if core_id.0 == "bbkemu_libretro" {
+                crate::archive::extract_rom(archive, &temp, Some(&["gam"]))
+            } else if core_id.0 == "coolbaremu_libretro" {
+                // O core também procura arquivos auxiliares ao lado do CBE.
+                crate::archive::extract_rom(archive, &temp, Some(&["cbe"]))
+                    .and_then(|media| media.keep_entry_filename(&temp))
+            } else if core_id.0 == "bk_libretro" {
+                // O core usa o nome original para aplicar os modos BASIC e FOCAL.
+                crate::archive::extract_rom(archive, &temp, Some(&["bin", "img", "dsk", "bkd"]))
+                    .and_then(|media| media.keep_entry_filename(&temp))
             } else if let Some(ext) = preferred_cart {
                 // O formato específico identifica a plataforma. BIN pode ser auxiliar.
                 match crate::archive::extract_rom(archive, &temp, Some(&[ext])) {
@@ -493,6 +503,9 @@ impl DesktopCoreLoader {
                                 | "amiarcadia_libretro"
                                 | "applewin_libretro"
                                 | "b2_libretro"
+                                | "bbkemu_libretro"
+                                | "coolbaremu_libretro"
+                                | "bk_libretro"
                         ) =>
                 {
                     log::info!(

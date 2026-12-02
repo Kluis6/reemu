@@ -386,6 +386,112 @@ async fn arduboy_packages_and_hex_need_different_import_contexts() {
 }
 
 #[tokio::test]
+async fn bbk_scan_prefers_gam_in_the_bbk_folder() {
+    let dir = scratch_dir();
+    let game = b"test GAM";
+    write(&dir, "BBK/Jogo.GAM", game);
+    write(&dir, "Longman 4980/Jogo.gam", game);
+    write(&dir, "Jogo.gam", game);
+    let options = zip::write::SimpleFileOptions::default();
+    let zip_path = dir.join("BBK/Compactado.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(zip_path).unwrap());
+    zip.start_file("auxiliar.gba", options).unwrap();
+    zip.write_all(b"outra plataforma").unwrap();
+    zip.start_file("interno.gam", options).unwrap();
+    zip.write_all(game).unwrap();
+    zip.finish().unwrap();
+
+    let mut sevenz = sevenz_rust2::ArchiveWriter::create(dir.join("BBK/Outro.7z")).unwrap();
+    for (name, bytes) in [
+        ("auxiliar.gba", &b"outra plataforma"[..]),
+        ("disco.GAM", &game[..]),
+    ] {
+        sevenz
+            .push_archive_entry(
+                sevenz_rust2::ArchiveEntry::new_file(name),
+                Some(std::io::Cursor::new(bytes)),
+            )
+            .unwrap();
+    }
+    sevenz.finish().unwrap();
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!((report.added, report.errors), (4, 0), "{report:?}");
+    let games = repo.list_by_system("bbk").await.unwrap();
+    assert_eq!(games.len(), 3);
+    assert!(games.iter().all(|game_row| game_row.crc32 == crc_of(game)));
+    assert!(games
+        .iter()
+        .any(|row| row.ident_name.as_deref() == Some("interno.gam")));
+    assert_eq!(repo.list_by_system("gam4980").await.unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn bk_scan_keeps_shared_media_in_the_bk_platform() {
+    let dir = scratch_dir();
+    for file in ["Programa.bin", "Disco.img", "Disco.dsk", "Disco.bkd"] {
+        write(&dir, &format!("Elektronika - BK-0011M/{file}"), b"BK media");
+        write(&dir, &format!("Downloads/{file}"), b"ambiguous media");
+    }
+    let mut zip = zip::ZipWriter::new(
+        std::fs::File::create(dir.join("Elektronika - BK-0011M/Pacote.zip")).unwrap(),
+    );
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("auxiliar.gba", options).unwrap();
+    zip.write_all(b"outra plataforma").unwrap();
+    zip.start_file("jogo.BKD", options).unwrap();
+    zip.write_all(b"BK media").unwrap();
+    zip.finish().unwrap();
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!(report.errors, 0, "{report:?}");
+    let games = repo.list_by_system("bk").await.unwrap();
+    assert_eq!(games.len(), 5);
+    assert!(games
+        .iter()
+        .all(|row| row.file_path.contains("Elektronika - BK-0011M")));
+    assert!(games
+        .iter()
+        .any(|row| row.ident_name.as_deref() == Some("jogo.BKD")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn coolbar_scan_keeps_cbe_content_with_its_platform() {
+    let dir = scratch_dir();
+    let game = b"test CBE";
+    write(&dir, "CoolbarEmu/Programa.CBE", game);
+    write(&dir, "Nicai/Programa.cbe", game);
+    write(&dir, "Programa.cbe", game);
+    let options = zip::write::SimpleFileOptions::default();
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(dir.join("CoolbarEmu/Pacote.zip")).unwrap());
+    zip.start_file("auxiliar.gba", options).unwrap();
+    zip.write_all(b"outra plataforma").unwrap();
+    zip.start_file("interno.cbe", options).unwrap();
+    zip.write_all(game).unwrap();
+    zip.finish().unwrap();
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!((report.added, report.errors), (3, 0), "{report:?}");
+    let games = repo.list_by_system("coolbar").await.unwrap();
+    assert_eq!(games.len(), 2);
+    assert!(games.iter().all(|row| row.crc32 == crc_of(game)));
+    assert!(games
+        .iter()
+        .any(|row| row.ident_name.as_deref() == Some("interno.cbe")));
+    assert_eq!(repo.list_by_system("nicai").await.unwrap().len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn uzebox_scan_uses_the_rom_entry_inside_zip() {
     let dir = scratch_dir();
     let rom = b"Uzebox test data";

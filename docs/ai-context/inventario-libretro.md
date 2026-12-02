@@ -1,11 +1,11 @@
 # Inventário de compatibilidade libretro por core
 
-**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24. Catálogo atualizado em 2026-11-29.
+**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24. Catálogo atualizado em 2026-12-01.
 A disponibilidade indica presença no índice de pacotes. A compatibilidade
 será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.md).
 
 - **356 IDs** na união dos metadados de cores e dos dois índices.
-- **261 IDs com pacote desktop**, dos quais 157 já estão no catálogo e 104 faltam. Entre os faltantes, 101 aparecem nos dois índices e 3 apenas no de Linux x64.
+- **261 IDs com pacote desktop**, dos quais 160 já estão no catálogo e 101 faltam. Entre os faltantes, 98 aparecem nos dois índices e 3 apenas no de Linux x64.
 - **95 IDs adicionais** dos metadados oficiais ficam na fila de investigação de builds e alvos.
 
 ## Fontes do recorte
@@ -15,7 +15,7 @@ será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.m
 - Windows x64, 258 IDs. SHA-256 do índice `82a8986115b431f154685c30f64ebe91de902dba66bd29f5e525d2ac0baf5dab`. [Índice do buildbot](https://buildbot.libretro.com/nightly/windows/x86_64/latest/.index-extended)
 - Linux x64, 261 IDs. SHA-256 do índice `d913ba47e22bf5f21956a7892740e8380c6a5942b3428cb269fb86edfa0111b7`. [Índice do buildbot](https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended)
 
-## IDs publicados para desktop fora do catálogo (104)
+## IDs publicados para desktop fora do catálogo (101)
 
 Os exemplos de extensão vêm dos arquivos oficiais de informações.
 Confirme o contrato do binário escolhido. Cada entrada passa pelos critérios
@@ -41,11 +41,8 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `fsuae_libretro` — Amiga. Testar a seleção do core no sistema já mapeado com `.adf`, `.ipf`, `.fs-uae`. **Pacote:** Linux x64.
 - [ ] `pcem_libretro` — PC. O probe da DLL `v12 alpha` retorna lista de extensões vazia. O código upstream ignora o arquivo recebido em `retro_load_game`. A integração depende de um fluxo de inicialização sem conteúdo, com BIOS e mídia configuradas por máquina. **Pacote:** Windows e Linux x64. [Código consultado](https://github.com/libretro/libretro-pcem/blob/e07923e902dcedcf65a502fb3f14e75b9ded5271/src/libretro.c#L1033-L1054)
 
-### Plataformas e formatos a confirmar (41)
+### Plataformas e formatos a confirmar (38)
 
-- [ ] `bbkemu_libretro` — BBK Electronic Dictionary. Confirmar o mapeamento da plataforma e os formatos do core como `.gam`. **Pacote:** Windows e Linux x64.
-- [ ] `bk_libretro` — BK-0010/BK-0011(M). Confirmar o mapeamento da plataforma e os formatos do core como `.bin`. **Pacote:** Windows e Linux x64.
-- [ ] `coolbaremu_libretro` — Coolbar. Confirmar o mapeamento da plataforma e os formatos do core como `.cbe`. **Pacote:** Windows e Linux x64.
 - [ ] `dingooemu_libretro` — Dingoo A320. Confirmar o mapeamento da plataforma e os formatos do core como `.app`, `.cc`, `.c2s`. **Pacote:** Windows e Linux x64.
 - [ ] `emuscv_libretro` — Super Cassette Vision. Confirmar o mapeamento da plataforma e os formatos do core como `.cart`, `.bin`, `.rom`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `freechaf_libretro` — Channel F. Confirmar o mapeamento da plataforma e os formatos do core como `.bin`, `.chf`. **Pacote:** Windows e Linux x64.
@@ -252,6 +249,9 @@ Os testes pendentes em Linux x64 estão reunidos na
 
 | Core | Evidência no Windows x64 | Linux x64 e modos adicionais |
 | --- | --- | --- |
+| `coolbaremu_libretro` | Buildbot de 2026-12-01, versão `0.2.0`, BSD-3-Clause. A biblioteca classifica CBE avulsos, em ZIP ou 7z, pela pasta Coolbar. O core recebe um caminho de arquivo e roda sem BIOS. Para títulos com recursos externos, mantenha-os ao lado do CBE avulso. A fumaça em CBE e ZIP usa um programa sintético que pinta um pixel e encerra, verifica o save state e testa a rejeição de um arquivo truncado. A abertura em 7z também passou no core-host. | Pacote Linux x64 publicado. Execução em Linux, títulos reais, toque, controles, áudio audível e rotação automática seguem pendentes. [Libretro Docs](https://docs.libretro.com/library/coolbaremu/) · [Carregador do projeto](https://github.com/AloysHF/CoolbarEmu/blob/f747c2233bb15216cfd6dbc480a794595e897707/crates/coolbaremu-libretro/src/libretro/api.rs) |
+| `bk_libretro` | Buildbot de 2026-12-01, versão `v1.0 92042a7`, HPND. O binário anuncia BIN, IMG, DSK e BKD. Esses arquivos, avulsos ou compactados, entram em **Elektronika BK** pela pasta. A fumaça com firmware sintético confere a rejeição sem firmware, executa um programa PDP-11 em BIN e ZIP e verifica o save state. A rodada manual também executou o programa em 7z e confirmou o encaminhamento de BKD avulso e em 7z como disco. | Importe o firmware do modelo em **Configurações → BIOS → Elektronika BK**. O BK-0010 padrão exige `MONIT10.ROM` e `FOCAL10.ROM`. Para abrir disquetes, selecione um modelo com FDD nas configurações do core e importe as ROMs correspondentes. Execução em Linux, boot de disquetes com firmware real, teclado, RetroPad e áudio audível seguem pendentes. [Documentação do core](https://docs.libretro.com/library/bk/) · [Código da revisão testada](https://github.com/libretro/bk-emulator/blob/92042a753289cedf05e7e6bd8e75849f83e48966/libretro.c) |
+| `bbkemu_libretro` | Buildbot de 2026-12-01, versão `0.1.0`, GPLv3+. Jogos `.gam` em pastas BBK, avulsos ou compactados. O core carrega por caminho e exige o par `8.BIN` e `E.BIN` em `system/bbkemu/a4980/` ou `system/bbkemu/a4988/`, de acordo com a opção de modelo. A fumaça Windows com programa próprio e firmware sintético confere a rejeição sem firmware e testa vídeo, saída de amostras de áudio e aceite de save state em GAM e ZIP. A rodada manual no core-host abriu também um 7z misto. | Na revisão testada, o save state foi aceito e a serialização posterior gerou bytes diferentes. O pacote Linux x64 está publicado. Execução em Linux, jogos com firmware real, controles, áudio audível e persistência continuam pendentes. [Firmware no código upstream](https://github.com/AloysHF/BBKEmu/blob/f478c3d829059ef6d3c27c812da4abf5826abe1b/crates/bbkemu-core/src/firmware.rs) · [Buildbot Windows x64](https://buildbot.libretro.com/nightly/windows/x86_64/latest/) |
 | `b2_libretro` | Buildbot de 2026-11-29, versão `v0.4`, GPLv3. No app passaram instalação, varredura e abertura de SSD, DSD, ZIP e 7z, sem BIOS externa. ZIP e 7z abriram um disquete com `[DEMO]` no nome interno e executaram o programa BASIC por CHAIN. O core-host confirmou vídeo e áudio. | A versão testada está sem save states. O pacote Linux x64 está publicado. Execução em Linux, BBC Master, controle interativo, teclado físico, troca de disco e abertura sem conteúdo seguem pendentes. [Documentação do b2](https://docs.libretro.com/library/b2/) |
 | `applewin_libretro` | Buildbot de 2026-11-29, versão `1.32.1.0`, GPLv2. No app passaram instalação pelo catálogo, varredura e abertura de DSK, DO, PO, ZIP, 7z e M3U pela biblioteca Apple II, sem BIOS externa. Um disquete próprio produziu vídeo e áudio audível no core-host. Na interface, o botão A do RetroPad mudou a cor do programa de teste, e o save state restaurou essa cor após fechar e reabrir. A fumaça detectou diferenças na serialização após restaurar. | O scan identifica WOZ pela extensão. Para extensões compartilhadas como DSK, use uma pasta Apple II, inclusive para arquivos compactados. Linux, teclado físico, escrita em disquete, outros formatos, troca de mídia e execução sem conteúdo seguem pendentes. [Documentação do AppleWin](https://docs.libretro.com/library/applewin/) |
 | `rust_dos_libretro` | Buildbot de 2026-11-29, versão `1.9.4`, GPLv2+. A fumaça instala o core e executa um programa próprio em COM, ZIP e DOSZ pelo core-host. Um BAT que chama o COM na mesma pasta também passou. Cada formato produziu 180 quadros e áudio audível com pasta de sistema vazia. No app passaram instalação, scan, abertura dos três formatos pela biblioteca DOS e aceite do save state após fechar e reabrir. Na fumaça, a segunda serialização gera bytes diferentes. | Programa avulso com espaços no nome abriu no prompt em vez de iniciar. Use um executável com nome sem espaços, avulso ou dentro de ZIP/DOSZ. A execução em Linux, o teclado, outros formatos e a abertura sem conteúdo seguem no backlog. [Port Libretro](https://github.com/dividebysandwich/rust-dos/blob/v1.9.4/libretro/README.md) · [Código de abertura de executável](https://github.com/dividebysandwich/rust-dos/blob/v1.9.4/libretro/src/content.rs#L350-L360) |

@@ -50,6 +50,8 @@ pub fn peek_archive(path: &Path, folder_system: Option<&str>) -> Option<Archived
     };
     // O formato específico tem prioridade sobre BIN na mesma coleção.
     let preferred = match folder_system {
+        Some("bbk") => Some("gam"),
+        Some("coolbar") => Some("cbe"),
         Some("megaduck") => Some("duck"),
         Some("arcadia" | "vc4000" | "elektor") => Some("tvc"),
         _ => None,
@@ -174,7 +176,7 @@ fn archive_entry_system(
     reader: impl std::io::Read,
     folder_system: Option<&str>,
 ) -> Option<&'static str> {
-    if folder_system == Some("apple_ii") {
+    if matches!(folder_system, Some("apple_ii" | "bk")) {
         return explicit_folder_media(folder_system, ext);
     }
     if matches!(folder_system, Some("gamecube" | "wii"))

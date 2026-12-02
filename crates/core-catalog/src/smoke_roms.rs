@@ -81,6 +81,38 @@ fn put(rom: &mut [u8], at: usize, bytes: &[u8]) {
     rom[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
+/// CBE sintético. O programa Thumb pinta o pixel central e encerra via semihosting.
+pub fn coolbar_program() -> Vec<u8> {
+    let marker = [0xfe; 8];
+    let mut code: Vec<_> = [0x4802u16, 0x4903, 0x8001, 0x2018, 0xdfab, 0x46c0]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let center = 0x0580_0420u32 + 2 * (200 * 240 + 120);
+    code.extend(center.to_le_bytes());
+    code.extend(0xf800u32.to_le_bytes());
+    let checksum = code.as_chunks::<4>().0.iter().fold(0u32, |sum, word| {
+        sum.wrapping_add(u32::from_le_bytes(*word))
+    });
+
+    let mut rom = Vec::new();
+    for field in [0x0010_0000u32, 0x2000, 0x0010_1000, 0, 0] {
+        rom.extend(marker);
+        rom.extend(field.to_be_bytes());
+    }
+    rom.extend([0; 8]);
+    for field in [code.len() as u32, checksum, 4, 0, 4, 0] {
+        rom.extend(marker);
+        rom.extend(field.to_be_bytes());
+    }
+    for segment in [code.as_slice(), &[0; 4], &[0; 4], &[0; 4]] {
+        rom.extend(marker);
+        rom.extend_from_slice(segment);
+    }
+    rom.extend(marker);
+    rom
+}
+
 /// Programa DOS .COM de teste. Preenche a tela VGA com vermelho e toca no alto-falante do PC.
 pub const DOS_COM: &[u8] = &[
     0xb8, 0x13, 0x00, 0xcd, 0x10, // MOV AX,13h; INT 10h

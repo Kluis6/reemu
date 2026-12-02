@@ -4,7 +4,7 @@
 amstrad_pcw|Amstrad PCW|pcw;amstrad - pcw||dsk;m3u
 bbk|BBK Electronic Dictionary|bbk electronic dictionary;bbkemu||gam
 bennugd|Bennu Game Development|bgdi||dcb;dat;exe
-bk|Elektronika BK|bk-0010;bk-0011;bk-0010/bk-0011(m);elektronika bk||bin
+bk|Elektronika BK|bk-0010;bk-0011;bk-0011m;bk-0011(m);bk-0010/bk-0011(m);elektronika - bk;elektronika - bk-0010;elektronika - bk-0011m||bin;img;dsk;bkd
 cassettevision|Epoch Cassette Vision|cassette vision;epoch - cassette vision;epochcv|bin777;ptn777|bin;zip
 cbm2|Commodore CBM-II|cbm-ii;commodore_cbm2;commodore - cbm-ii||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 cbm5x0|Commodore CBM-5x0|cbm-5x0;commodore_cbm5x0;commodore - cbm-5x0||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
@@ -13,7 +13,7 @@ c64supercpu|Commodore 64 SuperCPU|c64 supercpu;commodore_c64_supercpu;commodore 
 channelf|Fairchild Channel F|channel f;channel_f;fairchild - channel f|chf|bin
 chailove|ChaiLove||chai;chailove|
 commander_x16|Commander X16|x16;commanderx16||img;prg;bas;crt
-coolbar|Coolbar|shanghai coolbar||cbe
+coolbar|Coolbar|shanghai coolbar;coolbaremu||cbe
 creativision|VTech CreatiVision|creati vision;vtech - creativision||rom;bin
 dingoo|Dingoo A320|dingoo-a320;ingenic - dingoo a320|c2s;c3s|app;cc
 doom3|Doom 3|doom_3;doom 3;boom3||pk4

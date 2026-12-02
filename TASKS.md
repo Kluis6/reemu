@@ -228,6 +228,15 @@ o card atual fica.
         No b2, executar `REEMU_SMOKE_ONLY=b2_libretro` e verificar a abertura
         de SSD, DSD, ZIP e 7z, incluindo o boot por nome em colchetes.
         Conferir controles e troca de disco no BBC Micro e no BBC Master.
+        No BBKEmu, executar `REEMU_SMOKE_ONLY=bbkemu_libretro` e repetir
+        a abertura de GAM, ZIP e 7z. Com firmware próprio do A4980 ou A4988,
+        validar controle, áudio, gravação e restauração de saves em jogos reais.
+        No Elektronika BK, executar `REEMU_SMOKE_ONLY=bk_libretro` e validar
+        teclado, RetroPad, áudio e boot de disquete em um modelo com FDD
+        usando seu firmware em `system/bk/`.
+        No CoolbarEmu, executar `REEMU_SMOKE_ONLY=coolbaremu_libretro` e
+        validar CBE avulso, ZIP e 7z, orientação, RetroPad e toque com
+        títulos reais.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
