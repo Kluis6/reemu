@@ -1,0 +1,13 @@
+[package]
+name = "netplay"
+description = "Motor de netplay por rollback, sem I/O: fila de inputs, anel de estados, deriva, checksum, handshake e protocolo"
+version.workspace = true
+edition.workspace = true
+
+# Motor puro do netplay por rollback: recebe pacotes e frames, devolve ações.
+# Sem tokio e sem sockets; quem faz I/O é o processo filho que hospeda o núcleo.
+[dependencies]
+serde.workspace = true
+bincode = { version = "2", features = ["serde"] }
+twox-hash = { version = "2", default-features = false, features = ["xxhash32"] }
+thiserror.workspace = true
