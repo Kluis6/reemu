@@ -91,6 +91,9 @@ pub(crate) struct FrontendState {
     /// do Vulkan: só com o core Vulkan no processo filho (C3), onde
     /// `VkContext::from_core_negotiation` sabe usar o `create_device2`.
     pub vk_negotiation_v2: bool,
+    /// Frame headless (re-simulação do rollback): vídeo e áudio não copiam nada
+    /// e `GET_AUDIO_VIDEO_ENABLE` responde 0 pro core pular esse trabalho.
+    pub headless: bool,
     /// Dimensão (`w`, `h`) do último frame de HW render — o core só passa isso
     /// no `video_refresh` com `data == RETRO_HW_FRAME_BUFFER_VALID`.
     pub hw_frame: Option<(u32, u32)>,
@@ -168,6 +171,7 @@ impl FrontendState {
             vk_negotiation_v2: false,
             vk_interface_ptr: None,
             d3d_interface_ptr: None,
+            headless: false,
             prefer_vulkan: matches!(
                 std::env::var("REEMU_HW")
                     .map(|v| v.trim().to_ascii_lowercase())
@@ -428,6 +432,13 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
         }
         // VFS v3 sobre `std::fs` (ver `vfs.rs`).
         sys::RETRO_ENVIRONMENT_GET_VFS_INTERFACE => crate::vfs::get_interface(data),
+        sys::RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE => {
+            if !data.is_null() {
+                // Bit 0 = vídeo, bit 1 = áudio.
+                *(data as *mut c_int) = if st.headless { 0 } else { 3 };
+            }
+            true
+        }
         sys::RETRO_ENVIRONMENT_GET_INPUT_BITMASKS => {
             if !data.is_null() {
                 *(data as *mut bool) = true;
@@ -934,6 +945,11 @@ pub(crate) unsafe extern "C" fn video_refresh_cb(
         return;
     };
 
+    if st.headless {
+        st.had_new_frame = false;
+        return;
+    }
+
     if std::ptr::eq(data, sys::RETRO_HW_FRAME_BUFFER_VALID) {
         // HW render: o frame está no FBO GL, não neste ponteiro. Só registra as
         // dimensões — o `DesktopCore::next_frame` lê o FBO (readback ou interop).
@@ -977,6 +993,9 @@ pub(crate) unsafe extern "C" fn video_refresh_cb(
 
 pub(crate) unsafe extern "C" fn audio_sample_cb(left: i16, right: i16) {
     if let Some(st) = lock().as_mut() {
+        if st.headless {
+            return;
+        }
         st.audio.push(left);
         st.audio.push(right);
     }
@@ -985,6 +1004,9 @@ pub(crate) unsafe extern "C" fn audio_sample_cb(left: i16, right: i16) {
 pub(crate) unsafe extern "C" fn audio_sample_batch_cb(data: *const i16, frames: usize) -> usize {
     if !data.is_null() {
         if let Some(st) = lock().as_mut() {
+            if st.headless {
+                return frames;
+            }
             st.audio
                 .extend_from_slice(std::slice::from_raw_parts(data, frames * 2));
         }

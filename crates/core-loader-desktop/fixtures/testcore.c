@@ -70,6 +70,7 @@ struct retro_hw_render_callback {
 #define RETRO_ENVIRONMENT_SET_VARIABLES 16
 #define RETRO_ENVIRONMENT_SET_GEOMETRY 37 /* libretro.h */
 #define RETRO_ENVIRONMENT_SET_MEMORY_MAPS (36 | 0x10000) /* libretro.h */
+#define RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE (47 | 0x10000) /* libretro.h */
 #define RETRO_ENVIRONMENT_GET_INPUT_BITMASKS (51 | 0x10000) /* libretro.h */
 #define RETRO_DEVICE_JOYPAD 1
 #define RETRO_DEVICE_ID_JOYPAD_MASK 256
@@ -269,6 +270,12 @@ RETRO_API void retro_run(void) {
    if (input_poll_cb)
       input_poll_cb();
 
+   /* Espelha a resposta do ambiente 47 na WRAM[0] (3 = vídeo e áudio ligados,
+      0 = headless); com os bits desligados o core não entrega vídeo nem áudio. */
+   int av = 3;
+   if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av))
+      testcore_wram[0] = (unsigned char)av;
+
    /* Espelha o valor atual da opção `testcore_mark` no SRAM[2] — deixa os
       testes verificarem o roundtrip de core options. */
    if (env_cb) {
@@ -308,11 +315,11 @@ RETRO_API void retro_run(void) {
       fb[i] = color;
    frame_n++;
 
-   if (video_cb)
+   if (video_cb && (av & 1))
       video_cb(fb, FB_W, FB_H, FB_W * sizeof(uint16_t));
 
    int16_t silence[32] = {0};
-   if (audio_batch_cb)
+   if (audio_batch_cb && (av & 2))
       audio_batch_cb(silence, 16); /* 16 frames estéreo */
 }
 

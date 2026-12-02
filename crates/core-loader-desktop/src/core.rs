@@ -374,6 +374,24 @@ impl DesktopCore {
         self.last_realtime_frame = None;
     }
 
+    /// Liga ou desliga o modo headless: sem vídeo nem áudio, e o core é avisado
+    /// pelo ambiente `GET_AUDIO_VIDEO_ENABLE`. Fica ligado até ser desligado.
+    pub fn set_headless(&mut self, on: bool) {
+        if let Some(st) = ffi_state::lock().as_mut() {
+            st.headless = on;
+        }
+    }
+
+    /// Roda um frame sem produzir vídeo nem áudio, com o `reference` no relógio
+    /// do core (como o rewind), e devolve o flag headless ao valor anterior.
+    pub fn run_headless_frame(&mut self) {
+        let prev = ffi_state::lock().as_ref().is_some_and(|st| st.headless);
+        self.set_headless(true);
+        self.reset_frame_time();
+        let _ = self.run_frame(false);
+        self.set_headless(prev);
+    }
+
     fn run_frame(&mut self, realtime: bool) -> Option<Frame> {
         if let Some(gl) = self.gl.as_mut() {
             // Interop: aponta o FBO pro slot de escrita do ring antes do run.
@@ -408,6 +426,9 @@ impl DesktopCore {
         unsafe { (self.raw.run)() };
         self.apply_geometry_update();
 
+        if ffi_state::lock().as_ref().is_some_and(|st| st.headless) {
+            return None;
+        }
         if self.gl.is_some() {
             return self.next_hw_frame();
         }
