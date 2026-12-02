@@ -50,5 +50,6 @@ pub const MAX_RESYNCS_PER_MINUTE: u32 = 3;
 
 pub mod checksum;
 pub mod handshake;
+pub mod input;
 pub mod proto;
 pub mod session;
