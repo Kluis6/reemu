@@ -1,0 +1,382 @@
+//! Protocolo no fio: pacote de input por datagrama (layout da spec 5.5,
+//! little-endian) e mensagens de controle (bincode) pelo canal confiável.
+//!
+//! O decode nunca entra em pânico e nunca aloca a partir de um contador
+//! declarado antes de os bytes correspondentes estarem presentes.
+
+use crate::handshake::{Hello, Manifest};
+use crate::session::EndReason;
+use crate::{Frame, Input, MAX_REDUNDANCY};
+use serde::{Deserialize, Serialize};
+
+/// Tamanho do cabeçalho fixo.
+pub const HEADER_BYTES: usize = 12;
+/// 12 + 16 × 4 + 8 (checksum), sem analógico.
+pub const MAX_PACKET_BYTES: usize = 84;
+
+const FLAG_CHECKSUM: u8 = 0b01;
+const FLAG_ANALOG: u8 = 0b10;
+/// Bytes do `u64 ping_us` de Ping e Pong.
+const PING_BYTES: usize = 8;
+
+/// Tipo do pacote, primeiro byte do datagrama.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PacketType {
+    Input = 0x01,
+    ResyncReq = 0x02,
+    Ping = 0x03,
+    Pong = 0x04,
+}
+
+/// Pacote de datagrama decodificado.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct InputPacket {
+    pub kind: PacketType,
+    /// O frame do input mais novo carregado.
+    pub current_frame: Frame,
+    /// Último frame remoto confirmado.
+    pub ack_frame: Frame,
+    pub local_advantage: i8,
+    /// 1..=16, do (current_frame - n + 1) ao current_frame.
+    pub inputs: Vec<Input>,
+    /// Flag bit0: (frame, checksum do estado).
+    pub checksum: Option<(Frame, u32)>,
+    /// Flag bit1: um (lx, ly, rx, ry) por input.
+    pub analog: Option<Vec<[i16; 4]>>,
+    /// Só Ping e Pong: carimbo de quem mandou o Ping.
+    pub ping_us: Option<u64>,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ProtoError {
+    #[error("curto demais")]
+    Truncated,
+    #[error("tipo {0:#x}")]
+    UnknownType(u8),
+    #[error("input_count {0}")]
+    BadCount(u8),
+    #[error("flags {0:#x}")]
+    BadFlags(u8),
+    #[error("controle: {0}")]
+    Control(String),
+}
+
+/// Mensagens do canal de controle (confiável, ordenado).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub enum Control {
+    Hello(Hello),
+    Manifest(Manifest),
+    Options(Vec<(String, String)>),
+    State { frame: Frame, bytes: Vec<u8> },
+    Ready { rtt_us: u32 },
+    InputDelay { frames: u8 },
+    Pause { on: bool, by: u8 },
+    ResyncReq { frame: Frame },
+    ResyncState { frame: Frame, bytes: Vec<u8> },
+    Bye { reason: EndReason },
+}
+
+/// Serializa o pacote em `out` (acrescenta; não limpa).
+///
+/// Só `Input` carrega inputs e extensões; nos demais tipos o `input_count`
+/// é 0 e as flags são 0. Mais de 16 inputs são truncados em 16.
+pub fn encode(p: &InputPacket, out: &mut Vec<u8>) {
+    let is_input = p.kind == PacketType::Input;
+    let n = if is_input {
+        p.inputs.len().min(MAX_REDUNDANCY)
+    } else {
+        0
+    };
+    let mut flags = 0u8;
+    if is_input && p.checksum.is_some() {
+        flags |= FLAG_CHECKSUM;
+    }
+    if is_input && p.analog.is_some() {
+        flags |= FLAG_ANALOG;
+    }
+    out.push(p.kind as u8);
+    out.push(flags);
+    out.extend_from_slice(&p.current_frame.to_le_bytes());
+    out.extend_from_slice(&p.ack_frame.to_le_bytes());
+    out.push(p.local_advantage as u8);
+    out.push(n as u8);
+    for input in &p.inputs[..n] {
+        out.extend_from_slice(&input.to_le_bytes());
+    }
+    if flags & FLAG_CHECKSUM != 0 {
+        if let Some((frame, sum)) = p.checksum {
+            out.extend_from_slice(&frame.to_le_bytes());
+            out.extend_from_slice(&sum.to_le_bytes());
+        }
+    }
+    if let Some(analog) = p.analog.as_ref().filter(|_| flags & FLAG_ANALOG != 0) {
+        // Um bloco de 4 × i16 por input; falta de entrada vira zero.
+        for i in 0..n {
+            for v in analog.get(i).copied().unwrap_or([0; 4]) {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+    if matches!(p.kind, PacketType::Ping | PacketType::Pong) {
+        out.extend_from_slice(&p.ping_us.unwrap_or(0).to_le_bytes());
+    }
+}
+
+fn le_u32(b: &[u8]) -> u32 {
+    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
+
+/// Lê um datagrama. Nunca entra em pânico.
+pub fn decode(bytes: &[u8]) -> Result<InputPacket, ProtoError> {
+    if bytes.len() < HEADER_BYTES {
+        return Err(ProtoError::Truncated);
+    }
+    let kind = match bytes[0] {
+        0x01 => PacketType::Input,
+        0x02 => PacketType::ResyncReq,
+        0x03 => PacketType::Ping,
+        0x04 => PacketType::Pong,
+        other => return Err(ProtoError::UnknownType(other)),
+    };
+    let flags = bytes[1];
+    if flags & !(FLAG_CHECKSUM | FLAG_ANALOG) != 0 {
+        return Err(ProtoError::BadFlags(flags));
+    }
+    let current_frame = le_u32(&bytes[2..6]);
+    let ack_frame = le_u32(&bytes[6..10]);
+    let local_advantage = bytes[10] as i8;
+    let count = bytes[11];
+    let n = count as usize;
+    let mut packet = InputPacket {
+        kind,
+        current_frame,
+        ack_frame,
+        local_advantage,
+        inputs: Vec::new(),
+        checksum: None,
+        analog: None,
+        ping_us: None,
+    };
+    let rest = &bytes[HEADER_BYTES..];
+
+    if kind != PacketType::Input {
+        // Ping, Pong e ResyncReq não têm inputs nem extensões.
+        if n != 0 {
+            return Err(ProtoError::BadCount(count));
+        }
+        if flags != 0 {
+            return Err(ProtoError::BadFlags(flags));
+        }
+        if matches!(kind, PacketType::Ping | PacketType::Pong) {
+            if rest.len() < PING_BYTES {
+                return Err(ProtoError::Truncated);
+            }
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&rest[..PING_BYTES]);
+            packet.ping_us = Some(u64::from_le_bytes(b));
+        }
+        return Ok(packet);
+    }
+
+    if n == 0 || n > MAX_REDUNDANCY {
+        return Err(ProtoError::BadCount(count));
+    }
+    // Tamanho exigido calculado antes de qualquer alocação.
+    let mut need = n * 4;
+    if flags & FLAG_CHECKSUM != 0 {
+        need += 8;
+    }
+    if flags & FLAG_ANALOG != 0 {
+        need += n * 8;
+    }
+    if rest.len() < need {
+        return Err(ProtoError::Truncated);
+    }
+    let mut pos = 0;
+    packet.inputs = (0..n)
+        .map(|i| le_u32(&rest[i * 4..i * 4 + 4]))
+        .collect::<Vec<_>>();
+    pos += n * 4;
+    if flags & FLAG_CHECKSUM != 0 {
+        packet.checksum = Some((le_u32(&rest[pos..pos + 4]), le_u32(&rest[pos + 4..pos + 8])));
+        pos += 8;
+    }
+    if flags & FLAG_ANALOG != 0 {
+        let analog = (0..n)
+            .map(|i| {
+                let base = pos + i * 8;
+                let mut a = [0i16; 4];
+                for (k, v) in a.iter_mut().enumerate() {
+                    *v = i16::from_le_bytes([rest[base + k * 2], rest[base + k * 2 + 1]]);
+                }
+                a
+            })
+            .collect();
+        packet.analog = Some(analog);
+    }
+    Ok(packet)
+}
+
+/// Serializa uma mensagem de controle (bincode 2, configuração padrão).
+pub fn encode_control(msg: &Control) -> Vec<u8> {
+    // Os tipos de Control são todos serializáveis; falha aqui seria bug do bincode.
+    bincode::serde::encode_to_vec(msg, bincode::config::standard()).unwrap_or_default()
+}
+
+/// Lê uma mensagem de controle.
+pub fn decode_control(bytes: &[u8]) -> Result<Control, ProtoError> {
+    bincode::serde::decode_from_slice::<Control, _>(bytes, bincode::config::standard())
+        .map(|(msg, _)| msg)
+        .map_err(|e| ProtoError::Control(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input_packet(n: usize) -> InputPacket {
+        InputPacket {
+            kind: PacketType::Input,
+            current_frame: 1000,
+            ack_frame: 990,
+            local_advantage: -3,
+            inputs: (0..n as u32).map(|i| 0x0100_0000 + i).collect(),
+            checksum: None,
+            analog: None,
+            ping_us: None,
+        }
+    }
+
+    #[test]
+    fn input_packet_round_trips_with_checksum_and_analog() {
+        let mut p = input_packet(4);
+        p.checksum = Some((120, 0xDEAD_BEEF));
+        p.analog = Some(vec![
+            [1, -2, 3, -4],
+            [i16::MIN, i16::MAX, 0, 7],
+            [0; 4],
+            [9, 8, 7, 6],
+        ]);
+        let mut out = Vec::new();
+        encode(&p, &mut out);
+        assert_eq!(decode(&out), Ok(p));
+    }
+
+    #[test]
+    fn header_is_12_bytes_and_16_inputs_with_checksum_is_84() {
+        let mut out = Vec::new();
+        encode(&input_packet(1), &mut out);
+        assert_eq!(out.len(), 16);
+        let mut p = input_packet(16);
+        p.checksum = Some((60, 1));
+        let mut out = Vec::new();
+        encode(&p, &mut out);
+        assert_eq!(out.len(), 84);
+        assert_eq!(out.len(), MAX_PACKET_BYTES);
+    }
+
+    #[test]
+    fn layout_is_little_endian_and_in_spec_order() {
+        let mut p = input_packet(2);
+        p.checksum = Some((5, 6));
+        let mut out = Vec::new();
+        encode(&p, &mut out);
+        assert_eq!(out[0], 0x01);
+        assert_eq!(out[1], 0b01);
+        assert_eq!(&out[2..6], &1000u32.to_le_bytes());
+        assert_eq!(&out[6..10], &990u32.to_le_bytes());
+        assert_eq!(out[10], (-3i8) as u8);
+        assert_eq!(out[11], 2);
+        assert_eq!(&out[12..16], &p.inputs[0].to_le_bytes());
+        assert_eq!(&out[16..20], &p.inputs[1].to_le_bytes());
+        assert_eq!(&out[20..24], &5u32.to_le_bytes());
+        assert_eq!(&out[24..28], &6u32.to_le_bytes());
+    }
+
+    #[test]
+    fn ping_and_pong_carry_the_timestamp() {
+        for kind in [PacketType::Ping, PacketType::Pong] {
+            let p = InputPacket {
+                kind,
+                current_frame: 7,
+                ack_frame: 6,
+                local_advantage: 0,
+                inputs: Vec::new(),
+                checksum: None,
+                analog: None,
+                ping_us: Some(123),
+            };
+            let mut out = Vec::new();
+            encode(&p, &mut out);
+            assert_eq!(out.len(), 20);
+            assert_eq!(decode(&out).map(|d| d.ping_us), Ok(Some(123)));
+        }
+    }
+
+    #[test]
+    fn decode_rejects_garbage_without_panicking() {
+        let mut s: u64 = 42;
+        let mut next = || {
+            s ^= s >> 12;
+            s ^= s << 25;
+            s ^= s >> 27;
+            s.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        for _ in 0..10_000 {
+            let len = (next() % 101) as usize;
+            let bytes: Vec<u8> = (0..len).map(|_| (next() >> 32) as u8).collect();
+            let _ = decode(&bytes);
+        }
+
+        assert_eq!(decode(&[0x01; 11]), Err(ProtoError::Truncated));
+        let header = |t: u8, flags: u8, count: u8| {
+            let mut h = vec![t, flags, 0, 0, 0, 0, 0, 0, 0, 0, 0, count];
+            h.extend_from_slice(&[0; 8]);
+            h
+        };
+        assert_eq!(
+            decode(&header(0x09, 0, 1)),
+            Err(ProtoError::UnknownType(0x09))
+        );
+        assert_eq!(decode(&header(0x01, 0, 0)), Err(ProtoError::BadCount(0)));
+        assert_eq!(decode(&header(0x01, 0, 17)), Err(ProtoError::BadCount(17)));
+        assert_eq!(
+            decode(&header(0x01, 0x04, 1)),
+            Err(ProtoError::BadFlags(0x04))
+        );
+        // 16 inputs declarados, só 8 bytes depois do cabeçalho: 20 no total.
+        assert_eq!(decode(&header(0x01, 0, 16)), Err(ProtoError::Truncated));
+    }
+
+    #[test]
+    fn control_round_trips_and_rejects_garbage() {
+        let msgs = vec![
+            Control::Hello(Hello::default()),
+            Control::Manifest(Manifest::default()),
+            Control::Options(vec![("a".into(), "b".into())]),
+            Control::State {
+                frame: 9,
+                bytes: vec![1, 2, 3],
+            },
+            Control::Ready { rtt_us: 42_000 },
+            Control::InputDelay { frames: 3 },
+            Control::Pause { on: true, by: 1 },
+            Control::ResyncReq { frame: 77 },
+            Control::ResyncState {
+                frame: 78,
+                bytes: vec![9; 10],
+            },
+            Control::Bye {
+                reason: EndReason::Desync,
+            },
+        ];
+        for m in msgs {
+            assert_eq!(decode_control(&encode_control(&m)), Ok(m));
+        }
+        assert!(matches!(
+            decode_control(b"\xff\xff\xff"),
+            Err(ProtoError::Control(_))
+        ));
+    }
+}
