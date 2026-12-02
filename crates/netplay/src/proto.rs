@@ -379,4 +379,64 @@ mod tests {
             Err(ProtoError::Control(_))
         ));
     }
+
+    #[test]
+    fn every_proper_prefix_is_truncated() {
+        for with_checksum in [false, true] {
+            for with_analog in [false, true] {
+                for n in [1usize, 16] {
+                    let mut p = input_packet(n);
+                    if with_checksum {
+                        p.checksum = Some((60, 0xABCD_1234));
+                    }
+                    if with_analog {
+                        p.analog = Some((0..n as i16).map(|i| [i, -i, i + 1, i - 1]).collect());
+                    }
+                    let mut out = Vec::new();
+                    encode(&p, &mut out);
+                    assert_eq!(decode(&out), Ok(p));
+                    for len in 0..out.len() {
+                        assert_eq!(
+                            decode(&out[..len]),
+                            Err(ProtoError::Truncated),
+                            "prefixo de {len} bytes (checksum={with_checksum}, analog={with_analog}, n={n})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn analog_and_ping_layouts_are_pinned() {
+        let mut p = input_packet(2);
+        p.checksum = Some((5, 6));
+        p.analog = Some(vec![[0x0102, -2, 3, 4], [5, 6, 7, 8]]);
+        let mut out = Vec::new();
+        encode(&p, &mut out);
+        assert_eq!(out[1], 0b11);
+        // inputs em 12..20, checksum em 20..28, analógico a partir de 28.
+        assert_eq!(out.len(), 12 + 8 + 8 + 16);
+        assert_eq!(&out[28..30], &[0x02, 0x01]);
+        assert_eq!(&out[30..32], &(-2i16).to_le_bytes());
+        assert_eq!(&out[32..34], &3i16.to_le_bytes());
+        assert_eq!(&out[34..36], &4i16.to_le_bytes());
+        assert_eq!(&out[36..38], &5i16.to_le_bytes());
+
+        let ping = InputPacket {
+            kind: PacketType::Ping,
+            current_frame: 1,
+            ack_frame: 2,
+            local_advantage: 0,
+            inputs: Vec::new(),
+            checksum: None,
+            analog: None,
+            ping_us: Some(0x0102_0304_0506_0708),
+        };
+        let mut out = Vec::new();
+        encode(&ping, &mut out);
+        assert_eq!(out[0], 0x03);
+        assert_eq!(out[11], 0);
+        assert_eq!(&out[12..20], &[8, 7, 6, 5, 4, 3, 2, 1]);
+    }
 }
