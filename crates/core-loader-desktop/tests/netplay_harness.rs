@@ -298,9 +298,9 @@ fn run_twins(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: 
 // Fidelidade do savestate
 // ---------------------------------------------------------------------------
 
-fn run_fidelity(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: u64) -> String {
-    let _g = serial();
-    let mut c = open_at(core, rom, system);
+/// Roda sobre um core já carregado: libretro é uma instância por processo,
+/// então quem chama carrega uma vez e reusa a instância (ver `verify_core`).
+fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64) -> String {
     let stride = (frames / FIDELITY_POINTS).max(1) as usize;
     let total =
         WARMUP_FRAMES as usize + (FIDELITY_POINTS as usize + 1) * (stride + FIDELITY_ADVANCE);
@@ -312,7 +312,7 @@ fn run_fidelity(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, see
             *cursor += 1;
         }
     };
-    advance(&mut c, &mut cursor, WARMUP_FRAMES as usize);
+    advance(c, &mut cursor, WARMUP_FRAMES as usize);
 
     let quirks = serialization_quirks();
     assert_eq!(
@@ -331,36 +331,36 @@ fn run_fidelity(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, see
     assert!(size > 0, "o core não dá tamanho de savestate de rewind");
     let mut buf = vec![0u8; size];
     for k in 0..FIDELITY_POINTS {
-        advance(&mut c, &mut cursor, stride);
+        advance(c, &mut cursor, stride);
         assert!(
             c.serialize_rewind_into(&mut buf),
             "ponto {k}: salvar falhou"
         );
         let start = cursor;
-        advance(&mut c, &mut cursor, FIDELITY_ADVANCE);
-        let a = ram_hash(&mut c);
+        advance(c, &mut cursor, FIDELITY_ADVANCE);
+        let a = ram_hash(c);
         assert!(c.restore_rewind_state(&buf), "ponto {k}: restaurar falhou");
         cursor = start;
-        advance(&mut c, &mut cursor, FIDELITY_ADVANCE);
-        let b = ram_hash(&mut c);
+        advance(c, &mut cursor, FIDELITY_ADVANCE);
+        let b = ram_hash(c);
         assert_eq!(a, b, "ponto {k}");
     }
 
     // contexto normal de savestate, uma vez
-    advance(&mut c, &mut cursor, stride);
+    advance(c, &mut cursor, stride);
     let state = c.serialize_state().expect("serialize_state");
     let start = cursor;
-    advance(&mut c, &mut cursor, FIDELITY_ADVANCE);
-    let a = ram_hash(&mut c);
+    advance(c, &mut cursor, FIDELITY_ADVANCE);
+    let a = ram_hash(c);
     assert!(c.restore_state(&state), "restore_state falhou");
     cursor = start;
-    advance(&mut c, &mut cursor, FIDELITY_ADVANCE);
-    let b = ram_hash(&mut c);
+    advance(c, &mut cursor, FIDELITY_ADVANCE);
+    let b = ram_hash(c);
     assert_eq!(a, b, "contexto normal de savestate");
 
     format!(
         "FIDELITY core={} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} state_bytes={size} ok",
-        stem_of(core)
+        name
     )
 }
 
@@ -375,12 +375,11 @@ struct Budget {
     budget_us: u128,
 }
 
-fn run_budget(core: &Path, rom: &Path, system: Option<&Path>, seed: u64) -> Budget {
-    let _g = serial();
-    let mut c = open_at(core, rom, system);
+/// Roda sobre um core já carregado (uma instância por processo).
+fn run_budget(c: &mut DesktopCore, name: &str, seed: u64) -> Budget {
     let masks = seeded_masks(seed, WARMUP_FRAMES + SAMPLES as u32);
     for mask in masks.iter().take(WARMUP_FRAMES as usize) {
-        step(&mut c, *mask);
+        step(c, *mask);
     }
     let fps = c.system_av_info().timing.fps;
     assert!(fps > 0.0, "o core não informou fps");
@@ -423,7 +422,7 @@ fn run_budget(core: &Path, rom: &Path, system: Option<&Path>, seed: u64) -> Budg
     let line = format!(
         "BUDGET core={} fps={fps:.2} serialize={s} restore={r} headless={h} live={l} \
          total4={total_us} budget={budget_us} (max serialize={} restore={} headless={} live={})",
-        stem_of(core),
+        name,
         max(&ser),
         max(&res),
         max(&head),
@@ -528,9 +527,11 @@ fn twins_agree_on_memory_hash() {
 #[ignore = "precisa de core e ROM reais (REEMU_NETPLAY_CORE/ROM)"]
 fn savestate_round_trip_is_exact() {
     let Some(e) = real_env() else { return };
+    let _g = serial();
+    let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
     println!(
         "{}",
-        run_fidelity(&e.core, &e.rom, e.system.as_deref(), e.frames, e.seed)
+        run_fidelity(&mut c, &stem_of(&e.core), e.frames, e.seed)
     );
 }
 
@@ -538,10 +539,9 @@ fn savestate_round_trip_is_exact() {
 #[ignore = "precisa de core e ROM reais (REEMU_NETPLAY_CORE/ROM)"]
 fn rollback_fits_the_frame_budget() {
     let Some(e) = real_env() else { return };
-    println!(
-        "{}",
-        run_budget(&e.core, &e.rom, e.system.as_deref(), e.seed).line
-    );
+    let _g = serial();
+    let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
+    println!("{}", run_budget(&mut c, &stem_of(&e.core), e.seed).line);
 }
 
 #[test]
@@ -552,14 +552,14 @@ fn verify_core() {
         "{}",
         run_twins(&e.core, &e.rom, e.system.as_deref(), e.frames, e.seed)
     );
-    println!(
-        "{}",
-        run_fidelity(&e.core, &e.rom, e.system.as_deref(), e.frames, e.seed)
-    );
-    let budget = run_budget(&e.core, &e.rom, e.system.as_deref(), e.seed);
+    // o core real é carregado uma vez: fidelidade e orçamento usam a instância
+    let stem = stem_of(&e.core);
+    let _g = serial();
+    let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
+    println!("{}", run_fidelity(&mut c, &stem, e.frames, e.seed));
+    let budget = run_budget(&mut c, &stem, e.seed);
     println!("{}", budget.line);
 
-    let stem = stem_of(&e.core);
     let dir = e.core.parent().unwrap_or_else(|| Path::new("."));
     let version = core_version(dir, &stem).unwrap_or_else(|| "unknown".to_string());
     println!(
