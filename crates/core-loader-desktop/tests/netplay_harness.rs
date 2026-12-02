@@ -14,7 +14,7 @@
 //! ```text
 //! REEMU_NETPLAY_CORE=<dll/so do core> REEMU_NETPLAY_ROM=<rom> \
 //!   [REEMU_NETPLAY_SYSTEM=<pasta system/BIOS>] [REEMU_NETPLAY_FRAMES=10000] \
-//!   [REEMU_NETPLAY_SEED=7] [REEMU_NETPLAY_DATE=AAAA-MM-DD] \
+//!   [REEMU_NETPLAY_SEED=1] [REEMU_NETPLAY_DATE=AAAA-MM-DD] \
 //!   cargo test -p core-loader-desktop --features test-fixtures \
 //!     --test netplay_harness -- --ignored --nocapture verify_core
 //! ```
@@ -42,7 +42,7 @@ use std::time::Instant;
 use twox_hash::XxHash32;
 
 const DEFAULT_FRAMES: u32 = 10_000;
-const DEFAULT_SEED: u64 = 7;
+const DEFAULT_SEED: u64 = 1;
 /// Frames de aquecimento antes de salvar/medir (sai do boot).
 const WARMUP_FRAMES: u32 = 600;
 /// Pontos de salvar-avançar-restaurar-comparar.
