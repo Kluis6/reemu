@@ -376,20 +376,43 @@ impl DesktopCore {
 
     /// Liga ou desliga o modo headless: sem vídeo nem áudio, e o core é avisado
     /// pelo ambiente `GET_AUDIO_VIDEO_ENABLE`. Fica ligado até ser desligado.
-    pub fn set_headless(&mut self, on: bool) {
+    /// Não faz nada se não há estado de core carregado.
+    ///
+    /// Só vale para core de software: devolve `false` e não muda nada quando o
+    /// core renderiza por GL ou Vulkan, porque os anéis de GL/Vulkan esperam que
+    /// todo frame iniciado seja consumido por `next_hw_frame`/`next_vk_frame`.
+    pub fn set_headless(&mut self, on: bool) -> bool {
+        if self.gl.is_some() || self.vk.is_some() {
+            return false;
+        }
         if let Some(st) = ffi_state::lock().as_mut() {
             st.headless = on;
         }
+        true
     }
 
     /// Roda um frame sem produzir vídeo nem áudio, com o `reference` no relógio
     /// do core (como o rewind), e devolve o flag headless ao valor anterior.
-    pub fn run_headless_frame(&mut self) {
+    ///
+    /// Só para core de software: em core GL/Vulkan devolve `false` sem rodar
+    /// frame (os anéis de GL/Vulkan esperam que todo frame iniciado seja
+    /// consumido por `next_hw_frame`/`next_vk_frame`). Devolve `true` quando rodou.
+    pub fn run_headless_frame(&mut self) -> bool {
+        if self.gl.is_some() || self.vk.is_some() {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| {
+                log::warn!(
+                    "frame headless ainda não é suportado para cores com HW render (GL/Vulkan)"
+                );
+            });
+            return false;
+        }
         let prev = ffi_state::lock().as_ref().is_some_and(|st| st.headless);
         self.set_headless(true);
         self.reset_frame_time();
         let _ = self.run_frame(false);
         self.set_headless(prev);
+        true
     }
 
     fn run_frame(&mut self, realtime: bool) -> Option<Frame> {
