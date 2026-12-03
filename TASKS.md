@@ -674,6 +674,12 @@ no `emu-session`, ver `docs/historico.md`).
       os alvos e builds em falta.
       [Plano em etapas](docs/ai-context/26-compatibilidade-libretro.md) ·
       [Inventário com uma tarefa por core](docs/ai-context/inventario-libretro.md).
+      - Recorte de 2026-12-03: 103 IDs com pacote fora do catálogo, com
+        `flashem` e `bennugd` novos, e 94 sem pacote. Ordem de integração no
+        [plano](docs/ai-context/26-compatibilidade-libretro.md#ordem-de-integração).
+      - **Próximo:** etapa 1, corrigir o caminho do catálogo em
+        `scripts/gen_core_catalog.py` e gerar o relatório de diferenças.
+        Depois, a etapa 3 começando pela família VICE.
 
 - [ ] `backlog` — **Suporte ao Dolphin libretro (GameCube e Wii)** (2026-11-18).
       Integrar catálogo, formatos e arquivos `Sys`. Validar GameCube com

@@ -13,9 +13,9 @@ continuam na fila.
 ## Ponto de partida
 
 O [inventário por core](inventario-libretro.md) cruza o catálogo do ReEmu,
-os metadados oficiais e os índices do buildbot. São **261 IDs
-publicados para Windows ou Linux x64**, com **160 no catálogo** e
-**101 faltando**. Há mais **95 IDs
+os metadados oficiais e os índices do buildbot. No recorte de 2026-12-03 são
+**263 IDs publicados para Windows ou Linux x64**, com **160 no catálogo** e
+**103 faltando**. Há mais **94 IDs
 oficiais** sem pacote nesses dois índices. Cada ID faltante tem uma
 tarefa inicial e a situação do pacote. A disponibilidade de um binário
 e a compatibilidade comprovada no ReEmu são verificações distintas.
@@ -50,6 +50,54 @@ Incluir ports mantidos fora do buildbot quando houver uma fonte
 identificável. Manter entradas arquivadas, variantes e apelidos
 confirmados para que remoções ou renomeações não aumentem a cobertura
 por engano.
+
+## Ordem de integração
+
+Ordem definida em 2026-12-03 para os 103 IDs com pacote. Ela segue as etapas
+abaixo, começando pelos cores de software em plataformas próximas das que o
+catálogo já tem. Os cores com rota gráfica ficam em grupo próprio porque
+exigem aviso prévio de mudança em core ou GPU.
+
+1. **Etapa 1 antes das demais.** O `scripts/gen_core_catalog.py` ainda aponta
+   para `apps/desktop/src-tauri/src/core_catalog.rs`; o catálogo está em
+   `crates/core-catalog/src/catalog.rs`. O relatório de diferenças deve achar
+   sozinho casos como `flashem_libretro` e `bennugd_libretro`, encontrados à
+   mão em 2026-12-03.
+2. **Etapa 3, computadores e consoles por software.**
+   - VICE, ampliando a família já catalogada: `vice_xvic`, `vice_xplus4`,
+     `vice_xpet`, `vice_xcbm2`, `vice_xcbm5x0`.
+   - Computadores japoneses: `np2kai`, `nekop2`, `quasi88`, `x1`, `geartowns`.
+   - Outros computadores: `minivmac`, `theodore`, `virtualxt`, `x16emu`,
+     `galaksija`, `m2000`, `oberon`.
+   - Consoles: `freechaf`, `emuscv`, `pd777`, `hyperscanemu`, `playdiaemu`,
+     `flashem`.
+   - Portáteis e dispositivos: `retro8`, `numero`, `mu`, `pokket`,
+     `tamalibretro`, `dingooemu`, `piece`, `spmp8000emu`, `wqxemu`,
+     `mcsoftserve`, `native32emu`, `squirreljme`, `mojozork`.
+   - Extensões compartilhadas com cores já integrados: `gam4980` (`.gam`, como
+     o BBKEmu) e `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
+   - Alternativa só para Linux: `fsuae`. Bloqueado: `pcem`, que ignora o
+     conteúdo em `retro_load_game`.
+3. **Etapa 4, engines, aplicativos e utilitários sem GPU.**
+   - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,
+     `gong`, `xrick`, `anarch`, `craft`.
+   - Com dados do jogo: `tyrquake`, `vitaquake2` e as variantes `rogue`,
+     `xatrix` e `zaero`, `ecwolf`, `easyrpg`, `reminiscence`, `jumpnbump`,
+     `superbroswar`, `bennugd`.
+   - Plataformas de fantasia: `lutro`, `chailove`, `lowresnx`, `wasm4`, `uw8`,
+     `vemulator`.
+   - Música e utilitários: `gme`, `pocketcdg`, `radio`, `romcleaner`,
+     `remotejoy`, `video_processor`.
+4. **Etapas 3 e 4 com rota gráfica, cada uma com aviso prévio.**
+   `supermodel`, `openlara`, `eduke32`, `uzdoom`, `vitaquake3`, `boom3`,
+   `3dengine`, `doukutsu_rs`, `nuance`, `thepowdertoy`, `vircon32` e
+   `omicron`, só Linux.
+5. **Etapa 5.** Wii no Dolphin; 3DS com `azahar` primeiro, depois `citra`,
+   `citra2018` e `panda3ds`; `parallel_dc` como variante de Dreamcast.
+6. **Etapa 6, pilotos independentes.** `play` e `pcee2` como alternativas de
+   PS2, `cemu`, `rpcs3`, `vita3k`, `xemu` e `xenia_edge`.
+7. **Metadados a confirmar.** `boom3_xp`, `fbalpha`, `linuxloader`, `n64emu`,
+   `odin` e `pokketstation` passam pelo probe antes de entrar numa etapa.
 
 ## Etapas de implementação
 

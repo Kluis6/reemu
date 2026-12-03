@@ -1,21 +1,22 @@
 # Inventário de compatibilidade libretro por core
 
-**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24. Catálogo atualizado em 2026-12-01.
+**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24 e em 2026-12-03. Catálogo atualizado em 2026-12-01.
 A disponibilidade indica presença no índice de pacotes. A compatibilidade
 será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.md).
 
-- **356 IDs** na união dos metadados de cores e dos dois índices.
-- **261 IDs com pacote desktop**, dos quais 160 já estão no catálogo e 101 faltam. Entre os faltantes, 98 aparecem nos dois índices e 3 apenas no de Linux x64.
-- **95 IDs adicionais** dos metadados oficiais ficam na fila de investigação de builds e alvos.
+- **357 IDs** na união dos metadados de cores e dos dois índices.
+- **263 IDs com pacote desktop**, dos quais 160 já estão no catálogo e 103 faltam. Entre os faltantes, 100 aparecem nos dois índices e 3 apenas no de Linux x64.
+- **94 IDs adicionais** dos metadados oficiais ficam na fila de investigação de builds e alvos.
+- **Mudanças em 2026-12-03:** `bennugd_libretro` ganhou pacote nos dois índices e saiu da fila sem pacote. `flashem_libretro` apareceu nos dois índices sem arquivo de metadados no Core Info.
 
 ## Fontes do recorte
 
 - Catálogo local na data do recorte. [Código do ReEmu](../../crates/core-catalog/src/catalog.rs)
 - 349 arquivos de metadados de cores na revisão `eac3a2784d42`, excluídos o modelo `00_example_libretro.info` e o arquivo de avisos `open-source-notices.info`. [Revisão do Core Info](https://github.com/libretro/libretro-core-info/tree/eac3a2784d428444aa2bd472039b5c5540141af1)
-- Windows x64, 258 IDs. SHA-256 do índice `82a8986115b431f154685c30f64ebe91de902dba66bd29f5e525d2ac0baf5dab`. [Índice do buildbot](https://buildbot.libretro.com/nightly/windows/x86_64/latest/.index-extended)
-- Linux x64, 261 IDs. SHA-256 do índice `d913ba47e22bf5f21956a7892740e8380c6a5942b3428cb269fb86edfa0111b7`. [Índice do buildbot](https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended)
+- Windows x64, 260 IDs em 2026-12-03. SHA-256 do índice `7caa0abd0e1f3a9c79fe608761da2276f0ac9ab67a6a785b9d1e40e85de3c24e`. No recorte anterior eram 258 IDs. [Índice do buildbot](https://buildbot.libretro.com/nightly/windows/x86_64/latest/.index-extended)
+- Linux x64, 263 IDs em 2026-12-03. SHA-256 do índice `05acfa1b20a3ccd4a60573938f01ab7d03f9c6c9191963bff3810ee88a462667`. No recorte anterior eram 261 IDs. [Índice do buildbot](https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended)
 
-## IDs publicados para desktop fora do catálogo (101)
+## IDs publicados para desktop fora do catálogo (103)
 
 Os exemplos de extensão vêm dos arquivos oficiais de informações.
 Confirme o contrato do binário escolhido. Cada entrada passa pelos critérios
@@ -41,10 +42,11 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `fsuae_libretro` — Amiga. Testar a seleção do core no sistema já mapeado com `.adf`, `.ipf`, `.fs-uae`. **Pacote:** Linux x64.
 - [ ] `pcem_libretro` — PC. O probe da DLL `v12 alpha` retorna lista de extensões vazia. O código upstream ignora o arquivo recebido em `retro_load_game`. A integração depende de um fluxo de inicialização sem conteúdo, com BIOS e mídia configuradas por máquina. **Pacote:** Windows e Linux x64. [Código consultado](https://github.com/libretro/libretro-pcem/blob/e07923e902dcedcf65a502fb3f14e75b9ded5271/src/libretro.c#L1033-L1054)
 
-### Plataformas e formatos a confirmar (38)
+### Plataformas e formatos a confirmar (39)
 
 - [ ] `dingooemu_libretro` — Dingoo A320. Confirmar o mapeamento da plataforma e os formatos do core como `.app`, `.cc`, `.c2s`. **Pacote:** Windows e Linux x64.
 - [ ] `emuscv_libretro` — Super Cassette Vision. Confirmar o mapeamento da plataforma e os formatos do core como `.cart`, `.bin`, `.rom`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
+- [ ] `flashem_libretro` — VTech V.Flash. O Core Info não tem arquivo para este ID. O projeto descreve suporte a BIN/CUE. Confirmar licença, formatos e firmware com o probe e o código da revisão. **Pacote:** Windows e Linux x64. [Projeto](https://github.com/WizzardSK/flashem-libretro)
 - [ ] `freechaf_libretro` — Channel F. Confirmar o mapeamento da plataforma e os formatos do core como `.bin`, `.chf`. **Pacote:** Windows e Linux x64.
 - [ ] `galaksija_libretro` — Galaksija. Confirmar o mapeamento da plataforma e os formatos do core como `.gal`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `gam4980_libretro` — Longman 4980. Confirmar o mapeamento da plataforma e os formatos do core como `.gam`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
@@ -96,10 +98,11 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `uzdoom_libretro` — DOOM Game Engine. Confirmar o contexto de hardware anunciado e testar a primeira saída pelo core-host. **Pacote:** Windows e Linux x64.
 - [ ] `vircon32_libretro` — Vircon32. Confirmar o contexto de hardware anunciado e testar a primeira saída pelo core-host. Confirmar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 
-### Engines, jogos e utilitários (32)
+### Engines, jogos e utilitários (33)
 
 - [ ] `2048_libretro` — 2048 Game Clone. Validar abertura sem conteúdo, saída do core e encerramento. **Pacote:** Windows e Linux x64.
 - [ ] `anarch_libretro` — Anarch. Validar abertura sem conteúdo, saída do core e encerramento. **Pacote:** Windows e Linux x64.
+- [ ] `bennugd_libretro` — Bennu Game Development. Definir conteúdo inicial com `.dcb`, `.dat`, `.exe` e testar o acesso aos dados auxiliares. **Pacote:** Windows e Linux x64.
 - [ ] `cannonball_libretro` — Outrun Game Engine. Validar abertura sem conteúdo, saída do core e encerramento. **Pacote:** Windows e Linux x64.
 - [ ] `chailove_libretro` — ChaiLove. Definir conteúdo inicial com `.chai`, `.chailove` e testar o acesso aos dados auxiliares. **Pacote:** Windows e Linux x64.
 - [ ] `craft_libretro` — Minecraft Game Clone. Validar abertura sem conteúdo, saída do core e encerramento. **Pacote:** Windows e Linux x64.
@@ -140,7 +143,7 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `odin_libretro` — Metadados a confirmar. Identificar a origem do pacote e coletar o tipo de core, formatos e opções com o probe. **Pacote:** Windows e Linux x64.
 - [ ] `pokketstation_libretro` — Metadados a confirmar. Identificar a origem do pacote e coletar o tipo de core, formatos e opções com o probe. **Pacote:** Windows e Linux x64.
 
-## IDs oficiais sem pacote nos índices Windows e Linux x64 (95)
+## IDs oficiais sem pacote nos índices Windows e Linux x64 (94)
 
 Confirmar alvo e disponibilidade por core. Se houver build para outra
 arquitetura ou plataforma, registrar esse alvo. Se faltar binário utilizável,
@@ -151,7 +154,6 @@ registrar o impedimento e manter a entrada em backlog.
 - [ ] `anygm_libretro` — GameMaker. Confirmar alvo, origem e disponibilidade do binário.
 - [ ] `armsx2_libretro` — Sony PlayStation 2. Confirmar builds e arquitetura do port. Validar PS2 quando o alvo do ReEmu correspondente estiver pronto.
 - [ ] `beetle_saturn_libretro` — Saturn. Confirmar alvo, origem e disponibilidade do binário.
-- [ ] `bennugd_libretro` — Bennu Game Development. Confirmar alvo, origem e disponibilidade do binário.
 - [ ] `bnes_libretro` — Nintendo Entertainment System. Confirmar alvo, origem e disponibilidade do binário.
 - [ ] `boytacean_libretro` — Game Boy/Game Boy Color. Confirmar alvo, origem e disponibilidade do binário.
 - [ ] `chimerasnes_libretro` — Super Nintendo Entertainment System. Confirmar alvo, origem e disponibilidade do binário.
