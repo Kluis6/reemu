@@ -58,11 +58,12 @@ abaixo, começando pelos cores de software em plataformas próximas das que o
 catálogo já tem. Os cores com rota gráfica ficam em grupo próprio porque
 exigem aviso prévio de mudança em core ou GPU.
 
-1. **Etapa 1 antes das demais.** O `scripts/gen_core_catalog.py` ainda aponta
-   para `apps/desktop/src-tauri/src/core_catalog.rs`; o catálogo está em
-   `crates/core-catalog/src/catalog.rs`. O relatório de diferenças deve achar
-   sozinho casos como `flashem_libretro` e `bennugd_libretro`, encontrados à
-   mão em 2026-12-03.
+1. **Etapa 1, feita em 2026-12-03.** O `scripts/gen_core_catalog.py` lê o
+   catálogo em `crates/core-catalog/src/catalog.rs` e os `.index-extended` do
+   Buildbot, aceita IDs com maiúsculas e hífen (`DoubleCherryGB_libretro`,
+   `bsnes-jg_libretro`) e tem dois comandos: `relatorio`, que só compara as
+   fontes, e `gerar`, que imprime as entradas candidatas. O relatório de
+   2026-12-03 reproduziu os totais do recorte manual (357, 263, 160, 103 e 94).
 2. **Etapa 3, computadores e consoles por software.**
    - VICE, ampliando a família já catalogada: `vice_xvic`, `vice_xplus4`,
      `vice_xpet`, `vice_xcbm2`, `vice_xcbm5x0`.
@@ -103,7 +104,7 @@ exigem aviso prévio de mudança em core ou GPU.
 
 | Etapa | Tarefas pendentes | Resultado esperado |
 | --- | --- | --- |
-| **1. Inventário contínuo** | Corrigir a referência ao caminho antigo do catálogo em `scripts/gen_core_catalog.py`. Separar descoberta de binários da publicação no catálogo. Registrar fonte, alvo, versão, categoria, sistema e recursos. | Relatório de diferenças que inclui variantes, cores de um único alvo e lançamentos novos. |
+| **1. Inventário contínuo** | Feito em 2026-12-03: `python scripts/gen_core_catalog.py relatorio --info <clone do Core Info>` registra fonte, alvo, versão, categoria, sistema e recursos; `gerar` fica separado. Falta rodar o relatório a cada recorte e, depois, na CI. | Relatório de diferenças que inclui variantes, cores de um único alvo e lançamentos novos. |
 | **2. Alternativas para plataformas conhecidas** | bsnes-jg, Mesen-S, Mesen 2 e DoubleCherryGB entraram no catálogo e passaram testes de cartucho no Windows. FB Alpha 2012 CPS-1, CPS-2, CPS-3 e Neo Geo abriram conjuntos de Arcade em ZIP. Geolith abriu cartuchos Neo Geo e o CD do 240p Test Suite em CUE e CHD. Conferir os recursos pendentes no inventário. A rodada em Linux está em [backlog](../../TASKS.md#testes-em-linux-x64). | Novas opções entram pelo fluxo normal, com regressões testadas nos cores padrão. |
 | **3. Plataformas clássicas e mídia** | Hatari, Hatari 2014, hatariB e PX68k passaram o boot de disquete no Windows. O DirkSimple abriu vídeos LaserDisc com dados auxiliares, o HypseusHW abriu mídia pelo framefile Daphne e o openMSX abriu cartuchos com C-BIOS. Integrar os demais sistemas e formatos do inventário. | Importação confiável, saves persistentes e diagnóstico de arquivos de sistema ausentes. |
 | **4. Engines, aplicativos e utilitários** | Usar a capacidade de iniciar sem conteúdo quando anunciada. Criar o fluxo de seleção de pasta ou arquivo para engines e mídias. Descobrir as dependências de dados e os diretórios graváveis por core. | Cada categoria tem forma de abrir, operar e encerrar pelo ReEmu. |
