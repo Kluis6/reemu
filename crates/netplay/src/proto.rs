@@ -352,8 +352,28 @@ mod tests {
     #[test]
     fn control_round_trips_and_rejects_garbage() {
         let msgs = vec![
-            Control::Hello(Hello::default()),
-            Control::Manifest(Manifest::default()),
+            Control::Hello(Hello {
+                protocol_version: 1,
+                app_version: "1.0.0".into(),
+                os: "windows".into(),
+                arch: "x86_64".into(),
+                core_id: "snes9x".into(),
+                library_version: "1.62".into(),
+                serialization_quirks: 0,
+                state_size: 1024,
+                fps: 60.0,
+                sample_rate: 32040.0,
+                role: crate::session::Role::Host,
+            }),
+            Control::Manifest(Manifest {
+                system: "snes".into(),
+                rom_size: 4,
+                crc32: 5,
+                md5: "m".into(),
+                sha1: None,
+                bios: vec![("a.bin".into(), "1".into())],
+                rom_offer: true,
+            }),
             Control::Options(vec![("a".into(), "b".into())]),
             Control::State {
                 frame: 9,
