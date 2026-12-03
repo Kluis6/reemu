@@ -251,6 +251,53 @@ impl FrontendState {
 }
 
 static STATE: Mutex<Option<FrontendState>> = Mutex::new(None);
+
+/// Registro dos pedidos de renderização do core (preferência, `SET_HW_RENDER`,
+/// negociação e interface), para a sondagem de Direct3D da Fase 0
+/// (docs/ai-context/24). Fica fora de `STATE` para sobreviver a um load que
+/// falha; o `reemu-core-host --run` lê com [`take_hw_trace`].
+static HW_TRACE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn hw_trace(event: String) {
+    if let Ok(mut trace) = HW_TRACE.lock() {
+        trace.push(event);
+    }
+}
+
+/// Esvazia e devolve o registro dos pedidos de renderização.
+pub fn take_hw_trace() -> Vec<String> {
+    HW_TRACE
+        .lock()
+        .map(|mut t| std::mem::take(&mut *t))
+        .unwrap_or_default()
+}
+
+/// Preferência forçada por `REEMU_HW=d3d11|d3d12`, só para a sondagem: o
+/// ReEmu ainda não renderiza em Direct3D, então `SET_HW_RENDER` recusa o
+/// pedido e o core decide se cai em outra API (`libretro.h`,
+/// `GET_PREFERRED_HW_RENDER` e `SET_HW_RENDER`).
+fn preferred_override() -> Option<c_uint> {
+    match std::env::var("REEMU_HW")
+        .ok()?
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "d3d11" => Some(sys::RETRO_HW_CONTEXT_D3D11),
+        "d3d12" => Some(sys::RETRO_HW_CONTEXT_D3D12),
+        _ => None,
+    }
+}
+
+fn is_direct3d(context_type: c_uint) -> bool {
+    matches!(
+        context_type,
+        sys::RETRO_HW_CONTEXT_D3D11
+            | sys::RETRO_HW_CONTEXT_D3D10
+            | sys::RETRO_HW_CONTEXT_D3D12
+            | sys::RETRO_HW_CONTEXT_D3D9
+    )
+}
 static MEMORY_MAP_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(crate) fn lock() -> std::sync::MutexGuard<'static, Option<FrontendState>> {
@@ -397,6 +444,20 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 return false;
             }
             let cb = &mut *(data as *mut sys::retro_hw_render_callback);
+            let direct3d = is_direct3d(cb.context_type);
+            hw_trace(format!(
+                "set_hw_render\t{}\t{}.{}\t{}",
+                cb.context_type,
+                cb.version_major,
+                cb.version_minor,
+                if direct3d { "recusado" } else { "aceito" }
+            ));
+            // `libretro.h`: devolve `false` se o frontend não pode oferecer a
+            // API pedida — o core pode então tentar outra. Antes aceitávamos
+            // e o load falhava depois em `map_backend`.
+            if direct3d {
+                return false;
+            }
             st.hw_render = Some(HwRenderRequest {
                 context_type: cb.context_type,
                 version_major: cb.version_major,
@@ -426,11 +487,15 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
         }
         sys::RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
             if !data.is_null() {
-                *(data as *mut c_uint) = if st.prefer_vulkan {
+                let preferred = if let Some(d3d) = preferred_override() {
+                    d3d
+                } else if st.prefer_vulkan {
                     sys::RETRO_HW_CONTEXT_VULKAN
                 } else {
                     sys::RETRO_HW_CONTEXT_OPENGL_CORE
                 };
+                *(data as *mut c_uint) = preferred;
+                hw_trace(format!("get_preferred_hw_render\t{preferred}"));
             }
             true
         }
@@ -440,6 +505,10 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             }
             // Só o cabeçalho comum interessa aqui — valida o tipo antes de guardar.
             let hdr = &*(data as *const vk_sys::retro_hw_render_context_negotiation_interface);
+            hw_trace(format!(
+                "set_negotiation_interface\t{}\t{}",
+                hdr.interface_type, hdr.interface_version
+            ));
             if hdr.interface_type != vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN {
                 return false;
             }
@@ -450,7 +519,17 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             );
             true
         }
+        sys::RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT => {
+            // Sem resposta (como antes): o core fica na v1 de cada interface.
+            // Registra qual negociação ele consultou (D3D11 = 2, D3D12 = 1).
+            if !data.is_null() {
+                let hdr = &*(data as *const vk_sys::retro_hw_render_context_negotiation_interface);
+                hw_trace(format!("negotiation_support\t{}", hdr.interface_type));
+            }
+            false
+        }
         vk_sys::RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE => {
+            hw_trace("get_hw_render_interface".into());
             let Some(ptr) = st.vk_interface_ptr else {
                 return false; // contexto ainda não montado
             };

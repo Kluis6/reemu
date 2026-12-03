@@ -1,12 +1,12 @@
 # 24 — Direct3D 11 e 12 por core no Windows
 
-**Estado** — Planejado. Revisado em 2026-12-03 contra os cabeçalhos
+**Estado** — Fase 0 feita em 2026-12-03; Fase 1 aguarda aval. Revisado em 2026-12-03 contra os cabeçalhos
 oficiais do libretro, o código libretro de cada core e o Microsoft Learn.
 O ReEmu oferece hoje software, OpenGL e Vulkan aos cores. Pedidos de
 contexto Direct3D caem em `retro_hw_context_type … não suportado no
 desktop` ([loader.rs](../../crates/core-loader-desktop/src/loader.rs)).
-Este plano descreve como dar Direct3D 11 e 12 aos seis cores que o
-implementam. O [plano 23](23-direct3d11-ppsspp.md) guarda os detalhes do
+Este plano descreve como dar Direct3D 11 e 12 aos cinco cores que o
+implementam nas DLLs do Buildbot. O [plano 23](23-direct3d11-ppsspp.md) guarda os detalhes do
 piloto PPSSPP.
 
 Isto é mudança estrutural no loader e no caminho de vídeo. Cada fase pede
@@ -30,18 +30,17 @@ identificadores `RETRO_HW_CONTEXT_D3D*` e `RETRO_HW_RENDER_INTERFACE_D3D*`).
 | Core | Sistema | API | Como escolhe o renderizador | Versão da interface | No ReEmu hoje |
 | --- | --- | --- | --- | --- | --- |
 | **PPSSPP** · `ppsspp_libretro` | PSP | D3D11 | Opção `ppsspp_backend=d3d11` | Negocia v2, aceita v1 | OpenGL ou Vulkan |
-| **SwanStation** · `swanstation_libretro` | PS1 | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **SwanStation** · `swanstation_libretro` | PS1 | D3D11 (a DLL não tem D3D12) | Opção `swanstation_GPU_Renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
 | **Flycast** · `flycast_libretro` | Dreamcast, NAOMI e Atomiswave | D3D11 (`RETRO_HW_CONTEXT_DIRECT3D`, versão 11) | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL ou Vulkan |
-| **LRPS2** · `pcsx2_libretro` | PS2 | D3D11 e D3D12 | Opção `pcsx2_renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **ParaLLEl PS2** · `pcsx2_libretro` (o catálogo ainda o chama de LRPS2) | PS2 | D3D11 e D3D12 | Opção `pcsx2_renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
 | **Dolphin** · `dolphin_libretro` | GameCube e Wii | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
-| **ParaLLEl PS2** · `libretro/parallel-ps2` | PS2 | D3D11 e D3D12 | Mesmo `main.c` do LRPS2 | v1 | Fora do catálogo |
 
 Arquivos consultados:
 
 - [PPSSPP `libretro.cpp`](https://github.com/hrydgard/ppsspp/blob/master/libretro/libretro.cpp) e [`LibretroD3D11Context.cpp`](https://github.com/hrydgard/ppsspp/blob/master/libretro/LibretroD3D11Context.cpp);
 - [SwanStation `libretro_host_interface.cpp`](https://github.com/libretro/swanstation/blob/main/src/libretro/libretro_host_interface.cpp);
 - [Flycast `libretro.cpp`](https://github.com/flyinghead/flycast/blob/master/shell/libretro/libretro.cpp);
-- [LRPS2 `main.c`](https://github.com/libretro/ps2/blob/master/libretro/main.c);
+- [`main.c` do `libretro/ps2`](https://github.com/libretro/ps2/blob/master/libretro/main.c), hoje o ParaLLEl PS2;
 - [Dolphin `Video.cpp`](https://github.com/libretro/dolphin/blob/master/Source/Core/DolphinLibretro/Video.cpp);
 - [ParaLLEl PS2 `main.c`](https://github.com/libretro/parallel-ps2/blob/master/libretro/main.c).
 
@@ -50,7 +49,58 @@ melonDS DS e Citra não implementam Direct3D e continuam nas rotas
 atuais.
 
 **Ressalva** — o levantamento cobre o branch principal de cada projeto.
-A Fase 0 confirma o que a DLL distribuída pelo Buildbot realmente faz.
+A [Fase 0](#resultado-da-fase-0-2026-12-03) mostrou o que as DLLs do
+Buildbot fazem de fato, e isso corrige a tabela acima em três pontos:
+o `pcsx2_libretro` do Buildbot já é o ParaLLEl PS2, a DLL do SwanStation
+não tem D3D12 e o Flycast não volta para OpenGL quando o D3D11 é recusado.
+
+## Resultado da Fase 0 (2026-12-03)
+
+**Como foi feito** — `reemu-core-host --run` com `REEMU_HW_TRACE=1` e
+`REEMU_HW=d3d11` ou `d3d12`. O loader passou a:
+
+- responder a preferência pedida em `GET_PREFERRED_HW_RENDER`;
+- registrar cada `SET_HW_RENDER`, consulta de negociação e
+  `GET_HW_RENDER_INTERFACE`;
+- **recusar** contextos Direct3D em `SET_HW_RENDER`, como manda o
+  `libretro.h` ("`false` if … the frontend can't provide the requested
+  rendering API"). Antes o loader aceitava e o load falhava depois.
+
+Foram 60 quadros por modo (padrão, D3D11 e D3D12), com as DLLs do
+Buildbot de 2026-12-03 (a do `pcsx2` é de 2026-11-27), jogos da biblioteca
+local e uma RTX 3060.
+
+| Core (DLL) | Versão | Opção de renderizador anunciada | Preferência D3D11 | Preferência D3D12 |
+| --- | --- | --- | --- | --- |
+| `ppsspp_libretro` | `efb77661` | `ppsspp_backend`: auto, opengl, vulkan, d3d11, none | Pede D3D11 11.0. Recusado, segue sem contexto de GPU | Não pede contexto nenhum e segue sem GPU |
+| `swanstation_libretro` | `1.0.0 631f0fb` | `swanstation_GPU_Renderer`: Auto, D3D11, OpenGL, Vulkan, Software. **Sem D3D12** | Pede D3D11 11.0. Recusado, segue sem tentar OpenGL | Pede D3D11 11.0, não D3D12 |
+| `flycast_libretro` | `f62ddf7` | Nenhuma: só `GET_PREFERRED_HW_RENDER` | Pede D3D11 11.0. Recusado, **`retro_load_game` falha** (sem volta ao OpenGL) | Toma a preferência desconhecida como Vulkan e **cai com acesso nulo** em `retro_vk_context_reset` |
+| `pcsx2_libretro` | **ParaLLEl PS2 `v2.0.0-1d3e1a47`** | `pcsx2_renderer`: Auto, OpenGL, D3D11, D3D12, Vulkan, paraLLEl-GS, Software (HW), Software (SW) | Pede D3D11, D3D12 e D3D11. Todos recusados, volta ao OpenGL 3.3 | Pede D3D12 duas vezes e D3D11. Todos recusados, volta ao OpenGL 3.3 |
+| `dolphin_libretro` | `2609.0.171+ef51acdf91` | `dolphin_renderer`: só Hardware | Pede D3D11 11.0. Recusado, volta ao OpenGL 3.3 | Pede D3D12 12.0. Recusado, volta ao OpenGL 3.3 |
+
+**O que muda no plano:**
+
+- **ParaLLEl PS2 = `pcsx2_libretro`.** O nome LRPS2 do catálogo está
+  desatualizado. O repositório `libretro/parallel-ps2` não tem DLL própria
+  no Buildbot, então a Fase 6 deixa de existir e o core entra pela rota do
+  `pcsx2_libretro`. O catálogo pode ser renomeado numa etapa à parte.
+- **SwanStation só em D3D11.** A DLL distribuída não oferece D3D12. O
+  piloto de D3D12 passa para o **Dolphin** e o `pcsx2_libretro`.
+- **Flycast é frágil.** Só pode receber preferência D3D11 quando o ReEmu
+  de fato aceitar D3D11, e **nunca** preferência D3D12. Na seleção, ele
+  precisa de uma regra própria.
+- **PPSSPP e SwanStation não voltam sozinhos ao OpenGL** quando o D3D11 é
+  recusado: seguem sem contexto de GPU. Ao escolher Direct3D para eles, o
+  ReEmu precisa garantir que a rota existe antes de abrir o jogo.
+- **Negociação da v2.** Nenhum core consultou a negociação D3D nesta
+  sondagem, porque ela só acontece depois que o contexto é aceito
+  (`context_reset`). A confirmação de que o PPSSPP pede a v2 fica para a
+  Fase 1.
+- **Referências de desempenho.** Ainda não medidas. Os 60 quadros da
+  sondagem não servem de referência: o SwanStation, o `pcsx2` e o Dolphin
+  ainda não tinham entregado imagem nesse trecho. A medição de imagem e
+  tempo de quadro na rota atual fica para o início da Fase 1, com cenas
+  escolhidas pelo dono do projeto, usando o [roteiro de desempenho](../perf/README.md).
 
 ## Contrato libretro
 
@@ -202,8 +252,10 @@ documentado pela Microsoft e fica como não verificado.
   opções que o core oferece e que já foram validadas. Os textos passam por
   `t()` nos três idiomas.
 - A escolha vira, por core:
-  - opção do core no PPSSPP (`ppsspp_backend`) e no LRPS2 (`pcsx2_renderer`);
-  - resposta de `GET_PREFERRED_HW_RENDER` no Dolphin, no Flycast e no SwanStation.
+  - opção do core no PPSSPP (`ppsspp_backend`), no SwanStation
+    (`swanstation_GPU_Renderer`) e no `pcsx2_libretro` (`pcsx2_renderer`);
+  - resposta de `GET_PREFERRED_HW_RENDER` no Dolphin e no Flycast (este só
+    com D3D11, nunca D3D12).
 
   A troca vale ao reabrir o jogo. Se a inicialização falhar, o app
   informa a causa e oferece voltar ao renderizador anterior.
@@ -230,12 +282,11 @@ seguinte.
 
 ### Fase 0 — Inventário das DLLs (sem código no app)
 
-- [ ] Para cada core do escopo, registrar a versão e o commit da DLL do
+- [x] Para cada core do escopo, registrar a versão e o commit da DLL do
       Buildbot, as opções de renderizador que ela anuncia e o contexto que
       ela pede no `SET_HW_RENDER` quando o frontend prefere D3D11 e D3D12.
-      Isso se faz com um modo de sondagem no `reemu-core-host` que
-      responde `GET_PREFERRED_HW_RENDER` com D3D e registra a resposta,
-      sem renderizar nada.
+      Feito em 2026-12-03 com `REEMU_HW_TRACE`
+      ([resultado](#resultado-da-fase-0-2026-12-03)).
 - [ ] Escolher, para cada core, a ROM e a cena de referência e medir a rota
       atual (OpenGL ou Vulkan) para comparação: imagem, tempo de quadro
       p95/p99, CPU e GPU.
@@ -263,7 +314,8 @@ seguinte.
 
 ### Fase 2 — D3D11 nos cores, um por vez
 
-Ordem: **PPSSPP → SwanStation → Flycast → Dolphin → LRPS2**. Cada core só
+Ordem: **PPSSPP → SwanStation → Dolphin → `pcsx2_libretro` → Flycast**.
+O Flycast fica por último por não ter volta ao OpenGL (ver a Fase 0). Cada core só
 entra depois do anterior estar estável.
 
 - [ ] Para cada core: fumaça no catálogo, depois no app, com abrir, pausar,
@@ -273,7 +325,7 @@ entra depois do anterior estar estável.
 - [ ] **Pontos de atenção:**
   - **Flycast:** ordenação de transparências, framebuffer completo e VMU.
   - **Dolphin:** um jogo de GameCube e um de Wii.
-  - **LRPS2:** tela preta relatada em algumas GPUs na rota D3D11
+  - **`pcsx2_libretro`:** tela preta relatada em algumas GPUs na rota D3D11
     ([Libretro Docs](https://docs.libretro.com/library/lrps2/)), BIOS e
     cartões locais.
 - **Teste:** cada core passa nos critérios de liberação comparado à sua
@@ -292,12 +344,12 @@ Leia antes o [guia do Direct3D 12](https://learn.microsoft.com/en-us/windows/win
 - [ ] Camada de depuração, validação na GPU nos testes e DRED configurado
       antes de criar o device, para diagnosticar perda de dispositivo.
       Fontes: [Debug layer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/understanding-the-d3d12-debug-layer) · [DRED](https://learn.microsoft.com/en-us/windows/win32/direct3d12/use-dred).
-- **Teste:** o SwanStation roda em D3D12 sem erros da camada de depuração
+- **Teste:** o Dolphin roda em D3D12 sem erros da camada de depuração
   nem perda de dispositivo.
 
 ### Fase 4 — D3D12 nos cores
 
-Ordem: **SwanStation → Dolphin → LRPS2**.
+Ordem: **Dolphin → `pcsx2_libretro`**.
 
 - [ ] Mesma matriz da Fase 2 para cada core.
 - **Teste:** critérios de liberação contra a referência da Fase 0 e contra
@@ -312,12 +364,6 @@ Ordem: **SwanStation → Dolphin → LRPS2**.
       fence (D3D12). Tudo com retorno automático ao nível 1.
 - [ ] Avaliar a v2 no PPSSPP (D3D11) e a v2 do D3D12 nos cores que
       passarem a pedi-la.
-
-### Fase 6 — ParaLLEl PS2
-
-- [ ] Entra pelo fluxo normal do [plano 26](26-compatibilidade-libretro.md)
-      (catálogo, BIOS, fumaça). Depois reaproveita as rotas D3D11 e D3D12
-      validadas no LRPS2, que compartilha o mesmo `main.c`.
 
 ## Critérios de liberação de cada combinação core e API
 

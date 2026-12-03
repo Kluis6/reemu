@@ -568,6 +568,17 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Direct3D, Fase 0: sondagem das DLLs**. O `reemu-core-host
+  --run` ganhou `REEMU_HW_TRACE` e `REEMU_HW=d3d11|d3d12` para registrar o
+  que cada core pede ao frontend. O `SET_HW_RENDER` passou a recusar
+  contextos Direct3D, como manda o `libretro.h`; antes aceitava e o load
+  falhava depois. Achados: o `pcsx2_libretro` do Buildbot já é o ParaLLEl
+  PS2 v2.0.0, a DLL do SwanStation não tem D3D12, o Flycast não volta ao
+  OpenGL quando o D3D11 é recusado e cai se a preferência for D3D12.
+  Fontes: `libretro.h`, `libretro_d3d11.h` e `libretro_d3d12.h` do
+  libretro-common `ae22debd`.
+  [Resultado completo](ai-context/24-direct3d-por-core.md#resultado-da-fase-0-2026-12-03)
+
 - **2026-12-03 — Computadores japoneses no Windows x64**. Neko Project II
   kai e Neko Project II (PC-98), QUASI88 (PC-88), X Millennium (Sharp X1) e
   Geartowns (FM Towns) adicionados ao catálogo, com as BIOS de cada um na

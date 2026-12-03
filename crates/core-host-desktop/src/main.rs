@@ -85,6 +85,36 @@ fn probe(args: &[String]) -> ! {
     exit_without_dll_teardown(code);
 }
 
+/// Com `REEMU_HW_TRACE=1`, imprime o que o core pediu ao frontend no load
+/// (`REEMU_HW\t<evento>…`) e as opções que parecem escolher o renderizador
+/// (`REEMU_HW_OPTION\t<chave>\t<padrão>\t<valores>`). É a sondagem de
+/// Direct3D da Fase 0 (docs/ai-context/24); combine com `REEMU_HW=d3d11|d3d12`.
+fn print_hw_probe() {
+    if std::env::var_os("REEMU_HW_TRACE").is_none() {
+        return;
+    }
+    for event in core_loader_desktop::take_hw_trace() {
+        println!("REEMU_HW\t{event}");
+    }
+    for def in core_loader_desktop::core_options() {
+        let key = def.option_key.to_ascii_lowercase();
+        if !["render", "backend", "gpu", "video_driver", "graphics"]
+            .iter()
+            .any(|word| key.contains(word))
+        {
+            continue;
+        }
+        let values = match &def.option_type {
+            domain::core_options::CoreOptionType::Combo { choices } => choices.join("|"),
+            other => format!("{other:?}"),
+        };
+        println!(
+            "REEMU_HW_OPTION\t{}\t{}\t{values}",
+            def.option_key, def.default_value
+        );
+    }
+}
+
 /// Pasta de sistema/saves só deste processo, vazia, apagada no fim. Não
 /// usar o `temp_dir()` inteiro: o pcsx_rearmed, sem achar o BIOS pelos nomes
 /// conhecidos, abre TODO arquivo da pasta de sistema (`find_any_bios`, em
@@ -131,10 +161,12 @@ fn run_rom(args: &[String]) -> ! {
     let loader = DesktopCoreLoader::new(cores_dir, system_dir, &sandbox.0);
     let code = match loader.open_core(&CoreId(core_id.clone()), rom) {
         Err(e) => {
+            print_hw_probe();
             println!("REEMU_RUN_ERR\t{e}");
             2
         }
         Ok(mut core) => {
+            print_hw_probe();
             let (mut video, mut colored, mut audio) = (0u32, 0u32, 0usize);
             let (detailed, mut audible) = (args.get(4).is_some(), false);
             let mut pacer = (args.get(5).map(String::as_str) == Some("--paced")).then(|| {

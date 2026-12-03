@@ -93,6 +93,18 @@ pub const RETRO_HW_CONTEXT_OPENGL_CORE: c_uint = 3;
 pub const RETRO_HW_CONTEXT_OPENGLES3: c_uint = 4;
 pub const RETRO_HW_CONTEXT_OPENGLES_VERSION: c_uint = 5;
 pub const RETRO_HW_CONTEXT_VULKAN: c_uint = 6;
+// Direct3D (`libretro.h`, libretro-common ae22debd): D3D11 = 7 (alias
+// `RETRO_HW_CONTEXT_DIRECT3D`, versão em `version_major`), D3D10 = 8,
+// D3D12 = 9, D3D9 = 10. O ReEmu ainda não oferece nenhum: `SET_HW_RENDER`
+// recusa e o core pode cair em outra rota (docs/ai-context/24).
+pub const RETRO_HW_CONTEXT_D3D11: c_uint = 7;
+pub const RETRO_HW_CONTEXT_D3D10: c_uint = 8;
+pub const RETRO_HW_CONTEXT_D3D12: c_uint = 9;
+pub const RETRO_HW_CONTEXT_D3D9: c_uint = 10;
+/// `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`
+/// (`libretro.h`, `(73 | RETRO_ENVIRONMENT_EXPERIMENTAL)`).
+pub const RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT: c_uint =
+    73 | RETRO_ENVIRONMENT_EXPERIMENTAL;
 
 // --- RETRO_MEMORY_* ---
 pub const RETRO_MEMORY_SAVE_RAM: c_uint = 0;

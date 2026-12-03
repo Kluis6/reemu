@@ -276,7 +276,9 @@ o card atual fica.
 - [ ] `backlog` — **Direct3D 11 e 12 por core no Windows** (2026-11-18,
       plano revisado em 2026-12-03). Seis cores implementam Direct3D:
       PPSSPP (D3D11), SwanStation, LRPS2, Dolphin e ParaLLEl PS2 (D3D11 e
-      D3D12) e Flycast (D3D11). Fase 0: inventário das DLLs. Depois a base
+      D3D12) e Flycast (D3D11). Fase 0 feita em 2026-12-03: o `pcsx2_libretro`
+      já é o ParaLLEl PS2, o SwanStation não tem D3D12 na DLL e o Flycast não
+      volta ao OpenGL. Falta medir as referências de desempenho. Depois a base
       D3D11 no `reemu-core-host` com leitura pela CPU, os cores um por vez,
       a base D3D12 e, se as medições pedirem, o compartilhamento sem cópia
       com o Vulkan do app. Pendente: autorização para o crate `windows` como
