@@ -14,8 +14,8 @@ continuam na fila.
 
 O [inventário por core](inventario-libretro.md) cruza o catálogo do ReEmu,
 os metadados oficiais e os índices do buildbot. No recorte de 2026-12-03 são
-**263 IDs publicados para Windows ou Linux x64**, com **165 no catálogo** e
-**98 faltando**. Há mais **94 IDs
+**263 IDs publicados para Windows ou Linux x64**, com **170 no catálogo** e
+**93 faltando**. Há mais **94 IDs
 oficiais** sem pacote nesses dois índices. Cada ID faltante tem uma
 tarefa inicial e a situação do pacote. A disponibilidade de um binário
 e a compatibilidade comprovada no ReEmu são verificações distintas.
@@ -67,7 +67,9 @@ exigem aviso prévio de mudança em core ou GPU.
 2. **Etapa 3, computadores e consoles por software.**
    - VICE, feito em 2026-12-03: `vice_xvic`, `vice_xplus4`, `vice_xpet`,
      `vice_xcbm2` e `vice_xcbm5x0` entraram no catálogo com fumaça de PRG e ZIP.
-   - Computadores japoneses: `np2kai`, `nekop2`, `quasi88`, `x1`, `geartowns`.
+   - Computadores japoneses, feito em 2026-12-03: `np2kai`, `nekop2`,
+     `quasi88`, `x1` e `geartowns` entraram no catálogo com fumaça de disco
+     D88 e ZIP; o loader extrai o disco de ZIP e 7z para os quatro primeiros.
    - Outros computadores: `minivmac`, `theodore`, `virtualxt`, `x16emu`,
      `galaksija`, `m2000`, `oberon`.
    - Consoles: `freechaf`, `emuscv`, `pd777`, `hyperscanemu`, `playdiaemu`,

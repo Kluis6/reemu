@@ -738,6 +738,65 @@ async fn msx_media_with_ambiguous_extensions_needs_an_msx_folder() {
 }
 
 #[tokio::test]
+async fn japanese_computer_disks_need_their_folder_in_d88_zip_and_7z() {
+    let dir = scratch_dir();
+    let disk = b"D88 disk image";
+    let folders = [
+        ("NEC - PC-98", "pc98"),
+        ("NEC - PC-88", "pc88"),
+        ("Sharp - X1", "sharp_x1"),
+        ("Fujitsu - FM Towns", "fm_towns"),
+    ];
+    for (folder, _) in folders.iter().chain([("outros", "")].iter()) {
+        write(&dir, &format!("{folder}/jogo.d88"), disk);
+        let mut zip = zip::ZipWriter::new(
+            std::fs::File::create(dir.join(folder).join("pacote.zip")).unwrap(),
+        );
+        zip.start_file("disco.d88", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(disk).unwrap();
+        zip.finish().unwrap();
+        let mut sevenz =
+            sevenz_rust2::ArchiveWriter::create(dir.join(folder).join("pacote7.7z")).unwrap();
+        sevenz
+            .push_archive_entry(
+                sevenz_rust2::ArchiveEntry::new_file("disco.d88"),
+                Some(std::io::Cursor::new(disk.to_vec())),
+            )
+            .unwrap();
+        sevenz.finish().unwrap();
+    }
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    // fora das pastas dos sistemas, D88 é ambíguo e fica de fora
+    assert_eq!((report.added, report.errors), (12, 0), "{report:?}");
+    for (folder, system) in folders {
+        let roms = repo.list_by_system(system).await.unwrap();
+        assert_eq!(roms.len(), 3, "{folder}: {roms:?}");
+        for name in ["jogo.d88", "pacote.zip", "pacote7.7z"] {
+            let rom = roms
+                .iter()
+                .find(|rom| rom.file_path.ends_with(name))
+                .unwrap_or_else(|| panic!("{folder}/{name}"));
+            // o geartowns abre o ZIP sozinho: o pacote inteiro é o jogo; nos
+            // outros o loader tira o disco de dentro, então vale o hash dele
+            let whole = system == "fm_towns" && name == "pacote.zip";
+            assert_eq!(rom.crc32 == crc_of(disk), !whole, "{folder}/{name}");
+            if name != "jogo.d88" && !whole {
+                assert_eq!(
+                    rom.ident_name.as_deref(),
+                    Some("disco.d88"),
+                    "{folder}/{name}"
+                );
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn rom_inside_zip_is_catalogued_by_inner_extension_and_hash() {
     let dir = scratch_dir();
     let rom_bytes = b"n64-rom-payload-inside-zip";

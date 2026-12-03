@@ -406,6 +406,7 @@ impl DesktopCoreLoader {
         unsafe { init_in_retroarch_order(&raw) };
 
         let applewin = core_id.0 == "applewin_libretro";
+        let disk_exts = archive_disk_exts(&core_id.0);
 
         // Info do core (need_fullpath decide se carregamos a ROM em memória).
         // `info` tem ponteiros crus — não deve cruzar um `.await`.
@@ -432,7 +433,10 @@ impl DesktopCoreLoader {
             };
             // O Hatari 2014 anuncia ZIP, mas o build 1.8 abriu o TOS sem
             // executar o setor de boot do disquete. O caminho extraído funcionou.
-            let keep_archive = accepts_archive && core_id.0 != "hatari2014_libretro";
+            // X1 e nekop2 anunciam ZIP, mas abrem a primeira entrada do arquivo
+            // mesmo quando ela não é um disco. O ReEmu extrai a mídia (`disk_exts`).
+            let keep_archive =
+                accepts_archive && core_id.0 != "hatari2014_libretro" && disk_exts.is_none();
             // O AppleWin abre ZIP, mas seu block_extract também acaba
             // preservando 7z. O ReEmu extrai o disquete nesses arquivos.
             let extract_applewin_7z = applewin && ext == "7z";
@@ -480,6 +484,9 @@ impl DesktopCoreLoader {
                 // O core usa o nome original para aplicar os modos BASIC e FOCAL.
                 crate::archive::extract_rom(archive, &temp, Some(&["bin", "img", "dsk", "bkd"]))
                     .and_then(|media| media.keep_entry_filename(&temp))
+            } else if let Some(exts) = disk_exts {
+                crate::archive::extract_rom(archive, &temp, Some(exts))
+                    .and_then(|media| media.keep_entry_filename(&temp))
             } else if let Some(ext) = preferred_cart {
                 // O formato específico identifica a plataforma. BIN pode ser auxiliar.
                 match crate::archive::extract_rom(archive, &temp, Some(&[ext])) {
@@ -506,7 +513,8 @@ impl DesktopCoreLoader {
                                 | "bbkemu_libretro"
                                 | "coolbaremu_libretro"
                                 | "bk_libretro"
-                        ) =>
+                        )
+                        && disk_exts.is_none() =>
                 {
                     log::info!(
                         "{rom_path}: nenhuma ROM de cartucho reconhecida dentro do arquivo — \
@@ -1011,5 +1019,20 @@ fn read_av_info(raw: &RawCore) -> SystemAvInfo {
             fps: av.timing.fps,
             sample_rate: av.timing.sample_rate,
         },
+    }
+}
+
+/// Mídias de disco que o ReEmu extrai de ZIP e 7z para os computadores
+/// japoneses. Os formatos seguem o que cada binário anuncia em
+/// `retro_get_system_info`, sem ZIP e sem listas de comando.
+fn archive_disk_exts(core_id: &str) -> Option<&'static [&'static str]> {
+    match core_id {
+        "np2kai_libretro" | "nekop2_libretro" => Some(&[
+            "d98", "98d", "fdi", "fdd", "2hd", "tfd", "d88", "88d", "hdm", "xdf", "dup", "hdi",
+            "thd", "nhd", "hdd",
+        ]),
+        "quasi88_libretro" => Some(&["d88", "t88", "cmt"]),
+        "x1_libretro" => Some(&["dx1", "2d", "2hd", "tfd", "d88", "88d", "hdm", "xdf", "dup"]),
+        _ => None,
     }
 }

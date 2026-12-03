@@ -734,6 +734,247 @@ const BBK: &[BiosFile] = &[
     },
 ];
 
+// np2kai: todos opcionais; sem a BIOS o core usa a BIOS própria.
+const PC98: &[BiosFile] = &[
+    BiosFile {
+        filename: "font.bmp",
+        subfolder: Some("np2kai"),
+        md5: &["7da1e5b7c482d4108d22a5b09631d967"],
+        required: false,
+        note: "Fonte para exibir texto no np2kai",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FONT.ROM",
+        subfolder: Some("np2kai"),
+        md5: &["38d32748ae49d1815b0614970849fd40"],
+        required: false,
+        note: "Fonte alternativa ao font.bmp",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "bios.rom",
+        subfolder: Some("np2kai"),
+        md5: &["cd237e16e7e77c06bb58540e9e9fca68"],
+        required: false,
+        note: "BIOS do PC-98; sem ela o np2kai usa a BIOS própria",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "itf.rom",
+        subfolder: Some("np2kai"),
+        md5: &["72ea51443070f0e9212bfc9b793ee28e"],
+        required: false,
+        note: "ROM ITF do PC-98",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "sound.rom",
+        subfolder: Some("np2kai"),
+        md5: &["524473c1a5a03b17e21d86a0408ff827"],
+        required: false,
+        note: "ROM da placa de som",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_BD.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["d94546e70f17fd899be8df3544ab6cbb"],
+        required: false,
+        note: "Amostra de bumbo do YM2608",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_SD.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["d71004351c8bbfdad53b18222c061d49"],
+        required: false,
+        note: "Amostra de caixa do YM2608",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_TOP.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["593cff6597ab9380d822b8f824fd2c28"],
+        required: false,
+        note: "Amostra de prato do YM2608",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_HH.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["08c54a0c1f774a5538a848a6665a34b4"],
+        required: false,
+        note: "Amostra de chimbal do YM2608",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_TOM.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["96a4ead13f364734f79b0c58af2f0e1f"],
+        required: false,
+        note: "Amostra de tom do YM2608",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "2608_RIM.WAV",
+        subfolder: Some("np2kai"),
+        md5: &["465ea0768b27da404aec45dfc501404b"],
+        required: false,
+        note: "Amostra de aro do YM2608",
+        any_of: &[],
+    },
+];
+
+// QUASI88: sem n88.rom e n88_0.rom a máquina para em HALT.
+const PC88: &[BiosFile] = &[
+    BiosFile {
+        filename: "n88.rom",
+        subfolder: Some("quasi88"),
+        md5: &["4f984e04a99d56c4cfe36115415d6eb8"],
+        required: true,
+        note: "BIOS principal do PC-8801",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88_0.rom",
+        subfolder: Some("quasi88"),
+        md5: &["e28fe3f520bea594350ea8fb00395370"],
+        required: true,
+        note: "Primeira BIOS de extensão",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88_1.rom",
+        subfolder: Some("quasi88"),
+        md5: &["a8e298da7ac947669bcb1ff25cee0a83"],
+        required: false,
+        note: "Segunda BIOS de extensão",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88_2.rom",
+        subfolder: Some("quasi88"),
+        md5: &["9d03154fd9abfc28c4e6d4dc705e6e23"],
+        required: false,
+        note: "Terceira BIOS de extensão",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88_3.rom",
+        subfolder: Some("quasi88"),
+        md5: &["e1791f8154f1cdf22b576a1a365b6e1f"],
+        required: false,
+        note: "Quarta BIOS de extensão",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88n.rom",
+        subfolder: Some("quasi88"),
+        md5: &["2ff07b8769367321128e03924af668a0"],
+        required: false,
+        note: "BIOS do N-BASIC",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "disk.rom",
+        subfolder: Some("quasi88"),
+        md5: &["793f86784e5608352a5d7f03f03e0858"],
+        required: false,
+        note: "Sub-BIOS da unidade de disquete",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88knj1.rom",
+        subfolder: Some("quasi88"),
+        md5: &["d81c6d5d7ad1a4bbbd6ae22a01257603"],
+        required: false,
+        note: "Primeira fonte kanji",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88knj2.rom",
+        subfolder: Some("quasi88"),
+        md5: &["898a3b7b6c3326e8b2069765bca2b944"],
+        required: false,
+        note: "Segunda fonte kanji",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "n88jisho.rom",
+        subfolder: Some("quasi88"),
+        md5: &["2e548679423370262f36cbde38a22789"],
+        required: false,
+        note: "Dicionário kanji",
+        any_of: &[],
+    },
+];
+
+// X Millennium: a IPL interna procura o registro de boot no disquete.
+const SHARP_X1: &[BiosFile] = &[
+    BiosFile {
+        filename: "IPLROM.X1",
+        subfolder: Some("xmil"),
+        md5: &["eeeea1cd29c6e0e8b094790ae969bfa7"],
+        required: false,
+        note: "IPL do X1; sem ela o core usa a IPL própria do X Millennium",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "IPLROM.X1T",
+        subfolder: Some("xmil"),
+        md5: &["851e4a5936f17d13f8c39a980cf00d77"],
+        required: false,
+        note: "Fonte 8x8 do X1",
+        any_of: &[],
+    },
+];
+
+// Geartowns recusa o conteúdo sem o conjunto do FM Towns Model 1/2. Os
+// conjuntos UX, HR, V10 e Marty ficam em subpastas próprias de `geartowns/`.
+const FM_TOWNS: &[BiosFile] = &[
+    BiosFile {
+        filename: "FMT_SYS.ROM",
+        subfolder: Some("geartowns"),
+        md5: &["feaf8c5675151e00cfe3ad27673bff29"],
+        required: true,
+        note: "ROM de sistema do FM Towns Model 1/2",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FMT_DOS.ROM",
+        subfolder: Some("geartowns"),
+        md5: &["0585b19930d4a7f4c71bcc8a33746588"],
+        required: true,
+        note: "ROM do sistema operacional do FM Towns",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FMT_FNT.ROM",
+        subfolder: Some("geartowns"),
+        md5: &["eb44f2093f51eb7159f03e170b13af76"],
+        required: true,
+        note: "ROM de fontes do FM Towns",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FMT_DIC.ROM",
+        subfolder: Some("geartowns"),
+        md5: &["34847786d7de94b5d1133c956ab1d75d"],
+        required: true,
+        note: "ROM de dicionário do FM Towns",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "FMT_F20.ROM",
+        subfolder: Some("geartowns"),
+        md5: &[],
+        required: false,
+        note: "Fonte de 20 pontos; sem ela o core usa uma ROM vazia",
+        any_of: &[],
+    },
+];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -793,6 +1034,10 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "gamecube" => GAMECUBE,
         "bbk" => BBK,
         "bk" => BK,
+        "pc98" => PC98,
+        "pc88" => PC88,
+        "sharp_x1" => SHARP_X1,
+        "fm_towns" => FM_TOWNS,
         _ => &[],
     }
 }
@@ -801,6 +1046,10 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
 const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "bbk",
     "bk",
+    "pc98",
+    "pc88",
+    "sharp_x1",
+    "fm_towns",
     "psx",
     "saturn",
     "dreamcast",

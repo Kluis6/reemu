@@ -109,6 +109,108 @@ pub fn commodore_basic(load_address: u16, fill: bool) -> Vec<u8> {
     prg
 }
 
+/// Geometria de um disquete D88: tipo de mídia, bytes por setor, setores
+/// por trilha e trilhas (as duas faces contam como trilhas separadas).
+#[derive(Clone, Copy)]
+pub struct D88Format {
+    media: u8,
+    sector_size: usize,
+    sectors: u8,
+    tracks: u8,
+}
+
+impl D88Format {
+    /// 2HD do PC-98: 1024 bytes, 8 setores, 77 cilindros.
+    pub const PC98_2HD: D88Format = D88Format {
+        media: 0x20,
+        sector_size: 1024,
+        sectors: 8,
+        tracks: 154,
+    };
+    /// 2D do X1: 256 bytes, 16 setores, 40 cilindros.
+    pub const X1_2D: D88Format = D88Format {
+        media: 0x00,
+        sector_size: 256,
+        sectors: 16,
+        tracks: 80,
+    };
+    /// 2D do PC-8801, na mesma geometria do X1.
+    pub const PC88_2D: D88Format = D88Format::X1_2D;
+}
+
+/// D88 com `boot` gravado a partir do primeiro setor da trilha 0.
+pub fn d88(format: D88Format, boot: &[u8]) -> Vec<u8> {
+    const HEADER: usize = 0x2b0;
+    let size_code = format.sector_size.trailing_zeros() as u8 - 7;
+    let mut data = Vec::new();
+    let mut offsets = Vec::new();
+    for track in 0..format.tracks {
+        offsets.push((HEADER + data.len()) as u32);
+        for record in 1..=format.sectors {
+            data.extend([track / 2, track % 2, record, size_code]);
+            data.extend(u16::from(format.sectors).to_le_bytes());
+            data.extend([0; 8]);
+            data.extend((format.sector_size as u16).to_le_bytes());
+            let mut sector = vec![0; format.sector_size];
+            if track == 0 {
+                let from = (usize::from(record) - 1) * format.sector_size;
+                if let Some(chunk) = boot.get(from..) {
+                    let len = chunk.len().min(format.sector_size);
+                    sector[..len].copy_from_slice(&chunk[..len]);
+                }
+            }
+            data.extend(sector);
+        }
+    }
+    let mut disk = b"REEMU".to_vec();
+    disk.resize(26, 0);
+    disk.extend([0, format.media]);
+    disk.extend(((HEADER + data.len()) as u32).to_le_bytes());
+    offsets.resize(164, 0);
+    disk.extend(offsets.into_iter().flat_map(u32::to_le_bytes));
+    disk.extend(data);
+    disk
+}
+
+/// Setor de boot x86 do PC-98: preenche a VRAM de texto (A000h) com espaços
+/// e os atributos (A200h) com branco, reverso e visível; depois fica parado.
+pub fn pc98_boot() -> Vec<u8> {
+    vec![
+        0xfc, // cld
+        0xb8, 0x00, 0xa0, 0x8e, 0xc0, 0x31, 0xff, // es = A000h, di = 0
+        0xb9, 0xd0, 0x07, 0xb8, 0x20, 0x00, 0xf3, 0xab, // 2000 espaços
+        0xb8, 0x00, 0xa2, 0x8e, 0xc0, 0x31, 0xff, // es = A200h, di = 0
+        0xb9, 0xd0, 0x07, 0xb8, 0xe5, 0x00, 0xf3, 0xab, // atributo E5h
+        0xeb, 0xfe, // jmp $
+    ]
+}
+
+/// Disquete de boot do X1 para a IPL do X Millennium: o primeiro setor é o
+/// registro (`01`, nome, `Sys`, tamanho, carga, execução e registro inicial)
+/// e o segundo traz o programa Z80, que pinta os 2 KiB de atributos em
+/// vídeo reverso pela porta $2000.
+pub fn x1_boot() -> Vec<u8> {
+    let program = [
+        0x01, 0x00, 0x20, // ld bc, $2000
+        0x26, 0x0f, // ld h, $0f
+        0x11, 0x00, 0x08, // ld de, $0800
+        0xed, 0x61, // out (c), h
+        0x03, 0x1b, 0x7a, 0xb3, // inc bc; dec de; ld a, d; or e
+        0x20, 0xf8, // jr nz, out
+        0x18, 0xfe, // jr $
+    ];
+    let mut disk = vec![0; 512];
+    disk[0] = 1;
+    disk[1..14].copy_from_slice(b"REEMU TESTE  ");
+    disk[0x0e..0x11].copy_from_slice(b"Sys");
+    disk[0x12..0x14].copy_from_slice(&(program.len() as u16).to_le_bytes());
+    disk[0x14..0x16].copy_from_slice(&0x8000u16.to_le_bytes());
+    disk[0x16..0x18].copy_from_slice(&0x8000u16.to_le_bytes());
+    disk[0x1e..0x20].copy_from_slice(&1u16.to_le_bytes());
+    disk[256..256 + program.len()].copy_from_slice(&program);
+    disk
+}
+
 /// CBE sintético. O programa Thumb pinta o pixel central e encerra via semihosting.
 pub fn coolbar_program() -> Vec<u8> {
     let marker = [0xfe; 8];

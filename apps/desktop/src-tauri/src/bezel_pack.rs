@@ -139,6 +139,7 @@ pub(crate) fn overlay_system(pack: &str) -> &str {
         "amstradgx4000" => "amstradcpc",
         "atarixegs" => "atari8bit",
         "cd32" | "cdtv" => "amiga",
+        "fmtownsmarty" => "fm_towns",
         "famicom" | "fds" => "nes",
         "sfc" | "sufamiturbo" => "snes",
         "msx2" | "msx2plus" | "msxturbor" => "msx",
@@ -493,6 +494,13 @@ mod tests {
         assert_eq!(repo_for("naomi2"), None);
         let ids: std::collections::HashSet<_> = CATALOG.iter().map(|(id, _, _)| id).collect();
         assert_eq!(ids.len(), CATALOG.len());
+    }
+
+    #[test]
+    fn shared_packs_map_to_the_library_platform() {
+        assert_eq!(overlay_system("fmtownsmarty"), "fm_towns");
+        assert_eq!(overlay_system("cdtv"), "amiga");
+        assert_eq!(overlay_system("x68000"), "x68000");
     }
 
     #[test]

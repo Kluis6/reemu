@@ -241,6 +241,10 @@ o card atual fica.
         `REEMU_SMOKE_ONLY` com os cinco IDs e validar disquetes D64 e fitas
         TAP reais, cartuchos, teclado físico, joystick, troca de disco e a
         restauração de save states pela biblioteca.
+        Nos np2kai, nekop2, quasi88, x1 e geartowns, executar
+        `REEMU_SMOKE_ONLY` com os cinco IDs e validar discos reais (D88, HDI,
+        CD do FM Towns) com firmware real, teclado, mouse, áudio e troca de
+        disco.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
@@ -679,15 +683,17 @@ no `emu-session`, ver `docs/historico.md`).
       [Plano em etapas](docs/ai-context/26-compatibilidade-libretro.md) ·
       [Inventário com uma tarefa por core](docs/ai-context/inventario-libretro.md).
       - Recorte de 2026-12-03: 103 IDs com pacote fora do catálogo, com
-        `flashem` e `bennugd` novos, e 94 sem pacote. Com a família VICE,
-        faltam 98. Ordem de integração no
+        `flashem` e `bennugd` novos, e 94 sem pacote. Com a família VICE
+        e os computadores japoneses, faltam 93. Ordem de integração no
         [plano](docs/ai-context/26-compatibilidade-libretro.md#ordem-de-integração).
       - Etapa 1 feita (2026-12-03): `scripts/gen_core_catalog.py relatorio`
         gera o relatório de diferenças; `gerar` monta as entradas candidatas.
       - Família VICE integrada (2026-12-03): VIC-20, Plus/4, PET, CBM-II
         e CBM-5x0.
-      - **Próximo:** etapa 3, computadores japoneses (`np2kai`, `nekop2`,
-        `quasi88`, `x1`, `geartowns`).
+      - Computadores japoneses integrados (2026-12-03): PC-98 (np2kai e
+        nekop2), PC-88 (quasi88), Sharp X1 (x1) e FM Towns (geartowns).
+      - **Próximo:** etapa 3, outros computadores (`minivmac`, `theodore`,
+        `virtualxt`, `x16emu`, `galaksija`, `m2000`, `oberon`).
 
 - [ ] `backlog` — **Suporte ao Dolphin libretro (GameCube e Wii)** (2026-11-18).
       Integrar catálogo, formatos e arquivos `Sys`. Validar GameCube com

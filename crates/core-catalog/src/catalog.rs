@@ -473,6 +473,16 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Commodore C64 SuperCPU",
         "GPLv2",
     ),
+    sw("np2kai_libretro", "Neko Project II Kai", "NEC PC-98", "MIT"),
+    sw("nekop2_libretro", "Neko Project II", "NEC PC-98", "MIT"),
+    sw(
+        "quasi88_libretro",
+        "QUASI88",
+        "NEC PC-88",
+        "BSD-3-Clause, MAME non-commercial",
+    ),
+    sw("x1_libretro", "X Millennium", "Sharp X1", "BSD"),
+    sw("geartowns_libretro", "Geartowns", "Fujitsu FM Towns", "GPLv3"),
     sw("vice_xvic_libretro", "VICE xvic", "Commodore VIC-20", "GPLv2"),
     sw("vice_xplus4_libretro", "VICE xplus4", "Commodore Plus/4", "GPLv2"),
     sw("vice_xpet_libretro", "VICE xpet", "Commodore PET", "GPLv2"),
@@ -769,6 +779,10 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("commodore pet"), "pet");
     add(has("cbm-ii"), "cbm2");
     add(has("cbm-5x0"), "cbm5x0");
+    add(has("pc-98"), "pc98");
+    add(has("pc-88"), "pc88");
+    add(has("sharp x1"), "sharp_x1");
+    add(has("fm towns"), "fm_towns");
     add(has("enterprise"), "enterprise");
     add(has("apple ii"), "apple_ii");
     add(has("bbc micro"), "bbcmicro");
@@ -1132,6 +1146,11 @@ mod tests {
         assert_eq!(system_ids("vice_xpet_libretro"), vec!["pet"]);
         assert_eq!(system_ids("vice_xcbm2_libretro"), vec!["cbm2"]);
         assert_eq!(system_ids("vice_xcbm5x0_libretro"), vec!["cbm5x0"]);
+        assert_eq!(system_ids("np2kai_libretro"), vec!["pc98"]);
+        assert_eq!(system_ids("nekop2_libretro"), vec!["pc98"]);
+        assert_eq!(system_ids("quasi88_libretro"), vec!["pc88"]);
+        assert_eq!(system_ids("x1_libretro"), vec!["sharp_x1"]);
+        assert_eq!(system_ids("geartowns_libretro"), vec!["fm_towns"]);
         assert_eq!(system_ids("ep128emu_core_libretro"), vec!["enterprise"]);
         let sem: Vec<_> = CATALOG
             .iter()
@@ -1822,12 +1841,125 @@ mod tests {
         "180 quadros com imagem, sem suporte a save state".into()
     }
 
+    /// Resultado de `reemu-core-host --run` com pasta de sistema: o processo
+    /// saiu bem, o pixel central do último quadro e o resultado do save state.
+    struct HostRun {
+        ok: bool,
+        center: Option<String>,
+        state: Option<String>,
+        log: String,
+    }
+
+    fn run_frames(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        content: &Path,
+        frames: u32,
+        system: &Path,
+    ) -> HostRun {
+        let frames = frames.to_string();
+        let (status, output, detail) = run_host(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                core_id.as_ref(),
+                content.as_os_str(),
+                frames.as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+        );
+        let center = output
+            .lines()
+            .find_map(|line| line.strip_prefix("REEMU_RUN_CENTER\t"))
+            .map(str::to_owned);
+        let state = output.lines().find_map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["REEMU_RUN_OK", _, _, _, state] => Some(state.to_string()),
+                _ => None,
+            }
+        });
+        HostRun {
+            ok: status.is_some_and(|status| status.success()),
+            center,
+            state,
+            log: format!("{output}{detail}"),
+        }
+    }
+
+    /// Roda o conteúdo de controle e cada mídia; o pixel central precisa
+    /// mudar em todas. Devolve os resultados de save state ou a falha.
+    #[allow(clippy::too_many_arguments)]
+    fn boot_against_control(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        system: &Path,
+        frames: u32,
+        control: &Path,
+        media: &[PathBuf],
+    ) -> Result<Vec<String>, String> {
+        let base = run_frames(host, core, cores_dir, core_id, control, frames, system);
+        let Some(base_center) = base.center.filter(|_| base.ok) else {
+            return Err(format!(
+                "FALHA: {core_id} sem conteúdo de controle: {}",
+                base.log
+            ));
+        };
+        let mut states = Vec::new();
+        for content in media {
+            let run = run_frames(host, core, cores_dir, core_id, content, frames, system);
+            let name = content.file_name().unwrap_or_default().to_string_lossy();
+            let (Some(center), Some(state)) = (run.center.filter(|_| run.ok), run.state) else {
+                return Err(format!("FALHA: boot {core_id} ({name}): {}", run.log));
+            };
+            if center == base_center {
+                return Err(format!("FALHA: {core_id} não executou {name}: {}", run.log));
+            }
+            states.push(state);
+        }
+        Ok(states)
+    }
+
+    fn state_summary(core_id: &str, states: &[String]) -> Result<&'static str, String> {
+        if states.iter().all(|state| state == "sem") {
+            Ok("sem save state")
+        } else if states
+            .iter()
+            .all(|state| matches!(state.as_str(), "ok" | "diferente"))
+        {
+            Ok("save state aceito")
+        } else {
+            Err(format!("FALHA: save state do {core_id}: {states:?}"))
+        }
+    }
+
+    /// Grava `media` e um ZIP com um arquivo auxiliar antes dela.
+    fn write_with_zip(media: &Path, inner_name: &str, bytes: &[u8]) -> PathBuf {
+        use std::io::Write;
+
+        std::fs::write(media, bytes).unwrap();
+        let zip_path = media.with_extension("zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("leia.txt", options).unwrap();
+        zip.write_all(b"auxiliar").unwrap();
+        zip.start_file(inner_name, options).unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap();
+        zip_path
+    }
+
     /// VIC-20, Plus/4, PET e CBM-II pelo autostart do VICE. O programa em
     /// BASIC cobre a tela; o de controle não pinta nada. O pixel central dos
     /// dois precisa ser diferente, em PRG avulso e em ZIP.
     fn vice_smoke(host: &Path, core: &Path, cores_dir: &Path, core_id: &str) -> String {
-        use std::io::Write;
-
         // Endereço do texto BASIC de cada máquina sem expansão.
         let load_address = match core_id {
             "vice_xvic_libretro" | "vice_xplus4_libretro" => 0x1001,
@@ -1836,84 +1968,109 @@ mod tests {
         };
         let system = cores_dir.join(format!("{core_id}-system"));
         std::fs::create_dir_all(&system).unwrap();
-        let media = cores_dir.join(format!("{core_id}-smoke"));
+        let prg = cores_dir.join(format!("{core_id}-smoke.prg"));
         let program = crate::smoke_roms::commodore_basic(load_address, true);
-        std::fs::write(media.with_extension("prg"), &program).unwrap();
+        let zip = write_with_zip(&prg, "TESTE.PRG", &program);
         let control = cores_dir.join(format!("{core_id}-controle.prg"));
-        std::fs::write(
-            &control,
-            crate::smoke_roms::commodore_basic(load_address, false),
+        let control_program = crate::smoke_roms::commodore_basic(load_address, false);
+        std::fs::write(&control, control_program).unwrap();
+        let media = [prg, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 1200, &control, &media,
         )
-        .unwrap();
-        let mut zip =
-            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
-        let options = zip::write::SimpleFileOptions::default();
-        zip.start_file("leia.txt", options).unwrap();
-        zip.write_all(b"auxiliar").unwrap();
-        zip.start_file("TESTE.PRG", options).unwrap();
-        zip.write_all(&program).unwrap();
-        zip.finish().unwrap();
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            // O xpet 3.10 não serializa; os demais restauram com contadores diferentes.
+            Ok(state) => format!("1200 quadros em PRG e ZIP pelo autostart, {state}"),
+            Err(failure) => failure,
+        }
+    }
 
-        let run = |content: &Path| {
-            let (status, output, detail) = run_host(
-                host,
-                core,
-                &[
-                    "--run".as_ref(),
-                    cores_dir.as_os_str(),
-                    core_id.as_ref(),
-                    content.as_os_str(),
-                    "1200".as_ref(),
-                    system.as_os_str(),
-                ],
-                &system.join("run.txt"),
-            );
-            let center = output
-                .lines()
-                .find_map(|line| line.strip_prefix("REEMU_RUN_CENTER\t"))
-                .map(str::to_owned);
-            let state = output.lines().find_map(|line| {
-                let fields: Vec<_> = line.split('\t').collect();
-                match fields.as_slice() {
-                    ["REEMU_RUN_OK", "1200", _, _, state] => Some(state.to_string()),
-                    _ => None,
-                }
-            });
+    /// PC-98 e X1: um disquete D88 com setor de boot próprio, que cobre a
+    /// tela, comparado a um disquete vazio do mesmo formato.
+    fn japanese_disk_smoke(host: &Path, core: &Path, cores_dir: &Path, core_id: &str) -> String {
+        let (disk, blank) = if core_id == "x1_libretro" {
+            let x1 = crate::smoke_roms::D88Format::X1_2D;
             (
-                status.is_some_and(|status| status.success()),
-                center,
-                state,
-                output,
-                detail,
+                crate::smoke_roms::d88(x1, &crate::smoke_roms::x1_boot()),
+                crate::smoke_roms::d88(x1, &[]),
+            )
+        } else {
+            let pc98 = crate::smoke_roms::D88Format::PC98_2HD;
+            (
+                crate::smoke_roms::d88(pc98, &crate::smoke_roms::pc98_boot()),
+                crate::smoke_roms::d88(pc98, &[]),
             )
         };
-        let (ok, base, _, output, detail) = run(&control);
-        let Some(base) = base.filter(|_| ok) else {
-            return format!("FALHA: VICE sem programa de controle: {output}{detail}");
-        };
-        let mut states = Vec::new();
-        for ext in ["prg", "zip"] {
-            let (ok, center, state, output, detail) = run(&media.with_extension(ext));
-            let (Some(center), Some(state)) = (center.filter(|_| ok), state) else {
-                return format!("FALHA: boot VICE ({ext}): {output}{detail}");
-            };
-            if center == base {
-                return format!("FALHA: VICE não executou o BASIC ({ext}): {output}{detail}");
-            }
-            states.push(state);
+        let system = cores_dir.join(format!("{core_id}-system"));
+        std::fs::create_dir_all(&system).unwrap();
+        let image = cores_dir.join(format!("{core_id}-smoke.d88"));
+        let zip = write_with_zip(&image, "DISCO.D88", &disk);
+        let control = cores_dir.join(format!("{core_id}-vazio.d88"));
+        std::fs::write(&control, blank).unwrap();
+        let media = [image, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 900, &control, &media,
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => format!("900 quadros em D88 e ZIP pelo setor de boot, {state}"),
+            Err(failure) => failure,
         }
-        // O xpet 3.10 não serializa; os demais restauram com contadores diferentes.
-        let state = if states.iter().all(|state| state == "sem") {
-            "sem save state"
-        } else if states
-            .iter()
-            .all(|state| matches!(state.as_str(), "ok" | "diferente"))
-        {
-            "save state aceito"
-        } else {
-            return format!("FALHA: save state do VICE: {states:?}");
-        };
-        format!("1200 quadros em PRG e ZIP pelo autostart, {state}")
+    }
+
+    /// QUASI88 sem as ROMs do PC-8801: abre o D88, avulso e em ZIP, e para
+    /// em HALT. O boot depende das ROMs reais.
+    fn quasi88_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "quasi88_libretro";
+        let system = cores_dir.join("quasi88-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disk = crate::smoke_roms::d88(crate::smoke_roms::D88Format::PC88_2D, &[]);
+        let image = cores_dir.join("quasi88-smoke.d88");
+        let zip = write_with_zip(&image, "DISCO.D88", &disk);
+        let mut states = Vec::new();
+        for content in [&image, &zip] {
+            let run = run_frames(host, core, cores_dir, core_id, content, 300, &system);
+            match run.state.filter(|_| run.ok) {
+                Some(state) => states.push(state),
+                None => return format!("FALHA: QUASI88 ({}): {}", content.display(), run.log),
+            }
+        }
+        match state_summary(core_id, &states) {
+            Ok(state) => format!("300 quadros em D88 e ZIP sem ROMs (HALT), {state}"),
+            Err(failure) => failure,
+        }
+    }
+
+    /// Geartowns recusa o conteúdo sem firmware e abre com o conjunto Model
+    /// 1/2 sintético (ROMs zeradas nos tamanhos do MAME).
+    fn geartowns_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "geartowns_libretro";
+        let system = cores_dir.join("geartowns-system");
+        let firmware = system.join("geartowns");
+        std::fs::create_dir_all(&firmware).unwrap();
+        let disk = crate::smoke_roms::d88(crate::smoke_roms::D88Format::PC98_2HD, &[]);
+        let image = cores_dir.join("geartowns-smoke.d88");
+        std::fs::write(&image, disk).unwrap();
+        let refused = run_frames(host, core, cores_dir, core_id, &image, 60, &system);
+        if refused.ok || !refused.log.contains("REEMU_RUN_ERR\t") {
+            return format!("FALHA: Geartowns sem firmware: {}", refused.log);
+        }
+        for (name, kib) in [
+            ("FMT_SYS.ROM", 256),
+            ("FMT_DOS.ROM", 512),
+            ("FMT_FNT.ROM", 256),
+            ("FMT_DIC.ROM", 512),
+        ] {
+            std::fs::write(firmware.join(name), vec![0; kib * 1024]).unwrap();
+        }
+        let run = run_frames(host, core, cores_dir, core_id, &image, 300, &system);
+        match run.state.filter(|_| run.ok) {
+            Some(state) => format!(
+                "recusa sem firmware; 300 quadros com firmware sintético, save state {state}"
+            ),
+            None => format!("FALHA: Geartowns com firmware sintético: {}", run.log),
+        }
     }
 
     fn coolbaremu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
@@ -2693,6 +2850,11 @@ mod tests {
                     | "vice_xcbm5x0_libretro",
                     "ok",
                 ) => vice_smoke(&host, &path, &cores_dir, c.id),
+                ("np2kai_libretro" | "nekop2_libretro" | "x1_libretro", "ok") => {
+                    japanese_disk_smoke(&host, &path, &cores_dir, c.id)
+                }
+                ("quasi88_libretro", "ok") => quasi88_smoke(&host, &path, &cores_dir),
+                ("geartowns_libretro", "ok") => geartowns_smoke(&host, &path, &cores_dir),
                 _ => game,
             };
             let game = match known_broken(c.id) {

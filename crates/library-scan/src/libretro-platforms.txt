@@ -45,7 +45,7 @@ openlara|OpenLara|tomb raider||phd;psx;tr2
 p2000t|Philips P2000T|philips - p2000t||cas
 palm_os|Palm OS|palm;palmos|pqa|prc;img;pdb;zip
 pc88|NEC PC-88|pc_88;pc-88;pc8801;nec - pc-88;nec - pc-8801|u88|d88;m3u
-pc98|NEC PC-98|pc_98;pc-98;pc9801;nec - pc-98;nec - pc-9801|d98;98d;hdi;thd;nhd|fdi;fdd;2hd;tfd;d88;88d;hdm;xdf;dup;cmd;hdd;zip
+pc98|NEC PC-98|pc_98;pc-98;pc9801;nec - pc-98;nec - pc-9801|d98;98d;hdi;thd;nhd|fdi;fdd;2hd;tfd;d88;88d;hdm;xdf;dup;cmd;hdd
 pcxt|IBM PC/XT|pc-xt;ibm pc xt;ibm - pcxt||img;zip
 pet|Commodore PET|commodore_pet;commodore - pet||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 pico8|PICO-8|pico-8;lexaloffle - pico-8|p8|png
@@ -64,7 +64,7 @@ rp6502|Picocomputer 6502|picocomputer 6502|rp6502|
 rvvm|RVVM||rvvm|
 sam_coupe|SAM Coupé|sam coupe;sam-coupe;mgt - sam coupe|mgt;sbt;sad|dsk
 scv|Super Cassette Vision|super_cassette_vision;epoch - super cassette vision||cart;bin;rom;0;zip
-sharp_x1|Sharp X1|x1;sharp - x1|dx1|zip;2d;2hd;tfd;d88;88d;hdm;xdf;dup;tap;cmd
+sharp_x1|Sharp X1|x1;sharp - x1|dx1|2d;2hd;tfd;d88;88d;hdm;xdf;dup;tap;cmd
 spmp8000|Sunplus SPMP8000|sunplus - spmp8000||bin
 symbian|Symbian / N-Gage|n-gage;ngage;nokia - n-gage|sis;sisx;n-gage;eka2l1|
 tamagotchi|Tamagotchi P1|tamagotchi p1;bandai - tamagotchi||b;bin;rom

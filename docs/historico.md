@@ -568,6 +568,16 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Computadores japoneses no Windows x64**. Neko Project II
+  kai e Neko Project II (PC-98), QUASI88 (PC-88), X Millennium (Sharp X1) e
+  Geartowns (FM Towns) adicionados ao catálogo, com as BIOS de cada um na
+  tela de BIOS. Os binários do PC-98, do PC-88 e do X1 não abrem o ZIP
+  inteiro: o loader extrai o disco de ZIP e 7z, e a biblioteca deixou de
+  tratar o ZIP como o jogo nas pastas PC-98 e X1. A fumaça gera um D88 com
+  setor de boot (x86 no PC-98, registro da IPL e Z80 no X1). O pacote
+  FM Towns Marty das molduras passa a valer para o FM Towns.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
 - **2026-12-03 — Família VICE no Windows x64**. VICE xvic, xplus4, xpet,
   xcbm2 e xcbm5x0 adicionados ao catálogo, com as plataformas VIC-20, Plus/4,
   PET, CBM-II e CBM-5x0 que a biblioteca já reconhecia pela pasta. A fumaça
