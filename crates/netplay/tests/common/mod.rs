@@ -1,6 +1,6 @@
 //! Pares simulados dos testes da sessão: a máquina falsa, o link com atraso,
 //! jitter, perda e reordenação, e o driver que executa cada `Action` como o
-//! filho vai executar no plano 2. O `apply` daqui é o modelo a copiar.
+//! filho vai executar no PR seguinte. O `apply` daqui é o modelo a copiar.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -8,7 +8,7 @@ use netplay::checksum::xxh32;
 use netplay::handshake::{Hello, Manifest};
 use netplay::proto::{self, Control, PacketType};
 use netplay::{
-    Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, MAX_ROLLBACK,
+    Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, Stats, MAX_ROLLBACK,
     PROTOCOL_VERSION,
 };
 
@@ -79,6 +79,9 @@ pub enum TamperKind {
     DropFrame(Frame),
     /// Reescreve o `ack_frame` para 0.
     AckZero,
+    /// Reescreve o `current_frame` do primeiro datagrama de input mandado a
+    /// partir de `at_us`, uma vez só.
+    CurrentFrameOnce { at_us: u64, frame: Frame },
 }
 
 /// Adulteração dos datagramas de input de `from` até `until_us`.
@@ -139,6 +142,7 @@ impl Link {
     }
 
     pub fn send(&mut self, from: usize, mut bytes: Vec<u8>, now_us: u64) {
+        let mut spent = false;
         if let Some(tamper) = self
             .tamper
             .as_ref()
@@ -158,9 +162,19 @@ impl Link {
                         bytes.clear();
                         proto::encode(&packet, &mut bytes);
                     }
+                    TamperKind::CurrentFrameOnce { at_us, frame } if now_us >= at_us => {
+                        packet.current_frame = frame;
+                        bytes.clear();
+                        proto::encode(&packet, &mut bytes);
+                        spent = true;
+                    }
+                    TamperKind::CurrentFrameOnce { .. } => {}
                 },
                 _ => {}
             }
+        }
+        if spent {
+            self.tamper = None;
         }
         let cut = self
             .cuts
@@ -251,6 +265,15 @@ pub struct Peer {
     pub ended_count: u32,
     /// Ações recebidas depois do `Ended`.
     pub after_end: u32,
+    /// Opções de cada `ApplyOptions`, com quantos `LoadExternalState` já tinham
+    /// rodado naquele momento.
+    pub applied_options: Vec<(Vec<(String, String)>, usize)>,
+    /// (instante em µs, frame) de cada `RunFrame` ao vivo.
+    pub live_frames: Vec<(u64, Frame)>,
+    /// (instante em µs, estatísticas) no fim de cada tick.
+    pub tick_stats: Vec<(u64, Stats)>,
+    /// (instante em µs, atraso) de cada `set_input_delay` pedido a este par.
+    pub delay_requests: Vec<(u64, u8)>,
     /// Último checksum de cada frame, como a máquina calculou.
     pub checksums: BTreeMap<Frame, u32>,
     /// Frames dos `LoadExternalState`: o primeiro é o estado inicial, os outros são ressincs.
@@ -275,13 +298,18 @@ pub struct Peer {
 }
 
 impl Peer {
-    fn new(index: usize, options: Vec<(String, String)>, diverge: Vec<Frame>) -> Self {
+    fn new(
+        index: usize,
+        options: Vec<(String, String)>,
+        diverge: Vec<Frame>,
+        input_delay: Option<u8>,
+    ) -> Self {
         let role = if index == 0 { Role::Host } else { Role::Guest };
         let session = Session::new(Config {
             role,
             local_port: index,
             ports: 2,
-            input_delay: 0,
+            input_delay,
             frame_us: FRAME_US,
             state_size_hint: 12,
             has_system_ram: true,
@@ -303,6 +331,10 @@ impl Peer {
             ended_at: None,
             ended_count: 0,
             after_end: 0,
+            applied_options: Vec::new(),
+            live_frames: Vec::new(),
+            tick_stats: Vec::new(),
+            delay_requests: Vec::new(),
             checksums: BTreeMap::new(),
             external_loads: Vec::new(),
             datagrams: Vec::new(),
@@ -357,6 +389,7 @@ fn action_name(action: &Action) -> &'static str {
     match action {
         Action::ServeInitialState => "ServeInitialState",
         Action::LookUpContent(_) => "LookUpContent",
+        Action::ApplyOptions(_) => "ApplyOptions",
         Action::SaveState { .. } => "SaveState",
         Action::LoadState { .. } => "LoadState",
         Action::RunFrame { .. } => "RunFrame",
@@ -412,6 +445,10 @@ pub fn apply(
                 // O convidado tem a ROM: o índice dele devolve o mesmo manifesto.
                 peer.session.provide_content(Some(found), &mut more);
             }
+            Action::ApplyOptions(options) => {
+                let loads = peer.external_loads.len();
+                peer.applied_options.push((options, loads));
+            }
             Action::SaveState { frame } => {
                 assert_eq!(
                     peer.machine.frame, frame,
@@ -444,10 +481,10 @@ pub fn apply(
                 if peer.diverge.contains(&frame) {
                     peer.machine.acc ^= 0x5555_5555;
                 }
-                if !live {
-                    if let Some(depth) = rollback.as_mut() {
-                        *depth += 1;
-                    }
+                if live {
+                    peer.live_frames.push((now_us, frame));
+                } else if let Some(depth) = rollback.as_mut() {
+                    *depth += 1;
                 }
             }
             Action::Checksum { frame } => {
@@ -517,7 +554,9 @@ pub struct MatchConfig {
     pub diverge_at: Option<(usize, Frame)>,
     /// Outras divergências, no mesmo formato.
     pub more_divergences: Vec<(usize, Frame)>,
-    /// Frame em que a máquina do host está quando convida (D204).
+    /// Frame em que a máquina do host está quando convida: o frame inicial da
+    /// partida é o estado do host naquele instante, jogo recém-carregado ou já
+    /// em andamento.
     pub start_frame: Frame,
     /// Core declarado pelo convidado no Hello; `None` = o mesmo do host.
     pub guest_core: Option<&'static str>,
@@ -527,6 +566,15 @@ pub struct MatchConfig {
     pub pause_at: Option<(Frame, u32)>,
     /// (frame do host, novo atraso) pedidos pelo host.
     pub delay_changes: Vec<(Frame, u8)>,
+    /// (frame do host, atraso) que o convidado pede com `set_input_delay`.
+    pub guest_delay_requests: Vec<(Frame, u8)>,
+    /// O host não chama `set_input_delay` ao entrar em Running: fica o atraso
+    /// que o handshake decidiu.
+    pub auto_delay: bool,
+    /// `Config::input_delay` do host.
+    pub host_delay_pref: Option<u8>,
+    /// (frame do host, novo atraso de ida do link em µs).
+    pub link_delay_at: Option<(Frame, u64)>,
     /// (frame do host, par cujos datagramas somem ou `None` para os dois,
     /// duração em µs ou `u64::MAX` para sempre). O controle não é cortado.
     pub cut_at: Option<(Frame, Option<usize>, u64)>,
@@ -551,6 +599,10 @@ impl Default for MatchConfig {
             options: vec![("snes9x_region".into(), "NTSC".into())],
             pause_at: None,
             delay_changes: Vec::new(),
+            guest_delay_requests: Vec::new(),
+            auto_delay: false,
+            host_delay_pref: None,
+            link_delay_at: None,
             cut_at: None,
             stop_when_running: false,
             change_every: 8,
@@ -636,6 +688,7 @@ impl World {
         peer.max_inputs_per_tick = peer
             .max_inputs_per_tick
             .max(peer.input_datagrams - inputs_before);
+        peer.tick_stats.push((now, peer.session.stats()));
         if paused {
             peer.paused_ticks += 1;
             peer.runs_while_paused += peer.count("RunFrame") - runs_before;
@@ -724,6 +777,8 @@ struct Hooks {
     /// Ticks do host que faltam em pausa.
     pause_left: Option<u32>,
     delay_changes: Vec<(Frame, u8)>,
+    guest_delay_requests: Vec<(Frame, u8)>,
+    link_delay_at: Option<(Frame, u64)>,
     cut_at: Option<(Frame, Option<usize>, u64)>,
 }
 
@@ -751,7 +806,22 @@ impl Hooks {
                 break;
             }
             self.delay_changes.remove(0);
+            world.peers[0].delay_requests.push((world.now, delay));
             world.call(0, |s, out| s.set_input_delay(delay, out));
+        }
+        while let Some(&(frame, delay)) = self.guest_delay_requests.first() {
+            if !both || host_frame < frame {
+                break;
+            }
+            self.guest_delay_requests.remove(0);
+            world.peers[1].delay_requests.push((world.now, delay));
+            world.call(1, |s, out| s.set_input_delay(delay, out));
+        }
+        if let Some((frame, delay_us)) = self.link_delay_at {
+            if host_frame >= frame {
+                self.link_delay_at = None;
+                world.link.delay_us = delay_us;
+            }
         }
         if let Some((frame, from, duration)) = self.cut_at {
             if host_frame >= frame {
@@ -784,6 +854,10 @@ pub fn run_match(cfg: MatchConfig) -> [Peer; 2] {
         options,
         pause_at,
         delay_changes,
+        guest_delay_requests,
+        auto_delay,
+        host_delay_pref,
+        link_delay_at,
         cut_at,
         stop_when_running,
         change_every,
@@ -796,8 +870,8 @@ pub fn run_match(cfg: MatchConfig) -> [Peer; 2] {
     let [host_diverge, guest_diverge] = diverge;
     let mut world = World {
         peers: [
-            Peer::new(0, options.clone(), host_diverge),
-            Peer::new(1, options, guest_diverge),
+            Peer::new(0, options.clone(), host_diverge, host_delay_pref),
+            Peer::new(1, options, guest_diverge, None),
         ],
         link,
         outbox: Vec::new(),
@@ -814,7 +888,7 @@ pub fn run_match(cfg: MatchConfig) -> [Peer; 2] {
         held: [1, 3],
         change_every: change_every.max(1),
         frozen: false,
-        pending_delay: (!stop_when_running).then_some(delay),
+        pending_delay: (!stop_when_running && !auto_delay).then_some(delay),
     };
     // A máquina do host já está no meio do jogo quando convida.
     for f in 0..start_frame {
@@ -831,6 +905,8 @@ pub fn run_match(cfg: MatchConfig) -> [Peer; 2] {
         pause_at,
         pause_left: None,
         delay_changes,
+        guest_delay_requests,
+        link_delay_at,
         cut_at,
     };
     let end = start_frame + frames;

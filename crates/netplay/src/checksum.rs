@@ -46,8 +46,8 @@ mod tests {
 
     #[test]
     fn xxh32_matches_the_reference_vectors() {
-        // vetores da suíte de referência do xxHash, seed 0; se o teste discordar,
-        // confira com `xxhsum -H0` antes de trocar o valor (regra 17 do CLAUDE.md)
+        // vetores da suíte de referência do xxHash, seed 0; confira com
+        // `xxhsum -H0` antes de mudar um valor
         assert_eq!(xxh32(b""), 0x02CC_5D05);
         assert_eq!(xxh32(b"abc"), 0x32D1_53FF);
     }

@@ -1,5 +1,19 @@
-//! Protocolo no fio: pacote de input por datagrama (layout da spec 5.5,
-//! little-endian) e mensagens de controle (bincode) pelo canal confiável.
+//! Protocolo no fio: pacote de input por datagrama (o formato do pacote,
+//! abaixo, little-endian) e mensagens de controle (bincode) pelo canal
+//! confiável.
+//!
+//! ```text
+//! u8  type              0x01 Input, 0x02 ResyncReq, 0x03 Ping, 0x04 Pong
+//! u8  flags             bit0: tem checksum; bit1: tem extensão analógica
+//! u32 current_frame     frame do input mais novo carregado
+//! u32 ack_frame         fronteira contígua dos inputs do outro lado, ou NO_ACK
+//! i8  local_advantage   em frames, para o controle de deriva
+//! u8  input_count       1 a 16 em Input; 0 nos demais tipos
+//! u32 inputs[input_count]                    de current_frame - input_count + 1 a current_frame
+//! [u32 checksum_frame, u32 state_checksum]   se bit0
+//! [i16 lx, ly, rx, ry] × input_count         se bit1
+//! [u64 ping_us]                              só Ping e Pong
+//! ```
 //!
 //! O decode nunca entra em pânico e nunca aloca a partir de um contador
 //! declarado antes de os bytes correspondentes estarem presentes.
@@ -11,6 +25,9 @@ use serde::{Deserialize, Serialize};
 
 /// Tamanho do cabeçalho fixo.
 pub const HEADER_BYTES: usize = 12;
+/// `ack_frame` de quem ainda não recebeu nenhum input do outro lado
+/// (`0xFFFF_FFFF`): nenhum frame real chega ao topo do contador.
+pub const NO_ACK: Frame = Frame::MAX;
 /// 12 + 16 × 4 + 8 (checksum), sem analógico.
 pub const MAX_PACKET_BYTES: usize = 84;
 
@@ -35,7 +52,8 @@ pub struct InputPacket {
     pub kind: PacketType,
     /// O frame do input mais novo carregado.
     pub current_frame: Frame,
-    /// Último frame remoto confirmado.
+    /// Fronteira contígua: o último frame do outro lado recebido com todos os
+    /// anteriores também recebidos (não o maior recebido), ou [`NO_ACK`].
     pub ack_frame: Frame,
     pub local_advantage: i8,
     /// 1..=16, do (current_frame - n + 1) ao current_frame.
@@ -70,13 +88,33 @@ pub enum Control {
     // Convidado: tem o conteúdo do manifesto; o host pode servir o estado inicial.
     ContentOk,
     Options(Vec<(String, String)>),
-    State { frame: Frame, bytes: Vec<u8> },
-    Ready { rtt_us: u32 },
-    InputDelay { frames: u8 },
-    Pause { on: bool, by: u8 },
-    ResyncReq { frame: Frame },
-    ResyncState { frame: Frame, bytes: Vec<u8> },
-    Bye { reason: EndReason },
+    State {
+        frame: Frame,
+        bytes: Vec<u8>,
+    },
+    Ready {
+        rtt_us: u32,
+    },
+    /// Host → convidado: o atraso em vigor (`manual`: escolhido, não pelo
+    /// RTT). Convidado → host: um pedido, sempre `manual`.
+    InputDelay {
+        frames: u8,
+        manual: bool,
+    },
+    Pause {
+        on: bool,
+        by: u8,
+    },
+    ResyncReq {
+        frame: Frame,
+    },
+    ResyncState {
+        frame: Frame,
+        bytes: Vec<u8>,
+    },
+    Bye {
+        reason: EndReason,
+    },
 }
 
 /// Serializa o pacote em `out` (acrescenta; não limpa).
@@ -383,7 +421,10 @@ mod tests {
                 bytes: vec![1, 2, 3],
             },
             Control::Ready { rtt_us: 42_000 },
-            Control::InputDelay { frames: 3 },
+            Control::InputDelay {
+                frames: 3,
+                manual: true,
+            },
             Control::Pause { on: true, by: 1 },
             Control::ResyncReq { frame: 77 },
             Control::ResyncState {
@@ -392,6 +433,14 @@ mod tests {
             },
             Control::Bye {
                 reason: EndReason::Desync,
+            },
+            Control::Bye {
+                reason: EndReason::Incompatible(crate::handshake::Incompatible::Core(
+                    "snes9x / bsnes".into(),
+                )),
+            },
+            Control::Bye {
+                reason: EndReason::Error(crate::session::ErrorKind::ResyncTimeout),
             },
         ];
         for m in msgs {

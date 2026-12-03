@@ -5,17 +5,13 @@ use crate::session::Role;
 use serde::{Deserialize, Serialize};
 
 /// Cópias dos bits de `domain::core_loader::serialization_quirk` (a crate não
-/// depende de `domain`); um teste de deriva em plano posterior os compara.
+/// depende de `domain`); um teste de deriva no PR seguinte os compara.
 pub const INCOMPLETE: u64 = 1 << 0;
 pub const MUST_INITIALIZE: u64 = 1 << 1;
 pub const CORE_VARIABLE_SIZE: u64 = 1 << 2;
 pub const SINGLE_SESSION: u64 = 1 << 4;
 pub const ENDIAN_DEPENDENT: u64 = 1 << 5;
 pub const PLATFORM_DEPENDENT: u64 = 1 << 6;
-
-/// Aviso quando só a versão da biblioteca do core difere.
-pub const VERSION_WARNING: &str =
-    "versões diferentes do core; se o jogo divergir, a partida ressincroniza";
 
 /// Tolerância absoluta para comparar fps e taxa de áudio.
 const TIMING_EPSILON: f64 = 1e-6;
@@ -52,14 +48,18 @@ pub struct Manifest {
 /// Resultado de um handshake compatível.
 #[derive(Debug, PartialEq)]
 pub struct Compat {
-    pub version_warning: Option<String>,
+    /// (local, remota): as versões da biblioteca do core, quando diferem. A
+    /// partida segue; o app avisa que, se o jogo divergir, ela ressincroniza.
+    pub version_warning: Option<(String, String)>,
 }
 
-/// Motivo da recusa.
-#[derive(Debug, PartialEq, thiserror::Error)]
+/// Motivo da recusa. Vai no `Bye` para o peer; o app traduz pela variante.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Incompatible {
     #[error("protocolo {remote} (local {local}): atualize o ReEmu")]
     Protocol { local: u8, remote: u8 },
+    #[error("os dois lados pediram o mesmo papel na partida")]
+    Role,
     #[error("core diferente: {0}")]
     Core(String),
     #[error("savestate do core não serve para netplay")]
@@ -74,14 +74,17 @@ pub enum Incompatible {
     Bios(String),
 }
 
-/// Confere os dois `Hello`, na ordem: protocolo, core, quirks, sistema,
-/// arquitetura, timing; versão da biblioteca diferente só avisa.
+/// Confere os dois `Hello`, na ordem: protocolo, papel, core, quirks,
+/// sistema, arquitetura, timing; versão da biblioteca diferente só avisa.
 pub fn check_hello(local: &Hello, remote: &Hello) -> Result<Compat, Incompatible> {
     if local.protocol_version != remote.protocol_version {
         return Err(Incompatible::Protocol {
             local: local.protocol_version,
             remote: remote.protocol_version,
         });
+    }
+    if local.role == remote.role {
+        return Err(Incompatible::Role);
     }
     if local.core_id != remote.core_id {
         return Err(Incompatible::Core(format!(
@@ -105,19 +108,22 @@ pub fn check_hello(local: &Hello, remote: &Hello) -> Result<Compat, Incompatible
             local.arch, remote.arch
         )));
     }
-    if (local.fps - remote.fps).abs() > TIMING_EPSILON
-        || (local.sample_rate - remote.sample_rate).abs() > TIMING_EPSILON
-    {
+    if !same_timing(local.fps, remote.fps) || !same_timing(local.sample_rate, remote.sample_rate) {
         return Err(Incompatible::Timing);
     }
-    if local.library_version != remote.library_version {
-        return Ok(Compat {
-            version_warning: Some(VERSION_WARNING.into()),
-        });
-    }
-    Ok(Compat {
-        version_warning: None,
-    })
+    let version_warning = (local.library_version != remote.library_version).then(|| {
+        (
+            local.library_version.clone(),
+            remote.library_version.clone(),
+        )
+    });
+    Ok(Compat { version_warning })
+}
+
+/// Iguais dentro de [`TIMING_EPSILON`]. Escrito como "diferença até o épsilon"
+/// para que um NaN vindo do peer dê falso: `NaN > x` também é falso.
+fn same_timing(a: f64, b: f64) -> bool {
+    (a - b).abs() <= TIMING_EPSILON
 }
 
 /// `found` é o que o convidado achou no índice dele para o manifesto do host;
@@ -264,13 +270,41 @@ mod tests {
     }
 
     #[test]
+    fn nan_timing_is_refused() {
+        for (fps, rate) in [(f64::NAN, 32040.0), (60.0988, f64::NAN)] {
+            let (a, mut b) = pair();
+            b.fps = fps;
+            b.sample_rate = rate;
+            assert_eq!(check_hello(&a, &b), Err(Incompatible::Timing));
+        }
+        // NaN dos dois lados também: NaN não é igual a nada.
+        let (mut a, mut b) = pair();
+        a.fps = f64::NAN;
+        b.fps = f64::NAN;
+        assert_eq!(check_hello(&a, &b), Err(Incompatible::Timing));
+        let (a, mut b) = pair();
+        b.sample_rate = f64::INFINITY;
+        assert_eq!(check_hello(&a, &b), Err(Incompatible::Timing));
+    }
+
+    #[test]
+    fn same_role_is_refused() {
+        for role in [Role::Host, Role::Guest] {
+            assert_eq!(
+                check_hello(&hello(role), &hello(role)),
+                Err(Incompatible::Role)
+            );
+        }
+    }
+
+    #[test]
     fn different_library_version_only_warns() {
         let (a, mut b) = pair();
         b.library_version = "1.63".into();
         assert_eq!(
             check_hello(&a, &b),
             Ok(Compat {
-                version_warning: Some(VERSION_WARNING.into())
+                version_warning: Some(("1.62".into(), "1.63".into()))
             })
         );
     }

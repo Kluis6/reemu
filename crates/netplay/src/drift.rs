@@ -3,8 +3,13 @@
 /// Resultado de uma observação.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drift {
+    /// Fração do período do frame a somar neste lado, de 0,0 a 0,02
+    /// (adimensional: 0,02 alonga cada frame em 2%).
     pub slowdown: f32,
+    /// A deriva média chegou a 8 frames: este lado para até o outro alcançar.
     pub stall: bool,
+    /// Deriva média, em frames: metade da diferença entre a vantagem local e a
+    /// remota. Positiva quando este lado está adiantado.
     pub ema_frames: f32,
 }
 
@@ -15,9 +20,14 @@ pub struct DriftController {
 }
 
 impl DriftController {
+    /// `alpha`: peso de cada observação nova na média, de 0 a 1 (adimensional).
+    /// A média começa em 0 frames.
     pub fn new(alpha: f32) -> Self {
         Self { ema: 0.0, alpha }
     }
+
+    /// Uma observação. `local_adv` e `remote_adv` em frames: o frame atual de
+    /// cada lado menos o último frame que ele viu do outro, como no pacote.
     pub fn observe(&mut self, local_adv: i8, remote_adv: i8) -> Drift {
         // Alarga antes de subtrair: i8 pode estourar em -128 - 127.
         let diff = i32::from(local_adv) - i32::from(remote_adv);
@@ -34,6 +44,7 @@ impl DriftController {
             ema_frames: self.ema,
         }
     }
+    /// Zera a média: 0 frames de deriva.
     pub fn reset(&mut self) {
         self.ema = 0.0;
     }

@@ -39,14 +39,20 @@ pub const CHECKSUM_EVERY_LARGE: Frame = 300;
 /// Tamanho, em bytes, a partir do qual o estado serializado passa a ser checado com menos frequência.
 pub const LARGE_STATE_BYTES: usize = 2 * 1024 * 1024;
 
-/// Tempo sem confirmação após o qual a sessão é marcada como instável, em microssegundos.
+/// Tempo sem nenhum pacote do peer após o qual a sessão é marcada como instável, em microssegundos.
 pub const UNSTABLE_AFTER_US: u64 = 5_000_000;
 
-/// Tempo sem confirmação após o qual o peer é desconectado, em microssegundos.
+/// Tempo sem nenhum pacote do peer após o qual a partida encerra, em microssegundos.
 pub const DISCONNECT_AFTER_US: u64 = 15_000_000;
 
-/// Quantidade máxima de resincronizações por minuto antes de encerrar a sessão.
+/// A ressinc de número `MAX_RESYNCS_PER_MINUTE` dentro de 60 s encerra a
+/// partida com `Desync`: cabem duas por minuto, e a terceira encerra. Os dois
+/// lados contam: o convidado os estados que recebe, o host os pedidos que atende.
 pub const MAX_RESYNCS_PER_MINUTE: u32 = 3;
+
+/// Prazo para o estado da ressinc chegar ao convidado, contado do pedido, em
+/// microssegundos. Passado o prazo, a partida encerra com erro.
+pub const RESYNC_TIMEOUT_US: u64 = 10_000_000;
 
 pub mod checksum;
 pub mod delay;
@@ -57,4 +63,4 @@ pub mod proto;
 pub mod ring;
 pub mod session;
 
-pub use session::{Action, Config, EndReason, Notice, Role, Session, State, Stats};
+pub use session::{Action, Config, EndReason, ErrorKind, Notice, Role, Session, State, Stats};

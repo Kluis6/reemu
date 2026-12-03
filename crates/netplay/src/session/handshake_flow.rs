@@ -1,7 +1,7 @@
 //! Handshake da sessão: Hello dos dois lados, manifesto e opções do host,
 //! conteúdo confirmado pelo convidado, estado do primeiro frame e Ready.
 
-use super::{Action, EndReason, Notice, Role, Session, State, MAX_START_FRAME};
+use super::{Action, EndReason, ErrorKind, Notice, Role, Session, State, MAX_START_FRAME};
 use crate::delay::input_delay_for;
 use crate::handshake::{check_hello, Hello, Manifest};
 use crate::input::InputQueue;
@@ -21,10 +21,10 @@ impl Session {
             }
         };
         match result {
-            Err(_) => self.finish(EndReason::Incompatible, true, out),
+            Err(why) => self.finish(EndReason::Incompatible(why), true, out),
             Ok(compat) => {
-                if let Some(warning) = compat.version_warning {
-                    out.push(Action::Notify(Notice::VersionWarning(warning)));
+                if let Some((local, remote)) = compat.version_warning {
+                    out.push(Action::Notify(Notice::VersionWarning { local, remote }));
                 }
                 if self.cfg.role == Role::Host {
                     out.push(Action::SendControl(Control::Manifest(
@@ -49,6 +49,17 @@ impl Session {
         out.push(Action::LookUpContent(manifest));
     }
 
+    /// Convidado: as opções do core do host, para o filho aplicar antes do
+    /// estado inicial. Só no handshake: opção trocada no meio da partida
+    /// desincronizaria os dois lados.
+    pub(super) fn on_options(&mut self, options: Vec<(String, String)>, out: &mut Vec<Action>) {
+        if self.cfg.role != Role::Guest || self.state != State::Handshake || self.started {
+            return;
+        }
+        out.push(Action::ApplyOptions(options.clone()));
+        self.peer_options = options;
+    }
+
     pub(super) fn on_content_ok(&mut self, out: &mut Vec<Action>) {
         if self.cfg.role == Role::Host && self.state == State::Handshake && !self.started {
             out.push(Action::ServeInitialState);
@@ -62,7 +73,7 @@ impl Session {
         }
         // Frame vindo da rede: perto do topo, as contas dos frames estourariam.
         if frame > MAX_START_FRAME {
-            self.finish(EndReason::Error, true, out);
+            self.finish(EndReason::Error(ErrorKind::StartFrameTooHigh), true, out);
             return;
         }
         out.push(Action::LoadExternalState { frame, bytes });
@@ -74,11 +85,16 @@ impl Session {
         if !self.started || self.state != State::Handshake {
             return;
         }
+        // O host decide: o atraso escolhido, se houver, senão o do RTT.
         if self.cfg.role == Role::Host {
-            let frames = input_delay_for(rtt_us, self.cfg.frame_us);
-            self.input_delay = frames;
+            if !self.delay_manual {
+                self.input_delay = input_delay_for(rtt_us, self.cfg.frame_us);
+            }
             self.rtt_eval_base = rtt_us;
-            out.push(Action::SendControl(Control::InputDelay { frames }));
+            out.push(Action::SendControl(Control::InputDelay {
+                frames: self.input_delay,
+                manual: self.delay_manual,
+            }));
             out.push(Action::SendControl(Control::Ready { rtt_us }));
         }
         self.enter_running();
@@ -155,7 +171,7 @@ mod tests {
             role: Role::Guest,
             local_port: 1,
             ports: 2,
-            input_delay: 0,
+            input_delay: None,
             frame_us: 16_667,
             state_size_hint: 12,
             has_system_ram: true,
@@ -184,18 +200,25 @@ mod tests {
             out,
             vec![
                 Action::SendControl(Control::Bye {
-                    reason: EndReason::Error
+                    reason: EndReason::Error(ErrorKind::StartFrameTooHigh)
                 }),
-                Action::Ended(EndReason::Error),
+                Action::Ended(EndReason::Error(ErrorKind::StartFrameTooHigh)),
             ]
         );
         // Depois do fim, nada: nem pânico de soma, nem laço de bilhões de frames.
         let mut out = Vec::new();
-        session.receive_control(Control::InputDelay { frames: 4 }, 4, &mut out);
+        let delay = Control::InputDelay {
+            frames: 4,
+            manual: false,
+        };
+        session.receive_control(delay, 4, &mut out);
         session.receive_control(Control::Ready { rtt_us: 0 }, 5, &mut out);
         session.tick(1, 6, &mut out);
         assert!(out.is_empty());
-        assert_eq!(*session.state(), State::Ended(EndReason::Error));
+        assert_eq!(
+            *session.state(),
+            State::Ended(EndReason::Error(ErrorKind::StartFrameTooHigh))
+        );
     }
 
     #[test]
@@ -206,7 +229,11 @@ mod tests {
             Some(Action::LoadExternalState { frame, .. }) if *frame == MAX_START_FRAME
         ));
         let mut out = Vec::new();
-        session.receive_control(Control::InputDelay { frames: 4 }, 4, &mut out);
+        let delay = Control::InputDelay {
+            frames: 4,
+            manual: false,
+        };
+        session.receive_control(delay, 4, &mut out);
         session.receive_control(Control::Ready { rtt_us: 0 }, 5, &mut out);
         assert_eq!(*session.state(), State::Running);
         session.tick(1, 6, &mut out);

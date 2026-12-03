@@ -1,6 +1,8 @@
 //! Atraso de input automático a partir do RTT medido.
 
-/// Atraso de input em frames: `clamp(round((rtt / 2) / frame), 0, 3)`.
+/// Atraso de input, em frames, a partir do RTT (`rtt_us`, em µs) e do período
+/// de um frame (`frame_us`, em µs): `clamp(round((rtt / 2) / frame), 0, 3)`.
+/// Período 0 dá 0.
 pub fn input_delay_for(rtt_us: u32, frame_us: u32) -> u8 {
     if frame_us == 0 {
         return 0;
@@ -11,7 +13,8 @@ pub fn input_delay_for(rtt_us: u32, frame_us: u32) -> u8 {
     frames.min(3) as u8
 }
 
-/// Quando o RTT médio muda mais de um frame, o atraso automático é reavaliado.
+/// Quando o RTT médio (em µs) muda mais que um período de frame (em µs), o
+/// atraso automático é reavaliado.
 pub fn should_reevaluate(rtt_us_then: u32, rtt_us_now: u32, frame_us: u32) -> bool {
     rtt_us_then.abs_diff(rtt_us_now) > frame_us
 }

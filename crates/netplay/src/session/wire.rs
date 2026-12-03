@@ -1,11 +1,10 @@
 //! O que a sessão troca por datagrama: inputs com a janela de redundância,
 //! acks, vantagem para a deriva, Ping e Pong, e os checksums que vão de carona.
 
-use super::{
-    Action, Notice, Role, Session, State, CHECKSUMS_KEPT, NO_ACK, PING_EVERY_US, RTT_ALPHA,
-};
+use super::{Action, Notice, Role, Session, State, CHECKSUMS_KEPT, PING_EVERY_US, RTT_ALPHA};
 use crate::delay::{input_delay_for, should_reevaluate};
-use crate::proto::{self, Control, InputPacket, PacketType};
+use crate::input::FUTURE_WINDOW;
+use crate::proto::{self, Control, InputPacket, PacketType, NO_ACK};
 use crate::{Frame, MAX_REDUNDANCY};
 
 impl Session {
@@ -115,7 +114,8 @@ impl Session {
             None => sample,
             Some(rtt) => rtt + RTT_ALPHA * (sample - rtt),
         });
-        if self.cfg.role != Role::Host || !self.in_match() {
+        // O RTT só decide o atraso no host e enquanto ninguém o escolheu.
+        if self.cfg.role != Role::Host || !self.in_match() || self.delay_manual {
             return;
         }
         let rtt = self.rtt();
@@ -130,6 +130,17 @@ impl Session {
 
     pub(super) fn on_input(&mut self, packet: &InputPacket, out: &mut Vec<Action>) {
         if !self.started {
+            return;
+        }
+        // Um frame além da janela do futuro, ou o ack de um input que ainda não
+        // mandamos, é mentira ou corrupção: o pacote inteiro vale como perdido.
+        // Aceito, o frame prenderia a vantagem local em -128 e a deriva pararia
+        // os dois lados; o ack calaria a janela de redundância.
+        let newest_local = self.last_local.map(|(frame, _)| frame);
+        let absurd_ack = packet.ack_frame != NO_ACK
+            && newest_local.is_none_or(|newest| packet.ack_frame > newest);
+        if packet.current_frame > self.current.saturating_add(FUTURE_WINDOW) || absurd_ack {
+            self.counters.dropped_packets = self.counters.dropped_packets.saturating_add(1);
             return;
         }
         // Do mais novo ao mais velho; abaixo do primeiro não confirmado tudo já está na fila.
@@ -233,9 +244,9 @@ impl Session {
         }
     }
 
-    /// O convidado pede o estado ao host; o host só avisa.
+    /// O convidado pede o estado ao host e espera parado; o host só avisa.
     fn on_desync(&mut self, frame: Frame, out: &mut Vec<Action>) {
-        if self.awaiting_resync {
+        if self.awaiting_resync.is_some() {
             return;
         }
         out.push(Action::Notify(Notice::Desync { frame }));
@@ -243,7 +254,7 @@ impl Session {
             out.push(Action::SendControl(Control::ResyncReq {
                 frame: self.first_unconfirmed,
             }));
-            self.awaiting_resync = true;
+            self.awaiting_resync = Some(self.now_us);
             if self.state != State::Paused {
                 self.state = State::Resyncing;
             }
