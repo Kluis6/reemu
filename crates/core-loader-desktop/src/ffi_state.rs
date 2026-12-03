@@ -81,6 +81,9 @@ pub(crate) struct FrontendState {
     /// `GET_HW_RENDER_INTERFACE`. `usize` cru; aponta pro `Box<VkFrameBridge>`
     /// do `DesktopCore` (vivo enquanto o core estiver carregado).
     pub vk_interface_ptr: Option<usize>,
+    /// `retro_hw_render_interface_d3d11*` que publicamos (Fase 1 do
+    /// Direct3D): `loader::setup_d3d11_context` seta antes do `context_reset`.
+    pub d3d_interface_ptr: Option<usize>,
     /// `GET_PREFERRED_HW_RENDER` responde Vulkan: na rota in-process
     /// (`DesktopCoreLoader::vulkan_only`) ou com `REEMU_HW=vulkan`.
     pub prefer_vulkan: bool,
@@ -159,6 +162,7 @@ impl FrontendState {
             hw_fbo: None,
             vk_negotiation: None,
             vk_interface_ptr: None,
+            d3d_interface_ptr: None,
             prefer_vulkan: matches!(
                 std::env::var("REEMU_HW")
                     .map(|v| v.trim().to_ascii_lowercase())
@@ -287,6 +291,17 @@ fn preferred_override() -> Option<c_uint> {
         "d3d12" => Some(sys::RETRO_HW_CONTEXT_D3D12),
         _ => None,
     }
+}
+
+/// Direct3D 11 só quando a sessão o escolheu (`REEMU_HW=d3d11`, Fase 1 do
+/// plano 24) e no Windows. `RETRO_HW_CONTEXT_D3D11` é também o alias
+/// `RETRO_HW_CONTEXT_DIRECT3D`, que escolhe a versão por `version_major`:
+/// só a 11 tem interface aqui. D3D12 segue recusado até a Fase 3.
+fn d3d11_accepted(cb: &sys::retro_hw_render_callback) -> bool {
+    cfg!(windows)
+        && cb.context_type == sys::RETRO_HW_CONTEXT_D3D11
+        && cb.version_major == 11
+        && preferred_override() == Some(sys::RETRO_HW_CONTEXT_D3D11)
 }
 
 fn is_direct3d(context_type: c_uint) -> bool {
@@ -444,18 +459,18 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 return false;
             }
             let cb = &mut *(data as *mut sys::retro_hw_render_callback);
-            let direct3d = is_direct3d(cb.context_type);
+            let refused = is_direct3d(cb.context_type) && !d3d11_accepted(cb);
             hw_trace(format!(
                 "set_hw_render\t{}\t{}.{}\t{}",
                 cb.context_type,
                 cb.version_major,
                 cb.version_minor,
-                if direct3d { "recusado" } else { "aceito" }
+                if refused { "recusado" } else { "aceito" }
             ));
             // `libretro.h`: devolve `false` se o frontend não pode oferecer a
             // API pedida — o core pode então tentar outra. Antes aceitávamos
             // e o load falhava depois em `map_backend`.
-            if direct3d {
+            if refused {
                 return false;
             }
             st.hw_render = Some(HwRenderRequest {
@@ -530,7 +545,7 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
         }
         vk_sys::RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE => {
             hw_trace("get_hw_render_interface".into());
-            let Some(ptr) = st.vk_interface_ptr else {
+            let Some(ptr) = st.vk_interface_ptr.or(st.d3d_interface_ptr) else {
                 return false; // contexto ainda não montado
             };
             if data.is_null() {
@@ -846,6 +861,12 @@ pub(crate) unsafe extern "C" fn video_refresh_cb(
         // dimensões — o `DesktopCore::next_frame` lê o FBO (readback ou interop).
         st.hw_frame = Some((width, height));
         st.had_new_frame = true;
+        // D3D11 v1: o quadro é o SRV do slot 0 só durante esta chamada
+        // (`libretro_d3d11.h`); a cópia para a staging sai daqui.
+        #[cfg(windows)]
+        if st.d3d_interface_ptr.is_some() {
+            crate::d3d11_context::capture(width, height);
+        }
         return;
     }
 

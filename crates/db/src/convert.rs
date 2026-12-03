@@ -28,11 +28,16 @@ pub fn scope_from_db(s: &str) -> Result<AssignmentScope, RepoError> {
     }
 }
 
-pub fn render_backend_to_db(b: &RenderBackend) -> &'static str {
+/// `None` para Direct3D: o `CHECK` de `installed_cores.render_backend`
+/// (0001_init.sql) só aceita os três primeiros. A coluna passa a aceitar
+/// Direct3D junto com a seleção pelo usuário (docs/ai-context/24); até lá a
+/// sessão Direct3D não grava a rota.
+pub fn render_backend_to_db(b: &RenderBackend) -> Option<&'static str> {
     match b {
-        RenderBackend::Software => "software",
-        RenderBackend::OpenGl => "opengl",
-        RenderBackend::Vulkan => "vulkan",
+        RenderBackend::Software => Some("software"),
+        RenderBackend::OpenGl => Some("opengl"),
+        RenderBackend::Vulkan => Some("vulkan"),
+        RenderBackend::Direct3D11 | RenderBackend::Direct3D12 => None,
     }
 }
 

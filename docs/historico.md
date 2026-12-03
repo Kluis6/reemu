@@ -568,6 +568,22 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Direct3D, Fase 1: base D3D11 no processo filho**. O
+  `core-loader-desktop` ganhou o crate `windows` 0.62.2 (a versão que já
+  estava no `Cargo.lock`, autorizada pelo dono do projeto), os tipos de
+  `libretro_d3d11.h` e `libretro_d3d12.h` com testes de layout e um device
+  D3D11 que entrega a interface v1 ao core. O quadro sai do slot 0 do pixel
+  shader dentro do `video_refresh` para uma staging e é lido pela CPU depois
+  do `retro_run`. O PPSSPP rodou Tekken em D3D11 na RTX 3060, com `Map` de
+  0,24 a 0,30 ms por quadro. Só liga com `REEMU_HW=d3d11`; o app ainda não
+  oferece a opção. Fontes: `libretro_d3d11.h` (libretro-common `ae22debd`),
+  `LibretroD3D11Context.cpp` do PPSSPP e, no Microsoft Learn,
+  `D3D11CreateDevice`, `IDXGIFactory4::EnumAdapterByLuid`,
+  `PSGetShaderResources`, `CopySubresourceRegion`, `D3D11_USAGE`,
+  `D3D11_MAP_FLAG`, `Map` e `D3D11_MAPPED_SUBRESOURCE`. Não verificado:
+  se a `d3dcompiler_47.dll` vem com todo Windows 10 e 11.
+  [Plano](ai-context/24-direct3d-por-core.md#fase-1--base-d3d11-no-filho)
+
 - **2026-12-03 — Direct3D, Fase 0: sondagem das DLLs**. O `reemu-core-host
   --run` ganhou `REEMU_HW_TRACE` e `REEMU_HW=d3d11|d3d12` para registrar o
   que cada core pede ao frontend. O `SET_HW_RENDER` passou a recusar

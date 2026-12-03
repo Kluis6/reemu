@@ -1,6 +1,6 @@
 # 24 — Direct3D 11 e 12 por core no Windows
 
-**Estado** — Fase 0 feita em 2026-12-03; Fase 1 aguarda aval. Revisado em 2026-12-03 contra os cabeçalhos
+**Estado** — Fases 0 e 1 feitas em 2026-12-03; Fase 2 aguarda aval. Revisado em 2026-12-03 contra os cabeçalhos
 oficiais do libretro, o código libretro de cada core e o Microsoft Learn.
 O ReEmu oferece hoje software, OpenGL e Vulkan aos cores. Pedidos de
 contexto Direct3D caem em `retro_hw_context_type … não suportado no
@@ -293,24 +293,48 @@ seguinte.
 
 ### Fase 1 — Base D3D11 no filho
 
-- [ ] Tipos FFI de `libretro_d3d11.h`, `libretro_d3d12.h` e da negociação,
-      num módulo novo do `core-loader-desktop` (só no Windows), com testes
-      de layout das structs (tamanho e offsets).
-- [ ] `SET_HW_RENDER` aceita os contextos 7 e 9 só quando a sessão escolheu
-      Direct3D. `GET_PREFERRED_HW_RENDER` responde a API escolhida.
-      `GET_HW_RENDER_INTERFACE` entrega a struct. A negociação responde 0
-      nesta fase, então todos ficam na v1.
-- [ ] Device D3D11 no adaptador do LUID recebido do app, nível de recurso
-      11_0 ou superior, `D3DCompile` carregado dinamicamente, e
-      `context_reset` e `context_destroy` nos momentos certos, com
-      liberação de todas as referências COM no fim da sessão.
-- [ ] Captura de nível 1 (staging e `RowPitch`) para o anel atual, com
-      conversão de formato quando o quadro não for RGBA8.
-- [ ] Camada de depuração do D3D11 ligada nos testes
-      ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3d11/using-the-debug-layer-to-test-apps)).
-- **Teste:** o PPSSPP roda com `ppsspp_backend=d3d11` em v1 no
-  `reemu-core-host` e na fumaça do catálogo, sem erros da camada de
-  depuração.
+- [x] Tipos FFI de `libretro_d3d11.h`, `libretro_d3d12.h` e da negociação
+      em [`d3d_sys.rs`](../../crates/core-loader-desktop/src/d3d_sys.rs),
+      só no Windows, com testes de offsets e tamanho no x64.
+- [x] `SET_HW_RENDER` aceita o contexto 7 com `version_major` 11 só quando
+      a sessão escolheu D3D11 (`REEMU_HW=d3d11`). O 9 (D3D12) segue
+      recusado até a Fase 3, que traz o device D3D12.
+      `GET_HW_RENDER_INTERFACE` entrega a struct v1. A negociação não é
+      respondida, então todos ficam na v1.
+- [x] Device D3D11 em
+      [`d3d11_context.rs`](../../crates/core-loader-desktop/src/d3d11_context.rs):
+      no adaptador do LUID de `REEMU_D3D_LUID` (sem ele, o adaptador
+      padrão), níveis 11_1 e 11_0, `D3DCompile` de `d3dcompiler_47.dll`
+      carregada só da System32, `context_reset` depois de publicar a
+      interface e `context_destroy` antes do `retro_unload_game`. O device e
+      a DLL caem depois do `retro_deinit`.
+- [x] Captura de nível 1: no `video_refresh`, `CopySubresourceRegion` do
+      slot 0 para uma staging do tamanho do quadro; depois do `retro_run`,
+      `Map` e leitura por `RowPitch` para RGBA8 compacto, com conversão de
+      BGRA e BGRX. A staging é reaproveitada enquanto tamanho e formato não
+      mudam. Ainda sem o par de stagings com `DO_NOT_WAIT`.
+- [ ] Camada de depuração: pronta com `REEMU_D3D_DEBUG=1`, que cria o device
+      com `D3D11_CREATE_DEVICE_DEBUG` e registra as mensagens da
+      `ID3D11InfoQueue`. Não rodou: a camada vem com o recurso opcional
+      "Ferramentas Gráficas" do Windows, que não está instalado na máquina
+      de teste (só `d3d10sdklayers.dll`).
+- **Teste (2026-12-03, RTX 3060):**
+  - `reemu-core-host --run` com o PPSSPP `efb77661` e `REEMU_HW=d3d11`: o
+    core pede 7 v11.0, consulta a negociação D3D11, recebe a interface v1
+    e roda Tekken: Dark Resurrection por 1500 quadros, com 1119 quadros
+    com cor, áudio e imagem conferida a olho (`REEMU_RUN_DUMP`).
+  - `Map` mais cópia: média de 0,24 ms a 0,30 ms por quadro de 480×270.
+    O pior quadro (4,5 a 17 ms) cai na partida.
+  - A fumaça do catálogo abre o PPSSPP pela rota D3D11, mas não tem ROM
+    de teste de PSP: o jogo rodando só foi conferido no `--run`.
+  - Sem `REEMU_HW`, o PPSSPP continua no OpenGL, como antes.
+- **Ficou para a Fase 2:** o app passar o LUID do Vulkan e a escolha do
+  renderizador ao filho, e a coluna `render_backend` aceitar Direct3D
+  (o `CHECK` de `0001_init.sql` só aceita software, opengl e vulkan; até lá
+  uma sessão Direct3D grava `NULL`).
+- **Não verificado:** se a `d3dcompiler_47.dll` vem com toda instalação do
+  Windows 10 e 11. A página de `D3DCompile` no Microsoft Learn só nomeia a
+  DLL. Na máquina de teste ela está na System32.
 
 ### Fase 2 — D3D11 nos cores, um por vez
 

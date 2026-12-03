@@ -16,6 +16,10 @@
 mod archive;
 mod core;
 mod coreopts;
+#[cfg(windows)]
+mod d3d11_context;
+#[cfg(windows)]
+mod d3d_sys;
 mod discover;
 // GBM/DRM — interop gráfico zero-cópia Linux-only (padrão; `REEMU_GL_INTEROP=0`
 // desliga). Sem equivalente no Windows (seria
@@ -115,6 +119,10 @@ pub fn interop_slot_freed(slot: u32) {
         .unwrap_or_else(|p| p.into_inner())
         .push(slot);
 }
+#[cfg(windows)]
+pub use crate::d3d11_context::{
+    adapter_name as d3d11_adapter_name, take_stats as take_d3d11_stats, D3d11Stats,
+};
 pub use crate::gl_context::readback_stats;
 #[cfg(all(unix, feature = "test-fixtures"))]
 pub use crate::gl_context::{render_rect_rgba_to_dmabuf, render_solid_rgba_to_dmabuf};

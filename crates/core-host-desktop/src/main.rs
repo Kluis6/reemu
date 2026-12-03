@@ -89,6 +89,23 @@ fn probe(args: &[String]) -> ! {
 /// (`REEMU_HW\t<evento>…`) e as opções que parecem escolher o renderizador
 /// (`REEMU_HW_OPTION\t<chave>\t<padrão>\t<valores>`). É a sondagem de
 /// Direct3D da Fase 0 (docs/ai-context/24); combine com `REEMU_HW=d3d11|d3d12`.
+/// Direct3D 11 (Fase 1 do plano 24): `REEMU_D3D11\t<quadros lidos>\t<Map
+/// médio ms>\t<pior ms>\t<erros da camada de depuração>\t<adaptador>`.
+fn print_d3d11_run_stats() {
+    #[cfg(windows)]
+    if let Some(s) = core_loader_desktop::take_d3d11_stats() {
+        let k = s.frames.max(1) as f64;
+        println!(
+            "REEMU_D3D11\t{}\t{:.3}\t{:.3}\t{}\t{}",
+            s.frames,
+            (s.map_wait + s.copy).as_secs_f64() * 1000.0 / k,
+            s.worst.as_secs_f64() * 1000.0,
+            s.debug_errors,
+            core_loader_desktop::d3d11_adapter_name().unwrap_or_default(),
+        );
+    }
+}
+
 fn print_hw_probe() {
     if std::env::var_os("REEMU_HW_TRACE").is_none() {
         return;
@@ -176,6 +193,10 @@ fn run_rom(args: &[String]) -> ! {
             });
             let mut size = (0, 0);
             let mut center = [0; 3];
+            // `REEMU_RUN_DUMP=<arquivo.ppm>`: guarda o último quadro com cor,
+            // para conferir a imagem (ordem dos canais, recorte) a olho.
+            let dump_path = std::env::var_os("REEMU_RUN_DUMP");
+            let mut dump: Option<(Vec<u8>, u32, u32)> = None;
             for _ in 0..frames {
                 let frame = if pacer.is_some() {
                     core.next_realtime_frame()
@@ -209,6 +230,13 @@ fn run_rom(args: &[String]) -> ! {
                             .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
                         {
                             colored += 1;
+                            if dump_path.is_some() {
+                                dump = Some((
+                                    rgba.clone(),
+                                    frame.metadata.native_width,
+                                    frame.metadata.native_height,
+                                ));
+                            }
                         }
                     }
                 }
@@ -221,6 +249,16 @@ fn run_rom(args: &[String]) -> ! {
             }
             let state = state_round_trip(&mut core);
             println!("REEMU_RUN_OK\t{video}\t{colored}\t{audio}\t{state}");
+            print_d3d11_run_stats();
+            if let (Some(path), Some((rgba, w, h))) = (&dump_path, &dump) {
+                let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+                for p in rgba.chunks_exact(4) {
+                    ppm.extend_from_slice(&p[..3]);
+                }
+                if let Err(e) = std::fs::write(path, ppm) {
+                    eprintln!("REEMU_RUN_DUMP: {e}");
+                }
+            }
             if detailed {
                 println!("REEMU_RUN_SIZE\t{}\t{}", size.0, size.1);
                 println!("REEMU_RUN_AUDIBLE\t{audible}");
@@ -473,6 +511,19 @@ impl LoopDiag {
                 ms(rb.read) / k,
                 ms(rb.flip) / k,
                 ms(rb.worst),
+            );
+        }
+        #[cfg(windows)]
+        if let Some(d3d) = core_loader_desktop::take_d3d11_stats() {
+            let k = d3d.frames.max(1) as f32;
+            log::info!(
+                "perf D3D11 1s: {} quadros | Map (espera da GPU) méd {:.2} ms | \
+                 cópia CPU méd {:.2} ms | pior quadro {:.2} ms | erros de depuração {}",
+                d3d.frames,
+                ms(d3d.map_wait) / k,
+                ms(d3d.copy) / k,
+                ms(d3d.worst),
+                d3d.debug_errors,
             );
         }
         let last = self.last_frame_start;

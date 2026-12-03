@@ -149,6 +149,8 @@ fn map_backend(req: &HwRenderRequest) -> Result<CoreRenderRequirements, CoreLoad
         | sys::RETRO_HW_CONTEXT_OPENGLES3
         | sys::RETRO_HW_CONTEXT_OPENGLES_VERSION => (RenderBackend::OpenGl, Some("es".to_string())),
         sys::RETRO_HW_CONTEXT_VULKAN => (RenderBackend::Vulkan, None),
+        // Só chega aqui se o `SET_HW_RENDER` aceitou (`d3d11_accepted`).
+        sys::RETRO_HW_CONTEXT_D3D11 => (RenderBackend::Direct3D11, None),
         other => {
             return Err(CoreLoadError::IncompatiblePlatform(format!(
                 "retro_hw_context_type {other} não suportado no desktop"
@@ -717,6 +719,18 @@ impl DesktopCoreLoader {
 
         let (gl, vk) = match render_reqs.render_backend {
             RenderBackend::Software => (None, None),
+            RenderBackend::Direct3D11 => {
+                let req = hw.expect("Direct3D11 sem HwRenderRequest");
+                setup_d3d11_context(&core_id.0, &req).inspect_err(|_| teardown(&raw))?;
+                (None, None)
+            }
+            RenderBackend::Direct3D12 => {
+                teardown(&raw);
+                return Err(CoreLoadError::HwRenderUnsupported(format!(
+                    "{}: Direct3D 12 ainda não implementado",
+                    core_id.0
+                )));
+            }
             RenderBackend::OpenGl => {
                 let req = hw.expect("OpenGl backend sem HwRenderRequest");
                 let gl =
@@ -771,6 +785,29 @@ impl DesktopCoreLoader {
         }
         Ok(core)
     }
+}
+
+/// Cria o device D3D11, publica a `retro_hw_render_interface_d3d11` e roda o
+/// `context_reset` do core, que a lê com `GET_HW_RENDER_INTERFACE`
+/// (`libretro_d3d11.h`). Fase 1 de docs/ai-context/24-direct3d-por-core.md.
+#[cfg(windows)]
+fn setup_d3d11_context(core_id: &str, req: &HwRenderRequest) -> Result<(), CoreLoadError> {
+    let ptr = crate::d3d11_context::create()
+        .map_err(|e| CoreLoadError::HwRenderUnsupported(format!("{core_id}: Direct3D 11: {e}")))?;
+    if let Some(st) = ffi_state::lock().as_mut() {
+        st.d3d_interface_ptr = Some(ptr);
+    }
+    if let Some(reset) = req.context_reset {
+        unsafe { reset() };
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn setup_d3d11_context(core_id: &str, _req: &HwRenderRequest) -> Result<(), CoreLoadError> {
+    Err(CoreLoadError::HwRenderUnsupported(format!(
+        "{core_id}: Direct3D 11 só existe no Windows"
+    )))
 }
 
 /// Cria o contexto GL offscreen, registra o FBO no estado global e roda o

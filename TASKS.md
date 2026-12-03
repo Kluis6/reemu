@@ -273,17 +273,16 @@ o card atual fica.
       revisar escala e cor e medir as otimizações da prévia e apresentação.
       [Análise, etapas e critérios de aceite](docs/ai-context/29-shaders-nativos.md).
 
-- [ ] `backlog` — **Direct3D 11 e 12 por core no Windows** (2026-11-18,
-      plano revisado em 2026-12-03). Seis cores implementam Direct3D:
-      PPSSPP (D3D11), SwanStation, LRPS2, Dolphin e ParaLLEl PS2 (D3D11 e
-      D3D12) e Flycast (D3D11). Fase 0 feita em 2026-12-03: o `pcsx2_libretro`
-      já é o ParaLLEl PS2, o SwanStation não tem D3D12 na DLL e o Flycast não
-      volta ao OpenGL. Falta medir as referências de desempenho. Depois a base
-      D3D11 no `reemu-core-host` com leitura pela CPU, os cores um por vez,
-      a base D3D12 e, se as medições pedirem, o compartilhamento sem cópia
-      com o Vulkan do app. Pendente: autorização para o crate `windows` como
-      dependência direta do loader. Avisar antes de iniciar as mudanças de
-      core/GPU. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+- [ ] `em andamento` — **Direct3D 11 e 12 por core no Windows** (2026-11-18,
+      plano revisado em 2026-12-03). Cinco cores implementam Direct3D:
+      PPSSPP e SwanStation (D3D11), Flycast (D3D11), Dolphin e
+      `pcsx2_libretro`, que já é o ParaLLEl PS2 (D3D11 e D3D12).
+      Fase 0 feita em 2026-12-03. Fase 1 feita em 2026-12-03: o PPSSPP roda
+      em D3D11 v1 no `reemu-core-host` com `REEMU_HW=d3d11`, com leitura
+      pela CPU. Falta a camada de depuração, que pede as "Ferramentas
+      Gráficas" do Windows. Próximo: Fase 2, com o app passando o LUID e a
+      escolha do renderizador e a coluna `render_backend` aceitando
+      Direct3D. Avisar antes de iniciar as mudanças de core/GPU. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
 - [ ] `backlog` — **Menus e avisos por cima do jogo em movimento (Windows)**,

@@ -17,6 +17,9 @@ pub enum RenderBackend {
     Software,
     OpenGl,
     Vulkan,
+    /// Só no Windows, escolhido pela sessão (docs/ai-context/24).
+    Direct3D11,
+    Direct3D12,
 }
 
 /// Metadata técnica de um core, detectada em runtime no primeiro load

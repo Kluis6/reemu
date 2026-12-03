@@ -1167,6 +1167,7 @@ dependencies = [
  "sevenz-rust2",
  "thiserror 2.0.21",
  "tokio",
+ "windows",
  "windows-sys 0.61.2",
  "zip",
 ]

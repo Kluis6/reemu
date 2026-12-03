@@ -414,6 +414,9 @@ impl DesktopCore {
         if self.vk.is_some() {
             return self.next_vk_frame();
         }
+        if self.is_d3d11() {
+            return self.next_d3d11_frame();
+        }
 
         let mut guard = ffi_state::lock();
         let st = guard.as_mut()?;
@@ -443,6 +446,45 @@ impl DesktopCore {
 }
 
 impl DesktopCore {
+    fn is_d3d11(&self) -> bool {
+        self.render_reqs.render_backend == domain::core_loader::RenderBackend::Direct3D11
+    }
+
+    /// Quadro D3D11 (Fase 1 do plano 24): a cópia para a staging saiu no
+    /// `video_refresh`; aqui o `Map` lê RGBA8 pela CPU.
+    #[cfg(windows)]
+    fn next_d3d11_frame(&mut self) -> Option<Frame> {
+        let rotation_degrees = {
+            let mut guard = ffi_state::lock();
+            let st = guard.as_mut()?;
+            if !st.had_new_frame {
+                return None;
+            }
+            st.had_new_frame = false;
+            st.hw_frame.take()?;
+            st.rotation_degrees
+        };
+        let (data, w, h) = crate::d3d11_context::read_frame()?;
+        Some(Frame {
+            origin: FrameOrigin::SoftwareRawBuffer {
+                data,
+                pitch: w * 4,
+                format: SoftwarePixelFormat::Rgba8888,
+            },
+            metadata: FrameMetadata {
+                native_width: w,
+                native_height: h,
+                aspect_ratio: self.aspect_ratio(w, h),
+                rotation_degrees,
+            },
+        })
+    }
+
+    #[cfg(not(windows))]
+    fn next_d3d11_frame(&mut self) -> Option<Frame> {
+        None
+    }
+
     /// Frame de HW render: interop zero-cópia (`dma_buf` → `HardwareTexture`)
     /// quando ativo, senão readback CPU (`SoftwareRawBuffer` RGBA8).
     fn next_hw_frame(&mut self) -> Option<Frame> {
@@ -618,7 +660,7 @@ impl Drop for DesktopCore {
             // É aqui que o ParaLLEl-RDP do mupen64plus_next encerra o device e
             // as threads dele (`parallel_deinit`); sem isso, no Windows, elas
             // seguiam rodando depois do `FreeLibrary` e o app caía.
-            if self.vk.is_some() {
+            if self.vk.is_some() || self.is_d3d11() {
                 let destroy = ffi_state::lock()
                     .as_ref()
                     .and_then(|st| st.hw_render)
@@ -646,6 +688,16 @@ impl Drop for DesktopCore {
             self.gl = None;
 
             (self.raw.deinit)();
+
+            // Direct3D 11: o device e o compilador caem depois do `deinit`,
+            // com o core já tendo soltado os objetos dele no `context_destroy`.
+            #[cfg(windows)]
+            if self.is_d3d11() {
+                if let Some(st) = ffi_state::lock().as_mut() {
+                    st.d3d_interface_ptr = None;
+                }
+                crate::d3d11_context::destroy();
+            }
 
             // Core Vulkan no processo filho (C3): o apresentador cai antes do
             // device; o `destroy_device` do core roda com a DLL ainda
