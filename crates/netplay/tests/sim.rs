@@ -1,0 +1,351 @@
+//! Dois pares de sessão sobre um link simulado: convergência com e sem perda,
+//! teto de rollback, deriva, desync com ressinc, pausa, silêncio, atraso de
+//! input, handshake e tamanho dos pacotes.
+
+mod common;
+
+use common::{assert_converged, run_match, Link, MatchConfig, Peer, FRAME_US};
+use netplay::delay::input_delay_for;
+use netplay::proto::MAX_PACKET_BYTES;
+use netplay::{EndReason, Notice, State, MAX_ROLLBACK};
+
+/// 30 ms de ida, jitter de 15 ms, 10% de perda, 5% de reordenação.
+fn lossy() -> MatchConfig {
+    MatchConfig {
+        frames: 3000,
+        delay: 2,
+        link: Link::new(30_000, 15_000, 10, 5, 7),
+        ..MatchConfig::default()
+    }
+}
+
+fn rollback_max(peer: &Peer) -> u32 {
+    peer.session.stats().rollback_max
+}
+
+/// (instante, frame) do primeiro aviso que satisfaz `pred`.
+fn first_notice(peer: &Peer, pred: impl Fn(&Notice) -> bool) -> Option<(u64, u32)> {
+    peer.notices
+        .iter()
+        .position(pred)
+        .map(|i| peer.notice_at[i])
+}
+
+fn count_notices(peer: &Peer, pred: impl Fn(&Notice) -> bool) -> usize {
+    peer.notices.iter().filter(|n| pred(n)).count()
+}
+
+#[test]
+fn lockstep_without_loss_converges() {
+    let peers = run_match(MatchConfig {
+        frames: 600,
+        delay: 2,
+        link: Link::clean(20_000),
+        ..MatchConfig::default()
+    });
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        assert!(rollback_max(peer) <= MAX_ROLLBACK);
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn lossy_link_still_converges() {
+    let peers = run_match(lossy());
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        assert!(rollback_max(peer) <= MAX_ROLLBACK);
+    }
+    // A perda e o jitter forçam predições erradas: o teste exercita o rollback.
+    assert!(peers.iter().any(|p| !p.rollbacks.is_empty()));
+    assert_converged(&peers);
+}
+
+#[test]
+fn rollback_never_exceeds_the_cap() {
+    // 20 frames sem nada do host chegar ao convidado. Botões mudando a cada
+    // frame: um input perdido para sempre vira máquinas diferentes, não sorte
+    // de predição.
+    let peers = run_match(MatchConfig {
+        frames: 900,
+        delay: 2,
+        link: Link::clean(20_000),
+        cut_at: Some((300, Some(0), 20 * u64::from(FRAME_US))),
+        change_every: 1,
+        ..MatchConfig::default()
+    });
+    assert!(peers.iter().any(|p| p.count("Stall") > 0), "ninguém parou");
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        assert!(
+            rollback_max(peer) <= MAX_ROLLBACK,
+            "rollback de {}",
+            rollback_max(peer)
+        );
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn drift_control_slows_the_fast_side() {
+    let peers = run_match(MatchConfig {
+        frames: 1800,
+        delay: 2,
+        link: Link::clean(20_000),
+        speed: [1.02, 1.0],
+        ..MatchConfig::default()
+    });
+    assert!(
+        !peers[0].slowdowns.is_empty(),
+        "o lado rápido não desacelerou"
+    );
+    assert!(peers[1].slowdowns.is_empty(), "o lado lento desacelerou");
+    // Controle proporcional: só alcança o lado lento com slowdown 0,02, isto é,
+    // com deriva de 0,02 / 0,005 + 0,5 = 4,5 frames; o teto é esse, abaixo do stall de 8.
+    let drift = peers[0].session.stats().drift_frames;
+    assert!(
+        drift > 0.5 && drift < 5.0,
+        "deriva de {drift} frames no fim"
+    );
+    assert_converged(&peers);
+}
+
+#[test]
+fn drift_control_settles_small_drift() {
+    let peers = run_match(MatchConfig {
+        frames: 1800,
+        delay: 2,
+        link: Link::clean(20_000),
+        speed: [1.005, 1.0],
+        ..MatchConfig::default()
+    });
+    assert!(
+        !peers[0].slowdowns.is_empty(),
+        "o lado rápido não desacelerou"
+    );
+    assert!(peers[1].slowdowns.is_empty(), "o lado lento desacelerou");
+    // Erro de regime do controle proporcional: 0,005 / 0,005 + 0,5 = 1,5 frame.
+    let drift = peers[0].session.stats().drift_frames;
+    assert!(drift < 2.0, "deriva de {drift} frames no fim");
+    assert_converged(&peers);
+}
+
+#[test]
+fn injected_divergence_is_detected_within_60_frames() {
+    let peers = run_match(MatchConfig {
+        frames: 600,
+        delay: 2,
+        link: Link::clean(20_000),
+        diverge_at: Some((1, 200)),
+        ..MatchConfig::default()
+    });
+    let (host, guest) = (&peers[0], &peers[1]);
+    let (_, frame) = first_notice(guest, |n| matches!(n, Notice::Desync { .. }))
+        .expect("o convidado não viu o desync");
+    assert!(frame <= 260, "desync visto só no frame {frame}");
+    assert!(host.count("ServeResync") >= 1);
+    assert!(first_notice(guest, |n| matches!(n, Notice::Resynced { .. })).is_some());
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn three_resyncs_in_a_minute_end_the_match() {
+    let peers = run_match(MatchConfig {
+        frames: 1500,
+        delay: 2,
+        link: Link::clean(20_000),
+        diverge_at: Some((1, 200)),
+        more_divergences: vec![(1, 500), (1, 800)],
+        ..MatchConfig::default()
+    });
+    for peer in &peers {
+        assert_eq!(peer.ended, Some(EndReason::Desync));
+    }
+    let guest = &peers[1];
+    assert_eq!(
+        count_notices(guest, |n| matches!(n, Notice::Resynced { .. })),
+        2
+    );
+}
+
+#[test]
+fn pause_is_mirrored_and_resumable() {
+    let peers = run_match(MatchConfig {
+        frames: 600,
+        delay: 2,
+        link: Link::clean(20_000),
+        pause_at: Some((100, 120)),
+        ..MatchConfig::default()
+    });
+    let (host, guest) = (&peers[0], &peers[1]);
+    assert!(guest.notices.contains(&Notice::PeerPaused { by: 0 }));
+    assert!(guest.notices.contains(&Notice::PeerResumed));
+    assert!(host.paused_ticks >= 120);
+    assert!(guest.paused_ticks >= 100);
+    for peer in &peers {
+        assert_eq!(peer.runs_while_paused, 0, "frame rodou em pausa");
+        assert_eq!(peer.ended, None);
+        assert!(peer.session.current_frame() >= 600, "não voltou a avançar");
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn silence_marks_unstable_at_5s_and_ends_at_15s() {
+    let peers = run_match(MatchConfig {
+        frames: 100_000,
+        delay: 2,
+        link: Link::clean(20_000),
+        cut_at: Some((100, None, u64::MAX)),
+        ..MatchConfig::default()
+    });
+    // O último datagrama chega um atraso depois do corte; o aviso sai no tick seguinte.
+    let slack = 20_000 + 2 * u64::from(FRAME_US);
+    for peer in &peers {
+        let cut = peer.cut_us.expect("o link não foi cortado");
+        assert_eq!(
+            count_notices(peer, |n| matches!(n, Notice::Unstable { .. })),
+            1
+        );
+        let (at, _) = first_notice(peer, |n| matches!(n, Notice::Unstable { .. })).unwrap();
+        assert!(
+            at >= cut + 5_000_000 && at <= cut + 5_000_000 + slack,
+            "instável em {at}"
+        );
+        assert_eq!(peer.ended, Some(EndReason::PeerLost));
+        assert_eq!(peer.ended_count, 1);
+        assert_eq!(peer.after_end, 0);
+        let ended = peer.ended_at.unwrap();
+        assert!(
+            ended >= cut + 15_000_000 && ended <= cut + 15_000_000 + slack,
+            "fim em {ended}"
+        );
+    }
+}
+
+#[test]
+fn silence_while_paused_still_ends_the_match() {
+    let peers = run_match(MatchConfig {
+        frames: 100_000,
+        delay: 2,
+        link: Link::clean(20_000),
+        pause_at: Some((100, u32::MAX)),
+        cut_at: Some((100, None, u64::MAX)),
+        ..MatchConfig::default()
+    });
+    assert!(peers[1].notices.contains(&Notice::PeerPaused { by: 0 }));
+    for peer in &peers {
+        let cut = peer.cut_us.expect("o link não foi cortado");
+        assert_eq!(peer.ended, Some(EndReason::PeerLost));
+        assert_eq!(peer.ended_count, 1);
+        assert_eq!(peer.after_end, 0);
+        assert!(
+            peer.stall_times.iter().all(|&t| t < cut),
+            "Stall depois da pausa"
+        );
+    }
+}
+
+#[test]
+fn duplicate_packets_do_not_roll_back() {
+    // Atraso de 3 frames contra 10 ms de ida: nenhum input chega tarde.
+    let config = |duplicate: bool| {
+        let mut link = Link::clean(10_000);
+        link.duplicate = duplicate;
+        MatchConfig {
+            frames: 600,
+            delay: 3,
+            link,
+            ..MatchConfig::default()
+        }
+    };
+    let clean = run_match(config(false));
+    let doubled = run_match(config(true));
+    for i in 0..2 {
+        assert!(clean[i].rollbacks.is_empty(), "rollback no link limpo");
+        assert_eq!(doubled[i].rollbacks, clean[i].rollbacks);
+        assert!(
+            doubled[i].received >= 2 * clean[i].received - 10,
+            "o link não duplicou"
+        );
+    }
+    assert_converged(&doubled);
+}
+
+#[test]
+fn input_delay_change_keeps_every_frame() {
+    let peers = run_match(MatchConfig {
+        frames: 700,
+        delay: 2,
+        link: Link::clean(20_000),
+        delay_changes: vec![(100, 4), (300, 1)],
+        ..MatchConfig::default()
+    });
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        assert!(rollback_max(peer) <= MAX_ROLLBACK);
+        assert!(peer.notices.contains(&Notice::InputDelay(4)));
+        assert!(peer.notices.contains(&Notice::InputDelay(1)));
+        assert_eq!(peer.session.stats().input_delay, 1);
+    }
+    assert!(peers[0].session.current_frame() > 600);
+    assert_converged(&peers);
+}
+
+#[test]
+fn handshake_refuses_a_different_core_before_any_frame() {
+    let peers = run_match(MatchConfig {
+        guest_core: Some("bsnes"),
+        ..MatchConfig::default()
+    });
+    for peer in &peers {
+        assert_eq!(peer.ended, Some(EndReason::Incompatible));
+        assert_eq!(peer.count("RunFrame"), 0);
+        assert_eq!(peer.count("LoadExternalState"), 0);
+    }
+}
+
+#[test]
+fn handshake_delivers_frame_zero_and_options() {
+    let options = vec![
+        ("snes9x_region".to_string(), "PAL".to_string()),
+        ("snes9x_overclock".to_string(), "disabled".to_string()),
+    ];
+    let peers = run_match(MatchConfig {
+        start_frame: 37,
+        link: Link::clean(40_000),
+        options: options.clone(),
+        stop_when_running: true,
+        ..MatchConfig::default()
+    });
+    let (host, guest) = (&peers[0], &peers[1]);
+    let served = host
+        .served_state
+        .expect("o host não serviu o estado inicial");
+    assert_eq!(served.frame, 37);
+    assert_eq!(guest.machine, served);
+    assert_eq!(guest.count("LookUpContent"), 1);
+    assert_eq!(guest.count("RunFrame"), 0);
+    assert_eq!(*guest.session.state(), State::Running);
+    assert_eq!(guest.session.current_frame(), 37);
+    assert_eq!(guest.session.peer_options(), options.as_slice());
+    // 40 ms de ida: RTT de 80 ms, atraso de 2 frames.
+    let expected = input_delay_for(80_000, FRAME_US);
+    assert_eq!(expected, 2);
+    assert_eq!(guest.session.stats().input_delay, expected);
+    assert_eq!(host.session.stats().input_delay, expected);
+}
+
+#[test]
+fn packets_stay_under_the_size_cap() {
+    let peers = run_match(lossy());
+    for peer in &peers {
+        assert!(!peer.datagrams.is_empty());
+        let biggest = peer.datagrams.iter().copied().max().unwrap_or(0);
+        assert!(biggest <= MAX_PACKET_BYTES, "datagrama de {biggest} bytes");
+    }
+}

@@ -3,8 +3,8 @@
 //!
 //! Este crate não toca em socket, relógio de parede nem tokio: cada decisão é
 //! função dos pacotes recebidos, do frame atual e das constantes abaixo, o que
-//! permite testar o motor inteiro com entradas roteirizadas. Os módulos entram
-//! um a um conforme o plano; hoje existem só as constantes e o checksum.
+//! permite testar o motor inteiro com entradas roteirizadas: a [`Session`]
+//! compõe a fila, o anel, a deriva, o checksum, o handshake e o protocolo.
 
 /// Número do frame lógico do emulador.
 pub type Frame = u32;
@@ -56,3 +56,5 @@ pub mod input;
 pub mod proto;
 pub mod ring;
 pub mod session;
+
+pub use session::{Action, Config, EndReason, Notice, Role, Session, State, Stats};

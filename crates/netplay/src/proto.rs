@@ -67,6 +67,8 @@ pub enum ProtoError {
 pub enum Control {
     Hello(Hello),
     Manifest(Manifest),
+    // Convidado: tem o conteúdo do manifesto; o host pode servir o estado inicial.
+    ContentOk,
     Options(Vec<(String, String)>),
     State { frame: Frame, bytes: Vec<u8> },
     Ready { rtt_us: u32 },
@@ -374,6 +376,7 @@ mod tests {
                 bios: vec![("a.bin".into(), "1".into())],
                 rom_offer: true,
             }),
+            Control::ContentOk,
             Control::Options(vec![("a".into(), "b".into())]),
             Control::State {
                 frame: 9,
