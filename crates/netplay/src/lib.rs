@@ -52,4 +52,5 @@ pub mod checksum;
 pub mod handshake;
 pub mod input;
 pub mod proto;
+pub mod ring;
 pub mod session;
