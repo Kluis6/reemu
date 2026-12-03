@@ -568,6 +568,32 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Proteção do save do PSP**. Dois cuidados contra o save
+  "corrompido" do Tekken:
+  - **Bloqueio:** antes de subir o PPSSPP, a sessão abre o `/PPSSPP_ID` com
+    `OpenFileMappingW` (`ppsspp_guard` no `core-loader-desktop`). Se ele
+    existir e não for do próprio app, outro PPSSPP está aberto: o jogo não
+    abre, com o erro `EmulatorAlreadyOpen` (código `emulatorAlreadyOpen`,
+    mensagem em pt-BR, en e es). A checagem espera até 2 s por um PPSSPP
+    que está fechando; o filho do jogo anterior já saiu antes dela. Fora do
+    Windows não há checagem: o core do libretro só usa o contador no
+    Windows (`Core/Instance.cpp`, ramo `__LIBRETRO__`).
+  - **Cópia:** antes de cada jogo no PPSSPP, `<dados>/saves/PSP/SAVEDATA`
+    vai para `<dados>/save-backups/psp/<carimbo>/SAVEDATA/` se mudou desde a
+    última cópia (`manifest.txt` com caminho, tamanho e data de cada
+    arquivo). A cópia é gravada em `.tmp` e renomeada no fim; ficam as 10
+    mais novas. Uma falha só vai para o log, sem impedir o jogo.
+  - Fontes: `Core/Instance.cpp` (`InitInstanceCounter`, `ID_SHM_NAME`),
+    `Core/Config.cpp` (`Config::Load` chama o contador; o destrutor o
+    solta), `Core/HLE/proAdhoc.cpp` (`getLocalMac`) e, no Microsoft Learn,
+    `OpenFileMappingW` (devolve `NULL` sem o objeto) e "Kernel object
+    namespaces" (nome sem prefixo fica no espaço da sessão).
+  - Testes: `ppsspp_guard` (mapeamento criado e solto),
+    `ppsspp_does_not_open_beside_another_ppsspp` (sessão inteira),
+    `psp_save_backup` (cópia só com mudança, limite de 10, `.tmp` apagado)
+    e a regra de erro no frontend. Falta o teste no app com um PPSSPP de
+    verdade aberto.
+
 - **2026-12-03 — Camada de depuração do D3D11 na cópia zero**. Com as
   "Ferramentas Gráficas" do Windows instaladas, o teste de cópia zero rodou
   com `REEMU_D3D_DEBUG=1` no filho e a validação do Vulkan (com

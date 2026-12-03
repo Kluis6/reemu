@@ -288,13 +288,16 @@ o card atual fica.
       SwanStation, Dolphin, `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
-- [ ] `backlog` — **PSP: save "corrompido" com outro PPSSPP aberto.** Com
-      uma 2ª instância do PPSSPP na mesma sessão do Windows (objeto
-      `/PPSSPP_ID`), o core troca o MAC por `00:02:02:02:02:02` e o OpenPSID
-      muda; jogos como o Tekken recusam o save do "outro console". Decidir
-      com o dono do projeto: avisar antes de abrir o jogo quando o objeto já
-      existir, e/ou guardar cópia do `PSP/SAVEDATA` antes de cada sessão.
-      [Histórico](docs/historico.md#notas-de-progresso)
+- [ ] `review` — **PSP: save "corrompido" com outro PPSSPP aberto
+      (2026-12-03).** Com uma 2ª instância do PPSSPP na mesma sessão do
+      Windows (objeto `/PPSSPP_ID`), o core troca o MAC por
+      `00:02:02:02:02:02` e o OpenPSID muda; jogos como o Tekken recusam o
+      save do "outro console". Feito: o PPSSPP não abre com outro aberto
+      (erro `emulatorAlreadyOpen`, traduzido) e, antes de cada jogo no
+      PPSSPP, o `PSP/SAVEDATA` é copiado para `save-backups/psp/` quando
+      mudou (ficam as 10 cópias mais novas). Falta o teste no app com um
+      PPSSPP de verdade aberto (RetroArch ou standalone) e uma tela para
+      restaurar uma cópia. [Histórico](docs/historico.md#notas-de-progresso)
 
 - [ ] `backlog` — **Menus e avisos por cima do jogo em movimento (Windows)**,
       pedido do dono do projeto (2026-10-28): fica para depois. Por ora seguem

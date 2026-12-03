@@ -17,6 +17,14 @@ describe('describeError', () => {
     expect(d.title).toMatch(/Sem conexão/)
   })
 
+  it('outro PPSSPP aberto: diz para fechar o outro, sem botão de core', () => {
+    const e = { code: 'emulatorAlreadyOpen', message: 'outro PPSSPP já está aberto neste computador' }
+    const d = describeError(e, 'openGame')
+    expect(d.title).toMatch(/Outro PPSSPP/)
+    expect(d.hint).toMatch(/Feche/)
+    expect(d.fix).toBeUndefined()
+  })
+
   it('sem código, segue as regras de texto', () => {
     const d = describeError({ code: null, message: 'core-host não respondeu (timeout)' }, 'openGame')
     expect(d.title).toMatch(/travou ao abrir/)

@@ -181,6 +181,11 @@ pub enum CoreLoadError {
     /// já foram persistidos — ver `CoreRenderRequirements`.
     #[error("core exige HW render ainda não suportado: {0}")]
     HwRenderUnsupported(String),
+    /// Outro processo já roda o mesmo emulador e, aberto junto, ele mudaria
+    /// a identidade do console emulado (no PPSSPP, o MAC e o OpenPSID, e o
+    /// jogo passa a ver o save como corrompido). O jogo não abre.
+    #[error("outro {0} já está aberto neste computador")]
+    EmulatorAlreadyOpen(String),
 }
 
 /// Uma instância de core carregada e pronta pra rodar. Substitui o antigo

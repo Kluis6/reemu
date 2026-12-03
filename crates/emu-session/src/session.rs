@@ -2408,6 +2408,16 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 PARENT_ANALOG.clear();
                 core_loader_desktop::analog().clear();
 
+                // Outro PPSSPP aberto (RetroArch, standalone, um teste) faz
+                // este virar a instância 2, com outro MAC e outro OpenPSID: o
+                // jogo vê o save como corrompido. Não abre; o filho anterior
+                // já saiu acima, e a espera cobre um PPSSPP que está fechando.
+                if core_loader_desktop::other_ppsspp_running(&id.0, Duration::from_secs(2)) {
+                    log::warn!("core {}: outro PPSSPP está aberto — jogo não abre", id.0);
+                    let _ = reply.send(Err(CoreLoadError::EmulatorAlreadyOpen("PPSSPP".into())));
+                    continue;
+                }
+
                 // Etapa 12 B3b: com `REEMU_HW=vulkan` + device do compositor
                 // publicado, tenta rodar o core AQUI (in-process). Se ele não
                 // negociar Vulkan, `LocalCore::load` devolve

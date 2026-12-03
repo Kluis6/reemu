@@ -207,6 +207,51 @@ fn reload_after_unload_and_bad_core_reports_error() {
     assert_eq!(s.state(), SessionState::Running);
 }
 
+/// Outro PPSSPP aberto (o `/PPSSPP_ID` existe): o PPSSPP não abre, com o
+/// erro próprio, antes de subir qualquer processo. Sem ele, o mesmo pedido
+/// passa da checagem e falha só por não haver o core.
+#[cfg(windows)]
+#[test]
+fn ppsspp_does_not_open_beside_another_ppsspp() {
+    let _g = lock();
+    let s = session();
+    let Some(other) = core_loader_desktop::FakePpsspp::hold() else {
+        eprintln!("já há um PPSSPP aberto nesta sessão; teste pulado");
+        return;
+    };
+    let rom = rom();
+    let err = s
+        .load("ppsspp_libretro", rom.to_str().unwrap(), HashMap::new())
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            emu_session::SessionError::Load(
+                domain::core_loader::CoreLoadError::EmulatorAlreadyOpen(_)
+            )
+        ),
+        "{err:?}"
+    );
+    assert_eq!(s.state(), SessionState::Idle);
+
+    drop(other);
+    let err = s
+        .load("ppsspp_libretro", rom.to_str().unwrap(), HashMap::new())
+        .unwrap_err();
+    assert!(
+        !matches!(
+            err,
+            emu_session::SessionError::Load(
+                domain::core_loader::CoreLoadError::EmulatorAlreadyOpen(_)
+            )
+        ),
+        "{err:?}"
+    );
+    // Outro core não é afetado.
+    load(&s, &rom).unwrap();
+    s.unload().unwrap();
+}
+
 /// Garantia estrutural do fix do reload de N64: cada `load` sobe um
 /// processo `reemu-core-host` NOVO, nunca reusa o anterior — mesmo
 /// trocando pro MESMO core. O core-fake em si é re-entrante (não reproduz o

@@ -341,6 +341,10 @@ const en: Messages = {
         title: "This game's save changed on both machines",
         hint: 'Choose which save continues before the game opens.',
       },
+      emulatorAlreadyOpen: {
+        title: 'Another PPSSPP is already open on this computer',
+        hint: 'Close RetroArch, PPSSPP or any other program running a PSP game, then open this game again. With two open, the game would see your save as corrupted.',
+      },
     },
   },
   onboarding: {

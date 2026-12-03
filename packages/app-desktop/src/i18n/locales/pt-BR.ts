@@ -342,6 +342,10 @@ const ptBR = {
         title: 'O save deste jogo mudou nas duas máquinas',
         hint: 'Escolha qual save continua antes de abrir o jogo.',
       },
+      emulatorAlreadyOpen: {
+        title: 'Outro PPSSPP já está aberto neste computador',
+        hint: 'Feche o RetroArch, o PPSSPP ou outro programa que esteja rodando um jogo de PSP e abra este jogo de novo. Com dois abertos, o jogo veria o seu save como corrompido.',
+      },
     },
   },
   onboarding: {

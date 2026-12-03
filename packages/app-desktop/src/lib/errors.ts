@@ -56,6 +56,11 @@ interface Rule {
 // Ordem importa: a primeira regra que casa vence (as mais específicas antes).
 const RULES: Rule[] = [
   {
+    // código `emulatorAlreadyOpen`; o texto cobre um backend sem o código
+    test: /outro PPSSPP já está aberto/i,
+    id: 'emulatorAlreadyOpen',
+  },
+  {
     test: /signature|assinatura|minisign|pubkey/i,
     id: 'badSignature',
   },

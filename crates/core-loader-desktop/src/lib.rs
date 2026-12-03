@@ -32,6 +32,7 @@ mod gl_context;
 mod input;
 mod loader;
 pub mod pacing;
+mod ppsspp_guard;
 mod raw;
 pub mod rewind;
 mod sys;
@@ -134,6 +135,9 @@ pub use crate::gl_context::{InteropOffer, OfferedImage};
 pub use crate::input::{analog, libretro_joypad_id, retropad, AnalogState, RetroPadState};
 pub use crate::loader::{CoreProbe, DesktopCoreLoader};
 pub use crate::pacing::{PaceStats, Pacer, RateMatch};
+#[cfg(all(windows, feature = "test-fixtures"))]
+pub use crate::ppsspp_guard::FakePpsspp;
+pub use crate::ppsspp_guard::{is_ppsspp, other_ppsspp_running};
 
 /// Redireciona o **stdout** do processo pra `/dev/null`, PRA SEMPRE — vários
 /// cores (Beetle PSX HW: `[hdcache]`, `Creating shader module`…) spammam via

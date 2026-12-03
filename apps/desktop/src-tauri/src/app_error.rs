@@ -28,6 +28,9 @@ pub enum ErrorCode {
     /// mudado aqui e em outra máquina: o jogo não abre e a tela de jogo
     /// pergunta qual save continua (D118).
     SyncConflict,
+    /// Outro PPSSPP aberto junto mudaria a identidade do PSP emulado, e o
+    /// jogo veria o save como corrompido: o jogo não abre.
+    EmulatorAlreadyOpen,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -193,6 +196,9 @@ impl From<SessionError> for AppError {
             SessionError::Load(CoreLoadError::HwRenderUnsupported(_)) => {
                 Some(ErrorCode::GpuRejected)
             }
+            SessionError::Load(CoreLoadError::EmulatorAlreadyOpen(_)) => {
+                Some(ErrorCode::EmulatorAlreadyOpen)
+            }
             SessionError::Load(CoreLoadError::LoadFailed(_)) | SessionError::ThreadDown => None,
         };
         Self {
@@ -266,6 +272,10 @@ mod tests {
         assert_eq!(
             code(CoreLoadError::HwRenderUnsupported("x".into())),
             Some(ErrorCode::GpuRejected)
+        );
+        assert_eq!(
+            code(CoreLoadError::EmulatorAlreadyOpen("PPSSPP".into())),
+            Some(ErrorCode::EmulatorAlreadyOpen)
         );
         assert_eq!(code(CoreLoadError::LoadFailed("x".into())), None);
     }

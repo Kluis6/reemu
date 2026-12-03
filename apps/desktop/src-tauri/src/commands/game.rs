@@ -121,6 +121,29 @@ pub async fn load_game(
         }
     }
 
+    // PPSSPP: cópia do cartão de memória antes de o core abrir, se mudou
+    // desde a última (um save recusado costuma ser sobrescrito por um perfil
+    // novo). Uma falha aqui não impede o jogo de abrir.
+    if emu_session::is_ppsspp(&core_id) {
+        let save_dir = state.save_dir.clone();
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let started = std::time::Instant::now();
+        match tauri::async_runtime::spawn_blocking(move || {
+            crate::psp_save_backup::backup_if_changed(&save_dir, &stamp)
+        })
+        .await
+        {
+            Ok(Ok(Some(dir))) => log::info!(
+                "PSP: cartão de memória copiado para {} em {:?}",
+                dir.display(),
+                started.elapsed()
+            ),
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => log::warn!("PSP: cópia do cartão de memória falhou: {e}"),
+            Err(e) => log::warn!("PSP: cópia do cartão de memória falhou: {e}"),
+        }
+    }
+
     // O load é bloqueante (spawna o processo filho + espera o `Loaded`);
     // tira da thread async.
     let av = {
