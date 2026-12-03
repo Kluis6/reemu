@@ -568,6 +568,17 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Camada de depuração do D3D11 na cópia zero**. Com as
+  "Ferramentas Gráficas" do Windows instaladas, o teste de cópia zero rodou
+  com `REEMU_D3D_DEBUG=1` no filho e a validação do Vulkan (com
+  sincronização) no app: Tekken em 1x (900 quadros) e 8x (1.200 quadros,
+  anel 3840×2160), sem nenhuma mensagem da camada do D3D11 e sem `VUID` nem
+  `SYNC-HAZARD`. Um controle positivo (cópia entre texturas de tamanhos
+  diferentes) confirmou que a fila captura erros. As mensagens do DXGI
+  (`IDXGIInfoQueue`) ficam de fora. Fonte: Microsoft Learn, "Software
+  layers" do Direct3D 11.
+  [Plano](ai-context/24-direct3d-por-core.md#fase-1--base-d3d11-no-filho)
+
 - **2026-12-03 — Direct3D 11 sem cópia pela CPU**. O quadro do core D3D11
   vai para um anel de 3 texturas compartilhadas (handle NT + keyed mutex)
   que o app importa no Vulkan e copia na GPU para a textura da chain, sem

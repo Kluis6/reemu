@@ -313,11 +313,22 @@ seguinte.
       `Map` e leitura por `RowPitch` para RGBA8 compacto, com conversão de
       BGRA e BGRX. A staging é reaproveitada enquanto tamanho e formato não
       mudam. Ainda sem o par de stagings com `DO_NOT_WAIT`.
-- [ ] Camada de depuração: pronta com `REEMU_D3D_DEBUG=1`, que cria o device
+- [x] Camada de depuração (2026-12-03): `REEMU_D3D_DEBUG=1` cria o device
       com `D3D11_CREATE_DEVICE_DEBUG` e registra as mensagens da
-      `ID3D11InfoQueue`. Não rodou: a camada vem com o recurso opcional
-      "Ferramentas Gráficas" do Windows, que não está instalado na máquina
-      de teste (só `d3d10sdklayers.dll`).
+      `ID3D11InfoQueue`. A camada vem com o recurso opcional "Ferramentas
+      Gráficas" do Windows (`d3d11_3SDKLayers.dll`).
+  - Controle positivo: um `CopyResource` entre texturas de tamanhos
+    diferentes gerou 1 mensagem, contada como erro.
+  - Teste `d3d11_zero_copy_frames_flow_through_the_ring` com a camada do
+    D3D11 no filho e `VK_LAYER_KHRONOS_validation` com
+    `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true` no app (RTX 3060, Tekken):
+    1x, 900 quadros pelo anel; 8x, anel 3840×2160, 1.200 quadros. Nenhuma
+    mensagem da camada do D3D11 (nem de nível informativo) e nenhum `VUID`
+    ou `SYNC-HAZARD` do Vulkan.
+  - **Fora da cobertura:** a `ID3D11InfoQueue` só traz mensagens do D3D11.
+    As do DXGI (keyed mutex, handles compartilhados) vão para a
+    `IDXGIInfoQueue`, que o ReEmu não lê.
+  - Fonte: [Software layers](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-devices-layers).
 - **Teste (2026-12-03, RTX 3060):**
   - `reemu-core-host --run` com o PPSSPP `efb77661` e `REEMU_HW=d3d11`: o
     core pede 7 v11.0, consulta a negociação D3D11, recebe a interface v1
