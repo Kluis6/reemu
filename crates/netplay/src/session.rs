@@ -618,7 +618,11 @@ impl Session {
             self.register_local(local_input);
             self.refresh_confirmed();
         }
-        if self.peer_stopped_acking() {
+        // Com o piso congelado, a fila cresce até a ressinc chegar; um host que
+        // nunca a serve encerra aqui, em vez de crescer sem fim.
+        let resync_overdue =
+            self.awaiting_resync && self.current.saturating_sub(self.discard_floor) > FUTURE_WINDOW;
+        if self.peer_stopped_acking() || resync_overdue {
             self.finish(EndReason::Error, true, out);
             return;
         }
@@ -804,7 +808,10 @@ impl Session {
             .min(self.pending_rollback.unwrap_or(Frame::MAX))
             .min(resync_from)
             .saturating_sub(1);
-        if floor > self.discard_floor {
+        // Esperando a ressinc, o piso fica onde estava quando o pedido saiu: o
+        // host serve no máximo do frame atual dele, e o estado pode chegar bem
+        // depois dos datagramas (é um estado inteiro num stream).
+        if floor > self.discard_floor && !self.awaiting_resync {
             self.queue.discard_before(floor);
             self.discard_floor = floor;
         }

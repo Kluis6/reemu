@@ -104,6 +104,11 @@ pub struct Link {
     /// Entrega cada datagrama duas vezes.
     pub duplicate: bool,
     pub tamper: Option<Tamper>,
+    /// Atraso extra do `ResyncState` no canal de controle (um estado inteiro
+    /// num stream demora mais que um datagrama de input).
+    pub resync_state_lag_us: u64,
+    /// O `ResyncState` nunca chega: um host que não serve a ressinc.
+    pub drop_resync_state: bool,
     rng: Box<dyn FnMut() -> u64>,
     cuts: Vec<Cut>,
     in_flight: Vec<InFlight>,
@@ -119,6 +124,8 @@ impl Link {
             reorder_pct,
             duplicate: false,
             tamper: None,
+            resync_state_lag_us: 0,
+            drop_resync_state: false,
             rng: Box::new(xorshift(seed)),
             cuts: Vec::new(),
             in_flight: Vec::new(),
@@ -577,7 +584,16 @@ impl World {
     /// Dá horário às mensagens de controle novas: atraso base, sem perda, em ordem.
     fn flush_control(&mut self) {
         for (to, msg) in self.outbox.drain(..) {
-            let at = (self.now + self.link.delay_us).max(self.last_control_at[to]);
+            let resync_state = matches!(msg, Control::ResyncState { .. });
+            if resync_state && self.link.drop_resync_state {
+                continue;
+            }
+            let lag = if resync_state {
+                self.link.resync_state_lag_us
+            } else {
+                0
+            };
+            let at = (self.now + self.link.delay_us + lag).max(self.last_control_at[to]);
             self.last_control_at[to] = at;
             self.control_seq += 1;
             self.control.push((at, self.control_seq, to, msg));

@@ -154,12 +154,16 @@ impl Session {
                 self.schedule_rollback(frame);
             }
         }
+        // Para no topo, como `InputQueue::first_unconfirmed`: `saturating_add` rodaria para sempre.
         while self
             .queue
             .input_for(self.remote_port, self.remote_frontier)
             .1
         {
-            self.remote_frontier = self.remote_frontier.saturating_add(1);
+            match self.remote_frontier.checked_add(1) {
+                Some(next) => self.remote_frontier = next,
+                None => break,
+            }
         }
         self.remote_current = self.remote_current.max(packet.current_frame);
         if packet.ack_frame != NO_ACK {

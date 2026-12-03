@@ -451,3 +451,51 @@ fn a_peer_that_never_acks_ends_with_error() {
     assert!(frame <= 64 + 2 + 1, "só encerrou no frame {frame}");
     assert_eq!(peers[1].ended, Some(EndReason::Error));
 }
+
+#[test]
+fn resync_survives_a_late_state() {
+    // O estado inteiro chega 200 ms depois dos datagramas: o convidado não pode
+    // ter descartado, enquanto esperava, os inputs que a re-simulação vai pedir.
+    let mut link = Link::clean(20_000);
+    link.resync_state_lag_us = 200_000;
+    let peers = run_match(MatchConfig {
+        frames: 1500,
+        delay: 2,
+        link,
+        speed: [1.0, 1.005],
+        diverge_at: Some((1, 1210)),
+        ..MatchConfig::default()
+    });
+    let guest = &peers[1];
+    assert_eq!(
+        count_notices(guest, |n| matches!(n, Notice::Resynced { .. })),
+        1
+    );
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn a_host_that_never_serves_the_resync_ends_with_error() {
+    let mut link = Link::clean(20_000);
+    link.drop_resync_state = true;
+    let peers = run_match(MatchConfig {
+        frames: 600,
+        delay: 2,
+        link,
+        diverge_at: Some((1, 200)),
+        ..MatchConfig::default()
+    });
+    let guest = &peers[1];
+    let (_, asked_at) = first_notice(guest, |n| matches!(n, Notice::Desync { .. }))
+        .expect("o convidado não viu o desync");
+    assert_eq!(guest.ended, Some(EndReason::Error));
+    let ended_at = guest.session.current_frame();
+    assert!(
+        ended_at <= asked_at + 64 + 8,
+        "pediu a ressinc no frame {asked_at} e só encerrou no {ended_at}"
+    );
+    assert_eq!(peers[0].ended, Some(EndReason::Error));
+}
