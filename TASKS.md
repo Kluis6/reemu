@@ -273,13 +273,16 @@ o card atual fica.
       revisar escala e cor e medir as otimizações da prévia e apresentação.
       [Análise, etapas e critérios de aceite](docs/ai-context/29-shaders-nativos.md).
 
-- [ ] `backlog` — **Direct3D 11 e 12 por core no Windows** (2026-11-18).
-      D3D11 começa no PPSSPP e segue para SwanStation, Flycast e LRPS2.
-      D3D12 começa no SwanStation e segue para LRPS2. Dolphin fica para
-      depois da avaliação da plataforma. Validar a DLL, a rota e o custo
-      por core antes de oferecer a opção. Avisar antes de iniciar as mudanças
-      de core/GPU. [Roteiro por core](docs/ai-context/24-direct3d-por-core.md) ·
-      [Plano do PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
+- [ ] `backlog` — **Direct3D 11 e 12 por core no Windows** (2026-11-18,
+      plano revisado em 2026-12-03). Seis cores implementam Direct3D:
+      PPSSPP (D3D11), SwanStation, LRPS2, Dolphin e ParaLLEl PS2 (D3D11 e
+      D3D12) e Flycast (D3D11). Fase 0: inventário das DLLs. Depois a base
+      D3D11 no `reemu-core-host` com leitura pela CPU, os cores um por vez,
+      a base D3D12 e, se as medições pedirem, o compartilhamento sem cópia
+      com o Vulkan do app. Pendente: autorização para o crate `windows` como
+      dependência direta do loader. Avisar antes de iniciar as mudanças de
+      core/GPU. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+      [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
 - [ ] `backlog` — **Menus e avisos por cima do jogo em movimento (Windows)**,
       pedido do dono do projeto (2026-10-28): fica para depois. Por ora seguem

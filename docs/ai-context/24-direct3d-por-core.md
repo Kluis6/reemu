@@ -1,115 +1,345 @@
-# 24 — Direct3D por core no Windows
+# 24 — Direct3D 11 e 12 por core no Windows
 
-**Estado** — Backlog desde 2026-11-18. O ReEmu oferece software, OpenGL e
-Vulkan aos cores. Este projeto adiciona gradualmente as interfaces libretro
-D3D11 e D3D12 no Windows, com validação por core e por versão da DLL. O
-[plano do PPSSPP](23-direct3d11-ppsspp.md) detalha o primeiro piloto.
-Cada mudança estrutural segue o aviso prévio e o portão de desempenho
-do [plano unificado](19-plano-unificado.md).
+**Estado** — Planejado. Revisado em 2026-12-03 contra os cabeçalhos
+oficiais do libretro, o código libretro de cada core e o Microsoft Learn.
+O ReEmu oferece hoje software, OpenGL e Vulkan aos cores. Pedidos de
+contexto Direct3D caem em `retro_hw_context_type … não suportado no
+desktop` ([loader.rs](../../crates/core-loader-desktop/src/loader.rs)).
+Este plano descreve como dar Direct3D 11 e 12 aos seis cores que o
+implementam. O [plano 23](23-direct3d11-ppsspp.md) guarda os detalhes do
+piloto PPSSPP.
 
-**Regra de decisão** — Consulte as fontes oficiais antes de decidir sobre
-ABI, formatos, estados de recursos, sincronização, compartilhamento ou
-compatibilidade. Use Microsoft Learn para o Direct3D e DXGI, os cabeçalhos
-oficiais do libretro para o contrato do frontend e o upstream do core para
-a versão correspondente à DLL. Registre as fontes e marque como não
-verificado o que elas não cobrirem. [Instruções do projeto](../../CLAUDE.md) ·
-[Índice de referências](REFERENCES.md#direct3d-11-e-12-no-windows).
+Isto é mudança estrutural no loader e no caminho de vídeo. Cada fase pede
+aviso prévio ao dono do projeto e passa pelo portão de desempenho do
+[plano unificado](19-plano-unificado.md).
 
-## Ordem por core
+**Regra de decisão** — Consulte as fontes oficiais antes de cada decisão
+de ABI, formato, estado de recurso, sincronização ou compartilhamento.
+Para o contrato do frontend, use os cabeçalhos do libretro. Para o
+Direct3D e o DXGI, use o Microsoft Learn: em trabalho com D3D12, leia
+antes o [guia de programação do Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide).
+Para o comportamento do core, use o upstream na versão da DLL. Marque
+como não verificado o que essas fontes não cobrirem
+([CLAUDE.md](../../CLAUDE.md)).
 
-| Ordem | Core | API no escopo | Validação específica |
-| --- | --- | --- | --- |
-| 1 | **PPSSPP** · PSP · `ppsspp_libretro` | **D3D11**, piloto | Confirmar a opção anunciada pela DLL e os assets do PSP. Comparar imagem e tempo de quadro a 1× e 2× com Vulkan e OpenGL. Conferir menu, troca de resolução, alpha da textura e save states. [Libretro Docs](https://docs.libretro.com/library/ppsspp/#hardware-rendering) · [Plano do piloto](23-direct3d11-ppsspp.md) |
-| 2 | **SwanStation** · PS1 · `swanstation_libretro` | **D3D11**, segundo core. **D3D12**, piloto da segunda API | Verificar as duas opções na DLL do catálogo. Conferir FMV, transparências, resolução interna e troca de disco. Validar D3D12 em separado, depois de estabilizar a base compartilhada D3D11. [Build Windows do SwanStation](https://github.com/libretro/swanstation/blob/main/Makefile.libretro) |
-| 3 | **Flycast** · Dreamcast, NAOMI e Atomiswave · `flycast_libretro` | **D3D11** | Conferir a negociação de preferência na DLL. Comparar Dreamcast e um título arcade com Vulkan. Testar framebuffer completo e ordenação de transparências, além de persistência de VMU no Dreamcast. [Código libretro do Flycast](https://github.com/flyinghead/flycast/blob/master/shell/libretro/libretro.cpp) · [Relato upstream sobre framebuffer](https://github.com/flyinghead/flycast/issues/2284) |
-| 4 | **LRPS2** · PS2 · `pcsx2_libretro` | **D3D11 e D3D12**, aceitos separadamente | Usar BIOS e cartões locais. Conferir cenas entrelaçadas, fim de sessão e carga de GPU em resolução nativa e ampliada. Investigar o caso documentado de tela preta no D3D11. Para D3D12, partir da base validada no SwanStation. Comparar com Vulkan. [Libretro Docs](https://docs.libretro.com/library/lrps2/) |
-| 5 | **Dolphin** · GameCube e Wii · `dolphin_libretro` | **D3D11**, avaliação posterior | O catálogo atual não inclui o core. A avaliação começa pelo suporte local a GameCube e Wii, formatos, assets `Sys`, entrada e smoke test. Depois, conferir dois jogos representativos, um de cada plataforma, antes de expor D3D11. [Plano do Dolphin](25-dolphin-libretro.md) · [Libretro Docs](https://docs.libretro.com/library/dolphin/#d3d11) |
+## Cores no escopo
 
-O recorte considera o port **libretro** e o binário distribuído. Cores que
-entregam pixels por software continuam usando o caminho atual, assim como
-Mupen64Plus-Next, ParaLLEl N64, Beetle PSX HW, Kronos, YabaSanshiro e
-melonDS DS nas rotas já disponíveis. Um novo candidato entra após
-confirmar em fonte oficial que seu port implementa a interface e testar a
-negociação na DLL exata. [Catálogo do ReEmu](../../crates/core-catalog/src/catalog.rs)
+Levantamento feito no código libretro de cada projeto (busca pelos
+identificadores `RETRO_HW_CONTEXT_D3D*` e `RETRO_HW_RENDER_INTERFACE_D3D*`).
 
-## Fases de implementação
+| Core | Sistema | API | Como escolhe o renderizador | Versão da interface | No ReEmu hoje |
+| --- | --- | --- | --- | --- | --- |
+| **PPSSPP** · `ppsspp_libretro` | PSP | D3D11 | Opção `ppsspp_backend=d3d11` | Negocia v2, aceita v1 | OpenGL ou Vulkan |
+| **SwanStation** · `swanstation_libretro` | PS1 | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **Flycast** · `flycast_libretro` | Dreamcast, NAOMI e Atomiswave | D3D11 (`RETRO_HW_CONTEXT_DIRECT3D`, versão 11) | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL ou Vulkan |
+| **LRPS2** · `pcsx2_libretro` | PS2 | D3D11 e D3D12 | Opção `pcsx2_renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **Dolphin** · `dolphin_libretro` | GameCube e Wii | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **ParaLLEl PS2** · `libretro/parallel-ps2` | PS2 | D3D11 e D3D12 | Mesmo `main.c` do LRPS2 | v1 | Fora do catálogo |
 
-### A — Inventário do binário e referência
+Arquivos consultados:
 
-- [ ] Por combinação core/API, registrar origem da DLL, versão, opções
-      anunciadas, contexto libretro solicitado e versão da interface
-      negociada. Registrar também a GPU e o driver do teste.
-- [ ] Escolher a ROM e a cena de teste, guardar a referência em Vulkan ou
-      OpenGL que já funciona para o core e usar a mesma configuração de jogo,
-      resolução e shader na comparação.
+- [PPSSPP `libretro.cpp`](https://github.com/hrydgard/ppsspp/blob/master/libretro/libretro.cpp) e [`LibretroD3D11Context.cpp`](https://github.com/hrydgard/ppsspp/blob/master/libretro/LibretroD3D11Context.cpp);
+- [SwanStation `libretro_host_interface.cpp`](https://github.com/libretro/swanstation/blob/main/src/libretro/libretro_host_interface.cpp);
+- [Flycast `libretro.cpp`](https://github.com/flyinghead/flycast/blob/master/shell/libretro/libretro.cpp);
+- [LRPS2 `main.c`](https://github.com/libretro/ps2/blob/master/libretro/main.c);
+- [Dolphin `Video.cpp`](https://github.com/libretro/dolphin/blob/master/Source/Core/DolphinLibretro/Video.cpp);
+- [ParaLLEl PS2 `main.c`](https://github.com/libretro/parallel-ps2/blob/master/libretro/main.c).
 
-### B — D3D11 no PPSSPP e mais um core
+Mupen64Plus-Next, ParaLLEl N64, Beetle PSX HW, Kronos, YabaSanshiro,
+melonDS DS e Citra não implementam Direct3D e continuam nas rotas
+atuais.
 
-- [ ] No `core-loader-desktop`, oferecer `SET_HW_RENDER` e
-      `GET_HW_RENDER_INTERFACE` com o contrato D3D11 somente quando o
-      backend estiver disponível e a sessão o tiver selecionado.
-      Criar e liberar device, contexto e recursos na thread do core.
-      Usar a convenção de entrega da v1 para o primeiro piloto.
-      [Cabeçalho libretro D3D11](https://github.com/libretro/RetroArch/blob/master/libretro-common/include/libretro_d3d11.h) · [Plano PPSSPP](23-direct3d11-ppsspp.md)
-- [ ] Executar D3D11 no `reemu-core-host`. Reutilizar o transporte de
-      quadros por memória compartilhada e o compositor wgpu, com captura
-      via staging e conversão de formato. Separar o código comum das
-      opções e do ciclo de vida de cada core.
-- [ ] Depois de validar PPSSPP, repetir o fluxo com SwanStation. Usar o
-      Flycast e o LRPS2 para validar rotas adicionais, cada uma com sua
-      matriz de compatibilidade. Medir antes de escolher se vale a pena
-      implementar a interface v2 ou exportar texturas sem leitura pela CPU.
+**Ressalva** — o levantamento cobre o branch principal de cada projeto.
+A Fase 0 confirma o que a DLL distribuída pelo Buildbot realmente faz.
 
-### C — D3D12 no SwanStation e no LRPS2
+## Contrato libretro
 
-Consulte o [guia oficial de programação do Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide)
-antes de planejar, implementar ou revisar qualquer tarefa desta fase.
+Fontes: [`libretro.h`](https://github.com/libretro/libretro-common/blob/master/include/libretro.h),
+[`libretro_d3d11.h`](https://github.com/libretro/libretro-common/blob/master/include/libretro_d3d11.h)
+e [`libretro_d3d12.h`](https://github.com/libretro/libretro-common/blob/master/include/libretro_d3d12.h)
+(libretro-common `ae22debd`).
 
-- [ ] Criar a integração D3D12 no processo filho, com device, fila, command
-      lists, estados de recursos, fences e ciclo de vida das texturas.
-      Negociar a versão que a DLL aceita. Na v1, submeter a cópia na
-      thread do core antes de retornar do callback. Na v2, respeitar a
-      fence e o índice de sincronização acordado antes de ler ou liberar
-      uma textura. [Cabeçalho libretro D3D12](https://github.com/libretro/RetroArch/blob/master/libretro-common/include/libretro_d3d12.h) · [Filas e command lists](https://learn.microsoft.com/en-us/windows/win32/direct3d12/command-queues-and-command-lists)
-- [ ] Começar com buffer de readback. Calcular o layout com
-      `GetCopyableFootprints`, aguardar a fence que sinaliza a conclusão
-      da cópia e então publicar os pixels pelo transporte atual. Usar
-      a camada de depuração e DRED para investigar perda de dispositivo.
-      [Barreiras](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12) · [Readback](https://learn.microsoft.com/en-us/windows/win32/direct3d12/readback-data-using-heaps) · [Layout](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-getcopyablefootprints) · [DRED](https://learn.microsoft.com/en-us/windows/win32/direct3d12/use-dred)
-- [ ] Usar o SwanStation como primeiro core. Reaproveitar a infraestrutura
-      no LRPS2 após validar ciclo de vida, imagem e sincronização. Se o
-      readback limitar a entrega, medir compartilhamento e sincronização
-      com a API efetiva do compositor. [Interop D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/direct3d-12-with-direct3d-11--direct-2d-and-gdi)
+**Constantes:**
 
-### D — Seleção e diagnóstico
+- contexto: `RETRO_HW_CONTEXT_D3D11 = 7` (alias `RETRO_HW_CONTEXT_DIRECT3D`, com a versão em `version_major`), `D3D10 = 8`, `D3D12 = 9` e `D3D9 = 10`;
+- interface: `RETRO_HW_RENDER_INTERFACE_D3D11 = 3` e `D3D12 = 4`;
+- negociação: `RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12 = 1` e `D3D11 = 2`.
 
-- [ ] Distinguir **capacidade do core**, **opção selecionada** e **backend
-      efetivo da sessão**. O valor persistido hoje descreve a última rota
-      que o core usou. Ao acrescentar D3D11/D3D12, revisar a enumeração
-      `RenderBackend`, o IPC, a conversão no banco e os tipos da UI,
-      preservando as instalações e configurações existentes.
-- [ ] Expor Direct3D no Windows por core, sob escolha explícita, quando a
-      combinação de DLL e backend tiver sido validada. Aplicar a troca ao
-      reabrir o jogo. Registrar o backend efetivo no diagnóstico.
-      Na falha de inicialização, informar a causa e oferecer retorno ao
-      backend anterior em nova sessão. Manter o padrão atual de cada core
-      enquanto os testes não justificarem uma mudança.
+**D3D11 v1** — o frontend entrega device, contexto imediato, nível de
+recurso e um ponteiro para `D3DCompile`. O quadro é o shader resource view
+que o core deixa no slot 0 do pixel shader ao chamar
+`video_refresh(RETRO_HW_FRAME_BUFFER_VALID)`. A v1 só funciona se o
+frontend desenhar na mesma thread do core, porque o contexto imediato não
+pode ser usado por duas threads ao mesmo tempo.
 
-## Critérios de liberação
+**D3D11 v2** — o core precisa pedir por negociação. Os dois lados se
+revezam no contexto com `lock_context` e `unlock_context`, o core entrega
+a textura do quadro com `set_texture` e há um índice de sincronização
+para entregar o quadro sem cópia.
 
-- **Imagem e ciclo de sessão.** Verificar primeiro quadro, resolução e
-  proporção, canal alpha, quadros repetidos, pausa, troca de jogo, save state,
-  save do jogo e encerramento. Conferir shaders e molduras com a rota real
-  de vídeo. Se a DLL tiver restrição de save state entre renderizadores,
-  registrar a limitação e preservar os arquivos.
-- **Estabilidade.** Testar com camada de depuração, validar encerramento e
-  perda de dispositivo, e confirmar que o processo filho pode falhar
-  mantendo o aplicativo aberto. Registrar separadamente cada combinação
-  aprovada de core e API.
-- **Desempenho.** Usar o [roteiro do projeto](../perf/README.md) para
-  conferir regressões nas rotas existentes. Para cada rota nova, medir
-  tempo de quadro p95/p99, quadros perdidos, áudio, uso de CPU/GPU e custo
-  do readback. Repetir no hardware disponível, com casos de NVIDIA, AMD e
-  Intel incluindo GPU integrada. Se a rota nova não for competitiva com
-  o backend já disponível, manter o modo experimental até entender a
-  causa ou documentar o caso de compatibilidade em que vale utilizá-lo.
+**D3D12 v1** — o frontend entrega device, fila, `D3DCompile` e o
+`required_state` da textura. O core entrega o quadro com
+`set_texture(recurso, formato)`. A v1 não diz quando a textura está pronta
+nem quando o core volta a escrever nela. Por isso o frontend precisa
+copiá-la antes de `video_refresh` retornar, na thread do core.
+
+**D3D12 v2** — índice de sincronização e
+`set_texture_fenced(textura, formato, fence, valor)`: o frontend só lê a
+textura depois que a fence atinge o valor.
+
+**Negociação da v2** — o core consulta
+`GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`. Se o frontend
+responder versão ≥ 1, o core chama `SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
+com `max_render_interface_version`. O frontend então entrega
+`min(máximo do core, o que ele implementa)`. Um frontend que responde 0
+mantém todos os cores na v1.
+
+**Consequência para o ReEmu** — só o PPSSPP pede a v2. Implementar a v1
+primeiro atende os seis cores. A v2 entra depois, só se as medições
+mostrarem ganho.
+
+## Arquitetura
+
+### Onde o Direct3D roda
+
+O core roda no processo filho `reemu-core-host`, como as rotas OpenGL e
+Vulkan. O device D3D é do filho e o compositor do app continua em wgpu
+sobre Vulkan, sem mudanças.
+
+A captura acontece dentro do `video_refresh`, na thread do core. Isso
+atende a regra da v1 do D3D11 (o frontend desenha na thread do core) e a
+cópia obrigatória da v1 do D3D12.
+
+### Escolha do adaptador
+
+O device D3D precisa ser criado na **mesma GPU** do compositor Vulkan.
+Caso contrário, o compartilhamento sem cópia é impossível.
+
+- O app lê `VkPhysicalDeviceIDProperties::deviceLUID` e passa o LUID ao
+  filho ([vk.xml](https://github.com/KhronosGroup/Vulkan-Docs/blob/main/xml/vk.xml)).
+- O filho obtém o adaptador com `IDXGIFactory4::EnumAdapterByLuid`
+  ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgifactory4-enumadapterbyluid))
+  e cria o device com `D3D11CreateDevice` ou `D3D12CreateDevice` nesse
+  adaptador. Passar `NULL` escolhe o primeiro adaptador enumerado, que
+  pode ser outro em notebooks com duas GPUs
+  ([D3D12CreateDevice](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice)).
+
+### `D3DCompile`
+
+As duas interfaces exigem o ponteiro de `D3DCompile`. Carregar
+`d3dcompiler_47.dll` com `LoadLibraryW` e resolver `D3DCompile` com
+`GetProcAddress`. Sem a DLL, recusar a rota com mensagem clara.
+
+**Não verificado:** se a DLL vem em todas as instalações do Windows 10 e 11
+ou precisa ser distribuída junto. Conferir no Microsoft Learn antes da
+Fase 2.
+
+### Entrega do quadro, em dois níveis
+
+**Nível 1 — leitura pela CPU (primeira entrega).** Usa o anel de quadros
+por memória compartilhada que o software e o readback OpenGL já usam.
+
+- **D3D11:**
+  1. Em `video_refresh`, pegar o recurso do SRV no slot 0 com `PSGetShaderResources` (v1) ou a textura de `set_texture` (v2).
+  2. Copiar com `CopyResource` para uma textura `D3D11_USAGE_STAGING` com `D3D11_CPU_ACCESS_READ`.
+  3. Fazer `Map(D3D11_MAP_READ)` e percorrer as linhas por `RowPitch`, nunca por largura × bytes, porque o runtime pode acrescentar padding.
+  4. Usar duas texturas de staging alternadas e `D3D11_MAP_FLAG_DO_NOT_WAIT`, para não travar na cópia que acabou de ser emitida.
+
+  Fontes: [D3D11_USAGE](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_usage) · [D3D11_MAPPED_SUBRESOURCE](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_mapped_subresource) · [D3D11_MAP](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_map).
+- **D3D12:**
+  1. Em `set_texture`, montar uma command list com barreira de `required_state` para `COPY_SOURCE`, `CopyTextureRegion` para um buffer em heap `D3D12_HEAP_TYPE_READBACK` (layout por `GetCopyableFootprints`) e barreira de volta.
+  2. Submeter na fila da interface, sinalizar uma fence e esperar no CPU antes de `Map`, porque `Map` não sincroniza com a GPU.
+  3. Respeitar o `RowPitch` do footprint.
+
+  Fontes: [Read back data via a buffer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/readback-data-using-heaps) · [Uploading texture data through buffers](https://learn.microsoft.com/en-us/windows/win32/direct3d12/upload-and-readback-of-texture-data) · [Barreiras](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12) · [Sincronização multi-engine](https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization).
+
+**Nível 2 — compartilhamento sem cópia pela CPU (depois de medir o nível 1).**
+
+É o mesmo molde do interop OpenGL → Vulkan
+([win_interop.rs](../../apps/desktop/src-tauri/src/gpu/win_interop.rs)),
+com uma diferença: aqui quem aloca é o **filho, em D3D**, e o app importa
+em Vulkan. O Vulkan sabe importar texturas e fences do D3D. O inverso, o
+D3D abrindo memória exportada pelo Vulkan como `OPAQUE_WIN32`, não está
+documentado pela Microsoft e fica como não verificado.
+
+- O filho cria um anel de texturas compartilháveis, copia nelas o quadro
+  do core pela GPU e passa os handles NT ao app com `DuplicateHandle`.
+  - **D3D11:** `D3D11_RESOURCE_MISC_SHARED_NTHANDLE` combinado com
+    `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`, que é a combinação recomendada
+    desde o Windows 8, com handle de `IDXGIResource1::CreateSharedHandle`.
+    A sincronização usa o keyed mutex (`AcquireSync` e `ReleaseSync`) ou,
+    no D3D11.4, uma `ID3D11Fence` compartilhada.
+    Fontes: [D3D11_RESOURCE_MISC_FLAG](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_resource_misc_flag) · [CreateSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgiresource1-createsharedhandle) · [IDXGIKeyedMutex](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nn-dxgi-idxgikeyedmutex) · [ID3D11Fence::CreateSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_3/nf-d3d11_3-id3d11fence-createsharedhandle).
+  - **D3D12:** recurso committed com `D3D12_HEAP_FLAG_SHARED` e fence com
+    `D3D12_FENCE_FLAG_SHARED`, com handles de
+    `ID3D12Device::CreateSharedHandle`.
+    Fontes: [CreateSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createsharedhandle) · [Shared heaps](https://learn.microsoft.com/en-us/windows/win32/direct3d12/shared-heaps).
+- O app importa no Vulkan com `VK_KHR_external_memory_win32`:
+  - memória com o tipo de handle `D3D11_TEXTURE_BIT` ou `D3D12_RESOURCE_BIT`;
+  - fence com `VK_KHR_external_semaphore_win32` e o tipo `D3D12_FENCE_BIT` (alias `D3D11_FENCE_BIT`);
+  - keyed mutex com `VK_KHR_win32_keyed_mutex`.
+
+  Tudo confirmado no [vk.xml](https://github.com/KhronosGroup/Vulkan-Docs/blob/main/xml/vk.xml).
+- **A confirmar na especificação Vulkan antes da Fase 5:** os requisitos
+  de alocação dedicada, as regras do semáforo importado de fence D3D12
+  (binário com `VkD3D12FenceSubmitInfoKHR` ou timeline) e o layout em que
+  a imagem chega.
+- Qualquer falha de import cai no nível 1 sem travar, como no interop
+  OpenGL.
+
+### Seleção pelo usuário e persistência
+
+- `RenderBackend` ganha `Direct3D11` e `Direct3D12`
+  ([domain](../../crates/domain/src/core_loader.rs)). É preciso revisar o
+  IPC (`core-ipc`), a conversão no banco, os tipos do frontend e o
+  diagnóstico. Instalações e configurações existentes ficam preservadas:
+  o valor salvo hoje descreve a última rota que o core usou.
+- Distinguir três coisas: o que o core **sabe** fazer (detectado no
+  primeiro load), o que o usuário **escolheu** e o backend **efetivo** da
+  sessão.
+- Em Configurações › Cores › core, um seletor "Renderizador" com
+  Automático, OpenGL, Vulkan, Direct3D 11 e Direct3D 12, mostrando só as
+  opções que o core oferece e que já foram validadas. Os textos passam por
+  `t()` nos três idiomas.
+- A escolha vira, por core:
+  - opção do core no PPSSPP (`ppsspp_backend`) e no LRPS2 (`pcsx2_renderer`);
+  - resposta de `GET_PREFERRED_HW_RENDER` no Dolphin, no Flycast e no SwanStation.
+
+  A troca vale ao reabrir o jogo. Se a inicialização falhar, o app
+  informa a causa e oferece voltar ao renderizador anterior.
+- **O padrão de cada core não muda** até a combinação core e API passar
+  nos critérios de liberação.
+
+### Dependências
+
+O loader usa hoje só o `windows-sys`, que não traz as interfaces COM do
+D3D11, do D3D12 e do DXGI. O caminho natural é o crate `windows`, que já
+está na árvore pelo Tauri e pelo wgpu, como dependência direta do
+`core-loader-desktop`, só no Windows, com os recursos
+`Win32_Graphics_Direct3D11`, `Win32_Graphics_Direct3D12`,
+`Win32_Graphics_Dxgi` e `Win32_Graphics_Direct3D_Fxc`.
+
+Isso é uma dependência nova e **precisa da autorização do dono do
+projeto** antes da Fase 1. Usar a mesma versão que já está no
+`Cargo.lock`.
+
+## Fases
+
+Cada fase termina com um teste e é aprovada pelo dono do projeto antes da
+seguinte.
+
+### Fase 0 — Inventário das DLLs (sem código no app)
+
+- [ ] Para cada core do escopo, registrar a versão e o commit da DLL do
+      Buildbot, as opções de renderizador que ela anuncia e o contexto que
+      ela pede no `SET_HW_RENDER` quando o frontend prefere D3D11 e D3D12.
+      Isso se faz com um modo de sondagem no `reemu-core-host` que
+      responde `GET_PREFERRED_HW_RENDER` com D3D e registra a resposta,
+      sem renderizar nada.
+- [ ] Escolher, para cada core, a ROM e a cena de referência e medir a rota
+      atual (OpenGL ou Vulkan) para comparação: imagem, tempo de quadro
+      p95/p99, CPU e GPU.
+
+### Fase 1 — Base D3D11 no filho
+
+- [ ] Tipos FFI de `libretro_d3d11.h`, `libretro_d3d12.h` e da negociação,
+      num módulo novo do `core-loader-desktop` (só no Windows), com testes
+      de layout das structs (tamanho e offsets).
+- [ ] `SET_HW_RENDER` aceita os contextos 7 e 9 só quando a sessão escolheu
+      Direct3D. `GET_PREFERRED_HW_RENDER` responde a API escolhida.
+      `GET_HW_RENDER_INTERFACE` entrega a struct. A negociação responde 0
+      nesta fase, então todos ficam na v1.
+- [ ] Device D3D11 no adaptador do LUID recebido do app, nível de recurso
+      11_0 ou superior, `D3DCompile` carregado dinamicamente, e
+      `context_reset` e `context_destroy` nos momentos certos, com
+      liberação de todas as referências COM no fim da sessão.
+- [ ] Captura de nível 1 (staging e `RowPitch`) para o anel atual, com
+      conversão de formato quando o quadro não for RGBA8.
+- [ ] Camada de depuração do D3D11 ligada nos testes
+      ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3d11/using-the-debug-layer-to-test-apps)).
+- **Teste:** o PPSSPP roda com `ppsspp_backend=d3d11` em v1 no
+  `reemu-core-host` e na fumaça do catálogo, sem erros da camada de
+  depuração.
+
+### Fase 2 — D3D11 nos cores, um por vez
+
+Ordem: **PPSSPP → SwanStation → Flycast → Dolphin → LRPS2**. Cada core só
+entra depois do anterior estar estável.
+
+- [ ] Para cada core: fumaça no catálogo, depois no app, com abrir, pausar,
+      trocar de resolução interna, save state, troca de disco quando houver,
+      encerrar e trocar de jogo.
+- [ ] Seletor "Renderizador" no app, por core, com a combinação validada.
+- [ ] **Pontos de atenção:**
+  - **Flycast:** ordenação de transparências, framebuffer completo e VMU.
+  - **Dolphin:** um jogo de GameCube e um de Wii.
+  - **LRPS2:** tela preta relatada em algumas GPUs na rota D3D11
+    ([Libretro Docs](https://docs.libretro.com/library/lrps2/)), BIOS e
+    cartões locais.
+- **Teste:** cada core passa nos critérios de liberação comparado à sua
+  referência da Fase 0.
+
+### Fase 3 — Base D3D12 no filho
+
+Leia antes o [guia do Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide).
+
+- [ ] Device D3D12 no adaptador do LUID, com fila direta (a que vai na
+      interface), command allocator e command list próprios para a cópia,
+      fence própria e evento para a espera no CPU.
+- [ ] Captura de nível 1 pela cópia `CopyTextureRegion` para o heap de
+      readback, com as barreiras partindo e voltando ao `required_state`,
+      na thread do core, antes de `video_refresh` retornar (exigência da v1).
+- [ ] Camada de depuração, validação na GPU nos testes e DRED configurado
+      antes de criar o device, para diagnosticar perda de dispositivo.
+      Fontes: [Debug layer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/understanding-the-d3d12-debug-layer) · [DRED](https://learn.microsoft.com/en-us/windows/win32/direct3d12/use-dred).
+- **Teste:** o SwanStation roda em D3D12 sem erros da camada de depuração
+  nem perda de dispositivo.
+
+### Fase 4 — D3D12 nos cores
+
+Ordem: **SwanStation → Dolphin → LRPS2**.
+
+- [ ] Mesma matriz da Fase 2 para cada core.
+- **Teste:** critérios de liberação contra a referência da Fase 0 e contra
+  a rota D3D11 do mesmo core.
+
+### Fase 5 — Sem cópia pela CPU (só se as medições pedirem)
+
+- [ ] Medir o custo do nível 1 (cópia, espera no `Map`, memória
+      compartilhada) em resolução nativa e ampliada. Se for relevante,
+      implementar o nível 2: anel de texturas compartilhadas no filho,
+      import no Vulkan do app e sincronização por keyed mutex (D3D11) ou
+      fence (D3D12). Tudo com retorno automático ao nível 1.
+- [ ] Avaliar a v2 no PPSSPP (D3D11) e a v2 do D3D12 nos cores que
+      passarem a pedi-la.
+
+### Fase 6 — ParaLLEl PS2
+
+- [ ] Entra pelo fluxo normal do [plano 26](26-compatibilidade-libretro.md)
+      (catálogo, BIOS, fumaça). Depois reaproveita as rotas D3D11 e D3D12
+      validadas no LRPS2, que compartilha o mesmo `main.c`.
+
+## Critérios de liberação de cada combinação core e API
+
+- **Imagem e sessão** — primeiro quadro, resolução e proporção, alpha,
+  quadros repetidos, pausa, troca de jogo, save state, save do jogo e
+  encerramento. Shaders e molduras do app iguais aos da rota de
+  referência. Se o core não aceitar um save state entre renderizadores,
+  registrar a limitação.
+- **Estabilidade** — sem erros da camada de depuração. Encerramento limpo.
+  Perda de dispositivo derruba só o processo filho, com o app aberto e uma
+  mensagem clara.
+- **Desempenho** — tempo de quadro p95/p99, quadros perdidos, áudio, CPU e
+  GPU medidos com o [roteiro de desempenho](../perf/README.md). A medição
+  começa na NVIDIA disponível e depois vai para AMD e Intel, incluindo GPU
+  integrada. Se a rota D3D não for competitiva com a atual, ela fica como
+  opção experimental com o motivo registrado.
+- **Sem regressão** — software, OpenGL e Vulkan continuam iguais.
+
+## Fontes
+
+- **libretro:** [libretro.h](https://github.com/libretro/libretro-common/blob/master/include/libretro.h) · [libretro_d3d11.h](https://github.com/libretro/libretro-common/blob/master/include/libretro_d3d11.h) · [libretro_d3d12.h](https://github.com/libretro/libretro-common/blob/master/include/libretro_d3d12.h).
+- **Direct3D 12:** [Guia de programação](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide) · [D3D12CreateDevice](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice) · [OpenSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-opensharedhandle) · [Multi-adapter](https://learn.microsoft.com/en-us/windows/win32/direct3d12/multi-engine).
+- **Direct3D 11:** [D3D11CreateDevice](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice) · [OpenSharedResource1](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_1/nf-d3d11_1-id3d11device1-opensharedresource1) · [Contextos imediato e diferido](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-render-multi-thread-render).
+- **DXGI:** [EnumAdapterByLuid](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgifactory4-enumadapterbyluid).
+- **Vulkan:** [vk.xml](https://github.com/KhronosGroup/Vulkan-Docs/blob/main/xml/vk.xml), com os tipos de handle D3D11 e D3D12, `VK_KHR_win32_keyed_mutex` e `deviceLUID`.

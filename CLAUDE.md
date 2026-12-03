@@ -4,11 +4,24 @@ Comece por [`TASKS.md`](TASKS.md) (o que está em aberto) e
 [`docs/historico.md`](docs/historico.md) (o que foi feito e por quê). O
 contexto de cada etapa está em `docs/ai-context/`.
 
+## Regra geral: documentação oficial antes de trabalhar
+
+**Antes de começar qualquer trabalho, consulte sempre a documentação
+oficial do que ele envolve** — DirectX (Direct3D 11/12, DXGI), OpenGL,
+Vulkan e qualquer outra API, biblioteca, formato, protocolo ou plataforma
+que tenha documentação oficial (libretro, Tauri, wgpu, Fluent 2, React,
+SQLite/sqlx, Windows, Linux...). Vale para planejar, implementar e revisar,
+e para cada decisão, não só as grandes. Pesquise na internet a documentação
+oficial quando ela não estiver no repositório, cite a fonte usada e, se a
+documentação não cobrir o caso, diga isso e marque a decisão como não
+verificada. A seção abaixo detalha a regra para as APIs gráficas.
+
 ## Regra de documentação oficial para APIs gráficas
 
-Sempre que o trabalho tocar OpenGL, Vulkan, Direct3D 11/12, DXGI, WGL, EGL,
-GLX, wgpu, shaders ou qualquer API de GPU, **consulte a documentação oficial antes de decidir ou
-escrever código** — não implemente de memória. Vale para **cada decisão**
+Sempre que o trabalho tocar DirectX (Direct3D 11/12, DXGI), OpenGL, Vulkan,
+WGL, EGL, GLX, wgpu, shaders ou qualquer API de GPU, **consulte a
+documentação oficial antes de decidir ou escrever código** — não implemente
+de memória. Vale para **cada decisão**
 sobre GPU, inclusive as pequenas (um formato de textura, um flag, a ordem de
 duas chamadas), não só para as grandes; as fontes de partida indicadas pelo
 dono do projeto são <https://www.vulkan.org/> e <https://www.opengl.org/>. Confira nela os valores de
