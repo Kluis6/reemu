@@ -49,6 +49,8 @@ pub const DISCONNECT_AFTER_US: u64 = 15_000_000;
 pub const MAX_RESYNCS_PER_MINUTE: u32 = 3;
 
 pub mod checksum;
+pub mod delay;
+pub mod drift;
 pub mod handshake;
 pub mod input;
 pub mod proto;
