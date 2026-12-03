@@ -94,6 +94,8 @@ const WIDE_TABS = new Set([
   // Gerenciar biblioteca: lista em faixas, como Cores
   "biblioteca",
   "controllers",
+  // TV e Transmissão: blocos lado a lado na largura do card
+  "tv",
 ]);
 
 /** Categorias que abrem numa grade de cards (subcategorias). */

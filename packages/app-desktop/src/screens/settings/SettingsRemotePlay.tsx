@@ -45,7 +45,6 @@ const useStyles = makeStyles({
     display: "flex",
     flexDirection: "column",
     rowGap: tokens.spacingVerticalXXL,
-    maxWidth: "1120px",
   },
   row: {
     display: "flex",
@@ -91,6 +90,15 @@ const useStyles = makeStyles({
   },
   muted: {
     color: tokens.colorNeutralForeground3,
+  },
+  // Blocos curtos de um grupo dividem a linha inteira entre si. Ficam fora
+  // da grade do grupo porque o bloco largo (1 / -1) ocupa todas as colunas
+  // e impede o auto-fit de recolher as vazias.
+  pair: {
+    gridColumn: "1 / -1",
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
+    gap: tokens.spacingHorizontalM,
   },
   actions: {
     display: "flex",
@@ -200,42 +208,44 @@ export function SettingsRemotePlay() {
   return (
     <div className={s.root}>
       {/* 1. Host LAN */}
-      <BlockGroup title={t("remotePlay.hostGroup")}>
-        <ToggleBlock
-          label={t("remotePlay.enableLabel")}
-          description={t("remotePlay.enableDesc")}
-          checked={cfg.enabled}
-          busy={updateMut.isPending}
-          onChange={(enabled) => patchConfig({ enabled })}
-        />
+      <BlockGroup title={t("remotePlay.hostGroup")} fill>
+        <div className={s.pair}>
+          <ToggleBlock
+            label={t("remotePlay.enableLabel")}
+            description={t("remotePlay.enableDesc")}
+            checked={cfg.enabled}
+            busy={updateMut.isPending}
+            onChange={(enabled) => patchConfig({ enabled })}
+          />
 
-        <FieldBlock>
-          <div className={s.row}>
-            <Body1>{t("remotePlay.hostNameLabel")}</Body1>
-            <Badge color={status.running ? "success" : "subtle"} appearance="tint">
-              {status.running
-                ? t("remotePlay.statusRunning", { ip: status.lanIp })
-                : t("remotePlay.statusStopped")}
-            </Badge>
-          </div>
-          <div className={s.row}>
-            <Input
-              style={{ flex: 1, minWidth: "180px" }}
-              value={hostNameValue}
-              onChange={(_, d) => setHostNameDraft(d.value)}
-            />
-            <Button
-              appearance="primary"
-              disabled={updateMut.isPending || !hostNameValue.trim()}
-              onClick={() => {
-                patchConfig({ hostName: hostNameValue.trim() });
-                setHostNameDraft(null);
-              }}
-            >
-              {t("remotePlay.saveSettings")}
-            </Button>
-          </div>
-        </FieldBlock>
+          <FieldBlock>
+            <div className={s.row}>
+              <Body1>{t("remotePlay.hostNameLabel")}</Body1>
+              <Badge color={status.running ? "success" : "subtle"} appearance="tint">
+                {status.running
+                  ? t("remotePlay.statusRunning", { ip: status.lanIp })
+                  : t("remotePlay.statusStopped")}
+              </Badge>
+            </div>
+            <div className={s.row}>
+              <Input
+                style={{ flex: 1, minWidth: "180px" }}
+                value={hostNameValue}
+                onChange={(_, d) => setHostNameDraft(d.value)}
+              />
+              <Button
+                appearance="primary"
+                disabled={updateMut.isPending || !hostNameValue.trim()}
+                onClick={() => {
+                  patchConfig({ hostName: hostNameValue.trim() });
+                  setHostNameDraft(null);
+                }}
+              >
+                {t("remotePlay.saveSettings")}
+              </Button>
+            </div>
+          </FieldBlock>
+        </div>
 
         <FieldBlock wide>
           <div className={s.list}>
@@ -258,7 +268,7 @@ export function SettingsRemotePlay() {
       </BlockGroup>
 
       {/* 2. Pareamento por PIN */}
-      <BlockGroup title={t("remotePlay.pairingGroup")}>
+      <BlockGroup title={t("remotePlay.pairingGroup")} fill>
         <FieldBlock wide>
           <div className={s.row}>
             <div className={s.itemText}>
@@ -312,36 +322,38 @@ export function SettingsRemotePlay() {
       </BlockGroup>
 
       {/* 3. Google Chromecast e Google TV */}
-      <BlockGroup title={t("remotePlay.chromecastGroup")}>
-        <ToggleBlock
-          label={t("remotePlay.chromecastEnable")}
-          description={t("remotePlay.chromecastDesc")}
-          checked={cfg.chromecastEnabled}
-          busy={updateMut.isPending}
-          onChange={(chromecastEnabled) => patchConfig({ chromecastEnabled })}
-        />
+      <BlockGroup title={t("remotePlay.chromecastGroup")} fill>
+        <div className={s.pair}>
+          <ToggleBlock
+            label={t("remotePlay.chromecastEnable")}
+            description={t("remotePlay.chromecastDesc")}
+            checked={cfg.chromecastEnabled}
+            busy={updateMut.isPending}
+            onChange={(chromecastEnabled) => patchConfig({ chromecastEnabled })}
+          />
 
-        <FieldBlock>
-          <Body1>{t("remotePlay.castAppIdLabel")}</Body1>
-          <div className={s.row}>
-            <Input
-              style={{ flex: 1, minWidth: "180px" }}
-              placeholder={t("remotePlay.castAppIdPlaceholder")}
-              value={castAppIdValue}
-              onChange={(_, d) => setCastAppIdDraft(d.value)}
-            />
-            <Button
-              disabled={updateMut.isPending}
-              onClick={() => {
-                patchConfig({ castAppId: castAppIdValue.trim() });
-                setCastAppIdDraft(null);
-              }}
-            >
-              {t("remotePlay.saveSettings")}
-            </Button>
-          </div>
-          <Caption1 className={s.muted}>{t("remotePlay.castAppIdHint")}</Caption1>
-        </FieldBlock>
+          <FieldBlock>
+            <Body1>{t("remotePlay.castAppIdLabel")}</Body1>
+            <div className={s.row}>
+              <Input
+                style={{ flex: 1, minWidth: "180px" }}
+                placeholder={t("remotePlay.castAppIdPlaceholder")}
+                value={castAppIdValue}
+                onChange={(_, d) => setCastAppIdDraft(d.value)}
+              />
+              <Button
+                disabled={updateMut.isPending}
+                onClick={() => {
+                  patchConfig({ castAppId: castAppIdValue.trim() });
+                  setCastAppIdDraft(null);
+                }}
+              >
+                {t("remotePlay.saveSettings")}
+              </Button>
+            </div>
+            <Caption1 className={s.muted}>{t("remotePlay.castAppIdHint")}</Caption1>
+          </FieldBlock>
+        </div>
 
         <FieldBlock wide>
           <div className={s.row}>
@@ -408,18 +420,20 @@ export function SettingsRemotePlay() {
       </BlockGroup>
 
       {/* 4. Apple TV (Moonlight) */}
-      <BlockGroup title={t("remotePlay.appleTvGroup")}>
-        <ToggleBlock
-          label={t("remotePlay.moonlightEnable")}
-          description={t("remotePlay.moonlightDesc", {
-            http: cfg.moonlightHttpPort,
-            https: cfg.moonlightHttpsPort,
-            rtsp: cfg.moonlightRtspPort,
-          })}
-          checked={cfg.moonlightEnabled}
-          busy={updateMut.isPending}
-          onChange={(moonlightEnabled) => patchConfig({ moonlightEnabled })}
-        />
+      <BlockGroup title={t("remotePlay.appleTvGroup")} fill>
+        <div className={s.pair}>
+          <ToggleBlock
+            label={t("remotePlay.moonlightEnable")}
+            description={t("remotePlay.moonlightDesc", {
+              http: cfg.moonlightHttpPort,
+              https: cfg.moonlightHttpsPort,
+              rtsp: cfg.moonlightRtspPort,
+            })}
+            checked={cfg.moonlightEnabled}
+            busy={updateMut.isPending}
+            onChange={(moonlightEnabled) => patchConfig({ moonlightEnabled })}
+          />
+        </div>
 
         <FieldBlock wide>
           <MessageBar intent="info">
@@ -431,17 +445,19 @@ export function SettingsRemotePlay() {
       </BlockGroup>
 
       {/* 5. Gamepad Bluetooth e Wi-Fi */}
-      <BlockGroup title={t("remotePlay.inputGroup")}>
-        <SelectBlock
-          label={t("remotePlay.inputModeLabel")}
-          value={cfg.inputMode}
-          options={[
-            { value: "hybrid", label: t("remotePlay.inputModes.hybrid") },
-            { value: "pc_only", label: t("remotePlay.inputModes.pc_only") },
-            { value: "remote_only", label: t("remotePlay.inputModes.remote_only") },
-          ]}
-          onChange={(val) => patchConfig({ inputMode: val as RemoteInputMode })}
-        />
+      <BlockGroup title={t("remotePlay.inputGroup")} fill>
+        <div className={s.pair}>
+          <SelectBlock
+            label={t("remotePlay.inputModeLabel")}
+            value={cfg.inputMode}
+            options={[
+              { value: "hybrid", label: t("remotePlay.inputModes.hybrid") },
+              { value: "pc_only", label: t("remotePlay.inputModes.pc_only") },
+              { value: "remote_only", label: t("remotePlay.inputModes.remote_only") },
+            ]}
+            onChange={(val) => patchConfig({ inputMode: val as RemoteInputMode })}
+          />
+        </div>
 
         <FieldBlock wide>
           <Subtitle2>{t("remotePlay.connectedPadsTitle")}</Subtitle2>
@@ -466,7 +482,7 @@ export function SettingsRemotePlay() {
       </BlockGroup>
 
       {/* 6. Qualidade de vídeo */}
-      <BlockGroup title={t("remotePlay.qualityGroup")}>
+      <BlockGroup title={t("remotePlay.qualityGroup")} fill>
         <SelectBlock
           label={t("remotePlay.resolutionLabel")}
           value={cfg.resolution}
