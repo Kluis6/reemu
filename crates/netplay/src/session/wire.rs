@@ -36,10 +36,15 @@ impl Session {
         bytes
     }
 
+    /// Último frame remoto da sequência contígua confirmada. Não é o maior
+    /// recebido: os segmentos chegam fora de ordem, e um ack além de um buraco
+    /// faria o peer nunca mais mandar o buraco.
     fn ack_frame(&self) -> Frame {
-        self.queue
-            .last_confirmed(self.remote_port)
-            .unwrap_or(NO_ACK)
+        if self.remote_frontier > self.start {
+            self.remote_frontier - 1
+        } else {
+            NO_ACK
+        }
     }
 
     fn local_advantage(&self) -> i8 {
@@ -47,9 +52,9 @@ impl Session {
         advantage.clamp(i64::from(i8::MIN), i64::from(i8::MAX)) as i8
     }
 
-    /// Manda os inputs locais que o peer ainda não confirmou, do primeiro que
-    /// falta a ele em diante, no máximo 16: começar pelo mais antigo garante
-    /// que nenhum frame fica para trás quando a fila passa de 16.
+    /// Manda os inputs locais que o peer ainda não confirmou. Até 16, num
+    /// datagrama só; acima disso, os 16 mais novos e mais um segmento de 16 dos
+    /// mais velhos, em rodízio (ver a doc do módulo).
     pub(super) fn send_inputs(&mut self, out: &mut Vec<Action>) {
         let Some((newest, _)) = self.last_local else {
             return;
@@ -57,9 +62,31 @@ impl Session {
         let missing = self
             .remote_ack
             .map_or(self.start, |ack| ack.saturating_add(1))
-            .max(self.start);
-        let from = missing.min(newest);
-        let through = newest.min(from.saturating_add(MAX_REDUNDANCY as Frame - 1));
+            .max(self.start)
+            .min(newest);
+        let window = MAX_REDUNDANCY as Frame;
+        let newest_from = missing.max(newest.saturating_sub(window - 1));
+        let checksum = self.next_checksum_to_send();
+        self.send_input_range(newest_from, newest, checksum, out);
+        if newest_from > missing {
+            // Frames `missing..newest_from` em segmentos de 16, do mais velho ao mais novo.
+            let segments = (newest_from - missing).div_ceil(window);
+            let segment = self.segment_turn % segments;
+            self.segment_turn = self.segment_turn.wrapping_add(1);
+            let from = missing.saturating_add(segment * window);
+            let through = (newest_from - 1).min(from.saturating_add(window - 1));
+            self.send_input_range(from, through, None, out);
+        }
+    }
+
+    /// Um datagrama de input com os frames `from..=through` da porta local.
+    fn send_input_range(
+        &self,
+        from: Frame,
+        through: Frame,
+        checksum: Option<(Frame, u32)>,
+        out: &mut Vec<Action>,
+    ) {
         let inputs = self
             .queue
             .window(self.local_port, through, from.checked_sub(1));
@@ -69,7 +96,7 @@ impl Session {
             ack_frame: self.ack_frame(),
             local_advantage: self.local_advantage(),
             inputs,
-            checksum: self.next_checksum_to_send(),
+            checksum,
             analog: None,
             ping_us: None,
         };
@@ -126,6 +153,13 @@ impl Session {
             if used.is_some_and(|used| used[self.remote_port] != input) {
                 self.schedule_rollback(frame);
             }
+        }
+        while self
+            .queue
+            .input_for(self.remote_port, self.remote_frontier)
+            .1
+        {
+            self.remote_frontier = self.remote_frontier.saturating_add(1);
         }
         self.remote_current = self.remote_current.max(packet.current_frame);
         if packet.ack_frame != NO_ACK {

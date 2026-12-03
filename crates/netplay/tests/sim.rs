@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{assert_converged, run_match, Link, MatchConfig, Peer, FRAME_US};
+use common::{assert_converged, run_match, Link, MatchConfig, Peer, Tamper, TamperKind, FRAME_US};
 use netplay::delay::input_delay_for;
 use netplay::proto::MAX_PACKET_BYTES;
 use netplay::{EndReason, Notice, State, MAX_ROLLBACK};
@@ -348,4 +348,106 @@ fn packets_stay_under_the_size_cap() {
         let biggest = peer.datagrams.iter().copied().max().unwrap_or(0);
         assert!(biggest <= MAX_PACKET_BYTES, "datagrama de {biggest} bytes");
     }
+}
+
+#[test]
+fn resync_repairs_a_guest_that_runs_ahead() {
+    // O convidado adiantado descarta inputs abaixo do frame atual do host, que
+    // é de onde o host serve a ressinc; a re-simulação precisa deles.
+    let peers = run_match(MatchConfig {
+        frames: 1500,
+        delay: 2,
+        link: Link::clean(20_000),
+        speed: [1.0, 1.005],
+        diverge_at: Some((1, 1210)),
+        ..MatchConfig::default()
+    });
+    let guest = &peers[1];
+    assert_eq!(
+        count_notices(guest, |n| matches!(n, Notice::Resynced { .. })),
+        1
+    );
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn high_rtt_does_not_starve_the_frontier() {
+    // 360 ms de RTT são 21,6 frames: mais que uma janela de 16 por ida e volta.
+    let peers = run_match(MatchConfig {
+        frames: 1320,
+        delay: 4,
+        link: Link::clean(180_000),
+        ..MatchConfig::default()
+    });
+    let stalls = peers[0].count("Stall");
+    assert!(stalls < 40, "{stalls} ticks de stall no host");
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        // O custo da janela larga: no máximo um datagrama de input a mais por tick.
+        assert!(
+            peer.max_inputs_per_tick <= 2,
+            "{} datagramas num tick",
+            peer.max_inputs_per_tick
+        );
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn a_peer_that_skips_one_frame_makes_us_stall_not_grow() {
+    // O frame 500 do convidado some até os 12 s; depois volta a passar.
+    let mut link = Link::clean(20_000);
+    link.tamper = Some(Tamper {
+        from: 1,
+        until_us: 12_000_000,
+        kind: TamperKind::DropFrame(500),
+    });
+    let peers = run_match(MatchConfig {
+        frames: 1200,
+        delay: 2,
+        link,
+        ..MatchConfig::default()
+    });
+    let host = &peers[0];
+    let (stalled_at, frame) =
+        first_notice(host, |n| *n == Notice::Stalled).expect("o host não parou");
+    assert!(frame <= 500 + MAX_ROLLBACK, "parou só no frame {frame}");
+    // Parado até a liberação: sem frame simulado, `used` e a fila não crescem.
+    let held = host
+        .stall_times
+        .iter()
+        .filter(|&&t| t >= stalled_at && t < 12_000_000)
+        .count() as u64;
+    assert!(
+        held + 2 >= (12_000_000 - stalled_at) / u64::from(FRAME_US),
+        "só {held} ticks parado"
+    );
+    for peer in &peers {
+        assert_eq!(peer.ended, None);
+        assert!(rollback_max(peer) <= MAX_ROLLBACK);
+    }
+    assert_converged(&peers);
+}
+
+#[test]
+fn a_peer_that_never_acks_ends_with_error() {
+    let mut link = Link::clean(20_000);
+    link.tamper = Some(Tamper {
+        from: 1,
+        until_us: u64::MAX,
+        kind: TamperKind::AckZero,
+    });
+    let peers = run_match(MatchConfig {
+        frames: 600,
+        delay: 2,
+        link,
+        ..MatchConfig::default()
+    });
+    assert_eq!(peers[0].ended, Some(EndReason::Error));
+    let frame = peers[0].session.current_frame();
+    assert!(frame <= 64 + 2 + 1, "só encerrou no frame {frame}");
+    assert_eq!(peers[1].ended, Some(EndReason::Error));
 }

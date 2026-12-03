@@ -8,13 +8,30 @@
 //! número que vem da rede é tratado como hostil: frames, contagens e acks
 //! fora do esperado viram, no máximo, um pacote ignorado, nunca um pânico.
 //!
-//! Janela de redundância: cada pacote leva os inputs locais do primeiro frame
-//! que o peer ainda não confirmou (`ack + 1`) até `min(mais novo, ack + 16)`,
-//! e não os 16 mais novos. Depois de um apagão num sentido só, os dois lados
-//! param em momentos diferentes e sobram até `16 + 2 × atraso` frames sem
-//! confirmação; mandar só os 16 mais novos deixaria os mais velhos para trás
-//! para sempre, e o convidado rodaria esses frames com input previsto, sem
-//! nenhum checksum confirmado para acusar o desync.
+//! Janela de redundância: os inputs locais que o peer ainda não confirmou vão
+//! do primeiro que falta a ele (`ack + 1`) ao mais novo. Até 16, um datagrama
+//! por tick leva todos. Acima disso, dois datagramas por tick: os 16 mais
+//! novos, sempre, e um segmento de 16 dos mais velhos, em rodízio do mais
+//! velho ao mais novo, de modo que cada segmento sai uma vez a cada `S` ticks.
+//! - Só os 16 mais novos deixariam os mais velhos para trás para sempre depois
+//!   de um apagão num sentido só (sobram até `16 + 2 × atraso` frames sem
+//!   confirmação, e o convidado rodaria esses frames com input previsto, sem
+//!   checksum confirmado para acusar).
+//! - Só os 16 mais velhos limitariam a fronteira do peer a 16 frames por ida e
+//!   volta: a 360 ms de RTT, 608 ticks de stall em 1.320 frames.
+//! - Um datagrama só, alternando os segmentos, atrasa o input mais novo em até
+//!   um frame. A 360 ms de RTT com atraso 4, a regra de stall deixa cada lado
+//!   no máximo 11 frames à frente do input mais novo recebido (2 × 11 = 22
+//!   frames de folga contra 21,6 de RTT), e esse frame a mais derruba: 71
+//!   ticks de stall, contra 15 com dois datagramas (só os do começo).
+//!
+//! O custo é um datagrama a mais, de até 84 B, só enquanto a faixa passa de 16.
+//!
+//! O `ack_frame` é a fronteira contígua (o último frame remoto com todos os
+//! anteriores confirmados), não o maior frame recebido: os segmentos chegam
+//! fora de ordem, e um ack além de um buraco faria o peer nunca mais mandá-lo.
+//! O stall também conta da fronteira contígua, e um peer que passa de 64
+//! frames sem confirmar os nossos encerra a partida com `Error`.
 //!
 //! Submódulos: `handshake_flow` (Hello, manifesto, estado inicial, Ready) e
 //! `wire` (datagramas, janela, Ping e Pong, checksums de carona).
@@ -49,6 +66,9 @@ const CHECKSUMS_KEPT: usize = 8;
 const RESYNC_WINDOW_US: u64 = 60_000_000;
 /// `ack_frame` de quem ainda não confirmou nenhum frame remoto.
 const NO_ACK: Frame = Frame::MAX;
+/// Maior frame inicial (ou de ressinc) aceito do peer: sobram 2^24 frames,
+/// 77 horas a 60 fps, antes de o contador estourar.
+const MAX_START_FRAME: Frame = Frame::MAX - (1 << 24);
 
 /// Papel do peer na sessão.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -231,6 +251,11 @@ pub struct Session {
     // Rede.
     /// Último frame nosso que o peer confirmou (o `ack_frame` dele).
     remote_ack: Option<Frame>,
+    /// Primeiro frame da porta remota que falta para a confirmação contígua:
+    /// o nosso `ack_frame` é o anterior a ele.
+    remote_frontier: Frame,
+    /// Vez de cada segmento da janela quando há mais de 16 inputs sem ack.
+    segment_turn: u32,
     /// Maior `current_frame` visto do peer.
     remote_current: Frame,
     drift: DriftController,
@@ -286,6 +311,8 @@ impl Session {
             awaiting_resync: false,
             serving_resync: None,
             remote_ack: None,
+            remote_frontier: 0,
+            segment_turn: 0,
             remote_current: 0,
             drift: DriftController::new(DRIFT_ALPHA),
             slowdown: 0.0,
@@ -591,6 +618,10 @@ impl Session {
             self.register_local(local_input);
             self.refresh_confirmed();
         }
+        if self.peer_stopped_acking() {
+            self.finish(EndReason::Error, true, out);
+            return;
+        }
         if !self.run_pending_rollback(out) {
             return;
         }
@@ -618,14 +649,23 @@ impl Session {
         }
     }
 
-    /// Mais de `max_rollback` frames à frente do último input remoto confirmado,
-    /// ou a deriva mandando parar.
+    /// Mais de `max_rollback` frames à frente da fronteira contígua (o último
+    /// frame com todas as portas confirmadas), ou a deriva mandando parar. A
+    /// fronteira, e não o maior frame recebido: um frame que falta segura o
+    /// rollback nele, e o anel só guarda os últimos 16.
     fn must_stall(&self) -> bool {
-        let confirmed = self
-            .queue
-            .last_confirmed(self.remote_port)
-            .map_or(i64::from(self.start) - 1, i64::from);
-        i64::from(self.current) - confirmed > i64::from(self.max_rollback) || self.drift_stall
+        let frontier = i64::from(self.first_unconfirmed) - 1;
+        i64::from(self.current) - frontier > i64::from(self.max_rollback) || self.drift_stall
+    }
+
+    /// O peer não confirma nossos inputs há mais de [`FUTURE_WINDOW`] frames:
+    /// ou parou de mandar ack, ou mente, e a fila local cresceria sem fim.
+    fn peer_stopped_acking(&self) -> bool {
+        let Some((newest, _)) = self.last_local else {
+            return false;
+        };
+        let acked = self.remote_ack.map_or(i64::from(self.start) - 1, i64::from);
+        i64::from(newest) - acked > i64::from(FUTURE_WINDOW)
     }
 
     /// Registra o input local em `current + input_delay`. Se o atraso subiu, os
@@ -747,6 +787,14 @@ impl Session {
             .remote_ack
             .map_or(self.start, |ack| ack.saturating_add(1))
             .max(self.start);
+        // Convidado: o host serve a ressinc no máximo do frame atual dele, que é
+        // pelo menos `remote_current - atraso + 1`; a re-simulação parte dali.
+        let resync_from = match self.cfg.role {
+            Role::Guest => self
+                .remote_current
+                .saturating_sub(Frame::from(MAX_INPUT_DELAY)),
+            Role::Host => Frame::MAX,
+        };
         // O rollback pendente re-simula do alvo em diante, mesmo já confirmado; e
         // o frame anterior fica: é dele que sai a predição do primeiro não confirmado.
         let floor = self
@@ -754,6 +802,7 @@ impl Session {
             .min(self.current)
             .min(unacked)
             .min(self.pending_rollback.unwrap_or(Frame::MAX))
+            .min(resync_from)
             .saturating_sub(1);
         if floor > self.discard_floor {
             self.queue.discard_before(floor);
@@ -823,8 +872,9 @@ impl Session {
             return;
         }
         let until = self.current;
-        // O host serve um frame perto do atual; longe disso é lixo.
-        if frame.saturating_add(FUTURE_WINDOW) < until
+        // O host serve um frame perto do atual; longe disso, ou perto do topo, é lixo.
+        if frame > MAX_START_FRAME
+            || frame.saturating_add(FUTURE_WINDOW) < until
             || frame > until.saturating_add(FUTURE_WINDOW)
         {
             self.finish(EndReason::Error, true, out);

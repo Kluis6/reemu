@@ -1,7 +1,7 @@
 //! Handshake da sessão: Hello dos dois lados, manifesto e opções do host,
 //! conteúdo confirmado pelo convidado, estado do primeiro frame e Ready.
 
-use super::{Action, EndReason, Notice, Role, Session, State};
+use super::{Action, EndReason, Notice, Role, Session, State, MAX_START_FRAME};
 use crate::delay::input_delay_for;
 use crate::handshake::{check_hello, Hello, Manifest};
 use crate::input::InputQueue;
@@ -60,6 +60,11 @@ impl Session {
         if self.cfg.role != Role::Guest || self.state != State::Handshake || self.started {
             return;
         }
+        // Frame vindo da rede: perto do topo, as contas dos frames estourariam.
+        if frame > MAX_START_FRAME {
+            self.finish(EndReason::Error, true, out);
+            return;
+        }
         out.push(Action::LoadExternalState { frame, bytes });
         self.start_match(frame);
         out.push(Action::SendControl(Control::Ready { rtt_us: self.rtt() }));
@@ -91,6 +96,8 @@ impl Session {
         self.first_unconfirmed = frame;
         self.discard_floor = 0;
         self.remote_current = frame;
+        self.remote_frontier = frame;
+        self.segment_turn = 0;
         self.last_local = None;
     }
 
@@ -103,7 +110,110 @@ impl Session {
             self.queue
                 .add_confirmed(self.local_port, frame, 0, self.current);
         }
-        self.last_local = (delay > 0).then(|| (self.start + delay - 1, 0));
+        self.last_local = (delay > 0).then(|| (self.start.saturating_add(delay - 1), 0));
         self.refresh_confirmed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Config;
+    use crate::{MAX_ROLLBACK, PROTOCOL_VERSION};
+
+    fn hello(role: Role) -> Hello {
+        Hello {
+            protocol_version: PROTOCOL_VERSION,
+            app_version: "0.1.19".into(),
+            os: "windows".into(),
+            arch: "x86_64".into(),
+            core_id: "snes9x".into(),
+            library_version: "1.62".into(),
+            serialization_quirks: 0,
+            state_size: 12,
+            fps: 60.0,
+            sample_rate: 32_040.0,
+            role,
+        }
+    }
+
+    fn manifest() -> Manifest {
+        Manifest {
+            system: "snes".into(),
+            rom_size: 524_288,
+            crc32: 0xDEAD_BEEF,
+            md5: "aaaa".into(),
+            sha1: None,
+            bios: Vec::new(),
+            rom_offer: false,
+        }
+    }
+
+    /// Convidado que recebe do host o estado inicial do `frame`.
+    fn guest_with_initial_frame(frame: Frame) -> (Session, Vec<Action>) {
+        let mut session = Session::new(Config {
+            role: Role::Guest,
+            local_port: 1,
+            ports: 2,
+            input_delay: 0,
+            frame_us: 16_667,
+            state_size_hint: 12,
+            has_system_ram: true,
+            max_rollback: MAX_ROLLBACK,
+            manifest: manifest(),
+            options: Vec::new(),
+        });
+        let mut out = Vec::new();
+        session.begin(hello(Role::Guest), 0, &mut out);
+        session.receive_control(Control::Hello(hello(Role::Host)), 1, &mut out);
+        session.receive_control(Control::Manifest(manifest()), 2, &mut out);
+        session.provide_content(Some(manifest()), &mut out);
+        out.clear();
+        let state = Control::State {
+            frame,
+            bytes: vec![0; 12],
+        };
+        session.receive_control(state, 3, &mut out);
+        (session, out)
+    }
+
+    #[test]
+    fn initial_frame_near_the_top_ends_with_error() {
+        let (mut session, out) = guest_with_initial_frame(Frame::MAX - 1);
+        assert_eq!(
+            out,
+            vec![
+                Action::SendControl(Control::Bye {
+                    reason: EndReason::Error
+                }),
+                Action::Ended(EndReason::Error),
+            ]
+        );
+        // Depois do fim, nada: nem pânico de soma, nem laço de bilhões de frames.
+        let mut out = Vec::new();
+        session.receive_control(Control::InputDelay { frames: 4 }, 4, &mut out);
+        session.receive_control(Control::Ready { rtt_us: 0 }, 5, &mut out);
+        session.tick(1, 6, &mut out);
+        assert!(out.is_empty());
+        assert_eq!(*session.state(), State::Ended(EndReason::Error));
+    }
+
+    #[test]
+    fn initial_frame_at_the_limit_proceeds() {
+        let (mut session, out) = guest_with_initial_frame(MAX_START_FRAME);
+        assert!(matches!(
+            out.first(),
+            Some(Action::LoadExternalState { frame, .. }) if *frame == MAX_START_FRAME
+        ));
+        let mut out = Vec::new();
+        session.receive_control(Control::InputDelay { frames: 4 }, 4, &mut out);
+        session.receive_control(Control::Ready { rtt_us: 0 }, 5, &mut out);
+        assert_eq!(*session.state(), State::Running);
+        session.tick(1, 6, &mut out);
+        assert!(out.contains(&Action::RunFrame {
+            frame: MAX_START_FRAME,
+            inputs: [0, 0],
+            live: true,
+        }));
     }
 }

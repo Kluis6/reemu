@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use netplay::checksum::xxh32;
 use netplay::handshake::{Hello, Manifest};
-use netplay::proto::Control;
+use netplay::proto::{self, Control, PacketType};
 use netplay::{
     Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, MAX_ROLLBACK,
     PROTOCOL_VERSION,
@@ -73,6 +73,21 @@ struct InFlight {
     bytes: Vec<u8>,
 }
 
+/// O que um link hostil faz com os datagramas de input de um par.
+pub enum TamperKind {
+    /// Some com todo pacote que carrega este frame.
+    DropFrame(Frame),
+    /// Reescreve o `ack_frame` para 0.
+    AckZero,
+}
+
+/// Adulteração dos datagramas de input de `from` até `until_us`.
+pub struct Tamper {
+    pub from: usize,
+    pub until_us: u64,
+    pub kind: TamperKind,
+}
+
 struct Cut {
     /// Par cujos datagramas somem; `None` = os dois sentidos.
     from: Option<usize>,
@@ -88,6 +103,7 @@ pub struct Link {
     pub reorder_pct: u8,
     /// Entrega cada datagrama duas vezes.
     pub duplicate: bool,
+    pub tamper: Option<Tamper>,
     rng: Box<dyn FnMut() -> u64>,
     cuts: Vec<Cut>,
     in_flight: Vec<InFlight>,
@@ -102,6 +118,7 @@ impl Link {
             loss_pct,
             reorder_pct,
             duplicate: false,
+            tamper: None,
             rng: Box::new(xorshift(seed)),
             cuts: Vec::new(),
             in_flight: Vec::new(),
@@ -114,7 +131,30 @@ impl Link {
         Self::new(delay_us, 0, 0, 0, 1)
     }
 
-    pub fn send(&mut self, from: usize, bytes: Vec<u8>, now_us: u64) {
+    pub fn send(&mut self, from: usize, mut bytes: Vec<u8>, now_us: u64) {
+        if let Some(tamper) = self
+            .tamper
+            .as_ref()
+            .filter(|t| t.from == from && now_us < t.until_us)
+        {
+            match proto::decode(&bytes) {
+                Ok(mut packet) if packet.kind == PacketType::Input => match tamper.kind {
+                    TamperKind::DropFrame(frame) => {
+                        let n = packet.inputs.len() as Frame;
+                        let first = packet.current_frame.saturating_sub(n - 1);
+                        if (first..=packet.current_frame).contains(&frame) {
+                            return;
+                        }
+                    }
+                    TamperKind::AckZero => {
+                        packet.ack_frame = 0;
+                        bytes.clear();
+                        proto::encode(&packet, &mut bytes);
+                    }
+                },
+                _ => {}
+            }
+        }
         let cut = self
             .cuts
             .iter()
@@ -180,6 +220,7 @@ impl Link {
         self.loss_pct = 0;
         self.reorder_pct = 0;
         self.cuts.clear();
+        self.tamper = None;
     }
 }
 
@@ -209,6 +250,9 @@ pub struct Peer {
     pub external_loads: Vec<Frame>,
     /// Tamanho de cada datagrama enviado.
     pub datagrams: Vec<usize>,
+    /// Datagramas de input enviados, no total e no tick com mais deles.
+    pub input_datagrams: u32,
+    pub max_inputs_per_tick: u32,
     pub received: u32,
     /// Quantas vezes cada variante de `Action` apareceu.
     pub counts: BTreeMap<&'static str, u32>,
@@ -255,6 +299,8 @@ impl Peer {
             checksums: BTreeMap::new(),
             external_loads: Vec::new(),
             datagrams: Vec::new(),
+            input_datagrams: 0,
+            max_inputs_per_tick: 0,
             received: 0,
             counts: BTreeMap::new(),
             stall_times: Vec::new(),
@@ -409,6 +455,9 @@ pub fn apply(
             }
             Action::Send(bytes) => {
                 peer.datagrams.push(bytes.len());
+                if bytes.first() == Some(&(PacketType::Input as u8)) {
+                    peer.input_datagrams += 1;
+                }
                 link.send(peer.index, bytes, now_us);
             }
             Action::SendControl(msg) => control.push((1 - peer.index, msg)),
@@ -563,10 +612,14 @@ impl World {
         let peer = &mut self.peers[i];
         let paused = *peer.session.state() == State::Paused;
         let runs_before = peer.count("RunFrame");
+        let inputs_before = peer.input_datagrams;
         peer.stretch = 0.0;
         let mut out = Vec::new();
         peer.session.tick(input, now, &mut out);
         apply(peer, out, &mut self.link, &mut self.outbox, now);
+        peer.max_inputs_per_tick = peer
+            .max_inputs_per_tick
+            .max(peer.input_datagrams - inputs_before);
         if paused {
             peer.paused_ticks += 1;
             peer.runs_while_paused += peer.count("RunFrame") - runs_before;
