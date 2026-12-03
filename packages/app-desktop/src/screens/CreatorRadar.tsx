@@ -3,23 +3,26 @@ import {
   Button,
   Caption1,
   Menu,
+  MenuButton,
   MenuItemRadio,
   MenuList,
   MenuPopover,
   MenuTrigger,
   SearchBox,
   Spinner,
+  Text,
   Title3,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowClockwiseRegular,
+  ArrowSyncRegular,
   CheckmarkCircleRegular,
   CheckmarkRegular,
-  ChevronDownRegular,
+  ChevronLeftRegular,
   ChevronRightRegular,
+  DismissRegular,
   FilterRegular,
   HeadphonesRegular,
   LiveRegular,
@@ -71,15 +74,58 @@ const EMPTY_RADAR_ITEMS: RadarItem[] = []
 
 const useLocalStyles = makeStyles({
   consent: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
-  content: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalXL },
-  toolbar: { justifyContent: 'flex-end' },
+  // Mesmo molde da Minha rede (Network.tsx): cabeçalho fixo com resumo,
+  // busca e filtros; a lista rola embaixo.
+  panel: { flexDirection: 'column' },
+  pane: { minHeight: 0 },
+  header: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalM,
+    flexShrink: 0,
+    maxHeight: '55%',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    backgroundColor: 'var(--reemuSurface1)',
+  },
+  headerRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalM,
+  },
+  summary: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalL}`,
+    color: tokens.colorNeutralForeground2,
+    minWidth: 0,
+  },
+  stat: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalXS,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  statIcon: { display: 'inline-flex', color: 'var(--reemuBrandAccent)', fontSize: '16px' },
+  nowPlaying: { maxWidth: '420px' },
+  nowPlayingText: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
+  search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
+  feed: { gap: tokens.spacingVerticalL },
+  empty: { minHeight: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center' },
+  catalogLabel: { color: tokens.colorNeutralForeground2 },
   thumbWrap: {
     position: 'relative',
-    width: '64px',
-    height: '64px',
+    width: '52px',
+    height: '52px',
     borderRadius: tokens.borderRadiusMedium,
     overflow: 'hidden',
-    backgroundColor: 'var(--reemuSurface2)',
+    backgroundColor: 'var(--reemuSurface3)',
+    boxShadow: `inset 0 0 0 1px ${tokens.colorNeutralStroke2}`,
     flexShrink: 0,
     display: 'grid',
     placeItems: 'center',
@@ -137,6 +183,11 @@ const useLocalStyles = makeStyles({
     backgroundColor: 'var(--reemuBrandAccent)',
     flexShrink: 0,
   },
+  // fundo dos cards como na Minha rede (`contactCard`)
+  card: { backgroundColor: 'var(--reemuSurface2)' },
+  // pílula sobre o card (Surface2) sobe um nível para não sumir
+  pill: { backgroundColor: 'var(--reemuSurface3)' },
+  sectionTitle: { margin: 0 },
   activeCard: {
     boxShadow: 'inset 0 0 0 2px var(--reemuBrandAccent)',
   },
@@ -268,7 +319,7 @@ function CommunityEpisodesDialog({
                 <button
                   key={ep.id}
                   type="button"
-                  className={mergeClasses(c.interactiveCard, isCurrent && l.activeCard)}
+                  className={mergeClasses(c.interactiveCard, l.card, isCurrent && l.activeCard)}
                   onClick={() => handleEpisodePress(ep)}
                 >
                   <span className={l.thumbWrap} aria-hidden>
@@ -289,24 +340,24 @@ function CommunityEpisodesDialog({
                     <Body1 className={l.cardTitle}>{ep.title}</Body1>
                     <div className={l.badgeRow}>
                       {isCurrent ? (
-                        <span className={c.surfacePill}>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>
                           {playing ? <PauseFilled /> : <PlayFilled />}
                           {playing ? t('creatorRadar.playingNow') : t('creatorRadar.pausedBadge')}
                         </span>
                       ) : effResume > 0 ? (
-                        <span className={c.surfacePill}>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>
                           <PlayFilled />
                           {t('creatorRadar.resumeFrom', {
                             time: formatMediaDuration(effResume),
                           })}
                         </span>
                       ) : ep.completed ? (
-                        <span className={c.surfacePill}>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>
                           <CheckmarkCircleRegular />
                           {t('creatorRadar.completedBadge')}
                         </span>
                       ) : (
-                        <span className={c.surfacePill}>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>
                           <HeadphonesRegular />
                           {t('creatorRadar.listenAction')}
                         </span>
@@ -356,23 +407,22 @@ function CommunityEpisodesDialog({
 export function CreatorRadar() {
   const { t } = useTranslation()
   const panel = usePagePanelStyles()
+  const l = useLocalStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
 
   return (
     <div className={panel.root}>
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('creatorRadar.title')}</h1>
-        <div className={mergeClasses(panel.card, panel.accentCard)}>
-          <div className={mergeClasses(panel.pane, hasPlayer && panel.paneWithPlayer)}>
-            <RadarContent />
-          </div>
+        <div className={mergeClasses(panel.card, l.panel)}>
+          <RadarContent pane={mergeClasses(panel.pane, l.pane, hasPlayer && panel.paneWithPlayer)} />
         </div>
       </div>
     </div>
   )
 }
 
-function RadarContent() {
+function RadarContent({ pane }: { pane: string }) {
   const { t } = useTranslation()
   const c = useConsoleHubStyles()
   const l = useLocalStyles()
@@ -528,23 +578,25 @@ function RadarContent() {
 
   if (!connected || !hasScope || needsConsentFromApi) {
     return (
-      <EmptyState
-        size="large"
-        className={l.consent}
-        onCard
-        art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-        artAccent
-        title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
-        action={
-          <Button appearance="primary" disabled={connecting} onClick={connect}>
-            {t(connecting
-              ? 'creatorRadar.connecting'
-              : connected ? 'creatorRadar.authorizeAction' : 'creatorRadar.connectAction')}
-          </Button>
-        }
-      >
-        {t(connected ? 'creatorRadar.consentDesc' : 'creatorRadar.notConnectedDesc')}
-      </EmptyState>
+      <div className={pane}>
+        <EmptyState
+          size="large"
+          className={l.consent}
+          onCard
+          art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          artAccent
+          title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
+          action={
+            <Button appearance="primary" disabled={connecting} onClick={connect}>
+              {t(connecting
+                ? 'creatorRadar.connecting'
+                : connected ? 'creatorRadar.authorizeAction' : 'creatorRadar.connectAction')}
+            </Button>
+          }
+        >
+          {t(connected ? 'creatorRadar.consentDesc' : 'creatorRadar.notConnectedDesc')}
+        </EmptyState>
+      </div>
     )
   }
 
@@ -560,92 +612,160 @@ function RadarContent() {
     !onlyUnseen &&
     communityId === 'all' &&
     query.trim().length === 0
+  const hasActiveFilter =
+    query.trim().length > 0 || scope !== 'all' || onlyUnseen || communityId !== 'all'
+  const clearFilters = () => {
+    setQuery('')
+    setScope('all')
+    setOnlyUnseen(false)
+    setCommunityId('all')
+    setPage(1)
+  }
+  const stats = [
+    { key: 'lives', icon: <LiveRegular />, value: summary.liveCount, label: t('creatorRadar.statLives') },
+    { key: 'podcasts', icon: <HeadphonesRegular />, value: summary.podcastCount, label: t('creatorRadar.statPodcasts') },
+    { key: 'videos', icon: <VideoRegular />, value: summary.videoCount, label: t('creatorRadar.statVideos') },
+    { key: 'unseen', icon: <SparkleRegular />, value: summary.unseenCount, label: t('creatorRadar.statUnseen') },
+  ]
 
   return (
-    <div className={l.content}>
-      <div className={mergeClasses(c.topActions, l.toolbar)}>
-        {summary.unseenCount > 0 && (
-          <Button
-            appearance="secondary"
-            className={c.solidBtn}
-            icon={<CheckmarkRegular />}
-            onClick={handleMarkAllSeen}
-          >
-            {t('creatorRadar.markAllSeen')}
-          </Button>
-        )}
-        <Button
-          appearance="secondary"
-          className={c.solidBtn}
-          icon={<ArrowClockwiseRegular />}
-          disabled={feedQuery.isFetching}
-          onClick={() => void feedQuery.refetch()}
-        >
-          {t('creatorRadar.refresh')}
-        </Button>
-      </div>
-
-      <section className={c.heroCard} aria-label={t('creatorRadar.title')}>
-        <div className={c.heroHeader}>
-          <div className={c.heroIdentity}>
-            <span className={c.heroIconBadge} aria-hidden>
-              <LiveRegular />
-            </span>
-            <div className={c.heroMeta}>
-              {feedQuery.data?.offline && (
-                <div className={c.heroTitleLine}>
-                  <span className={c.heroPill}>{t('creatorRadar.offlineBadge')}</span>
-                </div>
-              )}
-              <Body1>{t('creatorRadar.subtitle')}</Body1>
-            </div>
-          </div>
-
-          {currentTrack && (
-            <div className={c.heroActions}>
-              <span className={c.heroPill}>
+    <>
+      <header className={l.header}>
+        <div className={l.headerRow}>
+          <div className={l.summary}>
+            {stats.map((st) => (
+              <Caption1 key={st.key} className={l.stat}>
+                <span className={l.statIcon} aria-hidden>
+                  {st.icon}
+                </span>
+                {st.label} <strong>{st.value}</strong>
+              </Caption1>
+            ))}
+            {feedQuery.data?.offline && (
+              <span className={mergeClasses(c.surfacePill, l.pill)}>{t('creatorRadar.offlineBadge')}</span>
+            )}
+            {currentTrack && (
+              <span className={mergeClasses(c.surfacePill, l.nowPlaying)}>
                 <HeadphonesRegular />
-                {playing ? t('creatorRadar.playingNow') : t('creatorRadar.pausedBadge')}:{' '}
-                {currentTrack.title}
+                <span className={l.nowPlayingText}>
+                  {playing ? t('creatorRadar.playingNow') : t('creatorRadar.pausedBadge')}:{' '}
+                  {currentTrack.title}
+                </span>
               </span>
-            </div>
+            )}
+          </div>
+          {summary.unseenCount > 0 && (
+            <Button
+              size="medium"
+              appearance="secondary"
+              className={c.solidBtn}
+              icon={<CheckmarkRegular />}
+              onClick={handleMarkAllSeen}
+            >
+              {t('creatorRadar.markAllSeen')}
+            </Button>
           )}
         </div>
 
-        <div className={c.statsGrid}>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <LiveRegular className={c.statAccentIcon} aria-hidden />
-              {summary.liveCount}
-            </span>
-            <Caption1 className={c.statLabel}>{t('creatorRadar.statLives')}</Caption1>
+        <div className={l.filters} role="search">
+          <SearchBox
+            data-local-search=""
+            className={l.search}
+            appearance="filled-darker"
+            size="medium"
+            value={query}
+            placeholder={t('creatorRadar.searchPlaceholder')}
+            aria-label={t('creatorRadar.searchPlaceholder')}
+            onChange={(_, d) => {
+              setQuery(d.value)
+              setPage(1)
+            }}
+          />
+
+          <div className={c.scopeGroup} role="group" aria-label={t('creatorRadar.filterGroupLabel')}>
+            {(
+              [
+                ['all', t('creatorRadar.scopeAll')],
+                ['live_stream', t('creatorRadar.scopeLives')],
+                ['podcast_episode', t('creatorRadar.scopePodcasts')],
+                ['video', t('creatorRadar.scopeVideos')],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                size="medium"
+                appearance={scope === key ? 'primary' : 'secondary'}
+                aria-pressed={scope === key}
+                onClick={() => {
+                  setScope(key)
+                  setPage(1)
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+            <Button
+              size="medium"
+              appearance={onlyUnseen ? 'primary' : 'secondary'}
+              aria-pressed={onlyUnseen}
+              onClick={() => {
+                setOnlyUnseen((v) => !v)
+                setPage(1)
+              }}
+            >
+              {t('creatorRadar.scopeUnseen')}
+            </Button>
           </div>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <HeadphonesRegular className={c.statAccentIcon} aria-hidden />
-              {summary.podcastCount}
-            </span>
-            <Caption1 className={c.statLabel}>{t('creatorRadar.statPodcasts')}</Caption1>
-          </div>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <VideoRegular className={c.statAccentIcon} aria-hidden />
-              {summary.videoCount}
-            </span>
-            <Caption1 className={c.statLabel}>{t('creatorRadar.statVideos')}</Caption1>
-          </div>
-          <div className={c.statItem}>
-            <span className={c.statValueRow}>
-              <SparkleRegular className={c.statAccentIcon} aria-hidden />
-              {summary.unseenCount}
-            </span>
-            <Caption1 className={c.statLabel}>{t('creatorRadar.statUnseen')}</Caption1>
-          </div>
+
+          {summary.communities.length > 1 && (
+            <Menu
+              checkedValues={{ community: [communityId] }}
+              onCheckedValueChange={(_, data) => {
+                const next = data.checkedItems[0] ?? 'all'
+                setCommunityId(next)
+                setPage(1)
+              }}
+            >
+              <MenuTrigger disableButtonEnhancement>
+                <MenuButton size="medium" appearance="secondary" icon={<FilterRegular />}>
+                  {selectedCommunityLabel}
+                </MenuButton>
+              </MenuTrigger>
+              <MenuPopover className={c.menuPopover}>
+                <MenuList className={c.radioMenuList}>
+                  <MenuItemRadio name="community" value="all">
+                    {t('creatorRadar.allCommunities')}
+                  </MenuItemRadio>
+                  {summary.communities.map((cm) => (
+                    <MenuItemRadio key={cm.id} name="community" value={cm.id}>
+                      {`${cm.name} (${cm.count})`}
+                    </MenuItemRadio>
+                  ))}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+          )}
+
+          {hasActiveFilter && (
+            <Button size="medium" appearance="subtle" icon={<DismissRegular />} onClick={clearFilters}>
+              {t('creatorRadar.clearFilters')}
+            </Button>
+          )}
+          <Button
+            size="medium"
+            appearance="secondary"
+            className={c.solidBtn}
+            icon={<ArrowSyncRegular />}
+            disabled={feedQuery.isFetching}
+            onClick={() => void feedQuery.refetch()}
+          >
+            {t('creatorRadar.refresh')}
+          </Button>
         </div>
 
         {podcastCommunities.length > 0 && (
           <div className={l.catalogRow}>
-            <Caption1>{t('creatorRadar.communityCatalogsLabel')}</Caption1>
+            <Caption1 className={l.catalogLabel}>{t('creatorRadar.communityCatalogsLabel')}</Caption1>
             {podcastCommunities.map((cm) => (
               <Button
                 key={cm.id}
@@ -659,19 +779,20 @@ function RadarContent() {
             ))}
           </div>
         )}
-      </section>
+      </header>
 
+      <div className={mergeClasses(pane, c.section, l.feed)}>
       {showSpotlight && (
         <section className={c.section} aria-label={t('creatorRadar.liveSpotlightTitle')}>
-          <Title3 as="h2">{t('creatorRadar.liveSpotlightTitle')}</Title3>
-          <div className={c.spotlightGrid}>
+          <Title3 as="h2" className={l.sectionTitle}>{t('creatorRadar.liveSpotlightTitle')}</Title3>
+          <div className={c.grid}>
             {liveSpotlight.map((item, idx) => {
               const thumb = radarItemArtwork(item)
               return (
                 <button
                   key={`spot-${item.id}`}
                   type="button"
-                  className={c.interactiveCard}
+                  className={mergeClasses(c.interactiveCard, l.card)}
                   onClick={() => openRadarItem(item, idx)}
                 >
                   <span className={l.thumbWrap} aria-hidden>
@@ -689,7 +810,7 @@ function RadarContent() {
                     <span className={l.badgeRow}>
                       <span className={l.liveBadge}>{t('creatorRadar.liveNowBadge')}</span>
                       {item.media.platform && (
-                        <span className={c.surfacePill}>{item.media.platform}</span>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>{item.media.platform}</span>
                       )}
                     </span>
                   </span>
@@ -703,95 +824,12 @@ function RadarContent() {
         </section>
       )}
 
-      <div className={c.toolbar} role="search">
-        <SearchBox
-          data-local-search=""
-          className={mergeClasses('reemu-no-ring', c.searchBox)}
-          appearance="filled-darker"
-          value={query}
-          placeholder={t('creatorRadar.searchPlaceholder')}
-          aria-label={t('creatorRadar.searchPlaceholder')}
-          onChange={(_, d) => {
-            setQuery(d.value)
-            setPage(1)
-          }}
-        />
-
-        <div className={c.scopeGroup} role="group" aria-label={t('creatorRadar.filterGroupLabel')}>
-          {(
-            [
-              ['all', t('creatorRadar.scopeAll')],
-              ['live_stream', t('creatorRadar.scopeLives')],
-              ['podcast_episode', t('creatorRadar.scopePodcasts')],
-              ['video', t('creatorRadar.scopeVideos')],
-            ] as const
-          ).map(([key, label]) => (
-            <Button
-              key={key}
-              size="small"
-              appearance={scope === key ? 'primary' : 'secondary'}
-              onClick={() => {
-                setScope(key)
-                setPage(1)
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-          <Button
-            size="small"
-            appearance={onlyUnseen ? 'primary' : 'secondary'}
-            onClick={() => {
-              setOnlyUnseen((v) => !v)
-              setPage(1)
-            }}
-          >
-            {t('creatorRadar.scopeUnseen')}
-          </Button>
-        </div>
-
-        {summary.communities.length > 1 && (
-          <Menu
-            checkedValues={{ community: [communityId] }}
-            onCheckedValueChange={(_, data) => {
-              const next = data.checkedItems[0] ?? 'all'
-              setCommunityId(next)
-              setPage(1)
-            }}
-          >
-            <MenuTrigger disableButtonEnhancement>
-              <Button
-                size="small"
-                appearance="secondary"
-                icon={<FilterRegular />}
-                iconPosition="before"
-              >
-                {selectedCommunityLabel}
-                <ChevronDownRegular style={{ marginLeft: 6 }} />
-              </Button>
-            </MenuTrigger>
-            <MenuPopover className={c.menuPopover}>
-              <MenuList className={c.radioMenuList}>
-                <MenuItemRadio name="community" value="all">
-                  {t('creatorRadar.allCommunities')}
-                </MenuItemRadio>
-                {summary.communities.map((cm) => (
-                  <MenuItemRadio key={cm.id} name="community" value={cm.id}>
-                    {`${cm.name} (${cm.count})`}
-                  </MenuItemRadio>
-                ))}
-              </MenuList>
-            </MenuPopover>
-          </Menu>
-        )}
-      </div>
-
       {feedQuery.isLoading ? (
         <div className={l.centerLoading}>
           <Spinner label={t('creatorRadar.loadingFeed')} />
         </div>
       ) : feedQuery.isError ? (
-        <div className={c.empty}>
+        <div className={l.empty}>
           <EmptyState
             onCard
             icon={<LiveRegular />}
@@ -806,7 +844,7 @@ function RadarContent() {
           </EmptyState>
         </div>
       ) : items.length === 0 ? (
-        <div className={c.empty}>
+        <div className={l.empty}>
           <EmptyState
             onCard
             icon={<LiveRegular />}
@@ -816,22 +854,13 @@ function RadarContent() {
           </EmptyState>
         </div>
       ) : filtered.length === 0 ? (
-        <div className={c.empty}>
+        <div className={l.empty}>
           <EmptyState
             onCard
             icon={<FilterRegular />}
             title={t('creatorRadar.noMatchesTitle')}
             action={
-              <Button
-                appearance="secondary"
-                onClick={() => {
-                  setQuery('')
-                  setScope('all')
-                  setOnlyUnseen(false)
-                  setCommunityId('all')
-                  setPage(1)
-                }}
-              >
+              <Button appearance="secondary" onClick={clearFilters}>
                 {t('creatorRadar.clearFilters')}
               </Button>
             }
@@ -862,7 +891,7 @@ function RadarContent() {
                 <button
                   key={item.id}
                   type="button"
-                  className={mergeClasses(c.interactiveCard, isCurrent && l.activeCard)}
+                  className={mergeClasses(c.interactiveCard, l.card, isCurrent && l.activeCard)}
                   onClick={() => openRadarItem(item, idx)}
                 >
                   <span className={l.thumbWrap} aria-hidden>
@@ -889,30 +918,30 @@ function RadarContent() {
                         <span className={l.liveBadge}>{t('creatorRadar.liveNowBadge')}</span>
                       ) : isPodcast ? (
                         isCurrent ? (
-                          <span className={c.surfacePill}>
+                          <span className={mergeClasses(c.surfacePill, l.pill)}>
                             {playing ? <PauseFilled /> : <PlayFilled />}
                             {playing ? t('creatorRadar.playingNow') : t('creatorRadar.pausedBadge')}
                           </span>
                         ) : effResume > 0 ? (
-                          <span className={c.surfacePill}>
+                          <span className={mergeClasses(c.surfacePill, l.pill)}>
                             <PlayFilled />
                             {t('creatorRadar.resumeFrom', {
                               time: formatMediaDuration(effResume),
                             })}
                           </span>
                         ) : item.media.completed ? (
-                          <span className={c.surfacePill}>
+                          <span className={mergeClasses(c.surfacePill, l.pill)}>
                             <CheckmarkCircleRegular />
                             {t('creatorRadar.completedBadge')}
                           </span>
                         ) : (
-                          <span className={c.surfacePill}>
+                          <span className={mergeClasses(c.surfacePill, l.pill)}>
                             <HeadphonesRegular />
                             {t('creatorRadar.listenAction')}
                           </span>
                         )
                       ) : (
-                        <span className={c.surfacePill}>
+                        <span className={mergeClasses(c.surfacePill, l.pill)}>
                           <VideoRegular />
                           {t('creatorRadar.watchAction')}
                         </span>
@@ -943,17 +972,22 @@ function RadarContent() {
           {totalPages > 1 && (
             <div className={c.paginationRow}>
               <Button
+                size="small"
                 appearance="secondary"
+                icon={<ChevronLeftRegular />}
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
                 {t('creatorRadar.prevPage')}
               </Button>
-              <Caption1>
+              <Text weight="semibold">
                 {t('creatorRadar.pageIndicator', { page: safePage, total: totalPages })}
-              </Caption1>
+              </Text>
               <Button
+                size="small"
                 appearance="secondary"
+                icon={<ChevronRightRegular />}
+                iconPosition="after"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               >
@@ -964,12 +998,14 @@ function RadarContent() {
         </section>
       )}
 
+      </div>
+
       <CreatorVideoDialog item={activeVideo} onClose={() => setActiveVideo(null)} />
       <CommunityEpisodesDialog
         key={episodesCommunity?.id ?? 'closed'}
         community={episodesCommunity}
         onClose={() => setEpisodesCommunity(null)}
       />
-    </div>
+    </>
   )
 }
