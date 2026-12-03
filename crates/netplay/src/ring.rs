@@ -34,10 +34,13 @@ impl StateRing {
     }
 
     /// Bytes do estado guardado para `frame`, se ainda estiver no anel.
+    ///
+    /// Um slot reservado por [`StateRing::slot_for`] mas sem bytes escritos
+    /// conta como ausente: restaurar um buffer vazio seria carregar um estado corrompido.
     pub fn get(&self, frame: Frame) -> Option<&[u8]> {
         self.slots
             .iter()
-            .find(|(tag, _)| *tag == Some(frame))
+            .find(|(tag, bytes)| *tag == Some(frame) && !bytes.is_empty())
             .map(|(_, bytes)| bytes.as_slice())
     }
 
@@ -93,6 +96,16 @@ mod tests {
         assert_eq!(ring.get(5), None);
         assert_eq!(ring.oldest(), Some(3));
         assert_eq!(ring.newest(), Some(4));
+    }
+
+    #[test]
+    fn reserved_but_unwritten_slot_is_absent() {
+        let mut ring = StateRing::new(RING_SLOTS, 8);
+        ring.slot_for(3);
+        assert_eq!(ring.get(3), None);
+
+        ring.slot_for(3).push(7);
+        assert_eq!(ring.get(3), Some(&[7u8][..]));
     }
 
     #[test]
