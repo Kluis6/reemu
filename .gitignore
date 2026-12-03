@@ -61,3 +61,7 @@ site/vendor/motion.js
 
 # bytecode do Python (scripts/)
 __pycache__/
+
+# Gravados na pasta de trabalho pelo core do PC-98 (np2kai/nekop2) na fumaça do catálogo
+FNT*.TMP
+np2.cfg

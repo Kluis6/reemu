@@ -137,6 +137,7 @@ pub fn repo_for(system_id: &str) -> Option<&'static str> {
 pub(crate) fn overlay_system(pack: &str) -> &str {
     match pack {
         "amstradgx4000" => "amstradcpc",
+        "appleii" => "apple_ii",
         "atarixegs" => "atari8bit",
         "cd32" | "cdtv" => "amiga",
         "fmtownsmarty" => "fm_towns",
@@ -499,6 +500,7 @@ mod tests {
     #[test]
     fn shared_packs_map_to_the_library_platform() {
         assert_eq!(overlay_system("fmtownsmarty"), "fm_towns");
+        assert_eq!(overlay_system("appleii"), "apple_ii");
         assert_eq!(overlay_system("cdtv"), "amiga");
         assert_eq!(overlay_system("x68000"), "x68000");
     }
