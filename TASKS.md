@@ -284,8 +284,10 @@ o card atual fica.
       Vulkan e a escolha `ppsspp_backend=d3d11` chega ao filho; o PPSSPP
       passou no teste da sessão e aguarda o teste no app. O quadro D3D11
       já vai ao app sem cópia pela CPU (texturas compartilhadas com keyed
-      mutex), com a leitura pela CPU como reserva. Depois,
-      SwanStation, Dolphin, `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+      mutex), com a leitura pela CPU como reserva. Camada de depuração
+      validada. SwanStation liberado com `swanstation_GPU_Renderer=D3D11`
+      (testes sem o app ok; falta o teste no app). Depois, Dolphin,
+      `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
 - [ ] `review` — **PSP: save "corrompido" com outro PPSSPP aberto

@@ -2622,21 +2622,28 @@ fn win32_interop_frames_flow_through_the_ring() {
     assert!(checked >= 100, "a chain devia ter lido os quadros");
 }
 
-/// Cópia zero do Direct3D 11 com o PPSSPP de verdade: `REEMU_D3D_CORES`
-/// (pasta com `ppsspp_libretro.dll`), `REEMU_D3D_SYSTEM` e
-/// `REEMU_D3D_PSP_ROM`; `REEMU_TEST_D3D_OPTS` acrescenta opções (ex.:
+/// Cópia zero do Direct3D 11 com um core de verdade: `REEMU_D3D_CORES`
+/// (pasta do core), `REEMU_D3D_SYSTEM` e `REEMU_D3D_PSP_ROM` (o jogo).
+/// O core é o PPSSPP, ou o de `REEMU_TEST_D3D_CORE` (ex.:
+/// `swanstation_libretro`, que liga o D3D11 por `swanstation_GPU_Renderer`).
+/// `REEMU_TEST_D3D_OPTS` acrescenta opções (ex.:
 /// `ppsspp_internal_resolution=1920x1088`). O quadro chega como índice do
 /// anel (`HardwareTexture`), o app copia na GPU dentro do keyed mutex e a
 /// chain lê. Confere que os quadros seguem pelo anel e que a imagem tem cor;
 /// `REEMU_TEST_DUMP=<arquivo.ppm>` grava o último quadro com cor.
 #[cfg(windows)]
 #[test]
-#[ignore = "precisa de GPU D3D11 + Vulkan e do PPSSPP"]
+#[ignore = "precisa de GPU D3D11 + Vulkan e de um core D3D11"]
 fn d3d11_zero_copy_frames_flow_through_the_ring() {
     let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("defina {k}"));
-    let core = std::path::Path::new(&var("REEMU_D3D_CORES")).join("ppsspp_libretro.dll");
+    let name = std::env::var("REEMU_TEST_D3D_CORE").unwrap_or_else(|_| "ppsspp_libretro".into());
+    let core = std::path::Path::new(&var("REEMU_D3D_CORES")).join(format!("{name}.dll"));
     let rom = std::path::PathBuf::from(var("REEMU_D3D_PSP_ROM"));
-    let mut opts = "ppsspp_backend=d3d11".to_string();
+    let mut opts = match name.as_str() {
+        "swanstation_libretro" => "swanstation_GPU_Renderer=D3D11",
+        _ => "ppsspp_backend=d3d11",
+    }
+    .to_string();
     if let Ok(extra) = std::env::var("REEMU_TEST_D3D_OPTS") {
         opts = format!("{opts};{extra}");
     }

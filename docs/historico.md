@@ -568,6 +568,16 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — SwanStation em Direct3D 11**. Segundo core da Fase 2:
+  com `swanstation_GPU_Renderer=D3D11` o SwanStation recebe o device D3D11
+  do filho e o quadro vai ao app sem cópia pela CPU; `Auto` segue em
+  OpenGL. Akuji em escala 1 e 8 (até 5120×3824), 1.200 quadros pelo anel,
+  sem mensagens da camada de depuração do D3D11 nem da validação do
+  Vulkan. O teste de cópia zero aceita outro core por
+  `REEMU_TEST_D3D_CORE`. Fonte: `src/core/gpu_hw_d3d11.cpp` do
+  `libretro/swanstation`.
+  [Plano](ai-context/24-direct3d-por-core.md#fase-2--d3d11-nos-cores-um-por-vez)
+
 - **2026-12-03 — Proteção do save do PSP**. Dois cuidados contra o save
   "corrompido" do Tekken:
   - **Bloqueio:** antes de subir o PPSSPP, a sessão abre o `/PPSSPP_ID` com

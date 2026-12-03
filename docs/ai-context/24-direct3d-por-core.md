@@ -365,7 +365,8 @@ entra depois do anterior estar estável.
     caía no `retro_unload_game` sem ter recebido o `context_reset`.
   - O filho aceita D3D11 quando a opção do próprio core o escolhe, numa
     lista dos cores já validados (`D3D11_BY_OPTION` em `ffi_state.rs`).
-    Hoje só o PPSSPP (`ppsspp_backend=d3d11`).
+    Hoje o PPSSPP (`ppsspp_backend=d3d11`) e o SwanStation
+    (`swanstation_GPU_Renderer=D3D11`).
 - [ ] **PPSSPP:** passou no teste `ppsspp_d3d11_through_the_session`
       (sessão, IPC e processo filho, com quadro com imagem, pausa, save
       state e duas cargas seguidas). Falta o teste no app: trocar de
@@ -406,10 +407,42 @@ entra depois do anterior estar estável.
     `retro_run` médio entre 0,8 e 1,4 ms por quadro, contra 26,9 ms da
     leitura pela CPU. Cores conferidas na imagem lida da chain.
   - Fontes: [D3D11_RESOURCE_MISC_FLAG](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_resource_misc_flag) · [CreateSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgiresource1-createsharedhandle) · [AcquireSync](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgikeyedmutex-acquiresync) · [ReleaseSync](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgikeyedmutex-releasesync) · [VkWin32KeyedMutexAcquireReleaseInfoKHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkWin32KeyedMutexAcquireReleaseInfoKHR.html) · [VkMemoryWin32HandlePropertiesKHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkMemoryWin32HandlePropertiesKHR.html).
-- [ ] SwanStation, Dolphin, `pcsx2_libretro` e Flycast: fumaça no
-      catálogo, depois no app, com abrir, pausar, trocar de resolução
-      interna, save state, troca de disco quando houver, encerrar e trocar
-      de jogo.
+- [ ] **SwanStation (2026-12-03):** liberado em `D3D11_BY_OPTION` com
+      `swanstation_GPU_Renderer=D3D11`; `Auto` continua em OpenGL.
+  - Código conferido (`libretro/swanstation`, `src/core/gpu_hw_d3d11.cpp`):
+    pede D3D11 11.0 v1, grava o quadro numa textura `R8G8B8A8_UNORM` do
+    tamanho da tela vezes a escala e a deixa no slot 0 do pixel shader antes
+    do `video_refresh`; sem quadro novo, chama `video_refresh(NULL)`.
+  - `--run` (DLL `1.0.0 631f0fb`, Akuji - The Heartless): com a opção,
+    1.288 quadros, 986 com cor, áudio e save state ok, imagem conferida; sem
+    a opção, segue em OpenGL.
+  - Teste `d3d11_zero_copy_frames_flow_through_the_ring` com
+    `REEMU_TEST_D3D_CORE=swanstation_libretro`, a camada de depuração do
+    D3D11 e a validação do Vulkan com sincronização: escala 1, 1.200
+    quadros pelo anel e nenhum pela CPU; escala 8 (até 5120×3824), 1.200
+    pelo anel e 3 pela CPU, nas trocas de tamanho. Nenhuma mensagem das
+    duas camadas. O jogo troca o tamanho do quadro entre telas entrelaçadas
+    e não entrelaçadas (640×478, 640×472, 512×240), e o anel é recriado a
+    cada troca.
+  - Comparação com o OpenGL no mesmo teste (opção
+    `swanstation_GPU_Renderer=OpenGL`, mesmo jogo, 1.200 quadros, validação
+    do Vulkan ligada, sem mensagens). "App" é o tempo médio do app por
+    quadro (cópia na GPU e chain):
+
+    | Escala | D3D11: app, quadros pela CPU, tempo total | OpenGL: app, quadros pela CPU, tempo total |
+    | --- | --- | --- |
+    | 1 | 0,81 ms, 0, 23,8 s | 0,94 ms, 1, 23,7 s |
+    | 8 | 8,66 ms, 3, 29,9 s | 10,02 ms, 40, 32,3 s |
+
+    O anel do OpenGL é do tamanho máximo da geometria (8192×4096 em 8x); o
+    do D3D11, do tamanho do quadro. Em 8x o OpenGL mandou 40 quadros pela
+    CPU nas trocas de tamanho, contra 3. A imagem saiu igual nas duas rotas.
+    O SwanStation avisa no OpenGL que falta `GL_EXT/OES_copy_image`.
+  - Falta o teste no app: pausar, save state, troca de disco, encerrar e
+    trocar de jogo.
+- [ ] Dolphin, `pcsx2_libretro` e Flycast: fumaça no catálogo, depois no
+      app, com abrir, pausar, trocar de resolução interna, save state, troca
+      de disco quando houver, encerrar e trocar de jogo.
 - [ ] Seletor "Renderizador". No PPSSPP, no SwanStation e no
       `pcsx2_libretro` a escolha é a opção do core, que o app já mostra nas
       opções de cada core. Dolphin e Flycast escolhem pela resposta de

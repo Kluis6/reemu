@@ -309,7 +309,12 @@ fn d3d11_accepted(st: &FrontendState, cb: &sys::retro_hw_render_callback) -> boo
 
 /// Cores cuja opção escolhe o renderizador e que já passaram nos critérios
 /// do plano 24 com D3D11. Os outros entram um por vez na Fase 2.
-const D3D11_BY_OPTION: &[(&str, &str)] = &[("ppsspp_backend", "d3d11")];
+const D3D11_BY_OPTION: &[(&str, &str)] = &[
+    ("ppsspp_backend", "d3d11"),
+    // SwanStation: v1, quadro `R8G8B8A8_UNORM` no slot 0 do pixel shader
+    // (`LibretroD3D11HostDisplay::Render` em `src/core/gpu_hw_d3d11.cpp`).
+    ("swanstation_GPU_Renderer", "D3D11"),
+];
 
 fn is_direct3d(context_type: c_uint) -> bool {
     matches!(
