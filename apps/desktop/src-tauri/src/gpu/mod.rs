@@ -429,6 +429,10 @@ pub struct FrameProcessor {
     /// O *acquire* por slot quando o produtor é Vulkan (C3b).
     #[cfg(windows)]
     interop_acquire: Option<win_interop::AcquireCmds>,
+    /// Cópia zero do D3D11: as texturas do core importadas e a cópia GPU →
+    /// anel por slot (ver `install_d3d11_ring`). `None` = produtor GL/Vulkan.
+    #[cfg(windows)]
+    interop_d3d11: Option<win_interop::D3d11Import>,
     imported: Vec<Option<(wgpu::Texture, wgpu::TextureView)>>,
     /// Espera na GPU pela fence de fim de render do core GL (no lugar do
     /// `glFinish` dele) — `None` = device sem `VK_KHR_external_semaphore_fd`
@@ -774,6 +778,8 @@ impl FrameProcessor {
             interop_vk_producer: false,
             #[cfg(windows)]
             interop_acquire: None,
+            #[cfg(windows)]
+            interop_d3d11: None,
             #[cfg(target_os = "linux")]
             sync_fd: None,
             imported: Vec::new(),

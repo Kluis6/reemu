@@ -90,18 +90,20 @@ fn probe(args: &[String]) -> ! {
 /// (`REEMU_HW_OPTION\t<chave>\t<padrão>\t<valores>`). É a sondagem de
 /// Direct3D da Fase 0 (docs/ai-context/24); combine com `REEMU_HW=d3d11|d3d12`.
 /// Direct3D 11 (Fase 1 do plano 24): `REEMU_D3D11\t<quadros lidos>\t<Map
-/// médio ms>\t<pior ms>\t<erros da camada de depuração>\t<adaptador>`.
+/// médio ms>\t<pior ms>\t<erros da camada de depuração>\t<adaptador>\t<quadros
+/// pelo anel compartilhado>`.
 fn print_d3d11_run_stats() {
     #[cfg(windows)]
     if let Some(s) = core_loader_desktop::take_d3d11_stats() {
         let k = s.frames.max(1) as f64;
         println!(
-            "REEMU_D3D11\t{}\t{:.3}\t{:.3}\t{}\t{}",
+            "REEMU_D3D11\t{}\t{:.3}\t{:.3}\t{}\t{}\t{}",
             s.frames,
             (s.map_wait + s.copy).as_secs_f64() * 1000.0 / k,
             s.worst.as_secs_f64() * 1000.0,
             s.debug_errors,
             core_loader_desktop::d3d11_adapter_name().unwrap_or_default(),
+            s.shared,
         );
     }
 }
@@ -175,7 +177,22 @@ fn run_rom(args: &[String]) -> ! {
     };
     let sandbox = Sandbox::new("run");
     let system_dir = args.get(4).map(std::path::Path::new).unwrap_or(&sandbox.0);
-    let loader = DesktopCoreLoader::new(cores_dir, system_dir, &sandbox.0);
+    // `REEMU_RUN_OPTIONS=chave=valor,chave=valor`: opções de core para o
+    // teste, como o app as manda no `Load` (ex.: resolução interna).
+    if let Ok(opts) = std::env::var("REEMU_RUN_OPTIONS") {
+        let values: std::collections::HashMap<String, String> = opts
+            .split(',')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+            .collect();
+        core_loader_desktop::set_pending_core_option_values(values);
+    }
+    // `REEMU_RUN_SAVE_DIR`: pasta de saves já pronta (uma cópia, nunca a do
+    // app), para conferir como o core lê saves existentes.
+    let save_dir = std::env::var_os("REEMU_RUN_SAVE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| sandbox.0.clone());
+    let loader = DesktopCoreLoader::new(cores_dir, system_dir, &save_dir);
     let code = match loader.open_core(&CoreId(core_id.clone()), rom) {
         Err(e) => {
             print_hw_probe();
@@ -517,9 +534,12 @@ impl LoopDiag {
         if let Some(d3d) = core_loader_desktop::take_d3d11_stats() {
             let k = d3d.frames.max(1) as f32;
             log::info!(
-                "perf D3D11 1s: {} quadros | Map (espera da GPU) méd {:.2} ms | \
+                "perf D3D11 1s: {} quadros ({} sem cópia pela CPU, {} descartados) | \
+                 Map (espera da GPU) méd {:.2} ms | \
                  cópia CPU méd {:.2} ms | pior quadro {:.2} ms | erros de depuração {}",
                 d3d.frames,
+                d3d.shared,
+                d3d.dropped,
                 ms(d3d.map_wait) / k,
                 ms(d3d.copy) / k,
                 ms(d3d.worst),
@@ -864,6 +884,11 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 ));
             }
             ToChild::InteropSlotFree { slot } => core_loader_desktop::interop_slot_freed(slot),
+            ToChild::D3d11InteropReady { width, height } => {
+                log::info!("D3D11: o app importou o anel {width}x{height}");
+                #[cfg(windows)]
+                core_loader_desktop::d3d11_ring_accepted(width, height);
+            }
             ToChild::InitAchievements(cfg) => {
                 if let Some(c) = core.as_mut() {
                     ra_mem_gen = c.memory_map_generation();
@@ -1013,6 +1038,25 @@ fn run_one_frame(
         let _ = channel.send(&ToParent::AnalogUsed, &[]);
     }
     forward_core_set_options(channel);
+    // Cópia zero do D3D11: o filho criou o anel e pede que o app importe.
+    #[cfg(windows)]
+    if let Some(req) = core_loader_desktop::take_d3d11_ring_request() {
+        log::info!(
+            "D3D11: pedindo ao app que importe o anel ({}x{}, {} texturas)",
+            req.width,
+            req.height,
+            req.handles.len()
+        );
+        let _ = channel.send(
+            &ToParent::D3d11InteropRequest {
+                width: req.width,
+                height: req.height,
+                format: req.format,
+                handles: req.handles,
+            },
+            &[],
+        );
+    }
     // B2: contexto GL compatível + interop pedido → pede o anel ao pai.
     if let Some((max_w, max_h, vulkan)) = core_loader_desktop::take_interop_request() {
         log::info!("interop GL→Vulkan: pedindo o anel de imagens ({max_w}x{max_h})");

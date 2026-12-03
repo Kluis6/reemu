@@ -66,6 +66,8 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
+    # `IDXGIResource1::CreateSharedHandle` (cópia zero) só existe com ela.
+    "Win32_Security",
 ] }
 
 [build-dependencies]

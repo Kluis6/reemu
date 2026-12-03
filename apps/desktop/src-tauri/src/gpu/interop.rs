@@ -136,6 +136,7 @@ impl FrameProcessor {
         self.flip_tgt.clear();
         self.win_staged.clear();
         self.interop_acquire = None;
+        self.interop_d3d11 = None;
         if vulkan {
             let images: Vec<ash::vk::Image> = ring.iter().map(|i| i.image).collect();
             self.interop_acquire = Some(win_interop::AcquireCmds::new(
@@ -155,6 +156,50 @@ impl FrameProcessor {
             dedicated: true,
             images,
         })
+    }
+
+    /// Cópia zero do Direct3D 11: importa as texturas compartilhadas do
+    /// filho `pid` e monta o anel do wgpu do mesmo tamanho, para onde cada
+    /// quadro é copiado na GPU (`stage_win_slot`). Os slots voltam ao filho
+    /// pelo mesmo caminho do interop GL (`flush_interop`).
+    #[cfg(windows)]
+    pub fn install_d3d11_ring(
+        &mut self,
+        share: &emu_session::D3d11Share,
+        pid: u32,
+    ) -> Result<(), String> {
+        // O anterior sai antes (espera a fila e solta as importações).
+        self.interop_d3d11 = None;
+        self.interop_acquire = None;
+        let (w, h) = (share.width, share.height);
+        let ring = self.export_interop_ring(share.handles.len(), w, h)?;
+        let targets: Vec<ash::vk::Image> = ring.iter().map(|i| i.image).collect();
+        let import = win_interop::D3d11Import::new(
+            &self.device,
+            &self.adapter,
+            &self.queue,
+            pid,
+            &share.handles,
+            share.format,
+            w,
+            h,
+            &targets,
+        )?;
+        self.imported = ring
+            .iter()
+            .map(|img| {
+                let view = img
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default());
+                Some((img.texture.clone(), view))
+            })
+            .collect();
+        self.flip_tgt.clear();
+        self.win_staged.clear();
+        self.interop_ring = ring;
+        self.interop_vk_producer = false;
+        self.interop_d3d11 = Some(import);
+        Ok(())
     }
 
     /// B5 (Windows): fecha a devolução dos slots do anel. Pros `dropped`
@@ -186,6 +231,16 @@ impl FrameProcessor {
             return false;
         };
         let (done, free) = (img.done_sem, img.free_sem);
+        // Cópia zero do D3D11: o lote copia a textura do core para a do anel
+        // dentro do keyed mutex — sem semáforos; o wgpu amostra depois, na
+        // ordem de submissão (a barreira do lote cobre a leitura).
+        if let Some(d3d) = &self.interop_d3d11 {
+            if !d3d.submit(slot as usize) {
+                return false;
+            }
+            self.win_staged.push(slot);
+            return true;
+        }
         // C3b: produtor Vulkan — espera o `done` e faz o *acquire* num lote
         // próprio, antes do lote do wgpu que amostra.
         if self.interop_vk_producer {
@@ -233,6 +288,7 @@ impl FrameProcessor {
             external_memory_win32: caps.supports_extension(ash::khr::external_memory_win32::NAME),
             external_semaphore_win32: caps
                 .supports_extension(ash::khr::external_semaphore_win32::NAME),
+            device_luid: (id.device_luid_valid == vk::TRUE).then_some(id.device_luid),
         })
     }
 }

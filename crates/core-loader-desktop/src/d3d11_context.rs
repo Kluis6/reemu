@@ -21,6 +21,20 @@
 //!
 //! Tudo roda na thread do core: o contexto imediato não pode ser usado por
 //! duas threads ao mesmo tempo (`libretro_d3d11.h`, v1).
+//!
+//! Cópia zero (Fase 2): com o app aceitando, o quadro vai para um anel de 3
+//! texturas compartilhadas com o Vulkan dele, sem passar pela CPU. Fontes:
+//! - `D3D11_RESOURCE_MISC_FLAG`: `SHARED_NTHANDLE` + `SHARED_KEYEDMUTEX` é a
+//!   combinação recomendada; `SHARED` e `SHARED_KEYEDMUTEX` se excluem; sem
+//!   flags `D3D11_CPU_ACCESS`.
+//! - `IDXGIResource1::CreateSharedHandle`: uma vez por recurso, `lpName`
+//!   nulo quando o outro lado abre pelo handle, e quem cria fecha com
+//!   `CloseHandle`.
+//! - `IDXGIKeyedMutex::AcquireSync`: recém-criado, só a chave 0 entra;
+//!   depois, a chave do último `ReleaseSync`. `WAIT_TIMEOUT` e
+//!   `WAIT_ABANDONED` passam no `SUCCEEDED`, então o HRESULT é conferido
+//!   por igualdade. Aqui: o filho entra com 0 e sai com 1; o app (Vulkan,
+//!   `VkWin32KeyedMutexAcquireReleaseInfoKHR`) entra com 1 e sai com 0.
 
 use crate::d3d_sys::{
     retro_hw_render_interface_d3d11, RETRO_HW_RENDER_INTERFACE_D3D11,
@@ -30,17 +44,20 @@ use std::os::raw::c_void;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::Interface;
-use windows::Win32::Foundation::{E_INVALIDARG, HMODULE, LUID};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HANDLE, HMODULE, LUID, S_OK};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_11_0,
     D3D_FEATURE_LEVEL_11_1,
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11InfoQueue,
-    ID3D11ShaderResourceView, ID3D11Texture2D, D3D11_BOX, D3D11_CPU_ACCESS_READ,
-    D3D11_CREATE_DEVICE_DEBUG, D3D11_CREATE_DEVICE_FLAG, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
-    D3D11_MESSAGE, D3D11_MESSAGE_SEVERITY_CORRUPTION, D3D11_MESSAGE_SEVERITY_ERROR,
-    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
+    ID3D11ShaderResourceView, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_DEBUG,
+    D3D11_CREATE_DEVICE_FLAG, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_MESSAGE,
+    D3D11_MESSAGE_SEVERITY_CORRUPTION, D3D11_MESSAGE_SEVERITY_ERROR,
+    D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -49,7 +66,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter, IDXGIDevice, IDXGIFactory4,
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIDevice, IDXGIFactory4, IDXGIKeyedMutex, IDXGIResource1,
+    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE,
 };
 
 /// Ordem dos canais do quadro do core, para virar RGBA8.
@@ -83,11 +101,173 @@ struct Staging {
     format: DXGI_FORMAT,
 }
 
+#[derive(Default)]
+struct Slot {
+    staging: Option<Staging>,
+    pending: Option<Pending>,
+}
+
+/// `REEMU_D3D_READBACK=sync`: lê o quadro que acabou de ser copiado,
+/// esperando a GPU (a Fase 1). O padrão lê o anterior, com um quadro de
+/// atraso e sem espera.
+fn sync_readback() -> bool {
+    std::env::var("REEMU_D3D_READBACK").is_ok_and(|v| v.eq_ignore_ascii_case("sync"))
+}
+
+/// `REEMU_D3D_FLUSH=0` desliga o `Flush` depois da cópia (para medir).
+fn flush_wanted() -> bool {
+    std::env::var("REEMU_D3D_FLUSH").map_or(true, |v| v != "0")
+}
+
 /// Cópia emitida no `video_refresh`, esperando o `Map` depois do `retro_run`.
 struct Pending {
     width: u32,
     height: u32,
     channels: Channels,
+}
+
+/// Pedido do anel compartilhado ao app, que o core-host manda
+/// (`take_ring_request`): os handles NT valem no processo do filho; o app
+/// duplica do lado dele.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedRingRequest {
+    pub width: u32,
+    pub height: u32,
+    /// `DXGI_FORMAT` das texturas.
+    pub format: u32,
+    pub handles: Vec<u64>,
+}
+
+/// Texturas no anel compartilhado: o core desenha num quadro enquanto o app
+/// mostra outro e um terceiro espera.
+const RING: usize = 3;
+/// Espera máxima do `AcquireSync` (o app solta a chave 0 ao terminar a cópia
+/// dele, bem antes do slot voltar).
+const ACQUIRE_TIMEOUT_MS: u32 = 100;
+
+static RING_REQUEST: Mutex<Option<SharedRingRequest>> = Mutex::new(None);
+/// Tamanho do anel que o app importou (`ring_accepted`).
+static RING_ACCEPTED: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+/// O core-host lê e manda ao app.
+pub fn take_ring_request() -> Option<SharedRingRequest> {
+    RING_REQUEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+}
+
+/// O app importou o anel `width`×`height`: os próximos quadros vão por ele.
+pub fn ring_accepted(width: u32, height: u32) {
+    *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner()) = Some((width, height));
+}
+
+/// `REEMU_D3D_ZERO_COPY=0` (ou `REEMU_GL_INTEROP=0`, que desliga todo
+/// interop) força a leitura pela CPU.
+/// Só dentro do app: sem o `VkInteropId` dele no `Load` (o `--run`, os
+/// testes da sessão sem GPU), não há quem importe o anel.
+fn zero_copy_wanted() -> bool {
+    crate::gl_interop_wanted()
+        && std::env::var("REEMU_D3D_ZERO_COPY").map_or(true, |v| v != "0")
+        && crate::gl_context::VK_INTEROP
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+}
+
+struct SharedSlot {
+    texture: ID3D11Texture2D,
+    mutex: IDXGIKeyedMutex,
+    handle: HANDLE,
+    /// Mandado ao app e ainda não devolvido (`InteropSlotFree`).
+    lent: bool,
+}
+
+impl Drop for SharedSlot {
+    fn drop(&mut self) {
+        // SAFETY: handle nosso, de `CreateSharedHandle`, fechado uma vez.
+        unsafe {
+            let _ = CloseHandle(self.handle);
+        }
+    }
+}
+
+struct SharedRing {
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+    slots: Vec<SharedSlot>,
+    accepted: bool,
+    write: usize,
+}
+
+/// Formatos que o app importa no Vulkan com a mesma memória (o `_SRGB` e
+/// os sem alfa ficam na leitura pela CPU).
+fn shareable(format: DXGI_FORMAT) -> bool {
+    format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM
+}
+
+fn create_ring(device: &ID3D11Device, desc: &D3D11_TEXTURE2D_DESC) -> Result<SharedRing, String> {
+    let shared_desc = D3D11_TEXTURE2D_DESC {
+        Width: desc.Width,
+        Height: desc.Height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: desc.Format,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0 | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0)
+            as u32,
+    };
+    let mut slots = Vec::with_capacity(RING);
+    for i in 0..RING {
+        let mut out = None;
+        // SAFETY: descrição e saída locais.
+        unsafe { device.CreateTexture2D(&shared_desc, None, Some(&mut out)) }
+            .map_err(|e| format!("textura compartilhada {i}: {e}"))?;
+        let texture = out.ok_or("textura compartilhada nula")?;
+        let mutex = texture
+            .cast::<IDXGIKeyedMutex>()
+            .map_err(|e| format!("IDXGIKeyedMutex: {e}"))?;
+        // SAFETY: recurso criado com `SHARED_NTHANDLE`, primeira chamada.
+        let handle = unsafe {
+            texture.cast::<IDXGIResource1>().and_then(|r| {
+                r.CreateSharedHandle(
+                    None,
+                    DXGI_SHARED_RESOURCE_READ.0 | DXGI_SHARED_RESOURCE_WRITE.0,
+                    PCWSTR::null(),
+                )
+            })
+        }
+        .map_err(|e| format!("CreateSharedHandle: {e}"))?;
+        slots.push(SharedSlot {
+            texture,
+            mutex,
+            handle,
+            lent: false,
+        });
+    }
+    Ok(SharedRing {
+        width: desc.Width,
+        height: desc.Height,
+        format: desc.Format,
+        slots,
+        accepted: false,
+        write: 0,
+    })
+}
+
+/// Quadro pronto para o core-host mandar.
+pub(crate) enum ReadFrame {
+    /// Lido pela CPU, RGBA8 compacto.
+    Rgba(Vec<u8>, u32, u32),
+    /// Copiado para o slot do anel compartilhado; o app copia na GPU.
+    Slot(u32, u32, u32),
 }
 
 struct D3d11Context {
@@ -99,10 +279,19 @@ struct D3d11Context {
     /// Lida pelo core em `GET_HW_RENDER_INTERFACE`; endereço estável (Box).
     /// Só precisa viver enquanto o device viver.
     _interface: Box<retro_hw_render_interface_d3d11>,
-    staging: Option<Staging>,
-    pending: Option<Pending>,
+    /// Par de stagings alternadas: a cópia do quadro N vai para uma enquanto a
+    /// CPU lê a do quadro N-1, que a GPU já terminou (como o PBO do GL).
+    slots: [Slot; 2],
+    /// Slot que recebe a próxima cópia; o outro guarda o quadro anterior.
+    next: usize,
     adapter: String,
     warned: Vec<&'static str>,
+    /// Anel compartilhado com o app (cópia zero), se pedido.
+    ring: Option<SharedRing>,
+    /// A criação do anel falhou: fica na leitura pela CPU até o fim.
+    ring_failed: bool,
+    /// Slot copiado no último `video_refresh` (`slot, largura, altura`).
+    ring_frame: Option<(u32, u32, u32)>,
 }
 
 // SAFETY: o contexto só é usado na thread do core (criação no load,
@@ -118,7 +307,147 @@ impl D3d11Context {
             log::warn!("D3D11: {}", msg());
         }
     }
+
+    /// Cópia zero: copia o quadro para um slot livre do anel compartilhado e
+    /// devolve o slot. `None` = siga pela CPU (sem anel, app ainda não
+    /// aceitou, formato fora da lista) ou descarte (nenhum slot livre).
+    fn copy_to_ring(
+        &mut self,
+        texture: &ID3D11Texture2D,
+        desc: &D3D11_TEXTURE2D_DESC,
+        w: u32,
+        h: u32,
+    ) -> Option<u32> {
+        if self.ring_failed || !shareable(desc.Format) || !zero_copy_wanted() {
+            return None;
+        }
+        let same_shape = self.ring.as_ref().is_some_and(|r| {
+            r.width == desc.Width && r.height == desc.Height && r.format == desc.Format
+        });
+        if !same_shape {
+            // Anel novo do tamanho da textura do core; o app responde com
+            // `ring_accepted` e até lá o quadro segue pela CPU.
+            self.ring = None;
+            *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            match create_ring(&self.device, desc) {
+                Ok(ring) => {
+                    log::info!(
+                        "D3D11: anel compartilhado {}x{} (formato {}) pedido ao app",
+                        ring.width,
+                        ring.height,
+                        ring.format.0
+                    );
+                    *RING_REQUEST.lock().unwrap_or_else(|p| p.into_inner()) =
+                        Some(SharedRingRequest {
+                            width: ring.width,
+                            height: ring.height,
+                            format: ring.format.0 as u32,
+                            handles: ring.slots.iter().map(|s| s.handle.0 as u64).collect(),
+                        });
+                    self.ring = Some(ring);
+                }
+                Err(e) => {
+                    self.ring_failed = true;
+                    log::warn!("D3D11: anel compartilhado: {e} — segue pela CPU");
+                }
+            }
+            return None;
+        }
+        let ring = self.ring.as_mut()?;
+        if !ring.accepted {
+            let accepted = *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner());
+            if accepted != Some((ring.width, ring.height)) {
+                return None;
+            }
+            ring.accepted = true;
+            // O quadro pendente da CPU não sai mais: o próximo já é do anel.
+            for s in &mut self.slots {
+                s.pending = None;
+            }
+            log::info!("D3D11: app importou o anel — quadro sem cópia pela CPU");
+        }
+        // Slots que o app devolveu (o mesmo aviso do interop GL).
+        for s in std::mem::take(
+            &mut *crate::gl_context::FREED_SLOTS
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()),
+        ) {
+            if let Some(slot) = ring.slots.get_mut(s as usize) {
+                slot.lent = false;
+            }
+        }
+        let n = ring.slots.len();
+        let Some(idx) = (0..n)
+            .map(|k| (ring.write + k) % n)
+            .find(|&i| !ring.slots[i].lent)
+        else {
+            // O app está atrás: descarta este quadro (ele mostraria um mais
+            // novo de qualquer jeito).
+            stats().dropped += 1;
+            return Some(u32::MAX);
+        };
+        let slot = &mut ring.slots[idx];
+        // SAFETY: interface viva; HRESULT conferido por igualdade, porque
+        // `WAIT_TIMEOUT`/`WAIT_ABANDONED` contam como sucesso.
+        let hr = unsafe {
+            (Interface::vtable(&slot.mutex).AcquireSync)(
+                Interface::as_raw(&slot.mutex),
+                KEY_CHILD,
+                ACQUIRE_TIMEOUT_MS,
+            )
+        };
+        if hr != S_OK {
+            // O app não soltou: deixa o slot de fora e descarta o quadro.
+            slot.lent = true;
+            let code = hr.0;
+            self.warn_once("acquire", || {
+                format!("AcquireSync do slot {idx}: 0x{code:08x} — quadro descartado")
+            });
+            stats().dropped += 1;
+            return Some(u32::MAX);
+        }
+        let region = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: w,
+            bottom: h,
+            back: 1,
+        };
+        // SAFETY: mesmo formato e tamanho da origem, box dentro dela.
+        unsafe {
+            self.context.CopySubresourceRegion(
+                &slot.texture,
+                0,
+                0,
+                0,
+                0,
+                texture,
+                0,
+                Some(&region),
+            );
+        }
+        // SAFETY: o slot é nosso desde o `AcquireSync` acima.
+        if let Err(e) = unsafe { slot.mutex.ReleaseSync(KEY_APP) } {
+            slot.lent = true;
+            self.warn_once("release", || format!("ReleaseSync do slot {idx}: {e}"));
+            stats().dropped += 1;
+            return Some(u32::MAX);
+        }
+        slot.lent = true;
+        ring.write = (idx + 1) % n;
+        if flush_wanted() {
+            // SAFETY: contexto imediato, na thread do core.
+            unsafe { self.context.Flush() };
+        }
+        Some(idx as u32)
+    }
 }
+
+/// Chave com que o filho entra no keyed mutex (a inicial) e com que o app
+/// sai; e a de saída do filho, com que o app entra.
+const KEY_CHILD: u64 = 0;
+const KEY_APP: u64 = 1;
 
 impl Drop for D3d11Context {
     fn drop(&mut self) {
@@ -150,6 +479,10 @@ pub struct D3d11Stats {
     /// Mensagens de erro ou corrupção da camada de depuração (só com
     /// `REEMU_D3D_DEBUG=1`).
     pub debug_errors: u64,
+    /// Quadros que foram pelo anel compartilhado (sem `Map`).
+    pub shared: u64,
+    /// Quadros descartados por falta de slot livre no anel.
+    pub dropped: u64,
 }
 
 static STATS: Mutex<D3d11Stats> = Mutex::new(D3d11Stats {
@@ -158,6 +491,8 @@ static STATS: Mutex<D3d11Stats> = Mutex::new(D3d11Stats {
     copy: Duration::ZERO,
     worst: Duration::ZERO,
     debug_errors: 0,
+    shared: 0,
+    dropped: 0,
 });
 
 fn stats() -> std::sync::MutexGuard<'static, D3d11Stats> {
@@ -170,7 +505,7 @@ pub fn take_stats() -> Option<D3d11Stats> {
         drain_debug_messages(ctx.info_queue.as_ref());
     }
     let s = std::mem::take(&mut *stats());
-    (s.frames > 0 || s.debug_errors > 0).then_some(s)
+    (s.frames > 0 || s.debug_errors > 0 || s.dropped > 0).then_some(s)
 }
 
 /// Nome do adaptador do device ativo (diagnóstico).
@@ -215,8 +550,30 @@ fn drain_debug_messages(queue: Option<&ID3D11InfoQueue>) {
     }
 }
 
-/// LUID de `REEMU_D3D_LUID` (hexadecimal de 64 bits: `HighPart` nos 32 de
-/// cima). O app o tira de `VkPhysicalDeviceIDProperties::deviceLUID`.
+/// O adaptador do Vulkan do app: `deviceLUID` que chega no `Load`
+/// (`VkInteropId`). A especificação diz que os 8 bytes "can be cast to an
+/// LUID object", então é a mesma memória lida como `LUID`.
+/// `REEMU_D3D_LUID` (hexadecimal de 64 bits, `HighPart` nos 32 de cima)
+/// tem precedência, para testes fora do app.
+fn adapter_luid() -> Option<LUID> {
+    if let Some(luid) = luid_from_env() {
+        return Some(luid);
+    }
+    let bytes = crate::gl_context::VK_INTEROP
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()?
+        .device_luid?;
+    Some(luid_from_bytes(bytes))
+}
+
+fn luid_from_bytes(b: [u8; 8]) -> LUID {
+    LUID {
+        LowPart: u32::from_ne_bytes([b[0], b[1], b[2], b[3]]),
+        HighPart: i32::from_ne_bytes([b[4], b[5], b[6], b[7]]),
+    }
+}
+
 fn luid_from_env() -> Option<LUID> {
     let v = std::env::var("REEMU_D3D_LUID").ok()?;
     let n = u64::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()?;
@@ -308,8 +665,13 @@ fn adapter_description(device: &ID3D11Device) -> String {
 
 /// Cria o device e publica a interface v1. Devolve o ponteiro da
 /// `retro_hw_render_interface_d3d11`, válido até [`destroy`].
+/// Idempotente: um core que repete o `SET_HW_RENDER` recebe o mesmo device.
 pub(crate) fn create() -> Result<usize, String> {
-    let adapter = match luid_from_env() {
+    if let Some(ctx) = active().as_ref() {
+        let ptr: *const retro_hw_render_interface_d3d11 = &*ctx._interface;
+        return Ok(ptr as usize);
+    }
+    let adapter = match adapter_luid() {
         Some(luid) => {
             // SAFETY: chamadas DXGI com argumentos por valor.
             let a = unsafe {
@@ -377,11 +739,19 @@ pub(crate) fn create() -> Result<usize, String> {
         info_queue,
         compiler,
         _interface: interface,
-        staging: None,
-        pending: None,
+        slots: Default::default(),
+        next: 0,
         adapter,
         warned: Vec::new(),
+        ring: None,
+        ring_failed: false,
+        ring_frame: None,
     });
+    *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    RING_REQUEST
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take();
     *stats() = D3d11Stats::default();
     Ok(ptr as usize)
 }
@@ -398,7 +768,8 @@ pub(crate) fn destroy() {
 pub(crate) fn capture(width: u32, height: u32) {
     let mut guard = active();
     let Some(ctx) = guard.as_mut() else { return };
-    ctx.pending = None;
+    let idx = ctx.next;
+    ctx.slots[idx].pending = None;
 
     let mut views: [Option<ID3D11ShaderResourceView>; 1] = [None];
     // SAFETY: contexto imediato, na thread do core.
@@ -441,8 +812,15 @@ pub(crate) fn capture(width: u32, height: u32) {
     if w == 0 || h == 0 {
         return;
     }
+    if let Some(slot) = ctx.copy_to_ring(&texture, &desc, w, h) {
+        // `u32::MAX`: quadro descartado (nenhum slot livre).
+        if slot != u32::MAX {
+            ctx.ring_frame = Some((slot, w, h));
+        }
+        return;
+    }
 
-    let reuse = ctx
+    let reuse = ctx.slots[idx]
         .staging
         .as_ref()
         .is_some_and(|s| s.width == w && s.height == h && s.format == desc.Format);
@@ -471,14 +849,14 @@ pub(crate) fn capture(width: u32, height: u32) {
             ctx.warn_once("staging", || format!("textura de staging {w}x{h}: {e}"));
             return;
         }
-        ctx.staging = out.map(|texture| Staging {
+        ctx.slots[idx].staging = out.map(|texture| Staging {
             texture,
             width: w,
             height: h,
             format: desc.Format,
         });
     }
-    let Some(staging) = ctx.staging.as_ref() else {
+    let Some(staging) = ctx.slots[idx].staging.as_ref() else {
         return;
     };
     let region = D3D11_BOX {
@@ -496,20 +874,42 @@ pub(crate) fn capture(width: u32, height: u32) {
         ctx.context
             .CopySubresourceRegion(&staging.texture, 0, 0, 0, 0, &texture, 0, Some(&region));
     }
-    ctx.pending = Some(Pending {
+    // Sem `Present` no device do core (v1), a cópia ficaria na fila até o
+    // `Map` do quadro seguinte, que então esperaria por ela. Um `Flush` por
+    // quadro faz o papel do `Present`: "Sends queued-up commands in the
+    // command buffer to the GPU" (Microsoft Learn, `Flush`).
+    if flush_wanted() {
+        // SAFETY: contexto imediato, na thread do core.
+        unsafe { ctx.context.Flush() };
+    }
+    ctx.slots[idx].pending = Some(Pending {
         width: w,
         height: h,
         channels,
     });
+    ctx.next = idx ^ 1;
 }
 
 /// Depois do `retro_run`: lê a cópia emitida no `video_refresh` como RGBA8
 /// compacto (`w * 4` bytes por linha).
-pub(crate) fn read_frame() -> Option<(Vec<u8>, u32, u32)> {
+pub(crate) fn read_frame() -> Option<ReadFrame> {
     let mut guard = active();
     let ctx = guard.as_mut()?;
-    let pending = ctx.pending.take()?;
-    let staging = ctx.staging.as_ref()?;
+    if let Some((slot, w, h)) = ctx.ring_frame.take() {
+        let mut s = stats();
+        s.frames += 1;
+        s.shared += 1;
+        return Some(ReadFrame::Slot(slot, w, h));
+    }
+    // `next` já aponta para o slot do quadro anterior: é o que se lê. No
+    // modo síncrono, o que acabou de ser copiado.
+    let idx = if sync_readback() {
+        ctx.next ^ 1
+    } else {
+        ctx.next
+    };
+    let pending = ctx.slots[idx].pending.take()?;
+    let staging = ctx.slots[idx].staging.as_ref()?;
     let started = Instant::now();
     let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
     // SAFETY: staging com `CPU_ACCESS_READ`, contexto imediato.
@@ -534,6 +934,14 @@ pub(crate) fn read_frame() -> Option<(Vec<u8>, u32, u32)> {
             )
         };
         match pending.channels {
+            Channels::Rgba if mapped.RowPitch as usize == row => {
+                // Sem padding: o quadro inteiro de uma vez.
+                // SAFETY: `h` linhas contíguas de `row` bytes.
+                out.extend_from_slice(unsafe {
+                    std::slice::from_raw_parts(mapped.pData as *const u8, row * h)
+                });
+                break;
+            }
             Channels::Rgba => out.extend_from_slice(src),
             Channels::Bgra | Channels::Bgrx => {
                 let opaque = pending.channels == Channels::Bgrx;
@@ -551,12 +959,18 @@ pub(crate) fn read_frame() -> Option<(Vec<u8>, u32, u32)> {
     s.map_wait += mapped_at - started;
     s.copy += done - mapped_at;
     s.worst = s.worst.max(done - started);
-    Some((out, pending.width, pending.height))
+    Some(ReadFrame::Rgba(out, pending.width, pending.height))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn luid_bytes_are_the_struct_memory() {
+        let luid = luid_from_bytes([0x78, 0x56, 0x34, 0x12, 0x01, 0, 0, 0]);
+        assert_eq!((luid.LowPart, luid.HighPart), (0x1234_5678, 1));
+    }
 
     #[test]
     fn channel_order_of_known_formats() {
@@ -610,8 +1024,13 @@ mod tests {
             ctx.context.PSSetShaderResources(0, Some(&[srv.clone()]));
         }
         drop(guard);
+        // Um quadro de atraso: a primeira leitura não tem quadro anterior.
         capture(w, h);
-        let (rgba, rw, rh) = read_frame().expect("quadro lido");
+        assert!(read_frame().is_none());
+        capture(w, h);
+        let Some(ReadFrame::Rgba(rgba, rw, rh)) = read_frame() else {
+            panic!("quadro lido pela CPU");
+        };
         assert_eq!((rw, rh), (w, h));
         // BGRA → RGBA: o canal 0 do quadro vira o 2 da saída.
         assert_eq!(&rgba[..8], &[0x80, 0x40, 0, 0xff, 0x80, 0x40, 1, 0xff]);

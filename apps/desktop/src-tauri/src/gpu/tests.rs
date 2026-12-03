@@ -2134,6 +2134,10 @@ fn vk_interop_id_reads_this_device() {
     eprintln!("Vulkan interop: {id:?}");
     assert_ne!(id.device_uuid, [0; 16]);
     assert_ne!(id.driver_uuid, [0; 16]);
+    // Direct3D no filho (docs/ai-context/24): no Windows o driver informa o
+    // LUID do adaptador, que o filho usa em `EnumAdapterByLuid`.
+    #[cfg(windows)]
+    assert!(id.device_luid.is_some(), "deviceLUIDValid falso no Windows");
 }
 
 /// B2 numa GPU real: com `REEMU_GL_INTEROP=1`, o device abre com as extensões
@@ -2520,11 +2524,19 @@ fn drive_interop_session(
     let fp = Arc::new(Mutex::new(fp));
     let tmp = std::env::temp_dir().join(format!("reemu-b5-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
-    let session = EmuSession::spawn(SessionConfig::new(tmp.clone(), tmp.clone(), tmp.clone()));
+    // `REEMU_TEST_SYSTEM_DIR`: pasta de sistema do core (o PPSSPP precisa
+    // dos arquivos dele).
+    let system = std::env::var("REEMU_TEST_SYSTEM_DIR").map_or(tmp.clone(), Into::into);
+    let session = EmuSession::spawn(SessionConfig::new(tmp.clone(), system, tmp.clone()));
     session.set_vk_interop(vk);
     let fp2 = fp.clone();
     session.set_interop_provider(Arc::new(move |w, h, pid, vulkan| {
         fp2.lock().unwrap().install_interop_ring(w, h, pid, vulkan)
+    }));
+    // Cópia zero de um core Direct3D 11 (mesmo caminho do app).
+    let fp3 = fp.clone();
+    session.set_d3d11_interop_provider(Arc::new(move |share, pid| {
+        fp3.lock().unwrap().install_d3d11_ring(&share, pid)
     }));
     // `REEMU_TEST_GL_OPTS="chave=valor;..."`: opções do core (ex.: a
     // resolução interna, pra medir o readback em 1920×1440 como na fase A).
@@ -2608,6 +2620,66 @@ fn win32_interop_frames_flow_through_the_ring() {
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(ring >= 120, "o anel parou de entregar quadros");
     assert!(checked >= 100, "a chain devia ter lido os quadros");
+}
+
+/// Cópia zero do Direct3D 11 com o PPSSPP de verdade: `REEMU_D3D_CORES`
+/// (pasta com `ppsspp_libretro.dll`), `REEMU_D3D_SYSTEM` e
+/// `REEMU_D3D_PSP_ROM`; `REEMU_TEST_D3D_OPTS` acrescenta opções (ex.:
+/// `ppsspp_internal_resolution=1920x1088`). O quadro chega como índice do
+/// anel (`HardwareTexture`), o app copia na GPU dentro do keyed mutex e a
+/// chain lê. Confere que os quadros seguem pelo anel e que a imagem tem cor;
+/// `REEMU_TEST_DUMP=<arquivo.ppm>` grava o último quadro com cor.
+#[cfg(windows)]
+#[test]
+#[ignore = "precisa de GPU D3D11 + Vulkan e do PPSSPP"]
+fn d3d11_zero_copy_frames_flow_through_the_ring() {
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("defina {k}"));
+    let core = std::path::Path::new(&var("REEMU_D3D_CORES")).join("ppsspp_libretro.dll");
+    let rom = std::path::PathBuf::from(var("REEMU_D3D_PSP_ROM"));
+    let mut opts = "ppsspp_backend=d3d11".to_string();
+    if let Ok(extra) = std::env::var("REEMU_TEST_D3D_OPTS") {
+        opts = format!("{opts};{extra}");
+    }
+    // SAFETY: teste `--ignored` de processo único pra estas variáveis; o
+    // filho herda o ambiente.
+    unsafe {
+        std::env::set_var("REEMU_GL_INTEROP", "1");
+        std::env::set_var("REEMU_TEST_GL_OPTS", opts);
+        std::env::set_var("REEMU_TEST_SYSTEM_DIR", var("REEMU_D3D_SYSTEM"));
+    }
+    let frames: u32 = std::env::var("REEMU_TEST_FRAMES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900);
+    let mut colored = 0u32;
+    let mut last: Option<(u32, u32, Vec<u8>)> = None;
+    let (ring, readback) = drive_interop_session(
+        core.to_str().unwrap(),
+        &rom,
+        frames,
+        std::time::Duration::from_secs(90),
+        |is_ring, px| {
+            let Some((w, h, px)) = px else { return };
+            if is_ring
+                && px
+                    .chunks_exact(4)
+                    .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
+            {
+                colored += 1;
+                last = Some((w, h, px.to_vec()));
+            }
+        },
+    );
+    if let (Ok(path), Some((w, h, px))) = (std::env::var("REEMU_TEST_DUMP"), &last) {
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        for p in px.chunks_exact(4) {
+            ppm.extend_from_slice(&p[..3]);
+        }
+        std::fs::write(path, ppm).unwrap();
+    }
+    eprintln!("D3D11: {ring} quadros pelo anel, {readback} pela CPU, {colored} com cor");
+    assert!(ring >= frames, "o anel parou de entregar quadros");
+    assert!(colored > 0, "nenhum quadro do anel com cor");
 }
 
 /// B5 com um core GL de verdade: `REEMU_TEST_GL_CORE` (DLL do core) e

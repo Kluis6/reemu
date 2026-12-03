@@ -464,13 +464,27 @@ impl DesktopCore {
             st.hw_frame.take()?;
             st.rotation_degrees
         };
-        let (data, w, h) = crate::d3d11_context::read_frame()?;
+        let (origin, w, h) = match crate::d3d11_context::read_frame()? {
+            crate::d3d11_context::ReadFrame::Rgba(data, w, h) => (
+                FrameOrigin::SoftwareRawBuffer {
+                    data,
+                    pitch: w * 4,
+                    format: SoftwarePixelFormat::Rgba8888,
+                },
+                w,
+                h,
+            ),
+            // Cópia zero: só o índice do slot do anel, como o interop GL (B5).
+            crate::d3d11_context::ReadFrame::Slot(slot, w, h) => (
+                FrameOrigin::HardwareTexture(Box::new(crate::gl_context::GlInteropHandle::new(
+                    slot, false, None, None,
+                ))),
+                w,
+                h,
+            ),
+        };
         Some(Frame {
-            origin: FrameOrigin::SoftwareRawBuffer {
-                data,
-                pitch: w * 4,
-                format: SoftwarePixelFormat::Rgba8888,
-            },
+            origin,
             metadata: FrameMetadata {
                 native_width: w,
                 native_height: h,

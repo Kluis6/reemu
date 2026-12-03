@@ -34,6 +34,12 @@ pub struct VkInteropId {
     pub external_memory_win32: bool,
     /// O device suporta `VK_KHR_external_semaphore_win32`.
     pub external_semaphore_win32: bool,
+    /// `VkPhysicalDeviceIDProperties::deviceLUID`, só quando `deviceLUIDValid`
+    /// (senão o valor "is poison", diz a especificação). No Windows ele "can be
+    /// cast to an LUID object" igual ao do `IDXGIAdapter1` da mesma GPU: é o
+    /// adaptador onde o filho cria o device Direct3D (docs/ai-context/24).
+    #[serde(default)]
+    pub device_luid: Option<[u8; 8]>,
 }
 
 /// O que o contexto GL do filho oferece.
@@ -96,6 +102,7 @@ mod tests {
             driver_uuid: [2; 16],
             external_memory_win32: true,
             external_semaphore_win32: true,
+            device_luid: None,
         }
     }
 

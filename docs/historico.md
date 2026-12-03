@@ -568,6 +568,48 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Direct3D 11 sem cópia pela CPU**. O quadro do core D3D11
+  vai para um anel de 3 texturas compartilhadas (handle NT + keyed mutex)
+  que o app importa no Vulkan e copia na GPU para a textura da chain, sem
+  passar pela CPU; qualquer falha segue pela leitura em par de stagings.
+  No Tekken em 8x (RTX 3060), o `retro_run` caiu de 26,9 ms (leitura pela
+  CPU) para cerca de 1 ms por quadro. Os dois pontos que a especificação
+  não cobre (layout do conteúdo do D3D11 e o fim do prazo do keyed mutex)
+  estão marcados como não verificados no plano. Fontes: Microsoft Learn
+  (`D3D11_RESOURCE_MISC_FLAG`, `CreateSharedHandle`, `AcquireSync`,
+  `ReleaseSync`) e as páginas de referência Vulkan de
+  `VkWin32KeyedMutexAcquireReleaseInfoKHR` e
+  `VkMemoryWin32HandlePropertiesKHR`.
+  [Plano](ai-context/24-direct3d-por-core.md#fase-2--d3d11-nos-cores-um-por-vez)
+
+- **2026-12-03 — Cartão de memória do PSP "corrompido" no Tekken**. Não era
+  o arquivo nem a VFS: o save só abre com o mesmo OpenPSID com que foi
+  gravado, e o PPSSPP monta os 6 primeiros bytes dele com o MAC do console.
+  A instância 1 usa o MAC das opções `ppsspp_change_mac_address01..12` (o
+  ReEmu guarda o que o core gerou na primeira vez); a partir da 2ª
+  instância aberta na mesma sessão do Windows, o PPSSPP troca o MAC por
+  `00:02:02:02:02:02` (o número da instância repetido), contado pelo
+  objeto nomeado `/PPSSPP_ID` (`Core/Instance.cpp`, `getLocalMac` em
+  `Core/HLE/proAdhoc.cpp`). Às 20:21:45 UTC o app abriu o Tekken enquanto
+  um teste do PPSSPP pelo `reemu-core-host --run` ainda rodava; o jogo viu
+  o save de "outro console" e o perfil novo nasceu preso ao PSID da
+  instância 2. Confirmado com cópias: o save atual abre com o MAC
+  `00:02:02:02:02:02` e não com o MAC guardado; um save criado e relido
+  com o mesmo MAC abre, com e sem a VFS, em D3D11 e em OpenGL. Qualquer
+  PPSSPP aberto junto (outro app, RetroArch, PPSSPP standalone) causa o
+  mesmo.
+
+- **2026-12-03 — Direct3D, Fase 2: PPSSPP pelo app**. O app manda ao filho o
+  `deviceLUID` do Vulkan (só com `deviceLUIDValid`, pela especificação de
+  `VkPhysicalDeviceIDProperties`) e o filho cria o device D3D11 nesse
+  adaptador. A opção `ppsspp_backend=d3d11` liga a rota. O device passou a
+  nascer no `SET_HW_RENDER`: uma falha vira recusa ao core, e não mais o
+  PPSSPP caindo sem `context_reset`, achado num teste com um LUID
+  inexistente. A coluna `render_backend` não muda, porque recriar
+  `installed_cores` arriscaria as remoções em cascata
+  ([SQLite](https://www.sqlite.org/foreignkeys.html)).
+  [Plano](ai-context/24-direct3d-por-core.md#fase-2--d3d11-nos-cores-um-por-vez)
+
 - **2026-12-03 — Direct3D, Fase 1: base D3D11 no processo filho**. O
   `core-loader-desktop` ganhou o crate `windows` 0.62.2 (a versão que já
   estava no `Cargo.lock`, autorizada pelo dono do projeto), os tipos de

@@ -121,7 +121,9 @@ pub fn interop_slot_freed(slot: u32) {
 }
 #[cfg(windows)]
 pub use crate::d3d11_context::{
-    adapter_name as d3d11_adapter_name, take_stats as take_d3d11_stats, D3d11Stats,
+    adapter_name as d3d11_adapter_name, ring_accepted as d3d11_ring_accepted,
+    take_ring_request as take_d3d11_ring_request, take_stats as take_d3d11_stats, D3d11Stats,
+    SharedRingRequest as D3d11RingRequest,
 };
 pub use crate::gl_context::readback_stats;
 #[cfg(all(unix, feature = "test-fixtures"))]

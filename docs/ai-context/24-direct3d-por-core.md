@@ -1,6 +1,6 @@
 # 24 — Direct3D 11 e 12 por core no Windows
 
-**Estado** — Fases 0 e 1 feitas em 2026-12-03; Fase 2 aguarda aval. Revisado em 2026-12-03 contra os cabeçalhos
+**Estado** — Fases 0 e 1 feitas em 2026-12-03; Fase 2 em andamento (PPSSPP aguarda o teste no app). Revisado em 2026-12-03 contra os cabeçalhos
 oficiais do libretro, o código libretro de cada core e o Microsoft Learn.
 O ReEmu oferece hoje software, OpenGL e Vulkan aos cores. Pedidos de
 contexto Direct3D caem em `retro_hw_context_type … não suportado no
@@ -329,9 +329,7 @@ seguinte.
     de teste de PSP: o jogo rodando só foi conferido no `--run`.
   - Sem `REEMU_HW`, o PPSSPP continua no OpenGL, como antes.
 - **Ficou para a Fase 2:** o app passar o LUID do Vulkan e a escolha do
-  renderizador ao filho, e a coluna `render_backend` aceitar Direct3D
-  (o `CHECK` de `0001_init.sql` só aceita software, opengl e vulkan; até lá
-  uma sessão Direct3D grava `NULL`).
+  renderizador ao filho (feito, ver a Fase 2).
 - **Não verificado:** se a `d3dcompiler_47.dll` vem com toda instalação do
   Windows 10 e 11. A página de `D3DCompile` no Microsoft Learn só nomeia a
   DLL. Na máquina de teste ela está na System32.
@@ -342,10 +340,79 @@ Ordem: **PPSSPP → SwanStation → Dolphin → `pcsx2_libretro` → Flycast**.
 O Flycast fica por último por não ter volta ao OpenGL (ver a Fase 0). Cada core só
 entra depois do anterior estar estável.
 
-- [ ] Para cada core: fumaça no catálogo, depois no app, com abrir, pausar,
-      trocar de resolução interna, save state, troca de disco quando houver,
-      encerrar e trocar de jogo.
-- [ ] Seletor "Renderizador" no app, por core, com a combinação validada.
+- [x] **Base no app (2026-12-03):**
+  - O `VkInteropId` que o app manda no `Load` leva o `deviceLUID` do
+    Vulkan, só quando `deviceLUIDValid` (a especificação diz que, senão, o
+    valor "is poison"). No Windows ele "can be cast to an LUID object" igual
+    ao do `IDXGIAdapter1` da mesma GPU
+    ([VkPhysicalDeviceIDProperties](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceIDProperties.html)).
+    O filho cria o device D3D11 nesse adaptador. Na RTX 3060 o LUID do
+    Vulkan (`0x9fe9`) levou o `EnumAdapterByLuid` à mesma placa.
+  - O device D3D11 nasce no `SET_HW_RENDER`. Se falhar (adaptador,
+    `d3dcompiler_47.dll`), o core recebe `false`, como o `libretro.h` prevê,
+    e segue por outra rota. Antes ele aceitava e falhava depois, e o PPSSPP
+    caía no `retro_unload_game` sem ter recebido o `context_reset`.
+  - O filho aceita D3D11 quando a opção do próprio core o escolhe, numa
+    lista dos cores já validados (`D3D11_BY_OPTION` em `ffi_state.rs`).
+    Hoje só o PPSSPP (`ppsspp_backend=d3d11`).
+- [ ] **PPSSPP:** passou no teste `ppsspp_d3d11_through_the_session`
+      (sessão, IPC e processo filho, com quadro com imagem, pausa, save
+      state e duas cargas seguidas). Falta o teste no app: trocar de
+      resolução interna, encerrar e trocar de jogo, molduras e shaders.
+- [x] **Leitura pela CPU em par de stagings (2026-12-03):** a cópia do
+      quadro N vai para uma staging enquanto o `Map` lê a do quadro N-1,
+      que a GPU já terminou, com um `Flush` por quadro (o core não chama
+      `Present` na v1). No Tekken (RTX 3060, `--run` sem ritmo): em 4x, de
+      10,0 para 7,4 ms por quadro; em 8x, de 37,8 para 26,9 ms.
+      `REEMU_D3D_READBACK=sync` volta à leitura do próprio quadro.
+- [x] **Cópia zero D3D11 → Vulkan (2026-12-03), o nível 2 adiantado da
+      Fase 5 a pedido do dono do projeto:**
+  - O filho cria um anel de 3 texturas com `SHARED_NTHANDLE` e
+    `SHARED_KEYEDMUTEX`, do tamanho e formato da textura do core
+    (`R8G8B8A8_UNORM` ou `B8G8R8A8_UNORM`; os outros seguem pela CPU), e
+    manda os handles NT (`ToParent::D3d11InteropRequest`). O app duplica
+    os handles a partir do processo do filho, importa cada um como
+    `VkImage` (`D3D11_TEXTURE_BIT`, alocação dedicada, tipo de memória de
+    `vkGetMemoryWin32HandlePropertiesKHR`), fecha o duplicado e responde
+    `D3d11InteropReady`.
+  - Por quadro, o filho entra no keyed mutex com a chave 0, copia na GPU
+    (`CopySubresourceRegion`), sai com a 1 e manda só o slot. O app
+    submete um lote que entra com a 1, faz o *acquire* de
+    `VK_QUEUE_FAMILY_EXTERNAL`, copia para a textura do anel do wgpu com
+    `vkCmdBlitImage` (converte BGRA → RGBA; mesmo tamanho e `NEAREST`, texel
+    a texel), devolve a textura ao D3D11 e sai com a 0. Os slots voltam pelo
+    mesmo `InteropSlotFree` do interop OpenGL.
+  - O device do app pede `VK_KHR_win32_keyed_mutex` quando a GPU tem. Sem
+    ela, sem o app (`--run`) ou com `REEMU_D3D_ZERO_COPY=0`, tudo segue
+    pela CPU.
+  - **Não verificado:** a especificação Vulkan não diz em que layout chega
+    o conteúdo escrito pelo D3D11, nem o que acontece quando o
+    `pAcquireTimeouts` vence. Usamos `GENERAL` sem transição nos dois
+    lados, e o filho solta a chave antes de mandar o quadro.
+  - Resultado no Tekken (RTX 3060, teste
+    `d3d11_zero_copy_frames_flow_through_the_ring`): 1x, 900 quadros pelo
+    anel, nenhum pela CPU; 8x (anel 3840×2160), 1.200 quadros pelo anel,
+    `retro_run` médio entre 0,8 e 1,4 ms por quadro, contra 26,9 ms da
+    leitura pela CPU. Cores conferidas na imagem lida da chain.
+  - Fontes: [D3D11_RESOURCE_MISC_FLAG](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ne-d3d11-d3d11_resource_misc_flag) · [CreateSharedHandle](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgiresource1-createsharedhandle) · [AcquireSync](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgikeyedmutex-acquiresync) · [ReleaseSync](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgikeyedmutex-releasesync) · [VkWin32KeyedMutexAcquireReleaseInfoKHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkWin32KeyedMutexAcquireReleaseInfoKHR.html) · [VkMemoryWin32HandlePropertiesKHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkMemoryWin32HandlePropertiesKHR.html).
+- [ ] SwanStation, Dolphin, `pcsx2_libretro` e Flycast: fumaça no
+      catálogo, depois no app, com abrir, pausar, trocar de resolução
+      interna, save state, troca de disco quando houver, encerrar e trocar
+      de jogo.
+- [ ] Seletor "Renderizador". No PPSSPP, no SwanStation e no
+      `pcsx2_libretro` a escolha é a opção do core, que o app já mostra nas
+      opções de cada core. Dolphin e Flycast escolhem pela resposta de
+      `GET_PREFERRED_HW_RENDER` e vão precisar de um seletor do app.
+- **Decisão — coluna `render_backend`:** fica como está. O `CHECK` de
+  `0001_init.sql` só aceita software, opengl e vulkan, e mudar um `CHECK`
+  no SQLite pede recriar a tabela `installed_cores`. Ela é referenciada
+  por chaves estrangeiras com `ON DELETE CASCADE`, e apagar a tabela velha
+  com elas ligadas dispara as remoções em cascata
+  ([SQLite: foreign keys, seção 5](https://www.sqlite.org/foreignkeys.html)). O
+  `PRAGMA foreign_keys=OFF`, que evitaria isso, não tem efeito dentro de
+  uma transação, e o sqlx roda cada migração dentro de uma.
+  O risco não compensa: a coluna só aparece em Configurações › Cores. Uma
+  sessão Direct3D grava `NULL` nela.
 - [ ] **Pontos de atenção:**
   - **Flycast:** ordenação de transparências, framebuffer completo e VMU.
   - **Dolphin:** um jogo de GameCube e um de Wii.
@@ -381,11 +448,9 @@ Ordem: **Dolphin → `pcsx2_libretro`**.
 
 ### Fase 5 — Sem cópia pela CPU (só se as medições pedirem)
 
-- [ ] Medir o custo do nível 1 (cópia, espera no `Map`, memória
-      compartilhada) em resolução nativa e ampliada. Se for relevante,
-      implementar o nível 2: anel de texturas compartilhadas no filho,
-      import no Vulkan do app e sincronização por keyed mutex (D3D11) ou
-      fence (D3D12). Tudo com retorno automático ao nível 1.
+- [x] D3D11: feito na Fase 2 (2026-12-03), com keyed mutex — ver lá.
+- [ ] D3D12: anel de texturas compartilhadas no filho, import no Vulkan do
+      app e sincronização por fence, com retorno automático ao nível 1.
 - [ ] Avaliar a v2 no PPSSPP (D3D11) e a v2 do D3D12 nos cores que
       passarem a pedi-la.
 

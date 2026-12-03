@@ -370,3 +370,82 @@ fn rewind_steps_frames_backwards_mutes_audio_and_clears_on_restore() {
     assert!(s.restore_state(snap_mid).unwrap());
     s.unload().unwrap();
 }
+
+/// Fase 2 do Direct3D (docs/ai-context/24): o PPSSPP com
+/// `ppsspp_backend=d3d11` pelo caminho do app — sessão, IPC, processo filho
+/// e D3D11 v1 com leitura pela CPU. Precisa da DLL, da ROM e de GPU D3D11:
+/// `REEMU_D3D_CORES=<pasta com ppsspp_libretro.dll>`,
+/// `REEMU_D3D_SYSTEM=<pasta de sistema com PPSSPP/>` e
+/// `REEMU_D3D_PSP_ROM=<.iso>`.
+#[cfg(windows)]
+#[test]
+#[ignore = "precisa do PPSSPP, de uma ROM de PSP e de GPU D3D11"]
+fn ppsspp_d3d11_through_the_session() {
+    let _g = lock();
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("defina {k}"));
+    let (cores, system, rom) = (
+        var("REEMU_D3D_CORES"),
+        var("REEMU_D3D_SYSTEM"),
+        var("REEMU_D3D_PSP_ROM"),
+    );
+    let save = std::env::temp_dir().join(format!("reemu-d3d-save-{}", std::process::id()));
+    std::fs::create_dir_all(&save).unwrap();
+    let s = EmuSession::spawn(SessionConfig::new(cores.into(), system.into(), save));
+    let opts = HashMap::from([("ppsspp_backend".to_string(), "d3d11".to_string())]);
+
+    // Duas cargas seguidas: a segunda sobe um processo novo e um device novo.
+    for round in 0..2 {
+        s.load("ppsspp_libretro", &rom, opts.clone())
+            .unwrap_or_else(|e| panic!("load {round}: {e}"));
+        assert_eq!(s.state(), SessionState::Running);
+
+        // A abertura do jogo passa por telas pretas; espera um quadro com cor.
+        let deadline = std::time::Instant::now() + Duration::from_secs(40);
+        let colored = loop {
+            if let Some(frame) = s.take_latest_frame() {
+                if let domain::frame_source::FrameOrigin::SoftwareRawBuffer {
+                    data,
+                    pitch,
+                    format,
+                } = &frame.origin
+                {
+                    let rgba = domain::frame_source::to_rgba8(
+                        data,
+                        frame.metadata.native_width,
+                        frame.metadata.native_height,
+                        *pitch,
+                        *format,
+                    );
+                    if rgba
+                        .chunks_exact(4)
+                        .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
+                    {
+                        break Some(frame.metadata.native_width);
+                    }
+                }
+            }
+            if std::time::Instant::now() > deadline {
+                break None;
+            }
+            sleep(Duration::from_millis(50));
+        };
+        assert!(
+            colored.is_some(),
+            "rodada {round}: nenhum quadro com cor em 40 s"
+        );
+
+        s.set_paused(true);
+        let frozen = s.frame_seq();
+        sleep(Duration::from_millis(200));
+        assert_eq!(s.frame_seq(), frozen, "pausado não roda quadro");
+        s.set_paused(false);
+
+        let snap = s.save_state().unwrap().expect("PPSSPP serializa");
+        assert!(s.restore_state(snap).unwrap(), "restaura o estado");
+        sleep(Duration::from_millis(300));
+        assert!(s.frame_seq() > frozen, "volta a rodar depois do estado");
+
+        s.unload().unwrap();
+        assert_eq!(s.state(), SessionState::Idle);
+    }
+}

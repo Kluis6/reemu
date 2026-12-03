@@ -268,6 +268,19 @@ pub fn run() {
                                     fp.install_interop_ring(w, h, pid, vulkan)
                                 },
                             ));
+                            // Cópia zero de um core Direct3D 11.
+                            let handle = app.handle().clone();
+                            state
+                                .session
+                                .set_d3d11_interop_provider(std::sync::Arc::new(
+                                    move |share, pid| {
+                                        let st = handle.state::<AppState>();
+                                        let mut gpu =
+                                            st.gpu.lock().unwrap_or_else(|p| p.into_inner());
+                                        let fp = gpu.as_mut().ok_or("sem GPU")?;
+                                        fp.install_d3d11_ring(&share, pid)
+                                    },
+                                ));
                         }
                     }
                     state.gpu.lock().unwrap().replace(fp);

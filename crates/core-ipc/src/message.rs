@@ -106,6 +106,13 @@ pub enum ToChild {
     InteropSlotFree {
         slot: u32,
     },
+    /// Resposta ao `ToParent::D3d11InteropRequest`: o app importou o anel
+    /// `width`×`height` e copia de lá na GPU. Os slots voltam pelo mesmo
+    /// `InteropSlotFree`.
+    D3d11InteropReady {
+        width: u32,
+        height: u32,
+    },
     /// Inicia a sessão do RetroAchievements na memória do core já aberto.
     InitAchievements(Box<achievements::RaSessionConfig>),
     /// Entrega ao `rcheevos` a resposta de um `ToParent::RaHttpRequest`.
@@ -186,6 +193,17 @@ pub enum ToParent {
         /// amostrar.
         #[serde(default)]
         vulkan: bool,
+    },
+    /// Cópia zero do Direct3D 11 (Windows): o filho criou `handles.len()`
+    /// texturas compartilhadas (handle NT + keyed mutex, valores no processo
+    /// do filho — o app duplica) e pede que o app as importe no Vulkan. Sem
+    /// resposta, o filho segue lendo pela CPU.
+    D3d11InteropRequest {
+        width: u32,
+        height: u32,
+        /// `DXGI_FORMAT`.
+        format: u32,
+        handles: Vec<u64>,
     },
     /// O core leu o analógico pela 1ª vez (`RETRO_DEVICE_ANALOG`). Mandado
     /// uma vez: a partir daí o pai para de dobrar o stick esquerdo como

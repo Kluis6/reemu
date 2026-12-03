@@ -280,10 +280,21 @@ o card atual fica.
       Fase 0 feita em 2026-12-03. Fase 1 feita em 2026-12-03: o PPSSPP roda
       em D3D11 v1 no `reemu-core-host` com `REEMU_HW=d3d11`, com leitura
       pela CPU. Falta a camada de depuração, que pede as "Ferramentas
-      Gráficas" do Windows. Próximo: Fase 2, com o app passando o LUID e a
-      escolha do renderizador e a coluna `render_backend` aceitando
-      Direct3D. Avisar antes de iniciar as mudanças de core/GPU. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+      Gráficas" do Windows. Fase 2 em andamento: o app já passa o LUID do
+      Vulkan e a escolha `ppsspp_backend=d3d11` chega ao filho; o PPSSPP
+      passou no teste da sessão e aguarda o teste no app. O quadro D3D11
+      já vai ao app sem cópia pela CPU (texturas compartilhadas com keyed
+      mutex), com a leitura pela CPU como reserva. Depois,
+      SwanStation, Dolphin, `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
+
+- [ ] `backlog` — **PSP: save "corrompido" com outro PPSSPP aberto.** Com
+      uma 2ª instância do PPSSPP na mesma sessão do Windows (objeto
+      `/PPSSPP_ID`), o core troca o MAC por `00:02:02:02:02:02` e o OpenPSID
+      muda; jogos como o Tekken recusam o save do "outro console". Decidir
+      com o dono do projeto: avisar antes de abrir o jogo quando o objeto já
+      existir, e/ou guardar cópia do `PSP/SAVEDATA` antes de cada sessão.
+      [Histórico](docs/historico.md#notas-de-progresso)
 
 - [ ] `backlog` — **Menus e avisos por cima do jogo em movimento (Windows)**,
       pedido do dono do projeto (2026-10-28): fica para depois. Por ora seguem

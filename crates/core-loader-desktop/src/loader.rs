@@ -787,15 +787,18 @@ impl DesktopCoreLoader {
     }
 }
 
-/// Cria o device D3D11, publica a `retro_hw_render_interface_d3d11` e roda o
-/// `context_reset` do core, que a lê com `GET_HW_RENDER_INTERFACE`
-/// (`libretro_d3d11.h`). Fase 1 de docs/ai-context/24-direct3d-por-core.md.
+/// Roda o `context_reset` do core, que lê a `retro_hw_render_interface_d3d11`
+/// com `GET_HW_RENDER_INTERFACE` (`libretro_d3d11.h`). O device já nasceu no
+/// `SET_HW_RENDER` aceito. Plano: docs/ai-context/24-direct3d-por-core.md.
 #[cfg(windows)]
 fn setup_d3d11_context(core_id: &str, req: &HwRenderRequest) -> Result<(), CoreLoadError> {
-    let ptr = crate::d3d11_context::create()
-        .map_err(|e| CoreLoadError::HwRenderUnsupported(format!("{core_id}: Direct3D 11: {e}")))?;
-    if let Some(st) = ffi_state::lock().as_mut() {
-        st.d3d_interface_ptr = Some(ptr);
+    let ready = ffi_state::lock()
+        .as_ref()
+        .is_some_and(|st| st.d3d_interface_ptr.is_some());
+    if !ready {
+        return Err(CoreLoadError::HwRenderUnsupported(format!(
+            "{core_id}: Direct3D 11 sem device"
+        )));
     }
     if let Some(reset) = req.context_reset {
         unsafe { reset() };

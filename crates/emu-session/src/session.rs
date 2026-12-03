@@ -163,6 +163,8 @@ struct Shared {
     /// Quem aloca o anel do interop GL → Vulkan no Windows (B2) quando o
     /// filho pede — o app (`set_interop_provider`).
     interop_provider: Mutex<Option<InteropProvider>>,
+    /// Quem importa o anel D3D11 do filho (`set_d3d11_interop_provider`).
+    d3d11_interop_provider: Mutex<Option<D3d11InteropProvider>>,
     /// Fábrica pra cores Vulkan "donos do device" (Beetle PSX HW) — publicada
     /// pelo shell junto do `vulkan_shared_device`. Ver `docs/ai-context/12`
     /// §Beetle (D2/D3).
@@ -357,6 +359,7 @@ impl EmuSession {
             dmabuf_modifiers: Mutex::new(Vec::new()),
             vk_interop: Mutex::new(None),
             interop_provider: Mutex::new(None),
+            d3d11_interop_provider: Mutex::new(None),
             vulkan_negotiator: Mutex::new(None),
             vk_local: Mutex::new(None),
             vk_local_active: AtomicBool::new(false),
@@ -456,6 +459,17 @@ impl EmuSession {
         *self
             .shared
             .interop_provider
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(provider);
+    }
+
+    /// Registra quem importa o anel de texturas compartilhadas de um core
+    /// Direct3D 11 (cópia zero, Windows). Chamada como o
+    /// `set_interop_provider`; um erro deixa o filho na leitura pela CPU.
+    pub fn set_d3d11_interop_provider(&self, provider: D3d11InteropProvider) {
+        *self
+            .shared
+            .d3d11_interop_provider
             .lock()
             .unwrap_or_else(|p| p.into_inner()) = Some(provider);
     }
@@ -1643,6 +1657,20 @@ fn handle_event(
             max_h,
             vulkan,
         } => answer_interop_request(shared, max_w, max_h, vulkan),
+        ToParent::D3d11InteropRequest {
+            width,
+            height,
+            format,
+            handles,
+        } => answer_d3d11_interop_request(
+            shared,
+            D3d11Share {
+                width,
+                height,
+                format,
+                handles,
+            },
+        ),
         ToParent::AnalogUsed => PARENT_ANALOG.mark_used(),
         ToParent::CoreOptionSet { key, value } => {
             log::info!("core trocou a opção '{key}' para '{value}'");
@@ -1809,6 +1837,60 @@ fn answer_interop_request(shared: &Shared, max_w: u32, max_h: u32, vulkan: bool)
         Err(e) => log::warn!("interop GL→Vulkan: alocar o anel: {e} — segue no readback"),
     }
 }
+
+/// Cópia zero do D3D11: o filho pediu que o app importe as texturas
+/// compartilhadas dele. Com o import feito, avisa o filho
+/// (`D3d11InteropReady`); sem provedor ou com erro, não manda nada e o filho
+/// segue lendo pela CPU.
+fn answer_d3d11_interop_request(shared: &Shared, share: D3d11Share) {
+    // Anel novo: devoluções pendentes do anterior não valem mais.
+    shared
+        .interop_dropped
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clear();
+    let provider = shared
+        .d3d11_interop_provider
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let pid = *shared.child_pid.lock().unwrap_or_else(|p| p.into_inner());
+    let (Some(provider), Some(pid)) = (provider, pid) else {
+        log::info!("D3D11: anel do filho sem provedor no app — segue pela CPU");
+        return;
+    };
+    let (width, height) = (share.width, share.height);
+    if let Err(e) = provider(share, pid) {
+        log::warn!("D3D11: importar o anel do filho: {e} — segue pela CPU");
+        return;
+    }
+    let sent = shared
+        .child_channel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|ch| ch.send(&ToChild::D3d11InteropReady { width, height }, &[]));
+    match sent {
+        Some(Ok(())) => log::info!("D3D11: anel {width}x{height} importado — cópia zero"),
+        Some(Err(e)) => log::warn!("D3D11: avisar o filho do anel: {e}"),
+        None => log::warn!("D3D11: sem canal com o filho"),
+    }
+}
+
+/// Texturas compartilhadas que um core D3D11 oferece ao app: os handles NT
+/// valem no processo do filho (`pid` no provedor).
+#[derive(Debug, Clone)]
+pub struct D3d11Share {
+    pub width: u32,
+    pub height: u32,
+    /// `DXGI_FORMAT`.
+    pub format: u32,
+    pub handles: Vec<u64>,
+}
+
+/// Importa o anel D3D11 do filho `pid` — ver
+/// `EmuSession::set_d3d11_interop_provider`.
+pub type D3d11InteropProvider = Arc<dyn Fn(D3d11Share, u32) -> Result<(), String> + Send + Sync>;
 
 /// Anel do interop GL → Vulkan pronto pra mandar ao filho (B2).
 pub struct InteropReply {

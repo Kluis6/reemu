@@ -297,12 +297,19 @@ fn preferred_override() -> Option<c_uint> {
 /// plano 24) e no Windows. `RETRO_HW_CONTEXT_D3D11` é também o alias
 /// `RETRO_HW_CONTEXT_DIRECT3D`, que escolhe a versão por `version_major`:
 /// só a 11 tem interface aqui. D3D12 segue recusado até a Fase 3.
-fn d3d11_accepted(cb: &sys::retro_hw_render_callback) -> bool {
+fn d3d11_accepted(st: &FrontendState, cb: &sys::retro_hw_render_callback) -> bool {
     cfg!(windows)
         && cb.context_type == sys::RETRO_HW_CONTEXT_D3D11
         && cb.version_major == 11
-        && preferred_override() == Some(sys::RETRO_HW_CONTEXT_D3D11)
+        && (preferred_override() == Some(sys::RETRO_HW_CONTEXT_D3D11)
+            || D3D11_BY_OPTION
+                .iter()
+                .any(|(k, v)| st.option_values.get(*k).is_some_and(|o| o == v)))
 }
+
+/// Cores cuja opção escolhe o renderizador e que já passaram nos critérios
+/// do plano 24 com D3D11. Os outros entram um por vez na Fase 2.
+const D3D11_BY_OPTION: &[(&str, &str)] = &[("ppsspp_backend", "d3d11")];
 
 fn is_direct3d(context_type: c_uint) -> bool {
     matches!(
@@ -459,7 +466,7 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 return false;
             }
             let cb = &mut *(data as *mut sys::retro_hw_render_callback);
-            let refused = is_direct3d(cb.context_type) && !d3d11_accepted(cb);
+            let refused = is_direct3d(cb.context_type) && !d3d11_accepted(st, cb);
             hw_trace(format!(
                 "set_hw_render\t{}\t{}.{}\t{}",
                 cb.context_type,
@@ -472,6 +479,21 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             // e o load falhava depois em `map_backend`.
             if refused {
                 return false;
+            }
+            // D3D11: o device nasce aqui, para que uma falha (adaptador,
+            // `d3dcompiler_47.dll`) vire a recusa que o `libretro.h` prevê e o
+            // core possa tentar outra API. Aceitar e falhar depois deixava o
+            // PPSSPP sem `context_reset` e ele caía no `retro_unload_game`.
+            #[cfg(windows)]
+            if cb.context_type == sys::RETRO_HW_CONTEXT_D3D11 {
+                match crate::d3d11_context::create() {
+                    Ok(ptr) => st.d3d_interface_ptr = Some(ptr),
+                    Err(e) => {
+                        log::warn!("Direct3D 11 indisponível, recusado ao core: {e}");
+                        hw_trace(format!("d3d11_device\tfalhou\t{e}"));
+                        return false;
+                    }
+                }
             }
             st.hw_render = Some(HwRenderRequest {
                 context_type: cb.context_type,
