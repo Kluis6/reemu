@@ -473,6 +473,11 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Commodore C64 SuperCPU",
         "GPLv2",
     ),
+    sw("vice_xvic_libretro", "VICE xvic", "Commodore VIC-20", "GPLv2"),
+    sw("vice_xplus4_libretro", "VICE xplus4", "Commodore Plus/4", "GPLv2"),
+    sw("vice_xpet_libretro", "VICE xpet", "Commodore PET", "GPLv2"),
+    sw("vice_xcbm2_libretro", "VICE xcbm2", "Commodore CBM-II", "GPLv2"),
+    sw("vice_xcbm5x0_libretro", "VICE xcbm5x0", "Commodore CBM-5x0", "GPLv2"),
     sw(
         "ep128emu_core_libretro",
         "ep128emu-core",
@@ -759,6 +764,11 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("colecovision"), "coleco");
     add(has("commodore 64") || has("c64"), "c64");
     add(has("commodore 128") || word("c128"), "c128");
+    add(has("vic-20"), "vic20");
+    add(has("plus/4"), "plus4");
+    add(has("commodore pet"), "pet");
+    add(has("cbm-ii"), "cbm2");
+    add(has("cbm-5x0"), "cbm5x0");
     add(has("enterprise"), "enterprise");
     add(has("apple ii"), "apple_ii");
     add(has("bbc micro"), "bbcmicro");
@@ -1117,6 +1127,11 @@ mod tests {
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
+        assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
+        assert_eq!(system_ids("vice_xplus4_libretro"), vec!["plus4"]);
+        assert_eq!(system_ids("vice_xpet_libretro"), vec!["pet"]);
+        assert_eq!(system_ids("vice_xcbm2_libretro"), vec!["cbm2"]);
+        assert_eq!(system_ids("vice_xcbm5x0_libretro"), vec!["cbm5x0"]);
         assert_eq!(system_ids("ep128emu_core_libretro"), vec!["enterprise"]);
         let sem: Vec<_> = CATALOG
             .iter()
@@ -1805,6 +1820,100 @@ mod tests {
             return format!("FALHA: boot Handheld Electronic: {output}{detail}");
         }
         "180 quadros com imagem, sem suporte a save state".into()
+    }
+
+    /// VIC-20, Plus/4, PET e CBM-II pelo autostart do VICE. O programa em
+    /// BASIC cobre a tela; o de controle não pinta nada. O pixel central dos
+    /// dois precisa ser diferente, em PRG avulso e em ZIP.
+    fn vice_smoke(host: &Path, core: &Path, cores_dir: &Path, core_id: &str) -> String {
+        use std::io::Write;
+
+        // Endereço do texto BASIC de cada máquina sem expansão.
+        let load_address = match core_id {
+            "vice_xvic_libretro" | "vice_xplus4_libretro" => 0x1001,
+            "vice_xpet_libretro" => 0x0401,
+            _ => 0x0003,
+        };
+        let system = cores_dir.join(format!("{core_id}-system"));
+        std::fs::create_dir_all(&system).unwrap();
+        let media = cores_dir.join(format!("{core_id}-smoke"));
+        let program = crate::smoke_roms::commodore_basic(load_address, true);
+        std::fs::write(media.with_extension("prg"), &program).unwrap();
+        let control = cores_dir.join(format!("{core_id}-controle.prg"));
+        std::fs::write(
+            &control,
+            crate::smoke_roms::commodore_basic(load_address, false),
+        )
+        .unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(media.with_extension("zip")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("leia.txt", options).unwrap();
+        zip.write_all(b"auxiliar").unwrap();
+        zip.start_file("TESTE.PRG", options).unwrap();
+        zip.write_all(&program).unwrap();
+        zip.finish().unwrap();
+
+        let run = |content: &Path| {
+            let (status, output, detail) = run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    core_id.as_ref(),
+                    content.as_os_str(),
+                    "1200".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            );
+            let center = output
+                .lines()
+                .find_map(|line| line.strip_prefix("REEMU_RUN_CENTER\t"))
+                .map(str::to_owned);
+            let state = output.lines().find_map(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                match fields.as_slice() {
+                    ["REEMU_RUN_OK", "1200", _, _, state] => Some(state.to_string()),
+                    _ => None,
+                }
+            });
+            (
+                status.is_some_and(|status| status.success()),
+                center,
+                state,
+                output,
+                detail,
+            )
+        };
+        let (ok, base, _, output, detail) = run(&control);
+        let Some(base) = base.filter(|_| ok) else {
+            return format!("FALHA: VICE sem programa de controle: {output}{detail}");
+        };
+        let mut states = Vec::new();
+        for ext in ["prg", "zip"] {
+            let (ok, center, state, output, detail) = run(&media.with_extension(ext));
+            let (Some(center), Some(state)) = (center.filter(|_| ok), state) else {
+                return format!("FALHA: boot VICE ({ext}): {output}{detail}");
+            };
+            if center == base {
+                return format!("FALHA: VICE não executou o BASIC ({ext}): {output}{detail}");
+            }
+            states.push(state);
+        }
+        // O xpet 3.10 não serializa; os demais restauram com contadores diferentes.
+        let state = if states.iter().all(|state| state == "sem") {
+            "sem save state"
+        } else if states
+            .iter()
+            .all(|state| matches!(state.as_str(), "ok" | "diferente"))
+        {
+            "save state aceito"
+        } else {
+            return format!("FALHA: save state do VICE: {states:?}");
+        };
+        format!("1200 quadros em PRG e ZIP pelo autostart, {state}")
     }
 
     fn coolbaremu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
@@ -2576,6 +2685,14 @@ mod tests {
                 ("bbkemu_libretro", "ok") => bbkemu_smoke(&host, &path, &cores_dir),
                 ("bk_libretro", "ok") => bk_smoke(&host, &path, &cores_dir),
                 ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
+                (
+                    "vice_xvic_libretro"
+                    | "vice_xplus4_libretro"
+                    | "vice_xpet_libretro"
+                    | "vice_xcbm2_libretro"
+                    | "vice_xcbm5x0_libretro",
+                    "ok",
+                ) => vice_smoke(&host, &path, &cores_dir, c.id),
                 _ => game,
             };
             let game = match known_broken(c.id) {

@@ -568,6 +568,14 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Família VICE no Windows x64**. VICE xvic, xplus4, xpet,
+  xcbm2 e xcbm5x0 adicionados ao catálogo, com as plataformas VIC-20, Plus/4,
+  PET, CBM-II e CBM-5x0 que a biblioteca já reconhecia pela pasta. A fumaça
+  gera um programa BASIC tokenizado que cobre a tela pelo autostart e o
+  compara com um programa de controle, em PRG e ZIP. O primeiro gerador
+  falhou com `?SYNTAX ERROR`: no BASIC tokenizado o `=` é o token `$B2`.
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
 - **2026-12-01 — CoolbarEmu no Windows x64**. Core adicionado ao catálogo.
   A biblioteca reconhece CBE pela pasta Coolbar e o loader abre a mídia
   avulsa ou extraída de ZIP e 7z. [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)

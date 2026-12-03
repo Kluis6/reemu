@@ -137,7 +137,12 @@ const UPSTREAM: &[(&str, &str)] = &[
     ("vice_x128_libretro", "libretro/vice-libretro"),
     ("vice_x64_libretro", "libretro/vice-libretro"),
     ("vice_x64sc_libretro", "libretro/vice-libretro"),
+    ("vice_xcbm2_libretro", "libretro/vice-libretro"),
+    ("vice_xcbm5x0_libretro", "libretro/vice-libretro"),
+    ("vice_xpet_libretro", "libretro/vice-libretro"),
+    ("vice_xplus4_libretro", "libretro/vice-libretro"),
     ("vice_xscpu64_libretro", "libretro/vice-libretro"),
+    ("vice_xvic_libretro", "libretro/vice-libretro"),
     ("virtualjaguar_libretro", "libretro/virtualjaguar-libretro"),
     ("yabause_libretro", "libretro/yabause"),
 ];

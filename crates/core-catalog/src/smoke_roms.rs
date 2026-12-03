@@ -81,6 +81,34 @@ fn put(rom: &mut [u8], at: usize, bytes: &[u8]) {
     rom[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
+/// PRG em BASIC tokenizado para as máquinas do VICE. Com `fill`, imprime
+/// 2000 espaços em vídeo reverso (`CHR$(18)`) e cobre a tela com a cor do
+/// texto; sem `fill`, só repete `GOTO`. Os tokens usados (`FOR`, `TO`, `=`,
+/// `PRINT`, `CHR$`, `NEXT`, `GOTO`) são iguais nos BASIC 2.0, 3.5 e 4.0.
+pub fn commodore_basic(load_address: u16, fill: bool) -> Vec<u8> {
+    let lines: Vec<(u16, Vec<u8>)> = if fill {
+        let mut body = vec![0x81, b'I', 0xb2, b'1', 0xa4];
+        body.extend(b"2000:");
+        body.extend([0x99, 0xc7]);
+        body.extend(b"(18);\" \";:");
+        body.push(0x82);
+        vec![(10, body), (20, vec![0x89, b'2', b'0'])]
+    } else {
+        vec![(10, vec![0x89, b'1', b'0'])]
+    };
+    let mut prg = load_address.to_le_bytes().to_vec();
+    let mut address = load_address;
+    for (number, body) in lines {
+        address += 4 + body.len() as u16 + 1;
+        prg.extend(address.to_le_bytes());
+        prg.extend(number.to_le_bytes());
+        prg.extend(body);
+        prg.push(0);
+    }
+    prg.extend([0, 0]);
+    prg
+}
+
 /// CBE sintético. O programa Thumb pinta o pixel central e encerra via semihosting.
 pub fn coolbar_program() -> Vec<u8> {
     let marker = [0xfe; 8];

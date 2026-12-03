@@ -1,11 +1,11 @@
 # Inventário de compatibilidade libretro por core
 
-**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24 e em 2026-12-03. Catálogo atualizado em 2026-12-01.
+**Recorte dos índices** — 2026-11-18, reconferido em 2026-11-24 e em 2026-12-03. Catálogo atualizado em 2026-12-03.
 A disponibilidade indica presença no índice de pacotes. A compatibilidade
 será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.md).
 
 - **357 IDs** na união dos metadados de cores e dos dois índices.
-- **263 IDs com pacote desktop**, dos quais 160 já estão no catálogo e 103 faltam. Entre os faltantes, 100 aparecem nos dois índices e 3 apenas no de Linux x64.
+- **263 IDs com pacote desktop**, dos quais 165 já estão no catálogo e 98 faltam. Entre os faltantes, 95 aparecem nos dois índices e 3 apenas no de Linux x64.
 - **94 IDs adicionais** dos metadados oficiais ficam na fila de investigação de builds e alvos.
 - **Mudanças em 2026-12-03:** `bennugd_libretro` ganhou pacote nos dois índices e saiu da fila sem pacote. `flashem_libretro` apareceu nos dois índices sem arquivo de metadados no Core Info.
 
@@ -16,7 +16,7 @@ será comprovada pelo [roteiro de implementação](26-compatibilidade-libretro.m
 - Windows x64, 260 IDs em 2026-12-03. SHA-256 do índice `7caa0abd0e1f3a9c79fe608761da2276f0ac9ab67a6a785b9d1e40e85de3c24e`. No recorte anterior eram 258 IDs. [Índice do buildbot](https://buildbot.libretro.com/nightly/windows/x86_64/latest/.index-extended)
 - Linux x64, 263 IDs em 2026-12-03. SHA-256 do índice `05acfa1b20a3ccd4a60573938f01ab7d03f9c6c9191963bff3810ee88a462667`. No recorte anterior eram 261 IDs. [Índice do buildbot](https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended)
 
-## IDs publicados para desktop fora do catálogo (103)
+## IDs publicados para desktop fora do catálogo (98)
 
 Os exemplos de extensão vêm dos arquivos oficiais de informações.
 Confirme o contrato do binário escolhido. Cada entrada passa pelos critérios
@@ -42,7 +42,7 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `fsuae_libretro` — Amiga. Testar a seleção do core no sistema já mapeado com `.adf`, `.ipf`, `.fs-uae`. **Pacote:** Linux x64.
 - [ ] `pcem_libretro` — PC. O probe da DLL `v12 alpha` retorna lista de extensões vazia. O código upstream ignora o arquivo recebido em `retro_load_game`. A integração depende de um fluxo de inicialização sem conteúdo, com BIOS e mídia configuradas por máquina. **Pacote:** Windows e Linux x64. [Código consultado](https://github.com/libretro/libretro-pcem/blob/e07923e902dcedcf65a502fb3f14e75b9ded5271/src/libretro.c#L1033-L1054)
 
-### Plataformas e formatos a confirmar (39)
+### Plataformas e formatos a confirmar (34)
 
 - [ ] `dingooemu_libretro` — Dingoo A320. Confirmar o mapeamento da plataforma e os formatos do core como `.app`, `.cc`, `.c2s`. **Pacote:** Windows e Linux x64.
 - [ ] `emuscv_libretro` — Super Cassette Vision. Confirmar o mapeamento da plataforma e os formatos do core como `.cart`, `.bin`, `.rom`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
@@ -74,11 +74,6 @@ do roteiro antes de ser publicada como compatível.
 - [ ] `squirreljme_libretro` — Java ME. Confirmar o mapeamento da plataforma e os formatos do core como `.jar`, `.sqc`, `.jam`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `tamalibretro_libretro` — Tamagotchi P1. Confirmar o mapeamento da plataforma e os formatos do core como `.b`, `.bin`, `.rom`. **Pacote:** Windows e Linux x64.
 - [ ] `theodore_libretro` — Thomson MO/TO. Confirmar o mapeamento da plataforma e os formatos do core como `.fd`, `.sap`, `.k7`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `vice_xcbm2_libretro` — CBM-II. Confirmar o mapeamento da plataforma e os formatos do core como `.d64`, `.d71`, `.d80`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `vice_xcbm5x0_libretro` — CBM-5x0. Confirmar o mapeamento da plataforma e os formatos do core como `.d64`, `.d71`, `.d80`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `vice_xpet_libretro` — PET. Confirmar o mapeamento da plataforma e os formatos do core como `.d64`, `.d71`, `.d80`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `vice_xplus4_libretro` — PLUS/4. Confirmar o mapeamento da plataforma e os formatos do core como `.d64`, `.d71`, `.d80`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
-- [ ] `vice_xvic_libretro` — VIC-20. Confirmar o mapeamento da plataforma e os formatos do core como `.d64`, `.d71`, `.d80`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `virtualxt_libretro` — PC/XT. Confirmar o mapeamento da plataforma e os formatos do core como `.img`, `.zip`. **Pacote:** Windows e Linux x64.
 - [ ] `wqxemu_libretro` — Wenquxing. Confirmar o mapeamento da plataforma e os formatos do core. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
 - [ ] `x16emu_libretro` — Commander X16. Confirmar o mapeamento da plataforma e os formatos do core como `.img`, `.prg`, `.bas`. Testar abertura sem conteúdo. **Pacote:** Windows e Linux x64.
@@ -251,6 +246,7 @@ Os testes pendentes em Linux x64 estão reunidos na
 
 | Core | Evidência no Windows x64 | Linux x64 e modos adicionais |
 | --- | --- | --- |
+| `vice_xvic_libretro`, `vice_xplus4_libretro`, `vice_xpet_libretro`, `vice_xcbm2_libretro`, `vice_xcbm5x0_libretro` | Buildbot de 2026-12-03, GPLv2. xvic, xplus4 e xpet na versão `3.10 9dba373`; xcbm2 e xcbm5x0 ainda na `3.8 67b1876`. A biblioteca reconhece as mídias pelas pastas VIC-20, Plus-4, PET, CBM-II e CBM-5x0. O VICE abre ZIP direto e o loader extrai PRG de 7z. A fumaça roda pelo autostart um programa BASIC que cobre a tela com vídeo reverso, em PRG e ZIP, e compara o pixel central com um programa de controle. Os 7z passaram no core-host. Os cinco rodaram sem ROMs externas. Save state aceito em todos, menos no xpet, que não serializa nesta versão. | Pacote Linux x64 publicado. Execução em Linux, disquetes e fitas reais, cartuchos, teclado físico, joystick, troca de disco e abertura sem conteúdo pendentes. [Documentação do VICE](https://docs.libretro.com/library/vice/) · [Código upstream](https://github.com/libretro/vice-libretro) |
 | `coolbaremu_libretro` | Buildbot de 2026-12-01, versão `0.2.0`, BSD-3-Clause. A biblioteca classifica CBE avulsos, em ZIP ou 7z, pela pasta Coolbar. O core recebe um caminho de arquivo e roda sem BIOS. Para títulos com recursos externos, mantenha-os ao lado do CBE avulso. A fumaça em CBE e ZIP usa um programa sintético que pinta um pixel e encerra, verifica o save state e testa a rejeição de um arquivo truncado. A abertura em 7z também passou no core-host. | Pacote Linux x64 publicado. Execução em Linux, títulos reais, toque, controles, áudio audível e rotação automática seguem pendentes. [Libretro Docs](https://docs.libretro.com/library/coolbaremu/) · [Carregador do projeto](https://github.com/AloysHF/CoolbarEmu/blob/f747c2233bb15216cfd6dbc480a794595e897707/crates/coolbaremu-libretro/src/libretro/api.rs) |
 | `bk_libretro` | Buildbot de 2026-12-01, versão `v1.0 92042a7`, HPND. O binário anuncia BIN, IMG, DSK e BKD. Esses arquivos, avulsos ou compactados, entram em **Elektronika BK** pela pasta. A fumaça com firmware sintético confere a rejeição sem firmware, executa um programa PDP-11 em BIN e ZIP e verifica o save state. A rodada manual também executou o programa em 7z e confirmou o encaminhamento de BKD avulso e em 7z como disco. | Importe o firmware do modelo em **Configurações → BIOS → Elektronika BK**. O BK-0010 padrão exige `MONIT10.ROM` e `FOCAL10.ROM`. Para abrir disquetes, selecione um modelo com FDD nas configurações do core e importe as ROMs correspondentes. Execução em Linux, boot de disquetes com firmware real, teclado, RetroPad e áudio audível seguem pendentes. [Documentação do core](https://docs.libretro.com/library/bk/) · [Código da revisão testada](https://github.com/libretro/bk-emulator/blob/92042a753289cedf05e7e6bd8e75849f83e48966/libretro.c) |
 | `bbkemu_libretro` | Buildbot de 2026-12-01, versão `0.1.0`, GPLv3+. Jogos `.gam` em pastas BBK, avulsos ou compactados. O core carrega por caminho e exige o par `8.BIN` e `E.BIN` em `system/bbkemu/a4980/` ou `system/bbkemu/a4988/`, de acordo com a opção de modelo. A fumaça Windows com programa próprio e firmware sintético confere a rejeição sem firmware e testa vídeo, saída de amostras de áudio e aceite de save state em GAM e ZIP. A rodada manual no core-host abriu também um 7z misto. | Na revisão testada, o save state foi aceito e a serialização posterior gerou bytes diferentes. O pacote Linux x64 está publicado. Execução em Linux, jogos com firmware real, controles, áudio audível e persistência continuam pendentes. [Firmware no código upstream](https://github.com/AloysHF/BBKEmu/blob/f478c3d829059ef6d3c27c812da4abf5826abe1b/crates/bbkemu-core/src/firmware.rs) · [Buildbot Windows x64](https://buildbot.libretro.com/nightly/windows/x86_64/latest/) |

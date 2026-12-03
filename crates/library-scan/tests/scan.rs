@@ -386,6 +386,67 @@ async fn arduboy_packages_and_hex_need_different_import_contexts() {
 }
 
 #[tokio::test]
+async fn vice_machines_keep_shared_media_in_their_folders() {
+    let dir = scratch_dir();
+    let program = b"BASIC";
+    let folders = [
+        ("Commodore - VIC-20", "vic20"),
+        ("Commodore - Plus-4", "plus4"),
+        ("Commodore PET", "pet"),
+        ("Commodore - CBM-II", "cbm2"),
+        ("Commodore - CBM-5x0", "cbm5x0"),
+    ];
+    let options = zip::write::SimpleFileOptions::default();
+    for (folder, _) in folders {
+        write(&dir, &format!("{folder}/Programa.PRG"), program);
+        write(&dir, &format!("{folder}/Disco.d64"), b"disk image");
+        let mut zip = zip::ZipWriter::new(
+            std::fs::File::create(dir.join(format!("{folder}/Pacote.zip"))).unwrap(),
+        );
+        zip.start_file("leia.txt", options).unwrap();
+        zip.write_all(b"auxiliar").unwrap();
+        zip.start_file("interno.prg", options).unwrap();
+        zip.write_all(program).unwrap();
+        zip.finish().unwrap();
+        let mut sevenz =
+            sevenz_rust2::ArchiveWriter::create(dir.join(format!("{folder}/Outro.7z"))).unwrap();
+        for (name, bytes) in [("leia.txt", &b"auxiliar"[..]), ("disco.PRG", &program[..])] {
+            sevenz
+                .push_archive_entry(
+                    sevenz_rust2::ArchiveEntry::new_file(name),
+                    Some(std::io::Cursor::new(bytes)),
+                )
+                .unwrap();
+        }
+        sevenz.finish().unwrap();
+    }
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!((report.added, report.errors), (20, 0), "{report:?}");
+    for (folder, system) in folders {
+        let games = repo.list_by_system(system).await.unwrap();
+        assert_eq!(games.len(), 4, "{folder}");
+        // O VICE anuncia ZIP e abre o arquivo inteiro, como no C128.
+        assert!(
+            games
+                .iter()
+                .any(|row| row.ident_name.as_deref() == Some("Pacote.zip")),
+            "{folder}"
+        );
+        assert!(
+            games
+                .iter()
+                .any(|row| row.ident_name.as_deref() == Some("disco.PRG")),
+            "{folder}"
+        );
+    }
+    assert!(repo.list_by_system("c64").await.unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn bbk_scan_prefers_gam_in_the_bbk_folder() {
     let dir = scratch_dir();
     let game = b"test GAM";
