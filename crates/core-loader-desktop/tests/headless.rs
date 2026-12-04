@@ -1,12 +1,20 @@
 //! Frame headless do loader: `GET_AUDIO_VIDEO_ENABLE` e `run_headless_frame`,
 //! contra o core falso. Libretro é um-core-por-processo, então os testes
 //! deste arquivo rodam em série (trava global).
+//!
+//! O core falso obedece ao ambiente 47 por padrão e não chama vídeo nem áudio
+//! no frame headless. Com a opção `testcore_av=ignora` ele chama os dois em
+//! todo frame, como os cores que ignoram o ambiente 47: aí só os filtros do
+//! frontend (`ffi_state.headless`) seguram o frame, e os testes `*_ignores_*`
+//! provam isso. O vídeo se prova pelo buffer reciclado
+//! (`recycle_frame_buffer`): um frame headless que copiasse o quadro gastaria
+//! esse buffer, e o quadro ao vivo seguinte sairia em outro.
 
 #![cfg(feature = "test-fixtures")]
 
-use core_loader_desktop::{testcore_path, DesktopCore, DesktopCoreLoader};
+use core_loader_desktop::{set_core_option, testcore_path, DesktopCore, DesktopCoreLoader};
 use domain::core_loader::CoreId;
-use domain::frame_source::FrameSource;
+use domain::frame_source::{Frame, FrameOrigin, FrameSource};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -66,4 +74,51 @@ fn set_headless_sticks_until_cleared() {
     assert!(c.drain_audio().is_empty());
     assert!(c.set_headless(false));
     assert!(c.next_frame().is_some());
+}
+
+/// Buffer de um quadro de software (o core falso só entrega esses).
+fn software_buffer(f: Frame) -> Vec<u8> {
+    match f.origin {
+        FrameOrigin::SoftwareRawBuffer { data, .. } => data,
+        _ => panic!("o core falso entrega quadro de software"),
+    }
+}
+
+/// Core falso no modo `ignora`, já com um quadro ao vivo rodado e o buffer
+/// dele devolvido; devolve o endereço desse buffer.
+fn open_ignoring_core_with_recycled_buffer() -> (DesktopCore, usize) {
+    let mut c = open_fake(b"NETPLAY!");
+    assert!(set_core_option("testcore_av", "ignora"));
+    let buf = software_buffer(c.next_frame().expect("quadro ao vivo"));
+    let recycled = buf.as_ptr() as usize;
+    c.recycle_frame_buffer(buf);
+    let _ = c.drain_audio();
+    (c, recycled)
+}
+
+#[test]
+fn headless_frame_holds_video_and_audio_of_a_core_that_ignores_av_enable() {
+    let _g = serial();
+    let (mut c, recycled) = open_ignoring_core_with_recycled_buffer();
+    assert!(c.run_headless_frame());
+    assert_eq!(av_seen(&c), 3); // o core não soube do headless: chamou vídeo e áudio
+    assert!(c.drain_audio().is_empty()); // filtros de `audio_sample` e `audio_sample_batch`
+    let buf = software_buffer(c.next_frame().expect("quadro ao vivo"));
+    // filtro de vídeo: o frame headless não copiou nada, o buffer ficou para este
+    assert_eq!(buf.as_ptr() as usize, recycled);
+    assert_eq!(c.drain_audio().len(), 34); // 16 frames em lote + 1 avulso, estéreo
+}
+
+#[test]
+fn set_headless_holds_video_and_audio_of_a_core_that_ignores_av_enable() {
+    let _g = serial();
+    let (mut c, recycled) = open_ignoring_core_with_recycled_buffer();
+    assert!(c.set_headless(true));
+    assert!(c.next_frame().is_none());
+    assert!(c.next_frame().is_none());
+    assert_eq!(av_seen(&c), 3);
+    assert!(c.drain_audio().is_empty());
+    assert!(c.set_headless(false));
+    let buf = software_buffer(c.next_frame().expect("quadro ao vivo"));
+    assert_eq!(buf.as_ptr() as usize, recycled);
 }

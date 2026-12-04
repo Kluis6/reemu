@@ -144,6 +144,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
    struct retro_variable vars[] = {
       {"testcore_speed", "Velocidade; normal|turbo|lento"},
       {"testcore_mark", "Marca no SRAM; A|B|C"},
+      {"testcore_av", "Ambiente 47; obedece|ignora"},
       {0, 0},
    };
    if (cb)
@@ -290,11 +291,24 @@ RETRO_API void retro_run(void) {
    if (input_poll_cb)
       input_poll_cb();
 
+   /* Opção `testcore_av`: `obedece` (padrão) pergunta o ambiente 47 e pula
+      vídeo e áudio quando o frontend pede headless; `ignora` nunca pergunta e
+      entrega vídeo e áudio em todo frame, como os cores que ignoram o ambiente
+      47, e só os filtros do frontend seguram o frame headless. */
+   bool ignore_av = false;
+   if (env_cb) {
+      struct retro_variable v = {"testcore_av", 0};
+      ignore_av = env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &v) && v.value &&
+                  strcmp(v.value, "ignora") == 0;
+   }
+
    /* Espelha a resposta do ambiente 47 na SRAM[7] (3 = vídeo e áudio ligados,
-      0 = headless); com os bits desligados o core não entrega vídeo nem áudio. */
+      0 = headless); com os bits desligados o core não entrega vídeo nem áudio.
+      No modo `ignora` (ou sem resposta do frontend) o core segue com 3. */
    int av = 3;
-   if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av))
-      testcore_sram[7] = (unsigned char)av;
+   if (!ignore_av && env_cb && !env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av))
+      av = 3;
+   testcore_sram[7] = (unsigned char)av;
 
    /* Espelha o valor atual da opção `testcore_mark` no SRAM[2] — deixa os
       testes verificarem o roundtrip de core options. */
@@ -345,6 +359,10 @@ RETRO_API void retro_run(void) {
    int16_t silence[32] = {0};
    if (audio_batch_cb && (av & 2))
       audio_batch_cb(silence, 16); /* 16 frames estéreo */
+   /* No modo `ignora`, também uma amostra avulsa: exercita o filtro do
+      `audio_sample` do frontend, além do `audio_sample_batch`. */
+   if (ignore_av && audio_sample_cb)
+      audio_sample_cb(0, 0);
 }
 
 /* Save state "gordo": frame_n no comeco + preenchimento deterministico.
