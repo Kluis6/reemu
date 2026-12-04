@@ -7,9 +7,11 @@
 //!    avança os mesmos 8 e compara), em 50 pontos de uma partida longa;
 //! 3. orçamento: um rollback de 4 frames cabe em um tempo de frame.
 //!
-//! Dois testes rodam na CI com o core falso (gêmeos e o hash); os demais são
-//! `#[ignore]` e rodam à mão contra cores reais. Um core por processo
-//! (libretro), então uma execução por core:
+//! Na CI roda o que dá para provar com o core falso, que espelha o frame e o
+//! input na RAM (então os gêmeos dele conseguem divergir): gêmeos iguais, um
+//! controle negativo (sementes diferentes divergem e a comparação acusa) e as
+//! partes puras. Os demais são `#[ignore]` e rodam à mão contra cores reais.
+//! Um core por processo (libretro), então uma execução por core:
 //!
 //! ```text
 //! REEMU_NETPLAY_CORE=<dll/so do core> REEMU_NETPLAY_ROM=<rom> \
@@ -43,7 +45,7 @@ use core_loader_desktop::{
 use domain::core_loader::{serialization_quirk, CoreId, LoadedCore};
 use domain::frame_source::FrameSource;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 use twox_hash::XxHash32;
@@ -235,8 +237,77 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
     out
 }
 
-/// Relança este binário de teste no papel `twin_child`, dois filhos ao mesmo
-/// tempo, e compara o que cada um imprimiu.
+/// Relança este binário de teste no papel `twin_child`.
+fn spawn_twin(
+    core: &Path,
+    rom: &Path,
+    system: Option<&Path>,
+    frames: u32,
+    seed: u64,
+    buttons: u16,
+) -> Child {
+    let exe = std::env::current_exe().expect("caminho do binário de teste");
+    let mut cmd = Command::new(exe);
+    cmd.args(["--exact", "twin_child", "--ignored", "--nocapture"])
+        .env("REEMU_NETPLAY_TWIN_CORE", core)
+        .env("REEMU_NETPLAY_TWIN_ROM", rom)
+        .env("REEMU_NETPLAY_TWIN_FRAMES", frames.to_string())
+        .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string())
+        .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"));
+    if let Some(system) = system {
+        cmd.env("REEMU_NETPLAY_TWIN_SYSTEM", system);
+    }
+    cmd.stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("lança o filho")
+}
+
+/// Espera o filho e lê o que ele imprimiu; um filho que falhou derruba o teste.
+fn twin_output(name: &str, child: Child) -> TwinOutput {
+    let o = child.wait_with_output().expect("espera o gêmeo");
+    assert!(
+        o.status.success(),
+        "gêmeo {name} falhou ({}):
+{}
+{}",
+        o.status,
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    parse_twin_output(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// Os dois filhos terminaram os `frames`, imprimiram todos os `HASH` e os
+/// `HASH` batem frame a frame. `Err` diz onde divergiram.
+fn compare_twins(a: &TwinOutput, b: &TwinOutput, frames: u32) -> Result<(), String> {
+    for (name, t) in [("A", a), ("B", b)] {
+        if t.done != Some(frames) {
+            return Err(format!("gêmeo {name} não terminou os {frames} frames"));
+        }
+        let expected = (frames / HASH_EVERY) as usize;
+        if t.hashes.len() != expected {
+            return Err(format!(
+                "gêmeo {name}: {} linhas HASH, esperava {expected}",
+                t.hashes.len()
+            ));
+        }
+    }
+    for (x, y) in a.hashes.iter().zip(&b.hashes) {
+        if x != y {
+            return Err(format!(
+                "gêmeos divergem no frame {} (A={} B={})",
+                x.0.min(y.0),
+                x.1,
+                y.1
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Dois filhos ao mesmo tempo, com as mesmas entradas; compara o que cada um
+/// imprimiu e devolve a linha `TWINS`.
 fn run_twins(
     core: &Path,
     rom: &Path,
@@ -245,68 +316,16 @@ fn run_twins(
     seed: u64,
     buttons: u16,
 ) -> String {
-    let exe = std::env::current_exe().expect("caminho do binário de teste");
-    let spawn = || {
-        let mut cmd = Command::new(&exe);
-        cmd.args(["--exact", "twin_child", "--ignored", "--nocapture"])
-            .env("REEMU_NETPLAY_TWIN_CORE", core)
-            .env("REEMU_NETPLAY_TWIN_ROM", rom)
-            .env("REEMU_NETPLAY_TWIN_FRAMES", frames.to_string())
-            .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string())
-            .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"));
-        if let Some(system) = system {
-            cmd.env("REEMU_NETPLAY_TWIN_SYSTEM", system);
-        }
-        cmd.stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .expect("lança o filho")
-    };
-    let (a, b) = (spawn(), spawn());
-    let (a, b) = (
-        a.wait_with_output().expect("espera o gêmeo A"),
-        b.wait_with_output().expect("espera o gêmeo B"),
-    );
-    for (name, o) in [("A", &a), ("B", &b)] {
-        assert!(
-            o.status.success(),
-            "gêmeo {name} falhou ({}):\n{}\n{}",
-            o.status,
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
-        );
-    }
-    let (ta, tb) = (
-        parse_twin_output(&String::from_utf8_lossy(&a.stdout)),
-        parse_twin_output(&String::from_utf8_lossy(&b.stdout)),
-    );
-    assert_eq!(
-        ta.done,
-        Some(frames),
-        "gêmeo A não terminou os {frames} frames"
-    );
-    assert_eq!(
-        tb.done,
-        Some(frames),
-        "gêmeo B não terminou os {frames} frames"
-    );
-    let expected = (frames / HASH_EVERY) as usize;
-    assert_eq!(ta.hashes.len(), expected, "gêmeo A: linhas HASH");
-    assert_eq!(tb.hashes.len(), expected, "gêmeo B: linhas HASH");
-    for (x, y) in ta.hashes.iter().zip(&tb.hashes) {
-        assert_eq!(
-            x,
-            y,
-            "gêmeos divergem no frame {} (A={} B={})",
-            x.0.min(y.0),
-            x.1,
-            y.1
-        );
+    let a = spawn_twin(core, rom, system, frames, seed, buttons);
+    let b = spawn_twin(core, rom, system, frames, seed, buttons);
+    let (a, b) = (twin_output("A", a), twin_output("B", b));
+    if let Err(e) = compare_twins(&a, &b, frames) {
+        panic!("{e}");
     }
     format!(
         "TWINS core={} frames={frames} buttons=0x{buttons:04x} hashes={} ok",
         stem_of(core),
-        ta.hashes.len()
+        a.hashes.len()
     )
 }
 
@@ -541,6 +560,37 @@ fn twins_agree_with_the_fake_core() {
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 7, 0xffff);
     assert!(summary.contains("hashes=10"), "{summary}");
+}
+
+/// Controle negativo: o core falso espelha o frame e o input na WRAM, então
+/// filhos com sementes diferentes divergem, e a comparação acusa.
+#[test]
+fn twins_with_different_inputs_diverge() {
+    let rom = tmp_dir().join("twin-diverge.rom");
+    std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
+    let core = Path::new(testcore_path());
+    let a = spawn_twin(core, &rom, None, 600, 7, 0xffff);
+    let b = spawn_twin(core, &rom, None, 600, 8, 0xffff);
+    let (a, b) = (twin_output("A", a), twin_output("B", b));
+    let err = compare_twins(&a, &b, 600).expect_err("sementes diferentes têm de divergir");
+    assert!(err.contains("divergem"), "{err}");
+}
+
+#[test]
+fn compare_twins_catches_each_kind_of_failure() {
+    let out = |hashes: &[(u32, &str)], done| TwinOutput {
+        hashes: hashes.iter().map(|(f, h)| (*f, h.to_string())).collect(),
+        done,
+    };
+    let ok = out(&[(60, "aa"), (120, "bb")], Some(120));
+    assert!(compare_twins(&ok, &ok, 120).is_ok());
+    let other = out(&[(60, "aa"), (120, "cc")], Some(120));
+    let err = compare_twins(&ok, &other, 120).unwrap_err();
+    assert!(err.contains("frame 120"), "{err}");
+    let short = out(&[(60, "aa")], Some(120));
+    assert!(compare_twins(&ok, &short, 120).is_err());
+    let unfinished = out(&[(60, "aa"), (120, "bb")], None);
+    assert!(compare_twins(&unfinished, &ok, 120).is_err());
 }
 
 #[test]

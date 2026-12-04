@@ -27,6 +27,11 @@ fn open_fake(rom_bytes: &[u8]) -> DesktopCore {
         .expect("abre o core falso")
 }
 
+/// Resposta do ambiente 47 que o core falso viu no último frame (SRAM[7]).
+fn av_seen(c: &DesktopCore) -> u8 {
+    c.save_ram().expect("o core falso tem SRAM")[7]
+}
+
 #[test]
 fn headless_frame_produces_no_video_or_audio() {
     let _g = serial();
@@ -34,12 +39,12 @@ fn headless_frame_produces_no_video_or_audio() {
     let _ = c.drain_audio(); // descarta o que o load acumulou
     assert!(c.next_frame().is_some());
     assert_eq!(c.drain_audio().len(), 32); // 16 frames estéreo do core falso
-    assert_eq!(c.system_ram().unwrap()[0], 3); // ambiente 47 respondeu vídeo + áudio
+    assert_eq!(av_seen(&c), 3); // ambiente 47 respondeu vídeo + áudio
     assert!(c.run_headless_frame());
     assert!(c.drain_audio().is_empty());
-    assert_eq!(c.system_ram().unwrap()[0], 0); // o core falso viu "nada ligado"
+    assert_eq!(av_seen(&c), 0); // o core falso viu "nada ligado"
     assert!(c.next_frame().is_some()); // o flag voltou sozinho
-    assert_eq!(c.system_ram().unwrap()[0], 3);
+    assert_eq!(av_seen(&c), 3);
 }
 
 #[test]

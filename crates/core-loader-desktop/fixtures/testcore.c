@@ -132,8 +132,11 @@ static struct retro_hw_render_callback hw_cb;
 
 /* SAVE_RAM de 64 bytes, pré-carregada com um padrão reconhecível — deixa o
    `emu-session` exercitar o fluxo de battery save de verdade. SRAM[2] recebe
-   o valor atual da core option `testcore_mark` a cada `retro_run`. */
+   o valor atual da core option `testcore_mark` a cada `retro_run`; SRAM[7], a
+   resposta do ambiente 47 (3 = vídeo e áudio ligados, 0 = headless). */
 static unsigned char testcore_sram[64] = {0xA5, 0x5A};
+/* WRAM[0..4] é um padrão fixo (o teste de MMAP lê); WRAM[8..16] espelha, a cada
+   `retro_run`, o frame e o input das portas 0 e 1 (`mirror_to_wram`). */
 static unsigned char testcore_wram[256] = {0x11, 0x22, 0x33, 0x44};
 
 RETRO_API void retro_set_environment(retro_environment_t cb) {
@@ -266,15 +269,32 @@ RETRO_API bool retro_load_game_special(unsigned t, const struct retro_game_info 
    return false;
 }
 
+/* Input lido no frame corrente, uma máscara por porta (bitmask). */
+static uint16_t pad_mask[2];
+
+/* A RAM do sistema depende do que o core emulou, como num core real: o
+   frame (`frame_n`, 4 bytes) e a máscara das portas 0 e 1 (2 bytes cada),
+   little endian, em WRAM[8..16]. Nada que dependa do ambiente 47 entra aqui:
+   um frame headless deixa a mesma RAM que o ao vivo. Os gêmeos do harness de
+   netplay comparam o hash desta RAM. */
+static void mirror_to_wram(void) {
+   for (unsigned i = 0; i < 4; i++)
+      testcore_wram[8 + i] = (unsigned char)((frame_n >> (8 * i)) & 0xFF);
+   for (unsigned p = 0; p < 2; p++) {
+      testcore_wram[12 + 2 * p] = (unsigned char)(pad_mask[p] & 0xFF);
+      testcore_wram[13 + 2 * p] = (unsigned char)(pad_mask[p] >> 8);
+   }
+}
+
 RETRO_API void retro_run(void) {
    if (input_poll_cb)
       input_poll_cb();
 
-   /* Espelha a resposta do ambiente 47 na WRAM[0] (3 = vídeo e áudio ligados,
+   /* Espelha a resposta do ambiente 47 na SRAM[7] (3 = vídeo e áudio ligados,
       0 = headless); com os bits desligados o core não entrega vídeo nem áudio. */
    int av = 3;
    if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av))
-      testcore_wram[0] = (unsigned char)av;
+      testcore_sram[7] = (unsigned char)av;
 
    /* Espelha o valor atual da opção `testcore_mark` no SRAM[2] — deixa os
       testes verificarem o roundtrip de core options. */
@@ -284,10 +304,12 @@ RETRO_API void retro_run(void) {
          testcore_sram[2] = (unsigned char)v.value[0];
    }
 
+   pad_mask[0] = pad_mask[1] = 0;
    if (has_bitmasks && input_state_cb) {
-      int16_t mask = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
-      testcore_sram[4] = (unsigned char)(mask & 0xFF);
-      testcore_sram[5] = (unsigned char)((mask >> 8) & 0xFF);
+      for (unsigned p = 0; p < 2; p++)
+         pad_mask[p] = (uint16_t)input_state_cb(p, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_MASK);
+      testcore_sram[4] = (unsigned char)(pad_mask[0] & 0xFF);
+      testcore_sram[5] = (unsigned char)((pad_mask[0] >> 8) & 0xFF);
    }
 
    if (geometry_test && frame_n == 2 && env_cb) {
@@ -305,6 +327,7 @@ RETRO_API void retro_run(void) {
          clear(TESTCORE_GL_COLOR_BUFFER_BIT);
       }
       frame_n++;
+      mirror_to_wram();
       if (video_cb)
          video_cb(RETRO_HW_FRAME_BUFFER_VALID, FB_W, FB_H, 0);
       return;
@@ -314,6 +337,7 @@ RETRO_API void retro_run(void) {
    for (int i = 0; i < FB_W * FB_H; i++)
       fb[i] = color;
    frame_n++;
+   mirror_to_wram();
 
    if (video_cb && (av & 1))
       video_cb(fb, FB_W, FB_H, FB_W * sizeof(uint16_t));
