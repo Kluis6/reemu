@@ -1,0 +1,19 @@
+{
+  "id": "com.reemu.tv",
+  "version": "0.1.0",
+  "vendor": "ReEmu",
+  "type": "web",
+  "main": "index.html",
+  "title": "ReEmu",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#107c10",
+  "bgColor": "#0e1015",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
+  "supportGamepad": true,
+  "accessibility": {
+    "supportsAudioGuidance": false
+  }
+}

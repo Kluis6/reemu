@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1920, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ReEmu TV — webOS</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Tela de conexão / pareamento com o PC -->
+  <section id="connectView" class="screen">
+    <div class="connect-layout">
+      <div class="connect-brand">
+        <img src="largeIcon.png" alt="ReEmu" class="brand-logo" />
+        <div>
+          <h1 class="brand-title">ReEmu</h1>
+          <p class="brand-sub" data-i18n="connect.subtitle"></p>
+        </div>
+      </div>
+
+      <div class="connect-columns">
+        <div class="panel" id="savedHostsPanel">
+          <h2 class="panel-title" data-i18n="connect.savedTitle"></h2>
+          <div id="savedHostsList" class="host-list"></div>
+          <p id="noSavedHosts" class="muted" data-i18n="connect.noSaved"></p>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-title" data-i18n="connect.addTitle"></h2>
+          <p class="muted" data-i18n="connect.hint"></p>
+
+          <div class="form-row">
+            <label for="hostIpInput" data-i18n="connect.ipLabel"></label>
+            <input id="hostIpInput" class="tv-input focusable" type="text" placeholder="192.168.1.10" autocomplete="off" />
+          </div>
+
+          <div class="form-row form-row-inline">
+            <div class="field-half">
+              <label for="hostPortInput" data-i18n="connect.portLabel"></label>
+              <input id="hostPortInput" class="tv-input focusable" type="number" value="47990" min="1" max="65535" />
+            </div>
+            <div class="field-half">
+              <label for="pinInput" data-i18n="connect.pinLabel"></label>
+              <input id="pinInput" class="tv-input tv-pin focusable" type="text" maxlength="4" inputmode="numeric" placeholder="0000" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="testHostBtn" class="tv-btn focusable" type="button" data-i18n="connect.testBtn"></button>
+            <button id="pairBtn" class="tv-btn tv-btn-primary focusable" type="button" data-i18n="connect.pairBtn"></button>
+          </div>
+
+          <div id="connectStatus" class="status-banner" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <footer class="connect-footer">
+        <span class="pill" id="connectPadBadge"></span>
+        <button id="langToggleBtn" class="tv-chip focusable" type="button"></button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- Tela principal: Biblioteca 10-foot -->
+  <section id="libraryView" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="icon.png" alt="ReEmu" class="topbar-icon" />
+        <span class="topbar-brand">ReEmu</span>
+        <span class="pill pill-accent" id="hostBadge">PC</span>
+        <span class="pill" id="gamesCountBadge">0</span>
+      </div>
+      <div class="topbar-right">
+        <span class="pill" id="libPadBadge"></span>
+        <button id="resumeGameBtn" class="tv-btn tv-btn-primary focusable hidden" type="button" data-i18n="library.resume"></button>
+        <button id="refreshLibBtn" class="tv-btn focusable" type="button" data-i18n="library.refresh"></button>
+        <button id="switchPcBtn" class="tv-btn focusable" type="button" data-i18n="library.switchPc"></button>
+      </div>
+    </header>
+
+    <nav id="platformBar" class="platform-bar" aria-label="Platforms"></nav>
+
+    <main id="gridContainer" class="grid-scroll">
+      <div id="gamesGrid" class="games-grid"></div>
+      <div id="emptyLibrary" class="empty-state hidden" data-i18n="library.empty"></div>
+    </main>
+
+    <footer class="hint-bar">
+      <span data-i18n="hints.navigate"></span>
+      <span data-i18n="hints.select"></span>
+      <span data-i18n="hints.backExit"></span>
+    </footer>
+  </section>
+
+  <!-- Player tela cheia + Overlay rápido -->
+  <section id="playerView" class="player-screen hidden">
+    <canvas id="videoCanvas" width="1280" height="720"></canvas>
+    <div id="streamStatus" class="stream-toast hidden"></div>
+
+    <div id="playerOverlay" class="player-overlay hidden">
+      <div class="overlay-card">
+        <h2 id="playingTitle" class="overlay-title">ReEmu</h2>
+        <p id="playingSub" class="muted"></p>
+        <div class="overlay-actions">
+          <button id="ovResumeBtn" class="tv-btn tv-btn-primary focusable" type="button" data-i18n="player.resume"></button>
+          <button id="ovAudioBtn" class="tv-btn focusable" type="button" data-i18n="player.toggleAudio"></button>
+          <button id="ovPauseBtn" class="tv-btn focusable" type="button" data-i18n="player.pauseCore"></button>
+          <button id="ovSaveBtn" class="tv-btn focusable" type="button" data-i18n="player.quickSave"></button>
+          <button id="ovLoadBtn" class="tv-btn focusable" type="button" data-i18n="player.quickLoad"></button>
+          <button id="ovExitBtn" class="tv-btn tv-btn-danger focusable" type="button" data-i18n="player.backToLibrary"></button>
+        </div>
+        <div class="color-legend">
+          <span class="dot dot-red"></span><span data-i18n="player.colorRed"></span>
+          <span class="dot dot-green"></span><span data-i18n="player.colorGreen"></span>
+          <span class="dot dot-yellow"></span><span data-i18n="player.colorYellow"></span>
+          <span class="dot dot-blue"></span><span data-i18n="player.colorBlue"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Diálogo de saída (padrão QA LG webOS ao pressionar Voltar na raiz) -->
+  <div id="exitModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h2 class="overlay-title" data-i18n="exit.title"></h2>
+      <p class="muted" data-i18n="exit.message"></p>
+      <div class="btn-row">
+        <button id="exitCancelBtn" class="tv-btn focusable" type="button" data-i18n="exit.cancel"></button>
+        <button id="exitConfirmBtn" class="tv-btn tv-btn-danger focusable" type="button" data-i18n="exit.confirm"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
