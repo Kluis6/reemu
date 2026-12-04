@@ -43,7 +43,7 @@ pub struct NetplayVerified {
 /// harness (`core-loader-desktop/tests/netplay_harness.rs`, teste
 /// `verify_core`), mais `notes`.
 ///
-/// Fora da lista na rodada de 2026-12-04 (fontes e commits em
+/// Fora da lista nas rodadas de 2026-12-04 (fontes e commits em
 /// `docs/historico.md`):
 ///
 /// - gambatte e mgba passam nos gêmeos sem rollback e na fidelidade de 8
@@ -59,6 +59,11 @@ pub struct NetplayVerified {
 ///   sementes; os dois contextos de savestate; também sem nenhum botão
 ///   apertado): o estado do gamepad (contador TH, timeout, latência) não entra
 ///   no savestate do core.
+/// - picodrive (segunda rodada de Mega Drive) segue o padrão de gambatte e
+///   mgba: passa sem rollback e na fidelidade, diverge nos gêmeos com rollback
+///   depois de um único restore, até sem botão apertado. blastem passou
+///   inteiro com uma ROM e divergiu com outra no frame 6.180, também com
+///   rollback: um core cujo veredito depende da ROM não entra.
 pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
     NetplayVerified {
         core_id: "fceumm_libretro",
@@ -68,7 +73,7 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 13776,
-        rollback_us: 1329,
+        rollback_us: 1013,
         budget_us: 16639,
         notes: "",
     },
@@ -80,9 +85,23 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 19456,
-        rollback_us: 8535,
+        rollback_us: 6136,
         budget_us: 16639,
         notes: "",
+    },
+    NetplayVerified {
+        core_id: "sameboy_libretro",
+        library_version: "1.0.5 90e2899",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 252682,
+        rollback_us: 6736,
+        budget_us: 16743,
+        notes: "O boot sorteia RAM e registradores por processo: os gêmeos só batem com B \
+                partindo do estado de A depois do primeiro frame, como o convidado parte \
+                do estado do host.",
     },
     NetplayVerified {
         core_id: "snes9x_libretro",
@@ -92,9 +111,24 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 823407,
-        rollback_us: 1887,
+        rollback_us: 1541,
         budget_us: 16639,
         notes: "",
+    },
+    NetplayVerified {
+        core_id: "vbam_libretro",
+        library_version: "2.1.3 115defb",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0x0dfd,
+        quirks: 0x0,
+        state_bytes: 723452,
+        rollback_us: 3901,
+        budget_us: 16743,
+        notes: "Sem X e Y, que o GBA não tem: no glue do core movem estado fora do \
+                savestate e os gêmeos com rollback divergem com eles. O orçamento variou \
+                com a carga da máquina: 3,9 ms nesta rodada, 8,6 a 23,5 ms em medições \
+                isoladas na mesma noite.",
     },
 ];
 
