@@ -150,6 +150,12 @@ pub struct RateMatch {
 /// ±0,5% que o Dynamic Rate Control do áudio compensa.
 pub const RATE_MATCH_TOLERANCE: f64 = 0.004;
 
+/// Já casado, só descasa acima disto (histerese). Sem ela, um core a 0,40%
+/// do monitor (NAOMI a 59,794 fps num monitor de 60,03 Hz) ficava na borda
+/// e trocava de relógio a cada poucos segundos com 1 µs de variação na
+/// medida. Ainda abaixo dos ±0,5% do Dynamic Rate Control.
+pub const RATE_UNMATCH_TOLERANCE: f64 = 0.0045;
+
 impl RateMatch {
     pub fn new(core: Duration) -> Self {
         Self {
@@ -178,7 +184,12 @@ impl RateMatch {
     /// e, se o estado mudou, `Some(casado agora?)`.
     pub fn on_display_period(&mut self, period: Duration) -> (Duration, Option<bool>) {
         let ratio = period.as_secs_f64() / self.core.as_secs_f64().max(f64::EPSILON);
-        let ok = (ratio - 1.0).abs() <= RATE_MATCH_TOLERANCE;
+        let tolerance = if self.matched {
+            RATE_UNMATCH_TOLERANCE
+        } else {
+            RATE_MATCH_TOLERANCE
+        };
+        let ok = (ratio - 1.0).abs() <= tolerance;
         let change = (ok != self.matched).then_some(ok);
         self.matched = ok;
         (if ok { period } else { self.core }, change)
@@ -235,6 +246,26 @@ mod tests {
             r.on_display_period(Duration::from_micros(16_722)),
             (pal, None)
         );
+    }
+
+    #[test]
+    fn rate_does_not_flap_at_the_edge() {
+        // NAOMI (16,724 ms) num monitor de ~60,03 Hz: a medida oscila 1 µs
+        // em volta de 0,40%. Casa uma vez e fica casado.
+        let core = Duration::from_micros(16_724);
+        let mut r = RateMatch::new(core);
+        let close = Duration::from_micros(16_658);
+        let edge = Duration::from_micros(16_656);
+        assert_eq!(r.on_display_period(close), (close, Some(true)));
+        assert_eq!(r.on_display_period(edge), (edge, None));
+        assert_eq!(r.on_display_period(close), (close, None));
+        // Longe de verdade (0,6%): descasa.
+        assert_eq!(
+            r.on_display_period(Duration::from_micros(16_624)),
+            (core, Some(false))
+        );
+        // Descasado, a borda de 0,40% não basta para casar de novo.
+        assert_eq!(r.on_display_period(edge), (core, None));
     }
 
     #[test]

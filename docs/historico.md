@@ -568,6 +568,14 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-04 — Histerese no ritmo casado com o monitor**. O NAOMI
+  (59,794 fps, 16,724 ms) num monitor de ~60,03 Hz fica a 0,40% de
+  diferença, exatamente o `RATE_MATCH_TOLERANCE`. Com 1 µs de variação na
+  medida, o log alternava "casado com o monitor" e "relógio do core" a cada
+  poucos segundos. Agora o ritmo casa a até 0,40% e só descasa acima de
+  0,45% (`RATE_UNMATCH_TOLERANCE`), os dois abaixo dos ±0,5% do Dynamic Rate
+  Control do áudio. Teste: `rate_does_not_flap_at_the_edge`. Não envolve API
+  de GPU.
 - **2026-12-04 — Diagnóstico do fechamento do filho ("não saiu em 3s —
   matando")**. O filho marca em que etapa está (`core_loader_desktop::stage`:
   mensagem, `retro_run`, `glFinish`, envio, ritmo, `retro_unload_game`,
