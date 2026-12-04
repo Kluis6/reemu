@@ -76,7 +76,7 @@ type Common = {
   /** Troca em andamento: os cards ficam desabilitados. */
   busy?: boolean
   onPick: (name: string) => void
-  /** Card "Herdar" (valor `''`) no topo, com esta descrição. */
+  /** Card "Padrão" (valor `''`) no topo, com esta descrição. */
   inherit?: string
   /** Botão de ajustes no card do shader (só o ativo tem parâmetros). */
   settingsFor?: (id: string) => (() => void) | undefined

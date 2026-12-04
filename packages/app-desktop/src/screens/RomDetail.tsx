@@ -1210,7 +1210,7 @@ export function RomDetail() {
           {panel === "shader" && shaderInfo.data?.gpu && (
             <>
               {/* Mesma escolha das Configurações (abas Shaders do ReEmu /
-                  Pacote de shaders, em cards), sem a prévia; "Herdar" no
+                  Pacote de shaders, em cards), sem a prévia; "Padrão" no
                   topo tira a escolha deste jogo. Os ajustes do shader
                   escolhido (se ele tiver) ficam na coluna ao lado. */}
               <div className={s.shaderCols}>

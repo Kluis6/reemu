@@ -7,6 +7,11 @@ export type CatalogCore = { coreId: string, name: string, systems: string, licen
  */
 hw: 'software' | 'opengl' | 'vulkan', 
 /**
+ * Renderizadores de GPU que o core oferece e o ReEmu roda, para os
+ * selos da lista (`opengl`, `vulkan`, `directx`).
+ */
+renderers: Array<'opengl' | 'vulkan' | 'directx'>, 
+/**
  * Tem versão anterior guardada, de uma atualização.
  */
 hasPrevious: boolean, };

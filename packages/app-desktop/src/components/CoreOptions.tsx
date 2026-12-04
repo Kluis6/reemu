@@ -104,7 +104,7 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
         {opts.data.map((o) => {
           const choiceLabel = (value: string) =>
             hatariBOptionLabels.get(o.key)?.get(value) ?? value
-          // Só nas opções do core: no jogo também existe o "Herdar", um 3º estado.
+          // Só nas opções do core: no jogo também existe o "Padrão", um 3º estado.
           const toggle = romId ? null : toggleValues(o.choices)
           // "rom": mostra o override ("" = herda). "core": o valor por core,
           // ou o default do schema.

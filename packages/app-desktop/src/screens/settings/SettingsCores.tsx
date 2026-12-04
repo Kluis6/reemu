@@ -77,7 +77,8 @@ const useStyles = makeStyles({
   narrowOnly: { display: 'none', '@media (max-width: 900px)': { display: 'inline' } },
   badge: { whiteSpace: 'nowrap' },
   // Selo da API de vídeo do core, preenchido (pedido do usuário, 2026-11-06):
-  // Vulkan em vermelho (`danger` do Fluent), OpenGL em azul. O azul é fixo da
+  // Vulkan em vermelho (`danger` do Fluent), DirectX em verde (`success`),
+  // OpenGL em azul. O azul é fixo da
   // paleta do Fluent, não a cor de destaque, que muda com o tema; com o texto
   // branco passa de 4.5:1.
   hwOpenGl: {
@@ -281,15 +282,20 @@ function Catalog() {
                     <Text as="strong" weight="semibold">{c.name}</Text>
                     {c.installed && <CheckmarkCircleFilled className={itemStyles.installedCheck} aria-hidden />}
                   </span>
-                  {c.hw === 'opengl' && (
-                    <Badge appearance="filled" className={styles.hwOpenGl}>
-                      OpenGL
-                    </Badge>
-                  )}
-                  {c.hw === 'vulkan' && (
-                    <Badge appearance="filled" color="danger">
-                      Vulkan
-                    </Badge>
+                  {c.renderers.map((r) =>
+                    r === 'opengl' ? (
+                      <Badge key={r} appearance="filled" className={styles.hwOpenGl}>
+                        OpenGL
+                      </Badge>
+                    ) : r === 'vulkan' ? (
+                      <Badge key={r} appearance="filled" color="danger">
+                        Vulkan
+                      </Badge>
+                    ) : (
+                      <Badge key={r} appearance="filled" color="success">
+                        DirectX
+                      </Badge>
+                    ),
                   )}
                 </Body1>
                 <Caption1 className={styles.sub}>

@@ -29,6 +29,21 @@ pub enum CoreHw {
     Vulkan,
 }
 
+impl CatalogEntry {
+    /// Renderizadores de GPU (`opengl`, `vulkan`, `directx`), na ordem dos
+    /// selos da lista de cores. Vazio para core só por software.
+    pub fn renderers(&self) -> &'static [&'static str] {
+        if let Some((_, r)) = MORE_RENDERERS.iter().find(|(id, _)| *id == self.id) {
+            return r;
+        }
+        match self.hw {
+            CoreHw::Software => &[],
+            CoreHw::OpenGl => &["opengl"],
+            CoreHw::Vulkan => &["vulkan"],
+        }
+    }
+}
+
 impl CoreHw {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -38,6 +53,21 @@ impl CoreHw {
         }
     }
 }
+
+/// Renderizadores de GPU que o core oferece e que o ReEmu já roda, além do
+/// principal (`hw`). Mantida junto com as rotas do app:
+/// `VK_CAPABLE_CORES` (Vulkan) em `emu-session/src/session.rs` e
+/// `D3D11_BY_OPTION` (Direct3D 11) em `core-loader-desktop/src/ffi_state.rs`.
+/// Um core com Direct3D que o ReEmu ainda não roda (Dolphin, `pcsx2`,
+/// Flycast) não entra aqui (docs/ai-context/24).
+const MORE_RENDERERS: &[(&str, &[&str])] = &[
+    ("mednafen_psx_hw_libretro", &["opengl", "vulkan"]),
+    ("flycast_libretro", &["opengl", "vulkan"]),
+    // Vulkan com o plugin de vídeo ParaLLEl-RDP.
+    ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
+    ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
+    ("swanstation_libretro", &["opengl", "directx"]),
+];
 
 pub struct CatalogEntry {
     /// Stem do arquivo, sem extensão (ex: `fceumm_libretro`).
@@ -1009,6 +1039,20 @@ mod tests {
         let u = download_url("fceumm_libretro");
         assert!(u.starts_with("https://buildbot.libretro.com/nightly/"));
         assert!(u.ends_with("/fceumm_libretro.so.zip") || u.ends_with("/fceumm_libretro.dll.zip"));
+    }
+
+    #[test]
+    fn renderers_list_every_api_the_app_runs() {
+        let of = |id: &str| CATALOG.iter().find(|e| e.id == id).unwrap().renderers();
+        assert_eq!(of("ppsspp_libretro"), ["opengl", "vulkan", "directx"]);
+        assert_eq!(of("swanstation_libretro"), ["opengl", "directx"]);
+        assert_eq!(of("mednafen_psx_hw_libretro"), ["opengl", "vulkan"]);
+        assert_eq!(of("dolphin_libretro"), ["opengl"]);
+        assert!(of("fceumm_libretro").is_empty());
+        // Toda entrada da tabela existe no catálogo.
+        for (id, _) in MORE_RENDERERS {
+            assert!(CATALOG.iter().any(|e| e.id == *id), "{id}");
+        }
     }
 
     #[test]

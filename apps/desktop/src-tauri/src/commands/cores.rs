@@ -16,6 +16,10 @@ pub struct CatalogCoreDto {
     /// o contexto offscreen; precisa de GPU + libEGL).
     #[cfg_attr(test, ts(type = "'software' | 'opengl' | 'vulkan'"))]
     pub hw: &'static str,
+    /// Renderizadores de GPU que o core oferece e o ReEmu roda, para os
+    /// selos da lista (`opengl`, `vulkan`, `directx`).
+    #[cfg_attr(test, ts(type = "Array<'opengl' | 'vulkan' | 'directx'>"))]
+    pub renderers: Vec<&'static str>,
     /// Tem versão anterior guardada, de uma atualização.
     pub has_previous: bool,
 }
@@ -37,6 +41,7 @@ pub fn list_core_catalog(state: State<'_, AppState>) -> Vec<CatalogCoreDto> {
             license: e.license.to_string(),
             installed: installed.contains(e.id),
             hw: e.hw.as_str(),
+            renderers: e.renderers().to_vec(),
             has_previous: core_catalog::has_previous(&state.cores_dir, e.id),
         })
         .collect()

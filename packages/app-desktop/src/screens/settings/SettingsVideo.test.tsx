@@ -264,12 +264,12 @@ describe('SettingsVideo', () => {
 
     // 'snes' is auto-selected because it has an override ('lcd')
     expect(host.textContent).toContain('Super Nintendo')
-    expect(host.textContent).toContain('Herdar')
+    expect(host.textContent).toContain('Padrão')
     expect(mocks.getShaderParams).toHaveBeenCalledWith('system', undefined, 'snes')
 
-    // Click 'Herdar padrão' button to clear platform override
+    // Click 'Usar o padrão' button to clear platform override
     const resetBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
-      (b) => b.textContent === 'Herdar padrão',
+      (b) => b.textContent === 'Usar o padrão',
     )
     expect(resetBtn).not.toBeNull()
     await act(async () => {
