@@ -15,6 +15,7 @@
 //! REEMU_NETPLAY_CORE=<dll/so do core> REEMU_NETPLAY_ROM=<rom> \
 //!   [REEMU_NETPLAY_SYSTEM=<pasta system/BIOS>] [REEMU_NETPLAY_FRAMES=10000] \
 //!   [REEMU_NETPLAY_SEED=1] [REEMU_NETPLAY_DATE=AAAA-MM-DD] \
+//!   [REEMU_NETPLAY_BUTTONS=0xfff] \
 //!   cargo test -p core-loader-desktop --features test-fixtures \
 //!     --test netplay_harness -- --ignored --nocapture verify_core
 //! ```
@@ -22,6 +23,12 @@
 //! `verify_core` roda os três verificadores e só então imprime a linha
 //! `VERIFIED ...`, que vira uma entrada da tabela de cores verificados.
 //! Sem as variáveis, os testes ignorados avisam em uma linha e passam.
+//!
+//! `REEMU_NETPLAY_BUTTONS` limita os botões que o harness aperta (máscara do
+//! retropad em hex; sem valor, todos). Alguns cores guardam contadores movidos
+//! por botão no glue libretro, fora do savestate (no gambatte, turbo em X/Y e
+//! troca de paleta em L/R): com a máscara do sistema o core passa, e a tabela
+//! de verificados registra a máscara que passou.
 //!
 //! Os gêmeos são dois processos filhos: o binário de teste se relança
 //! (`current_exe()`) no papel `twin_child`, com as variáveis
@@ -84,8 +91,8 @@ fn xorshift(seed: u64) -> impl FnMut() -> u64 {
 
 /// Máscaras do retropad da porta 0, uma por frame: a máscara muda a cada 8 a
 /// 40 frames; só bits de B, A, Y, X, L, R, Start/Select e d-pad, nunca Start
-/// e Select juntos.
-fn seeded_masks(seed: u64, frames: u32) -> Vec<u16> {
+/// e Select juntos, e só dentro de `buttons` (`REEMU_NETPLAY_BUTTONS`).
+fn seeded_masks(seed: u64, frames: u32, buttons: u16) -> Vec<u16> {
     // ids libretro: B=0 Y=1 SELECT=2 START=3 UP=4 DOWN=5 LEFT=6 RIGHT=7 A=8 X=9 L=10 R=11
     const ALLOWED: u16 = 0b1111_1111_1111;
     const SELECT: u16 = 1 << 2;
@@ -93,7 +100,7 @@ fn seeded_masks(seed: u64, frames: u32) -> Vec<u16> {
     let mut next = xorshift(seed);
     let mut out = Vec::with_capacity(frames as usize);
     while out.len() < frames as usize {
-        let mut mask = (next() as u16) & ALLOWED;
+        let mut mask = (next() as u16) & ALLOWED & buttons;
         if mask & SELECT != 0 && mask & START != 0 {
             mask &= !SELECT;
         }
@@ -186,9 +193,10 @@ fn twin_child() {
         .ok()
         .and_then(|v| v.parse().ok())
         .expect("REEMU_NETPLAY_TWIN_SEED");
+    let buttons = parse_buttons(std::env::var("REEMU_NETPLAY_TWIN_BUTTONS").ok());
 
     let mut c = open_at(Path::new(&core), Path::new(&rom), system.as_deref());
-    let masks = seeded_masks(seed, frames);
+    let masks = seeded_masks(seed, frames, buttons);
     // o libtest deixa "test twin_child ... " sem quebra de linha: começa limpo
     println!();
     for (i, mask) in masks.iter().enumerate() {
@@ -229,7 +237,14 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
 
 /// Relança este binário de teste no papel `twin_child`, dois filhos ao mesmo
 /// tempo, e compara o que cada um imprimiu.
-fn run_twins(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: u64) -> String {
+fn run_twins(
+    core: &Path,
+    rom: &Path,
+    system: Option<&Path>,
+    frames: u32,
+    seed: u64,
+    buttons: u16,
+) -> String {
     let exe = std::env::current_exe().expect("caminho do binário de teste");
     let spawn = || {
         let mut cmd = Command::new(&exe);
@@ -237,7 +252,8 @@ fn run_twins(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: 
             .env("REEMU_NETPLAY_TWIN_CORE", core)
             .env("REEMU_NETPLAY_TWIN_ROM", rom)
             .env("REEMU_NETPLAY_TWIN_FRAMES", frames.to_string())
-            .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string());
+            .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string())
+            .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"));
         if let Some(system) = system {
             cmd.env("REEMU_NETPLAY_TWIN_SYSTEM", system);
         }
@@ -288,7 +304,7 @@ fn run_twins(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: 
         );
     }
     format!(
-        "TWINS core={} frames={frames} hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{buttons:04x} hashes={} ok",
         stem_of(core),
         ta.hashes.len()
     )
@@ -300,11 +316,11 @@ fn run_twins(core: &Path, rom: &Path, system: Option<&Path>, frames: u32, seed: 
 
 /// Roda sobre um core já carregado: libretro é uma instância por processo,
 /// então quem chama carrega uma vez e reusa a instância (ver `verify_core`).
-fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64) -> String {
+fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons: u16) -> String {
     let stride = (frames / FIDELITY_POINTS).max(1) as usize;
     let total =
         WARMUP_FRAMES as usize + (FIDELITY_POINTS as usize + 1) * (stride + FIDELITY_ADVANCE);
-    let masks = seeded_masks(seed, total as u32);
+    let masks = seeded_masks(seed, total as u32, buttons);
     let mut cursor = 0usize;
     let advance = |c: &mut DesktopCore, cursor: &mut usize, n: usize| {
         for _ in 0..n {
@@ -376,8 +392,8 @@ struct Budget {
 }
 
 /// Roda sobre um core já carregado (uma instância por processo).
-fn run_budget(c: &mut DesktopCore, name: &str, seed: u64) -> Budget {
-    let masks = seeded_masks(seed, WARMUP_FRAMES + SAMPLES as u32);
+fn run_budget(c: &mut DesktopCore, name: &str, seed: u64, buttons: u16) -> Budget {
+    let masks = seeded_masks(seed, WARMUP_FRAMES + SAMPLES as u32, buttons);
     for mask in masks.iter().take(WARMUP_FRAMES as usize) {
         step(c, *mask);
     }
@@ -449,6 +465,7 @@ struct RealEnv {
     system: Option<PathBuf>,
     frames: u32,
     seed: u64,
+    buttons: u16,
 }
 
 fn real_env() -> Option<RealEnv> {
@@ -471,7 +488,20 @@ fn real_env() -> Option<RealEnv> {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_SEED),
+        buttons: parse_buttons(std::env::var("REEMU_NETPLAY_BUTTONS").ok()),
     })
+}
+
+/// Máscara de botões, `0x...` ou decimal; sem valor, todos (`0xffff`).
+fn parse_buttons(v: Option<String>) -> u16 {
+    v.and_then(|v| {
+        let v = v.trim();
+        match v.strip_prefix("0x") {
+            Some(hex) => u16::from_str_radix(hex, 16).ok(),
+            None => v.parse().ok(),
+        }
+    })
+    .unwrap_or(0xffff)
 }
 
 /// Data de hoje `AAAA-MM-DD`: `REEMU_NETPLAY_DATE` ou o relógio do sistema.
@@ -509,7 +539,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 fn twins_agree_with_the_fake_core() {
     let rom = tmp_dir().join("twin.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
-    let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 7);
+    let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 7, 0xffff);
     assert!(summary.contains("hashes=10"), "{summary}");
 }
 
@@ -519,7 +549,14 @@ fn twins_agree_on_memory_hash() {
     let Some(e) = real_env() else { return };
     println!(
         "{}",
-        run_twins(&e.core, &e.rom, e.system.as_deref(), e.frames, e.seed)
+        run_twins(
+            &e.core,
+            &e.rom,
+            e.system.as_deref(),
+            e.frames,
+            e.seed,
+            e.buttons,
+        )
     );
 }
 
@@ -531,7 +568,7 @@ fn savestate_round_trip_is_exact() {
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
     println!(
         "{}",
-        run_fidelity(&mut c, &stem_of(&e.core), e.frames, e.seed)
+        run_fidelity(&mut c, &stem_of(&e.core), e.frames, e.seed, e.buttons)
     );
 }
 
@@ -541,7 +578,10 @@ fn rollback_fits_the_frame_budget() {
     let Some(e) = real_env() else { return };
     let _g = serial();
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
-    println!("{}", run_budget(&mut c, &stem_of(&e.core), e.seed).line);
+    println!(
+        "{}",
+        run_budget(&mut c, &stem_of(&e.core), e.seed, e.buttons).line
+    );
 }
 
 #[test]
@@ -550,24 +590,35 @@ fn verify_core() {
     let Some(e) = real_env() else { return };
     println!(
         "{}",
-        run_twins(&e.core, &e.rom, e.system.as_deref(), e.frames, e.seed)
+        run_twins(
+            &e.core,
+            &e.rom,
+            e.system.as_deref(),
+            e.frames,
+            e.seed,
+            e.buttons,
+        )
     );
     // o core real é carregado uma vez: fidelidade e orçamento usam a instância
     let stem = stem_of(&e.core);
     let _g = serial();
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
-    println!("{}", run_fidelity(&mut c, &stem, e.frames, e.seed));
-    let budget = run_budget(&mut c, &stem, e.seed);
+    println!(
+        "{}",
+        run_fidelity(&mut c, &stem, e.frames, e.seed, e.buttons)
+    );
+    let budget = run_budget(&mut c, &stem, e.seed, e.buttons);
     println!("{}", budget.line);
 
     let dir = e.core.parent().unwrap_or_else(|| Path::new("."));
     let version = core_version(dir, &stem).unwrap_or_else(|| "unknown".to_string());
     println!(
-        "VERIFIED core_id={stem} library_version={version} tested_on={} machine={}-{} \
+        "VERIFIED core_id={stem} library_version={version} tested_on={} machine={}-{} buttons=0x{:04x} \
          notes=twins_{}f_fidelity_{FIDELITY_POINTS}pts_budget_{}us_of_{}us",
         today(),
         std::env::consts::OS,
         std::env::consts::ARCH,
+        e.buttons,
         e.frames,
         budget.total_us,
         budget.budget_us,
