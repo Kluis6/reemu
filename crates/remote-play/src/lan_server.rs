@@ -156,7 +156,14 @@ async fn handle_connection(
         stream.flush().await?;
         let ws = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
         match req.path.as_str() {
-            "/ws/media" => handle_ws_media(ws, core, peer_ip).await,
+            "/ws/media" => {
+                let kind = match req.query.get("kind").map(String::as_str) {
+                    Some("webos_tv") => ClientKind::WebosTv,
+                    Some("chromecast") => ClientKind::Chromecast,
+                    _ => ClientKind::GoogleTv,
+                };
+                handle_ws_media(ws, core, peer_ip, kind).await;
+            }
             "/ws/input" => {
                 let name = req
                     .query
@@ -208,6 +215,21 @@ async fn handle_connection(
                 WIFI_GAMEPAD_HTML.as_bytes(),
             )
             .await?;
+            return Ok(());
+        }
+        ("GET", "/api/v1/ping") => {
+            let (host_name, lan_port) = {
+                let cfg = core.config.lock().unwrap_or_else(|p| p.into_inner());
+                (cfg.host_name.clone(), cfg.lan_port)
+            };
+            let body = serde_json::json!({
+                "app": "reemu",
+                "version": env!("CARGO_PKG_VERSION"),
+                "hostName": host_name,
+                "lanPort": lan_port,
+            })
+            .to_string();
+            write_response(&mut stream, 200, "application/json", body.as_bytes()).await?;
             return Ok(());
         }
         ("POST", "/api/v1/pair") => {
@@ -422,9 +444,19 @@ async fn write_mjpeg_part(stream: &mut TcpStream, jpeg: &[u8]) -> std::io::Resul
     stream.flush().await
 }
 
-async fn handle_ws_media(ws: WebSocketStream<TcpStream>, core: Arc<SharedCore>, peer_ip: String) {
+async fn handle_ws_media(
+    ws: WebSocketStream<TcpStream>,
+    core: Arc<SharedCore>,
+    peer_ip: String,
+    kind: ClientKind,
+) {
     let _viewer = core.media.add_viewer();
-    let _sess = core.register_active_session(format!("TV ({peer_ip})"), ClientKind::GoogleTv);
+    let label = match kind {
+        ClientKind::WebosTv => format!("LG webOS TV ({peer_ip})"),
+        ClientKind::Chromecast => format!("Chromecast ({peer_ip})"),
+        _ => format!("TV ({peer_ip})"),
+    };
+    let _sess = core.register_active_session(label, kind);
     let (mut sink, mut source) = ws.split();
     let mut rx_v = core.media.subscribe_video();
     let mut rx_a = core.media.subscribe_audio();

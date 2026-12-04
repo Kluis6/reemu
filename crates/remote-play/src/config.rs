@@ -20,6 +20,7 @@ pub const PIN_TTL_SECS: u64 = 180;
 pub enum ClientKind {
     Chromecast,
     GoogleTv,
+    WebosTv,
     AppleTvMoonlight,
     WifiGamepad,
 }
