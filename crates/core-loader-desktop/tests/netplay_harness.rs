@@ -9,12 +9,11 @@
 //!    ao vivo. O hash xxh32 da RAM do sistema a cada 60 frames, sempre do
 //!    estado final do frame, tem de bater do começo ao fim. Prova que o core é
 //!    determinístico, que o frame headless deixa o mesmo estado que o ao vivo,
-//!    e que o estado restaurado não esconde nada que só apareça depois: a
-//!    comparação segue pela partida inteira, não só alguns frames depois.
-//!    O B começa 1,5 s depois do A, para os dois não lerem o mesmo segundo do
-//!    relógio de parede; jogos com relógio de cartucho (RTC) não foram
-//!    verificados, e um core que lê a hora real só aparece aqui se o segundo
-//!    mudar no meio da partida.
+//!    e que, nos rollbacks exercitados, o estado restaurado não esconde nada
+//!    que só apareça depois: a comparação segue pela partida inteira, não só
+//!    alguns frames depois. O B começa 1,5 s depois do A: um core que lê o
+//!    relógio de parede vê horas diferentes nos dois e diverge, se a hora
+//!    chegar à RAM. Jogos com relógio de cartucho (RTC) não foram verificados.
 //! 2. fidelidade: em 50 pontos de uma partida longa, salva, avança 8 frames
 //!    ao vivo, restaura, re-simula 7 em headless e o 8º ao vivo (como o motor)
 //!    e compara. Prova que a RAM volta igual em 50 pontos, 8 frames depois; o
@@ -35,22 +34,29 @@
 //! REEMU_NETPLAY_CORE=<dll/so do core> REEMU_NETPLAY_ROM=<rom> \
 //!   [REEMU_NETPLAY_SYSTEM=<pasta system/BIOS>] [REEMU_NETPLAY_FRAMES=10000] \
 //!   [REEMU_NETPLAY_SEED=1] [REEMU_NETPLAY_DATE=AAAA-MM-DD] \
-//!   [REEMU_NETPLAY_BUTTONS=0xfff] \
+//!   [REEMU_NETPLAY_BUTTONS=0x01fd] \
 //!   cargo test -p core-loader-desktop --features test-fixtures \
 //!     --test netplay_harness -- --ignored --nocapture verify_core
 //! ```
 //!
 //! `verify_core` roda os três verificadores e só então imprime a linha
-//! `VERIFIED ...`, que vira uma entrada da tabela de cores verificados.
+//! `VERIFIED ...`, que vira uma entrada da tabela de cores verificados
+//! (`core_catalog::netplay::NETPLAY_VERIFIED`): `core_id`, `library_version`,
+//! `tested_on`, `machine`, `buttons` (a máscara que o harness apertou de fato),
+//! `quirks`, `state_bytes`, `rollback_us` e `budget_us`. `ports=2` diz as
+//! portas exercitadas e não entra na tabela. Valor com espaço sai entre aspas.
 //! Sem as duas variáveis, os testes ignorados avisam em uma linha e passam;
 //! com só uma delas, ou com valor inválido em `FRAMES`, `SEED` ou `BUTTONS`,
 //! falham (um erro de digitação não vira "ok" nem o valor padrão).
 //!
-//! `REEMU_NETPLAY_BUTTONS` limita os botões que o harness aperta (máscara do
-//! retropad em hex; sem valor, todos). Alguns cores guardam contadores movidos
-//! por botão no glue libretro, fora do savestate (no gambatte, turbo em X/Y e
-//! troca de paleta em L/R): com a máscara do sistema o core passa, e a tabela
-//! de verificados registra a máscara que passou.
+//! O gerador aperta só os ids 0 a 11 do retropad (B, Y, Select, Start,
+//! direcional, A, X, L, R; nunca L2, R2, L3 nem R3) e nunca Start com Select
+//! juntos. `REEMU_NETPLAY_BUTTONS` restringe mais (máscara em hex com `0x` ou
+//! decimal; sem valor, nenhuma restrição). A linha `VERIFIED` traz a máscara
+//! efetiva, `0x0fff & BUTTONS`: botão fora dela nunca foi apertado. Alguns
+//! cores guardam contadores movidos por botão no glue libretro, fora do
+//! savestate (no gambatte, turbo em X/Y): com a máscara do sistema o core
+//! passa, e a tabela registra a máscara que passou.
 //!
 //! Os gêmeos são dois processos filhos: o binário de teste se relança
 //! (`current_exe()`) no papel `twin_child`, com as variáveis
@@ -93,6 +99,11 @@ const PORTS: usize = 2;
 /// Input de um frame, uma máscara do retropad por porta.
 type Inputs = [u16; PORTS];
 
+/// Botões que o gerador aperta, ids libretro: B=0 Y=1 SELECT=2 START=3 UP=4
+/// DOWN=5 LEFT=6 RIGHT=7 A=8 X=9 L=10 R=11. L2, R2, L3 e R3 (12 a 15) ficam
+/// fora.
+const ALLOWED: u16 = 0x0fff;
+
 /// Libretro é estado global do processo e o `cargo test` roda testes em
 /// threads: os testes que carregam core neste processo andam em série.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -125,8 +136,6 @@ fn xorshift(seed: u64) -> impl FnMut() -> u64 {
 /// 40 frames; só bits de B, A, Y, X, L, R, Start/Select e d-pad, nunca Start
 /// e Select juntos, e só dentro de `buttons` (`REEMU_NETPLAY_BUTTONS`).
 fn seeded_masks(seed: u64, frames: u32, buttons: u16) -> Vec<u16> {
-    // ids libretro: B=0 Y=1 SELECT=2 START=3 UP=4 DOWN=5 LEFT=6 RIGHT=7 A=8 X=9 L=10 R=11
-    const ALLOWED: u16 = 0b1111_1111_1111;
     const SELECT: u16 = 1 << 2;
     const START: u16 = 1 << 3;
     let mut next = xorshift(seed);
@@ -502,8 +511,9 @@ fn run_twins(
         "o gêmeo B fez os rollbacks do plano"
     );
     format!(
-        "TWINS core={} frames={frames} buttons=0x{buttons:04x} ports={PORTS} rollbacks={} hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{:04x} ports={PORTS} rollbacks={} hashes={} ok",
         stem_of(core),
+        ALLOWED & buttons,
         b.rollbacks,
         a.hashes.len()
     )
@@ -513,9 +523,17 @@ fn run_twins(
 // Fidelidade do savestate
 // ---------------------------------------------------------------------------
 
+/// Resultado da fidelidade: linha impressa, tamanho do estado de rewind e
+/// quirks de serialização que o core declarou.
+struct Fidelity {
+    line: String,
+    state_bytes: usize,
+    quirks: u64,
+}
+
 /// Roda sobre um core já carregado: libretro é uma instância por processo,
 /// então quem chama carrega uma vez e reusa a instância (ver `verify_core`).
-fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons: u16) -> String {
+fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons: u16) -> Fidelity {
     let stride = (frames / FIDELITY_POINTS).max(1) as usize;
     let total =
         WARMUP_FRAMES as usize + (FIDELITY_POINTS as usize + 1) * (stride + FIDELITY_ADVANCE);
@@ -574,10 +592,14 @@ fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons
     let b = ram_hash(c);
     assert_eq!(a, b, "contexto normal de savestate (frame {frame})");
 
-    format!(
-        "FIDELITY core={} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} state_bytes={size} quirks=0x{quirks:x} ok",
-        name
-    )
+    Fidelity {
+        line: format!(
+            "FIDELITY core={name} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} \
+             state_bytes={size} quirks=0x{quirks:x} ok"
+        ),
+        state_bytes: size,
+        quirks,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -833,7 +855,7 @@ fn savestate_round_trip_is_exact() {
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
     println!(
         "{}",
-        run_fidelity(&mut c, &stem_of(&e.core), e.frames, e.seed, e.buttons)
+        run_fidelity(&mut c, &stem_of(&e.core), e.frames, e.seed, e.buttons).line
     );
 }
 
@@ -868,26 +890,36 @@ fn verify_core() {
     let stem = stem_of(&e.core);
     let _g = serial();
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
-    println!(
-        "{}",
-        run_fidelity(&mut c, &stem, e.frames, e.seed, e.buttons)
-    );
+    let fidelity = run_fidelity(&mut c, &stem, e.frames, e.seed, e.buttons);
+    println!("{}", fidelity.line);
     let budget = run_budget(&mut c, &stem, e.seed, e.buttons);
     println!("{}", budget.line);
 
     let dir = e.core.parent().unwrap_or_else(|| Path::new("."));
     let version = core_version(dir, &stem).unwrap_or_else(|| "unknown".to_string());
     println!(
-        "VERIFIED core_id={stem} library_version={version} tested_on={} machine={}-{} buttons=0x{:04x} ports={PORTS} \
-         notes=twins_{}f_fidelity_{FIDELITY_POINTS}pts_budget_{}us_of_{}us",
-        today(),
+        "VERIFIED core_id={stem} library_version={} tested_on={} machine={}-{} \
+         buttons=0x{:04x} ports={PORTS} quirks=0x{:x} state_bytes={} rollback_us={} budget_us={}",
+        field(&version),
+        field(&today()),
         std::env::consts::OS,
         std::env::consts::ARCH,
-        e.buttons,
-        e.frames,
+        ALLOWED & e.buttons,
+        fidelity.quirks,
+        fidelity.state_bytes,
         budget.total_us,
         budget.budget_us,
     );
+}
+
+/// Valor de campo da linha `VERIFIED`: entre aspas (com escape, como literal
+/// Rust) quando tem espaço, aspas ou está vazio; puro nos outros casos.
+fn field(v: &str) -> String {
+    if v.is_empty() || v.chars().any(|c| c.is_whitespace() || c == '"') {
+        format!("{v:?}")
+    } else {
+        v.to_string()
+    }
 }
 
 #[test]
@@ -971,4 +1003,24 @@ fn parse_frames_refuses_zero_and_garbage() {
     assert_eq!(parse_frames("10000"), Some(10_000));
     assert_eq!(parse_frames("0"), None);
     assert_eq!(parse_frames("10_000"), None);
+}
+
+#[test]
+fn verified_fields_with_spaces_are_quoted() {
+    assert_eq!(field("0.9.9"), "0.9.9");
+    assert_eq!(field("1.63 204ea1c"), "\"1.63 204ea1c\"");
+    assert_eq!(field("(SVN) fb919fb"), "\"(SVN) fb919fb\"");
+    assert_eq!(field(""), "\"\"");
+}
+
+#[test]
+fn generator_never_presses_buttons_outside_the_allowed_mask() {
+    let inputs = seeded_inputs(1, 10_000, 0xffff);
+    assert!(inputs.iter().all(|i| i.iter().all(|m| m & !ALLOWED == 0)));
+    // nunca Start com Select
+    assert!(inputs
+        .iter()
+        .all(|i| i.iter().all(|m| m & 0b1100 != 0b1100)));
+    let gb = seeded_inputs(1, 10_000, 0x01fd);
+    assert!(gb.iter().all(|i| i.iter().all(|m| m & !0x01fd == 0)));
 }
