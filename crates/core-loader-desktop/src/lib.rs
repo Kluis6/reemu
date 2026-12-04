@@ -35,6 +35,7 @@ pub mod pacing;
 mod ppsspp_guard;
 mod raw;
 pub mod rewind;
+pub mod stage;
 mod sys;
 mod vfs;
 mod vk_context;

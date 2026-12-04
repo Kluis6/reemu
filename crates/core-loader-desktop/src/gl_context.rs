@@ -680,7 +680,9 @@ impl GlContext {
 
     pub fn finish(&self) {
         let t0 = std::time::Instant::now();
+        crate::stage::set(crate::stage::Stage::GlSync);
         unsafe { self.gl.finish() };
+        crate::stage::set(crate::stage::Stage::RunFrame);
         readback_stats::record_finish(t0.elapsed());
     }
 

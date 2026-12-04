@@ -568,6 +568,22 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-04 — Diagnóstico do fechamento do filho ("não saiu em 3s —
+  matando")**. O filho marca em que etapa está (`core_loader_desktop::stage`:
+  mensagem, `retro_run`, `glFinish`, envio, ritmo, `retro_unload_game`,
+  `context_destroy`, `retro_deinit`, liberação do contexto GL e do anel).
+  Quando o `Shutdown` chega, uma thread do `reemu-core-host` escreve no log a
+  etapa atual se o filho ainda estiver vivo em 1,5 s e em 2,5 s. Não é uma
+  correção: o travamento só apareceu no app.
+  - ParaLLEl N64 em OpenGL, fora do app: 1 travamento em 28 fechamentos.
+    Os 28 cobriram jogo rodando e pausado (`REEMU_TEST_PAUSE_END`) e o ritmo
+    casado com um monitor de 16,724 ms (`REEMU_TEST_DISPLAY_US`). Nos
+    fechamentos limpos, a desmontagem leva de 14 a 26 ms.
+  - No app: travou 2 em 2 na tela de 1366x768 e fechou limpo 3 em 3 na tela
+    4K com HDR.
+  - O laço não chega ao "encerrando", então trava antes de sair do laço ou
+    na desmontagem. A próxima ocorrência no app diz a etapa.
+
 - **2026-12-03 — Negociação Vulkan v2 do libretro no processo filho**.
   - **Anúncio:** com o core Vulkan no filho (C3), a
     `GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT` do tipo Vulkan

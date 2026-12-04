@@ -675,6 +675,7 @@ impl Drop for DesktopCore {
             // as threads dele (`parallel_deinit`); sem isso, no Windows, elas
             // seguiam rodando depois do `FreeLibrary` e o app caía.
             if self.vk.is_some() || self.is_d3d11() {
+                crate::stage::set(crate::stage::Stage::ContextDestroy);
                 let destroy = ffi_state::lock()
                     .as_ref()
                     .and_then(|st| st.hw_render)
@@ -684,12 +685,14 @@ impl Drop for DesktopCore {
                 }
             }
 
+            crate::stage::set(crate::stage::Stage::UnloadGame);
             (self.raw.unload_game)();
 
             // HW render: o core solta os recursos GL dele (`context_destroy`)
             // enquanto o contexto ainda está corrente; depois o `GlContext`
             // dropa e destrói o EGL.
             if let Some(gl) = &self.gl {
+                crate::stage::set(crate::stage::Stage::ContextDestroy);
                 let _ = gl.make_current();
                 let destroy = ffi_state::lock()
                     .as_ref()
@@ -699,8 +702,10 @@ impl Drop for DesktopCore {
                     f();
                 }
             }
+            crate::stage::set(crate::stage::Stage::GlRelease);
             self.gl = None;
 
+            crate::stage::set(crate::stage::Stage::Deinit);
             (self.raw.deinit)();
 
             // Direct3D 11: o device e o compilador caem depois do `deinit`,

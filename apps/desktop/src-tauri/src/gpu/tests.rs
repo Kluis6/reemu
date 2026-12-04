@@ -2554,7 +2554,23 @@ fn drive_interop_session(
     // Tempo do app por quadro: entrada da chain + passes + leitura do teste.
     let mut app_time = Duration::ZERO;
     let start = Instant::now();
+    // `REEMU_TEST_DISPLAY_US=16724`: manda o período do monitor ao filho uma
+    // vez por segundo, como o app (casa o ritmo do core com o monitor).
+    let display: Option<Duration> = std::env::var("REEMU_TEST_DISPLAY_US")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map(Duration::from_micros);
+    let mut last_display = start;
+    if let Some(p) = display {
+        session.report_display_period(p);
+    }
     while ring_frames < frames && start.elapsed() < timeout {
+        if let Some(p) = display {
+            if last_display.elapsed() >= Duration::from_secs(1) {
+                session.report_display_period(p);
+                last_display = Instant::now();
+            }
+        }
         session.wait_for_frame(Duration::from_millis(100));
         if let Some(frame) = session.take_latest_frame() {
             let is_ring = matches!(frame.origin, FrameOrigin::HardwareTexture(_));
@@ -2578,7 +2594,15 @@ fn drive_interop_session(
             session.release_interop_slot(slot);
         }
     }
+    // `REEMU_TEST_PAUSE_END=1`: fecha como o app pelo menu, com o jogo
+    // pausado antes do `unload`.
+    if std::env::var_os("REEMU_TEST_PAUSE_END").is_some() {
+        session.set_paused(true);
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let t_unload = Instant::now();
     let _ = session.unload();
+    eprintln!("unload em {} ms", t_unload.elapsed().as_millis());
     let _ = std::fs::remove_dir_all(&tmp);
     eprintln!(
         "quadros: {ring_frames} pelo anel, {readback_frames} pelo readback em {:.1} s;          app {:.3} ms/quadro",

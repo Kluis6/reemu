@@ -374,6 +374,9 @@ fn main() {
                 loop {
                     match channel.recv::<ToChild>() {
                         Ok(Some((msg, _fds))) => {
+                            if matches!(msg, ToChild::Shutdown) {
+                                watch_shutdown();
+                            }
                             if tx.send(msg).is_err() {
                                 break;
                             }
@@ -390,7 +393,27 @@ fn main() {
     }
 
     run(channel, rx);
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Exit);
     log::info!("reemu-core-host: encerrando");
+}
+
+/// Diagnóstico do fechamento: o app mata o filho que não sai em 3 s depois
+/// do `Shutdown` ("não saiu em 3s ... matando"). Se ainda estiver vivo em
+/// 1,5 s e em 2,5 s, registra a etapa em que o laço ficou preso
+/// (`core_loader_desktop::stage`). Quando o filho sai antes, a thread morre
+/// junto com o processo sem escrever nada.
+fn watch_shutdown() {
+    let _ = std::thread::Builder::new()
+        .name("core-host-shutdown-watch".into())
+        .spawn(|| {
+            for (sleep_ms, total) in [(1500, "1,5"), (1000, "2,5")] {
+                std::thread::sleep(Duration::from_millis(sleep_ms));
+                log::warn!(
+                    "fechamento: Shutdown há {total} s e o filho ainda está em: {}",
+                    core_loader_desktop::stage::current()
+                );
+            }
+        });
 }
 
 /// Diagnóstico de desempenho do loop do core, 1 linha por segundo no log.
@@ -569,6 +592,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
     let mut rate = RateMatch::new(pacer.budget());
 
     loop {
+        core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Message);
         let msg = if core.is_none() {
             rx.recv().ok()
         } else if paused {
@@ -1005,6 +1029,7 @@ fn run_one_frame(
         d.frame_start(now);
         now
     });
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::RunFrame);
     let step = rewind.step_realtime(c);
     let produced = step.frame;
     if let (Some(d), Some(t0)) = (diag.as_mut(), t0) {
@@ -1069,6 +1094,7 @@ fn run_one_frame(
             &[],
         );
     }
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Send);
     if let (Some(frame), Some(ring)) = (produced, ring.as_ref()) {
         let ts = diag.as_ref().map(|_| Instant::now());
         if let Some(buf) = send_frame(channel, ring, frame_slot, frame) {
@@ -1094,6 +1120,7 @@ fn run_one_frame(
         );
     }
 
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Pace);
     let p = pacer.pace();
     if let Some(d) = diag.as_mut() {
         d.record_pace(&p);
