@@ -80,3 +80,5 @@ tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync"] 
 # Só os testes escrevem `.7z` (fixture) — resolver 2 isola essa feature de
 # encoder pro build de teste, o binário de produção não linka LZMA encoder.
 sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress"] }
+# Hash xxh32 da RAM do sistema no harness de determinismo do netplay.
+twox-hash = { version = "2", default-features = false, features = ["xxhash32"] }

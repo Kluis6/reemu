@@ -250,9 +250,10 @@ async fn core_options_schema_and_runtime_set() {
         .await
         .unwrap();
 
-    // O testcore declara `testcore_speed` e `testcore_mark` via SET_VARIABLES.
+    // O testcore declara `testcore_speed`, `testcore_mark` e `testcore_av` via
+    // SET_VARIABLES.
     let schema = core_options();
-    assert_eq!(schema.len(), 2);
+    assert_eq!(schema.len(), 3);
     let mark = schema
         .iter()
         .find(|o| o.option_key == "testcore_mark")
