@@ -214,7 +214,26 @@ Em `crates/emu-session/src/session.rs`:
 
 ---
 
-## 5. Plano por Fases e Critérios de Aceite
+## 5. Aplicativo LG webOS TV (`apps/webos`)
+
+Aplicativo Web nativo empacotável como `.ipk` (`com.reemu.tv`) para TVs LG
+webOS 4.x até 25.x, consumindo a mesma API LAN de `crates/remote-play`:
+
+- `apps/webos/app/appinfo.json`: manifesto oficial (`resolution: 1920x1080`,
+  `disableBackHistoryAPI: true`, `handlesRelaunch: true`, `supportGamepad: true`)
+  e ícones exatos `icon.png` (80×80) e `largeIcon.png` (130×130);
+- `apps/webos/app/app.js` + `i18n.js` (`pt-BR`, `en`, `es`): múltiplos PCs
+  salvos, validação via `GET /api/v1/ping`, pareamento por PIN (`kind: webos_tv`),
+  navegação espacial 5-way para Magic Remote + controle LG (`keyCode 461` Voltar
+  e teclas coloridas Vermelho/Verde/Amarelo/Azul), Web Gamepad API para controles
+  Bluetooth/USB conectados à TV e player Canvas + WebAudio em tela cheia;
+- `apps/webos/scripts/build-ipk.mjs`: valida o manifesto/ícones e empacota o
+  `.ipk` padrão (`ar` + `control.tar.gz` + `data.tar.gz`) sem exigir o SDK da LG
+  (também compatível com `ares-package` / `ares-install` e webOS Dev Manager).
+
+---
+
+## 6. Plano por Fases e Critérios de Aceite
 
 | Fase | Escopo | Status |
 |---|---|---|

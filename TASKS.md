@@ -38,6 +38,7 @@ Desktop (01–10) fechado. Detalhe de cada etapa: `docs/historico.md` ›
 Arquitetura, protocolos e plano completo em [`docs/ai-context/30-streaming-cast-appletv.md`](docs/ai-context/30-streaming-cast-appletv.md).
 
 - [x] `done` — **Fase 1: Núcleo `crates/remote-play`, descoberta mDNS, Google Cast v2, servidor LAN (`/tv`, `/receiver`, `/gamepad`), host Moonlight (pareamento PIN, `/serverinfo`, `/applist`, `/appasset`, `/launch`, RTSP), gamepad híbrido no `emu-session`, integração `BackgroundRuntime` e Configurações › TV e Transmissão** (2026-11-29).
+- [x] `done` — **Cliente LG webOS TV (`.ipk`) em `apps/webos`** — manifesto `appinfo.json`, ícones 80×80 e 130×130, interface 10-foot com navegação Magic Remote / Voltar `461` / teclas coloridas / gamepad Bluetooth, `/api/v1/ping` e empacotador `scripts/build-ipk.mjs` (2026-11-30).
 - [ ] `todo` — **Fase 2: Validação em Apple TV real (Moonlight tvOS)** — calibrar transporte pós-RTSP (RTP H.264/HEVC com FEC Reed-Solomon, áudio Opus AES-CBC e canal de input ENet UDP porta `47999`).
 - [ ] `todo` — **Fase 3: Validação em Chromecast / Google TV real** — publicar Custom Web Receiver HTTPS com App ID oficial e adicionar transporte WebRTC ICE/DTLS 1080p60 sobre `/ws/signal`.
 - [ ] `todo` — **Fase 4: Multi-jogador remoto e QR Code** — mapeamento dinâmico de portas 1–4 entre controles PC + TV + Wi-Fi e QR Code nativo em Configurações › TV e Transmissão.
