@@ -290,6 +290,25 @@ o card atual fica.
       `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
+- [ ] `review` — **SwanStation em Vulkan (2026-12-03).** Com
+      `swanstation_GPU_Renderer=Vulkan` o core roda Vulkan no filho, com o
+      anel compartilhado. Os testes sem o app passaram em escala 1 (com
+      validação) e 8; falta o teste no app. [Histórico](docs/historico.md#notas-de-progresso)
+
+- [ ] `review` — **Vulkan no ParaLLEl PS2 e no ParaLLEl N64 (2026-12-03).**
+      `pcsx2_renderer=Vulkan` e `parallel-n64-gfxplugin=parallel` rodam
+      Vulkan no filho, com o anel compartilhado. Testes sem o app passaram
+      com validação; falta o teste no app.
+
+- [ ] `review` — **Negociação Vulkan v2 do libretro (2026-12-03).** No
+      processo filho, o app anuncia a v2 e usa `create_instance` e
+      `create_device2` com os seus wrappers (`vk_v2.rs`). Isso libera o
+      `paraLLEl-GS` do ParaLLEl PS2. Os sete cores Vulkan passaram sem o app,
+      com validação; falta o teste no app. Na rota in-process (Linux) segue a
+      v1. O Dolphin aceita as duas (`Vk::CreateDevice` e `Vk::CreateDevice2`
+      em `DolphinLibretro/Video.cpp`); o que falta a ele é o seletor de
+      renderizador do app, porque escolhe pelo `GET_PREFERRED_HW_RENDER`.
+
 - [ ] `review` — **PSP: save "corrompido" com outro PPSSPP aberto
       (2026-12-03).** Com uma 2ª instância do PPSSPP na mesma sessão do
       Windows (objeto `/PPSSPP_ID`), o core troca o MAC por
@@ -720,6 +739,19 @@ no `emu-session`, ver `docs/historico.md`).
       OpenGL e controle convencional, depois Wii com controles emulados.
       Vulkan e D3D11 têm validações próprias.
       [Plano do Dolphin](docs/ai-context/25-dolphin-libretro.md).
+
+- [ ] `backlog` — **Pesquisar DirectX para compor as telas do ReEmu**
+      (pedido em 2026-12-03). Avaliar o backend DX12 do wgpu como opção em
+      Configurações › Vídeo. Hoje toda a cópia zero depende do Vulkan do
+      compositor: os cores Vulkan usam o mesmo `VkDevice`, o OpenGL passa
+      por memória compartilhada com o Vulkan e o D3D11 é importado no
+      Vulkan. Pesquisar antes de planejar, na documentação oficial (Microsoft
+      Learn: Direct3D 12 e recursos compartilhados; docs.rs do wgpu):
+      - como o D3D12 abre as texturas compartilhadas do D3D11;
+      - como um core Vulkan exporta quadros para o D3D12;
+      - se existe um caminho oficial do OpenGL para o D3D12 (não verificado).
+
+      Mudança estrutural: avisar antes de implementar.
 
 - [ ] `backlog` — **Detectar recursos extras por core e versão.** Registrar
       callbacks e disponibilidade no loader e na interface. [Plano](docs/ai-context/28-recursos-extras-libretro.md#0-detectar-recursos-por-core-e-versão).

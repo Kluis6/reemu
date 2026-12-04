@@ -42,6 +42,7 @@ mod vk_frame;
 mod vk_hook;
 mod vk_present;
 mod vk_sys;
+mod vk_v2;
 
 pub use crate::core::DesktopCore;
 pub use crate::coreopts::{

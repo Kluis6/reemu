@@ -98,6 +98,28 @@ fn supported_interop_extensions(
     }
 }
 
+/// As extensões do interop estão ligadas no `device` já criado? Um comando de
+/// cada uma pelo `vkGetDeviceProcAddr`: "enabled extension device-level
+/// dispatchable command" dá ponteiro, e "any other case" dá `NULL` (tabela
+/// "vkGetDeviceProcAddr behavior" da especificação Vulkan). Para o device que
+/// o core cria sem passar pelo `vk_hook`.
+///
+/// # Safety
+/// `device` válido, criado na `instance`.
+unsafe fn interop_commands_present(instance: &ash::Instance, device: vk::Device) -> bool {
+    let commands: &[&CStr] = if cfg!(windows) {
+        // `VK_KHR_external_memory_win32` e `VK_KHR_external_semaphore_win32`.
+        &[
+            c"vkGetMemoryWin32HandleKHR",
+            c"vkImportSemaphoreWin32HandleKHR",
+        ]
+    } else {
+        &[]
+    };
+    let gdpa = instance.fp_v1_0().get_device_proc_addr;
+    !commands.is_empty() && commands.iter().all(|c| gdpa(device, c.as_ptr()).is_some())
+}
+
 /// Messenger de debug (só quando `validation` está ligada). Precisa ser
 /// destruído ANTES da `VkInstance`.
 struct DebugMessenger {
@@ -254,13 +276,21 @@ impl VkContext {
         })
     }
 
-    /// Processo filho (C3): o core EXIGE criar o device (Beetle PSX HW — o
-    /// `context_reset` dele aborta sem device). Criamos a instância (versão
-    /// pedida pelo `get_application_info` do core, piso `cfg.api_version`) e
-    /// chamamos o `create_device` v1 dele com as extensões de
-    /// `cfg.extra_device_extensions`. "Device provided to frontend is owned by
-    /// the frontend" (`libretro_vulkan.h`): somos donos do device e da
-    /// instância. `Err` = o core recusou; o chamador cai no `create`.
+    /// Processo filho (C3): o core cria o device (Beetle PSX HW: o
+    /// `context_reset` dele aborta sem device). "Device provided to frontend
+    /// is owned by the frontend" (`libretro_vulkan.h`): somos donos do device
+    /// e da instância. `Err` = o core recusou; o chamador cai no `create`.
+    ///
+    /// - **v2** (`interface_version >= 2` com `create_device2`): "create_device2
+    ///   takes precedence over create_device". Se o core tem `create_instance`,
+    ///   ele cria a instância pelo nosso wrapper; senão a criamos nós. O device
+    ///   sai do wrapper `vk_v2::create_device`, que soma as extensões do anel.
+    ///   Se o core recusar a GPU do app, tentamos de novo com `gpu` nula ("a
+    ///   frontend should fall back create_device2 with gpu == VK_NULL_HANDLE").
+    /// - **v1**: criamos a instância (versão do `get_application_info`, piso
+    ///   `cfg.api_version`) e chamamos o `create_device` com as extensões de
+    ///   `cfg.extra_device_extensions` e do anel (o `vk_hook` cobre o core
+    ///   que ignora a lista).
     ///
     /// # Safety
     /// `neg` aponta pra interface viva na DLL do core.
@@ -268,13 +298,27 @@ impl VkContext {
         neg: &crate::vk_sys::retro_hw_render_context_negotiation_interface_vulkan,
         cfg: &VkConfig,
     ) -> Result<Self, String> {
-        let create_device = neg.create_device.ok_or("o core não tem create_device")?;
+        // "If interface_version is < 2, fields below must be ignored."
+        let create_device2 = if neg.interface_version >= 2 {
+            neg.create_device2
+        } else {
+            None
+        };
+        let core_create_instance = if neg.interface_version >= 2 {
+            neg.create_instance
+        } else {
+            None
+        };
+        if create_device2.is_none() && neg.create_device.is_none() {
+            return Err("o core não tem create_device".into());
+        }
+        let version = if create_device2.is_some() { 2 } else { 1 };
         let entry = ash::Entry::load().map_err(|e| format!("libvulkan indisponível: {e}"))?;
-        let core_version = neg
+        let core_app = neg
             .get_application_info
             .map(|f| f())
-            .filter(|p| !p.is_null())
-            .map_or(0, |p| (*p).api_version);
+            .filter(|p| !p.is_null());
+        let core_version = core_app.map_or(0, |p| (*p).api_version);
         // Piso 1.1, como no `create`.
         let api_version = core_version.max(cfg.api_version).max(vk::API_VERSION_1_1);
         let app_info = vk::ApplicationInfo::default()
@@ -282,6 +326,7 @@ impl VkContext {
             .engine_name(&cfg.app_name)
             .api_version(api_version);
         let (layers, mut instance_exts) = validation_bits(&entry, cfg.validation);
+        let validation_on = !instance_exts.is_empty();
         // `VK_KHR_surface` na instância quando existir: cores que ligam
         // `VK_KHR_swapchain` no device deles (o flycast liga) precisam dela —
         // "All required device extensions for each extension ... must also
@@ -295,21 +340,58 @@ impl VkContext {
         if has_surface {
             instance_exts.push(ash::khr::surface::NAME.as_ptr());
         }
-        let instance = entry
-            .create_instance(
-                &vk::InstanceCreateInfo::default()
-                    .application_info(&app_info)
-                    .enabled_layer_names(&layers)
-                    .enabled_extension_names(&instance_exts),
-                None,
-            )
-            .map_err(|e| format!("vkCreateInstance: {e}"))?;
-        let debug = if cfg.validation && instance_exts.len() > usize::from(has_surface) {
+        let gipa = entry.static_fn().get_instance_proc_addr;
+        // `opaque` dos wrappers da v2; vive até o fim desta função.
+        let mut wrap = Box::new(crate::vk_v2::V2Wrap {
+            create_instance: entry.fp_v1_0().create_instance,
+            instance_layers: layers.clone(),
+            instance_extensions: instance_exts.clone(),
+            min_api_version: api_version,
+            create_device: None,
+            device_extensions: Vec::new(),
+            instance: vk::Instance::null(),
+            enabled: None,
+        });
+        let opaque = std::ptr::addr_of_mut!(*wrap).cast::<std::ffi::c_void>();
+        let instance = if let Some(create_instance) = core_create_instance {
+            // "If app is non-NULL, apiVersion controls the minimum core
+            // version": o do core; o wrapper sobe o piso para 1.1.
+            let app = core_app.unwrap_or(&app_info as *const _ as *const _);
+            let handle = create_instance(gipa, app, Some(crate::vk_v2::create_instance), opaque);
+            if handle == vk::Instance::null() {
+                return Err("o create_instance do core devolveu VK_NULL_HANDLE".into());
+            }
+            if handle != wrap.instance {
+                // "it may call vkCreateInstance directly": sem as nossas
+                // camadas e extensões, mas ainda é nossa.
+                log::warn!("negociação Vulkan v2: o core criou a instância por fora do wrapper");
+            }
+            ash::Instance::load(entry.static_fn(), handle)
+        } else {
+            entry
+                .create_instance(
+                    &vk::InstanceCreateInfo::default()
+                        .application_info(&app_info)
+                        .enabled_layer_names(&layers)
+                        .enabled_extension_names(&instance_exts),
+                    None,
+                )
+                .map_err(|e| format!("vkCreateInstance: {e}"))?
+        };
+        let debug = if cfg.validation && validation_on {
             setup_debug_messenger(&entry, &instance)
         } else {
             None
         };
+        // v2: "Auxiliary instance resources created during create_instance
+        // can also be freed here" (`destroy_device`), então ele roda antes da
+        // instância sumir quando a negociação falha.
         let cleanup = |instance: &ash::Instance, debug: &Option<DebugMessenger>| {
+            if version == 2 {
+                if let Some(destroy) = neg.destroy_device {
+                    destroy();
+                }
+            }
             if let Some(d) = debug {
                 d.loader.destroy_debug_utils_messenger(d.handle, None);
             }
@@ -327,52 +409,102 @@ impl VkContext {
         } else {
             Vec::new()
         };
-        let mut ext_ptrs: Vec<*const c_char> = cfg
-            .extra_device_extensions
-            .iter()
-            .map(|c| c.as_ptr())
-            .collect();
-        ext_ptrs.extend(interop_exts.iter().map(|e| e.as_ptr()));
-        let features = vk::PhysicalDeviceFeatures::default();
         let mut rctx: crate::vk_sys::retro_vulkan_context = std::mem::zeroed();
-        let gipa = entry.static_fn().get_instance_proc_addr;
-        // O core recebe o NOSSO `vkGetInstanceProcAddr` quando há extensões
-        // do interop a garantir (o flycast ignora a lista; ver `vk_hook`).
-        let core_gipa: vk::PFN_vkGetInstanceProcAddr = if interop_exts.is_empty() {
-            gipa
+        let (ok, enabled) = if let Some(create_device2) = create_device2 {
+            wrap.create_device = Some(instance.fp_v1_0().create_device);
+            wrap.device_extensions = interop_exts.clone();
+            let mut ok = create_device2(
+                &mut rctx,
+                instance.handle(),
+                gpu,
+                vk::SurfaceKHR::null(),
+                gipa,
+                Some(crate::vk_v2::create_device),
+                opaque,
+            );
+            if !ok {
+                log::warn!(
+                    "negociação Vulkan v2: o core recusou a GPU do app; ele escolhe (sem o anel)"
+                );
+                rctx = std::mem::zeroed();
+                ok = create_device2(
+                    &mut rctx,
+                    instance.handle(),
+                    vk::PhysicalDevice::null(),
+                    vk::SurfaceKHR::null(),
+                    gipa,
+                    Some(crate::vk_v2::create_device),
+                    opaque,
+                );
+            }
+            (ok, wrap.enabled.take())
         } else {
-            crate::vk_hook::arm(gipa, &interop_exts);
-            crate::vk_hook::get_instance_proc_addr
+            let create_device = neg.create_device.ok_or("o core não tem create_device")?;
+            let mut ext_ptrs: Vec<*const c_char> = cfg
+                .extra_device_extensions
+                .iter()
+                .map(|c| c.as_ptr())
+                .collect();
+            ext_ptrs.extend(interop_exts.iter().map(|e| e.as_ptr()));
+            let features = vk::PhysicalDeviceFeatures::default();
+            // O core recebe o NOSSO `vkGetInstanceProcAddr` quando há
+            // extensões do interop a garantir (o flycast ignora a lista; ver
+            // `vk_hook`).
+            let core_gipa: vk::PFN_vkGetInstanceProcAddr = if interop_exts.is_empty() {
+                gipa
+            } else {
+                crate::vk_hook::arm(gipa, &interop_exts);
+                crate::vk_hook::get_instance_proc_addr
+            };
+            let ok = create_device(
+                &mut rctx,
+                instance.handle(),
+                gpu,
+                vk::SurfaceKHR::null(),
+                core_gipa,
+                ext_ptrs.as_ptr(),
+                ext_ptrs.len() as _,
+                std::ptr::null(),
+                0,
+                &features,
+            );
+            let enabled = if interop_exts.is_empty() {
+                None
+            } else {
+                crate::vk_hook::disarm()
+            };
+            (ok, enabled)
         };
-        let ok = create_device(
-            &mut rctx,
-            instance.handle(),
-            gpu,
-            vk::SurfaceKHR::null(),
-            core_gipa,
-            ext_ptrs.as_ptr(),
-            ext_ptrs.len() as _,
-            std::ptr::null(),
-            0,
-            &features,
-        );
-        let enabled = if interop_exts.is_empty() {
-            None
-        } else {
-            crate::vk_hook::disarm()
-        };
-        // Pronto pro anel só se o hook viu as extensões ligadas e o core
-        // ficou na GPU que pedimos.
-        let interop_ready = !interop_exts.is_empty()
-            && (rctx.gpu == vk::PhysicalDevice::null() || rctx.gpu == gpu)
-            && enabled.as_ref().is_some_and(|list| {
-                interop_exts
-                    .iter()
-                    .all(|w| list.iter().any(|e| e.as_c_str() == *w))
-            });
         if !ok || rctx.device == vk::Device::null() {
             cleanup(&instance, &debug);
-            return Err("o create_device do core devolveu false".into());
+            return Err(format!(
+                "o create_device do core devolveu false (negociação v{version})"
+            ));
+        }
+        // Pronto pro anel só se as extensões ficaram ligadas e o core ficou
+        // na GPU que pedimos. Quem as vê é o wrapper (v2) ou o hook (v1); um
+        // core que cria o device por fora deles (o ParaLLEl PS2 de 2026-10 usa
+        // o `vulkan-1.dll` dele) pode tê-las ligado mesmo assim, e aí a
+        // conferência é no device pronto.
+        let same_gpu = rctx.gpu == vk::PhysicalDevice::null() || rctx.gpu == gpu;
+        let interop_ready = !interop_exts.is_empty()
+            && same_gpu
+            && match &enabled {
+                Some(list) => interop_exts
+                    .iter()
+                    .all(|w| list.iter().any(|e| e.as_c_str() == *w)),
+                None => interop_commands_present(&instance, rctx.device),
+            };
+        if !interop_exts.is_empty() && !interop_ready {
+            log::warn!(
+                "anel indisponível: extensões do interop {} no device do core; GPU {}",
+                if enabled.is_some() {
+                    "não ligadas"
+                } else {
+                    "ausentes"
+                },
+                if same_gpu { "a pedida" } else { "outra" }
+            );
         }
         let physical_device = if rctx.gpu == vk::PhysicalDevice::null() {
             gpu
@@ -381,9 +513,10 @@ impl VkContext {
         };
         let device = ash::Device::load(instance.fp_v1_0(), rctx.device);
         log::info!(
-            "core criou o VkDevice no processo filho (queue family {})",
+            "core criou o VkDevice no processo filho (negociação v{version}, queue family {})",
             rctx.queue_family_index
         );
+        drop(wrap);
         Ok(VkContext {
             get_instance_proc_addr: gipa,
             device,

@@ -66,7 +66,11 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
-    ("swanstation_libretro", &["opengl", "directx"]),
+    ("swanstation_libretro", &["opengl", "vulkan", "directx"]),
+    // `pcsx2_renderer`: `Vulkan` ou `paraLLEl-GS`.
+    ("pcsx2_libretro", &["opengl", "vulkan"]),
+    // Vulkan com o plugin de vídeo ParaLLEl-RDP.
+    ("parallel_n64_libretro", &["opengl", "vulkan"]),
 ];
 
 pub struct CatalogEntry {
@@ -1045,8 +1049,10 @@ mod tests {
     fn renderers_list_every_api_the_app_runs() {
         let of = |id: &str| CATALOG.iter().find(|e| e.id == id).unwrap().renderers();
         assert_eq!(of("ppsspp_libretro"), ["opengl", "vulkan", "directx"]);
-        assert_eq!(of("swanstation_libretro"), ["opengl", "directx"]);
+        assert_eq!(of("swanstation_libretro"), ["opengl", "vulkan", "directx"]);
         assert_eq!(of("mednafen_psx_hw_libretro"), ["opengl", "vulkan"]);
+        assert_eq!(of("pcsx2_libretro"), ["opengl", "vulkan"]);
+        assert_eq!(of("parallel_n64_libretro"), ["opengl", "vulkan"]);
         assert_eq!(of("dolphin_libretro"), ["opengl"]);
         assert!(of("fceumm_libretro").is_empty());
         // Toda entrada da tabela existe no catálogo.

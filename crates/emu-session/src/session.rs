@@ -1188,6 +1188,23 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
     // segue pro filho, que roda GL. Sem isto, com `vulkan` ele ia pro filho
     // (que ainda não faz Vulkan, C3) e caía com 0xc0000005 no load.
     ("ppsspp", Some(("ppsspp_backend", "vulkan"))),
+    // SwanStation só com o renderizador Vulkan escolhido
+    // (`LibretroVulkanHostDisplay` do `libretro/swanstation`); em `Auto`
+    // segue OpenGL e em `D3D11` vai ao filho com Direct3D (2026-12-03).
+    ("swanstation", Some(("swanstation_GPU_Renderer", "Vulkan"))),
+    // ParaLLEl PS2 (`pcsx2_libretro`): `Vulkan` e `paraLLEl-GS` pedem
+    // `RETRO_HW_CONTEXT_VULKAN`; em `Auto` ele segue o
+    // `GET_PREFERRED_HW_RENDER` (OpenGL fora desta rota). Fonte:
+    // `libretro_select_hw_render` em `libretro/main.c` do
+    // `libretro/parallel-ps2` (2026-12-03). O `paraLLEl-GS` só negocia pela
+    // v2 (`pgs_create_device` devolve false, "We only expect v2 interface",
+    // `GSRendererPGS.cpp`), que o filho tem desde 2026-12-03.
+    ("pcsx2", Some(("pcsx2_renderer", "Vulkan"))),
+    ("pcsx2", Some(("pcsx2_renderer", "paraLLEl-GS"))),
+    // ParaLLEl N64 só com o plugin `parallel` (ParaLLEl-RDP): o load chama
+    // `retro_init_vulkan` (`libretro/libretro.c` do `libretro/parallel-n64`).
+    // Com outro plugin ele sobe GL no load (`GL_IN_LOAD_CORES`).
+    ("parallel_n64", Some(("parallel-n64-gfxplugin", "parallel"))),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL

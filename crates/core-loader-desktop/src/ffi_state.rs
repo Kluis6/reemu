@@ -87,6 +87,10 @@ pub(crate) struct FrontendState {
     /// `GET_PREFERRED_HW_RENDER` responde Vulkan: na rota in-process
     /// (`DesktopCoreLoader::vulkan_only`) ou com `REEMU_HW=vulkan`.
     pub prefer_vulkan: bool,
+    /// Responde v2 à `GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`
+    /// do Vulkan: só com o core Vulkan no processo filho (C3), onde
+    /// `VkContext::from_core_negotiation` sabe usar o `create_device2`.
+    pub vk_negotiation_v2: bool,
     /// Dimensão (`w`, `h`) do último frame de HW render — o core só passa isso
     /// no `video_refresh` com `data == RETRO_HW_FRAME_BUFFER_VALID`.
     pub hw_frame: Option<(u32, u32)>,
@@ -161,6 +165,7 @@ impl FrontendState {
             hw_render: None,
             hw_fbo: None,
             vk_negotiation: None,
+            vk_negotiation_v2: false,
             vk_interface_ptr: None,
             d3d_interface_ptr: None,
             prefer_vulkan: matches!(
@@ -562,11 +567,26 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             true
         }
         sys::RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT => {
-            // Sem resposta (como antes): o core fica na v1 de cada interface.
-            // Registra qual negociação ele consultou (D3D11 = 2, D3D12 = 1).
-            if !data.is_null() {
-                let hdr = &*(data as *const vk_sys::retro_hw_render_context_negotiation_interface);
-                hw_trace(format!("negotiation_support\t{}", hdr.interface_type));
+            // "Frontend looks at retro_hw_render_interface_type and returns
+            // the maximum supported context negotiation interface version"
+            // (`libretro.h`). Vulkan no processo filho: v2
+            // (`libretro_vulkan.h`, `create_instance` e `create_device2`).
+            // O resto segue sem resposta, como antes: `false` = "only Vulkan
+            // v1 context negotiation is supported", e o D3D11 e o D3D12 ficam
+            // na v1 deles. A regra pede `true` com versão 0 para tipo não
+            // suportado; não fazemos isso para não mudar a negociação do
+            // Direct3D (decisão não verificada nos cores).
+            if data.is_null() {
+                return false;
+            }
+            let hdr = &mut *(data as *mut vk_sys::retro_hw_render_context_negotiation_interface);
+            hw_trace(format!("negotiation_support\t{}", hdr.interface_type));
+            if hdr.interface_type == vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN
+                && st.vk_negotiation_v2
+            {
+                hdr.interface_version =
+                    vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
+                return true;
             }
             false
         }

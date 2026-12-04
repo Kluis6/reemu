@@ -568,6 +568,94 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-03 — Negociação Vulkan v2 do libretro no processo filho**.
+  - **Anúncio:** com o core Vulkan no filho (C3), a
+    `GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT` do tipo Vulkan
+    responde `true` com versão 2 (`vk_negotiation_v2` no estado do loader).
+    Fora disso, e para o D3D11 e o D3D12, a resposta segue `false`. A regra
+    do `libretro.h` pede `true` com versão 0 para tipo não suportado; ela
+    não foi aplicada, para não mudar a negociação do Direct3D (decisão não
+    verificada nos cores).
+  - **Negociação:** em `VkContext::from_core_negotiation`, um core com
+    `interface_version >= 2` e `create_device2` usa a v2 ("create_device2
+    takes precedence over create_device"). O caminho completo:
+    - com `create_instance`, o core cria a instância pelo wrapper
+      `vk_v2::create_instance`, que soma as camadas e extensões do app
+      (validação, surface) e sobe o `apiVersion` para no mínimo 1.1;
+    - o device sai do wrapper `vk_v2::create_device`, que soma as extensões
+      do anel sem tocar no `pNext` ("must not disable features", sem
+      robustez);
+    - o mesmo `vkGetInstanceProcAddr` vai aos dois;
+    - se o core recusar a GPU do app, há uma segunda tentativa com `gpu`
+      nula, sem o anel ("a frontend should fall back");
+    - numa falha, o `destroy_device` roda antes da instância ser destruída;
+    - a v1 segue igual, com o `vk_hook` e a conferência pelo
+      `vkGetDeviceProcAddr`.
+  - **Matriz com validação e sincronização** (600 quadros cada, anel
+    compartilhado):
+
+    | Core | Negociação | Resultado |
+    |---|---|---|
+    | ParaLLEl PS2 `paraLLEl-GS` (antes sem imagem) | v2 | ok |
+    | ParaLLEl PS2 Vulkan | v2 | ok |
+    | SwanStation | v2 | ok |
+    | Beetle PSX HW | v2 | ok |
+    | ParaLLEl N64 (DLL de 2026-10) | v1 | ok |
+    | Mupen64Plus-Next com ParaLLEl-RDP | v1 | ok |
+    | Flycast | v1 | ok |
+
+    Todos com 0 ou 1 quadro pela CPU. Única mensagem de validação: o
+    `VkShaderModule` que o ParaLLEl PS2 Vulkan deixa vivo ao fechar
+    (`VUID-vkDestroyDevice-device-05137`).
+
+  Fontes: `libretro_vulkan.h` e `libretro.h` do `libretro/libretro-common`
+  (`master`, 2026-12-03); `GSRendererPGS.cpp` do `libretro/parallel-ps2`.
+
+- **2026-12-03 — Vulkan no ParaLLEl PS2 e no ParaLLEl N64**.
+  - **`pcsx2_libretro`** com `pcsx2_renderer=Vulkan` entra em
+    `VK_CAPABLE_CORES` e roda Vulkan no filho. O device é criado pelo
+    próprio core, por fora do `vk_hook`: a DLL de 2026-10 carrega o
+    `vkCreateDevice` pelo `vulkan-1.dll` dela, mas liga as extensões pedidas
+    em `required_device_extensions`. Como o hook não via a criação do
+    device, o anel ficava desligado. Agora, quando o hook não vê, o ReEmu
+    confere as extensões no device pronto pelo `vkGetDeviceProcAddr` de
+    `vkGetMemoryWin32HandleKHR` e `vkImportSemaphoreWin32HandleKHR`. A
+    especificação garante ponteiro para comando de extensão habilitada e
+    NULL em qualquer outro caso (tabela "vkGetDeviceProcAddr behavior").
+    Teste com The Bouncer, com validação e sincronização: 900 quadros pelo
+    anel, 0 pela CPU. Única mensagem: `VUID-vkDestroyDevice-device-05137`,
+    um `VkShaderModule` que fica vivo ao fechar. Ele não é o do
+    `VkReadback`, que é destruído no `Drop`; provavelmente é do core (não
+    verificado).
+  - **`paraLLEl-GS`** ficou de fora: só negocia pela v2 (`pgs_create_device`
+    devolve false, "We only expect v2 interface", `GSRendererPGS.cpp`) e o
+    ReEmu só tem a v1 de `libretro_vulkan.h`.
+  - **`parallel_n64`** com `parallel-n64-gfxplugin=parallel`: GoldenEye com
+    validação e sincronização, 900 quadros pelo anel, 1 pela CPU, nenhuma
+    mensagem.
+
+  Fontes: `libretro/main.c` (`libretro_select_hw_render`) e
+  `GSDeviceVK.c` do `libretro/parallel-ps2`; `libretro/libretro.c` do
+  `libretro/parallel-n64`; página de referência do `vkGetDeviceProcAddr`
+  (registry.khronos.org).
+
+- **2026-12-03 — SwanStation em Vulkan**. Com
+  `swanstation_GPU_Renderer=Vulkan` o SwanStation entra em `VK_CAPABLE_CORES`
+  e roda Vulkan no processo filho (C3), com o anel compartilhado e sem
+  cópia pela CPU; `Auto` segue em OpenGL e `D3D11` no Direct3D. O catálogo
+  passa a mostrar os selos OpenGL, Vulkan e DirectX. Akuji:
+  - escala 1 (anel 1024×512), com `VK_LAYER_KHRONOS_validation` e a
+    validação de sincronização: 1.200 quadros pelo anel, 0 pela CPU,
+    nenhuma mensagem;
+  - escala 8 (anel 8192×4096), sem as camadas: 600 quadros pelo anel em
+    34,6 s. Com a validação de sincronização ligada, o teste estourou os
+    90 s (≈12 quadros/s) sem nenhuma mensagem de erro. Os quadros pela CPU
+    (31 de 631) vêm do anel sem slot livre enquanto o teste lê cada quadro
+    de volta para conferir a cor, coisa que o app não faz.
+
+  Fonte: `LibretroVulkanHostDisplay` do `libretro/swanstation` (interface de
+  negociação v1/v2 e `set_image` do `libretro_vulkan.h`).
+
 - **2026-12-03 — SwanStation em Direct3D 11**. Segundo core da Fase 2:
   com `swanstation_GPU_Renderer=D3D11` o SwanStation recebe o device D3D11
   do filho e o quadro vai ao app sem cópia pela CPU; `Auto` segue em

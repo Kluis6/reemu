@@ -393,6 +393,8 @@ impl DesktopCoreLoader {
             // RETRO_HW_CONTEXT_VULKAN` → `set_vulkan_hw_render()`).
             if let Some(st) = ffi_state::lock().as_mut() {
                 st.prefer_vulkan = true;
+                // A v2 da negociação só existe no filho (`from_core_negotiation`).
+                st.vk_negotiation_v2 = self.vulkan_in_child;
             }
         }
         let raw = RawCore::open(&path)?;
@@ -942,8 +944,21 @@ fn setup_vk_context(
             }
         }
     };
+    // No filho também vale o core só com `create_device2` (v2).
+    let child_negotiates = in_child
+        && ffi_state::lock()
+            .as_ref()
+            .and_then(|s| s.vk_negotiation)
+            .is_some_and(|p| {
+                // SAFETY: como acima — interface viva na DLL do core.
+                let iface = unsafe {
+                    &*(p as *const vk_sys::retro_hw_render_context_negotiation_interface_vulkan)
+                };
+                iface.create_device.is_some()
+                    || (iface.interface_version >= 2 && iface.create_device2.is_some())
+            });
     let ctx = match (core_owned, negotiator, shared) {
-        (Some(_), _, _) if in_child => match child_owned() {
+        _ if child_negotiates => match child_owned() {
             Some(ctx) => ctx,
             None => bring_up()?,
         },
