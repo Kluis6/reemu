@@ -286,28 +286,19 @@ o card atual fica.
       já vai ao app sem cópia pela CPU (texturas compartilhadas com keyed
       mutex), com a leitura pela CPU como reserva. Camada de depuração
       validada. SwanStation liberado com `swanstation_GPU_Renderer=D3D11`
-      (testes sem o app ok; falta o teste no app). Depois, Dolphin,
-      `pcsx2_libretro` e Flycast, um por vez. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+      e testado no app (2026-12-04). `pcsx2_libretro` em D3D11 com a
+      interface v2 (`set_texture`), testado no app (2026-12-04). Dolphin e
+      Flycast dependem do seletor de renderizador (abaixo). [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
-- [ ] `review` — **SwanStation em Vulkan (2026-12-03).** Com
-      `swanstation_GPU_Renderer=Vulkan` o core roda Vulkan no filho, com o
-      anel compartilhado. Os testes sem o app passaram em escala 1 (com
-      validação) e 8; falta o teste no app. [Histórico](docs/historico.md#notas-de-progresso)
-
-- [ ] `review` — **Vulkan no ParaLLEl PS2 e no ParaLLEl N64 (2026-12-03).**
-      `pcsx2_renderer=Vulkan` e `parallel-n64-gfxplugin=parallel` rodam
-      Vulkan no filho, com o anel compartilhado. Testes sem o app passaram
-      com validação; falta o teste no app.
-
-- [ ] `review` — **Negociação Vulkan v2 do libretro (2026-12-03).** No
-      processo filho, o app anuncia a v2 e usa `create_instance` e
-      `create_device2` com os seus wrappers (`vk_v2.rs`). Isso libera o
-      `paraLLEl-GS` do ParaLLEl PS2. Os sete cores Vulkan passaram sem o app,
-      com validação; falta o teste no app. Na rota in-process (Linux) segue a
-      v1. O Dolphin aceita as duas (`Vk::CreateDevice` e `Vk::CreateDevice2`
-      em `DolphinLibretro/Video.cpp`); o que falta a ele é o seletor de
-      renderizador do app, porque escolhe pelo `GET_PREFERRED_HW_RENDER`.
+- [ ] `todo` — **Seletor de renderizador do app (Flycast e Dolphin).**
+      Os dois escolhem a API pelo `GET_PREFERRED_HW_RENDER`, sem opção
+      própria. Plano: uma opção do ReEmu ("Renderizador": Padrão, OpenGL,
+      Vulkan, Direct3D 11) na lista de opções desses cores, por core e por
+      jogo, que muda a rota da sessão e a resposta ao core. "Padrão" mantém o
+      de hoje (Flycast em Vulkan, Dolphin em OpenGL). Sem o app, os dois já
+      rodam em D3D11 (2026-12-04). O Dolphin aceita a negociação Vulkan v1 e
+      v2 (`DolphinLibretro/Video.cpp`).
 
 - [ ] `review` — **PSP: save "corrompido" com outro PPSSPP aberto
       (2026-12-03).** Com uma 2ª instância do PPSSPP na mesma sessão do

@@ -38,7 +38,7 @@
 
 use crate::d3d_sys::{
     retro_hw_render_interface_d3d11, RETRO_HW_RENDER_INTERFACE_D3D11,
-    RETRO_HW_RENDER_INTERFACE_D3D11_VERSION,
+    RETRO_HW_RENDER_INTERFACE_D3D11_VERSION, RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2,
 };
 use std::os::raw::c_void;
 use std::sync::Mutex;
@@ -292,6 +292,11 @@ struct D3d11Context {
     ring_failed: bool,
     /// Slot copiado no último `video_refresh` (`slot, largura, altura`).
     ring_frame: Option<(u32, u32, u32)>,
+    /// v2: a textura do quadro, entregue pelo core em `set_texture`.
+    v2_texture: Option<ID3D11Texture2D>,
+    /// v2: o app usou o contexto imediato (cópia ou `Map`) desde o último
+    /// `unlock_context`; o próximo `lock_context` devolve `true`.
+    touched: bool,
 }
 
 // SAFETY: o contexto só é usado na thread do core (criação no load,
@@ -614,6 +619,20 @@ fn load_compiler() -> Result<(HMODULE, *const c_void), String> {
     }
 }
 
+/// Limita o device ao nível 11_0 (ver [`cap_feature_level_11_0`]).
+static CAP_11_0: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Cores que não sabem usar um device de nível 11_1. O ParaLLEl PS2 compila
+/// os shaders do D3D11 com o alvo `vs_5_1`/`ps_5_1` num device 11_1
+/// (`gs_d3d_compile_shader` em `pcsx2/GS/Renderers/DX11/D3D.c`), e o shader
+/// model 5.1 é só do Direct3D 12: o `CreateVertexShader` recusa ("Shader
+/// must be vs_4_0, vs_4_1, or vs_5_0", camada de depuração) e o core fica
+/// sem device. Em 11_0 ele usa `vs_5_0`. O core ainda pega a
+/// `ID3D11Device1`, que é da runtime 11.1 e não depende do nível.
+pub(crate) fn cap_feature_level_11_0(cap: bool) {
+    CAP_11_0.store(cap, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn create_device(
     adapter: Option<&IDXGIAdapter>,
     flags: D3D11_CREATE_DEVICE_FLAG,
@@ -642,6 +661,9 @@ fn create_device(
         }
         Ok((device.unwrap(), context.unwrap(), level))
     };
+    if CAP_11_0.load(std::sync::atomic::Ordering::Relaxed) {
+        return attempt(&[D3D_FEATURE_LEVEL_11_0]);
+    }
     match attempt(&[D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0]) {
         Err(e) if e.code() == E_INVALIDARG => attempt(&[D3D_FEATURE_LEVEL_11_0]),
         other => other,
@@ -746,6 +768,8 @@ pub(crate) fn create() -> Result<usize, String> {
         ring: None,
         ring_failed: false,
         ring_frame: None,
+        v2_texture: None,
+        touched: false,
     });
     *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner()) = None;
     RING_REQUEST
@@ -754,6 +778,70 @@ pub(crate) fn create() -> Result<usize, String> {
         .take();
     *stats() = D3d11Stats::default();
     Ok(ptr as usize)
+}
+
+// --- Interface v2 (`libretro_d3d11.h` do libretro-common) -----------------
+//
+// No filho, o core e o app usam o contexto imediato na mesma thread: o app
+// só o usa dentro do `video_refresh` (cópia do quadro) e depois do
+// `retro_run` (`Map` da staging). Por isso o `lock_context` não precisa
+// esperar ninguém; ele só conta se o app mexeu no contexto ("Returns true if
+// the frontend has used the context since this thread last released it").
+// A cópia do quadro é emitida no contexto dentro do `video_refresh`, antes de
+// qualquer comando seguinte do core, então a textura já pode voltar para o
+// core: um índice de sincronia só, e `wait_sync_index` não espera ("There is
+// no fence, as there is in D3D12: the device has one context, and what the
+// frontend has issued on it is ahead of whatever the core issues next").
+
+unsafe extern "C" fn v2_lock_context(_handle: *mut c_void) -> bool {
+    active()
+        .as_mut()
+        .is_some_and(|ctx| std::mem::take(&mut ctx.touched))
+}
+
+unsafe extern "C" fn v2_unlock_context(_handle: *mut c_void) {}
+
+unsafe extern "C" fn v2_set_texture(_handle: *mut c_void, texture: *mut c_void) {
+    if let Some(ctx) = active().as_mut() {
+        // SAFETY: o core passa um `ID3D11Texture2D*` válido ou nulo; o
+        // `clone` faz o `AddRef`, e a referência cai quando outra textura
+        // (ou `NULL`) chega ou o contexto é destruído.
+        ctx.v2_texture = unsafe { ID3D11Texture2D::from_raw_borrowed(&texture) }.cloned();
+    }
+}
+
+unsafe extern "C" fn v2_get_sync_index(_handle: *mut c_void) -> std::os::raw::c_uint {
+    0
+}
+
+unsafe extern "C" fn v2_get_sync_index_mask(_handle: *mut c_void) -> std::os::raw::c_uint {
+    1
+}
+
+unsafe extern "C" fn v2_wait_sync_index(_handle: *mut c_void) {}
+
+/// O core negociou a interface até `max_version`
+/// (`SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`). Com 2 ou mais, a
+/// interface do contexto já criado passa para a v2 antes de o core lê-la no
+/// `GET_HW_RENDER_INTERFACE`. Devolve a versão entregue.
+pub(crate) fn negotiate(max_version: u32) -> u32 {
+    let mut guard = active();
+    let Some(ctx) = guard.as_mut() else {
+        return RETRO_HW_RENDER_INTERFACE_D3D11_VERSION;
+    };
+    if max_version < RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2 {
+        return ctx._interface.interface_version;
+    }
+    let i = &mut ctx._interface;
+    i.interface_version = RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2;
+    i.lock_context = Some(v2_lock_context);
+    i.unlock_context = Some(v2_unlock_context);
+    i.set_texture = Some(v2_set_texture);
+    i.get_sync_index = Some(v2_get_sync_index);
+    i.get_sync_index_mask = Some(v2_get_sync_index_mask);
+    i.wait_sync_index = Some(v2_wait_sync_index);
+    log::info!("D3D11: interface v2 negociada com o core (quadro por set_texture)");
+    RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2
 }
 
 /// Solta o device, os objetos COM e o compilador. O core já recebeu
@@ -770,22 +858,34 @@ pub(crate) fn capture(width: u32, height: u32) {
     let Some(ctx) = guard.as_mut() else { return };
     let idx = ctx.next;
     ctx.slots[idx].pending = None;
+    ctx.touched = true;
 
-    let mut views: [Option<ID3D11ShaderResourceView>; 1] = [None];
-    // SAFETY: contexto imediato, na thread do core.
-    unsafe { ctx.context.PSGetShaderResources(0, Some(&mut views)) };
-    let Some(view) = views[0].take() else {
-        ctx.warn_once("srv", || {
-            "o core não deixou textura no slot 0 do pixel shader (v1)".into()
-        });
-        return;
-    };
-    // SAFETY: consultas COM sobre o SRV que acabamos de receber.
-    let texture = match unsafe { view.GetResource() }.and_then(|r| r.cast::<ID3D11Texture2D>()) {
-        Ok(t) => t,
-        Err(e) => {
-            ctx.warn_once("tex", || format!("o slot 0 não é uma Texture2D: {e}"));
+    let texture = if ctx._interface.interface_version >= RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2 {
+        // v2: o quadro é a textura do último `set_texture`.
+        let Some(t) = ctx.v2_texture.clone() else {
+            ctx.warn_once("v2tex", || {
+                "o core (v2) chamou video_refresh sem set_texture".into()
+            });
             return;
+        };
+        t
+    } else {
+        let mut views: [Option<ID3D11ShaderResourceView>; 1] = [None];
+        // SAFETY: contexto imediato, na thread do core.
+        unsafe { ctx.context.PSGetShaderResources(0, Some(&mut views)) };
+        let Some(view) = views[0].take() else {
+            ctx.warn_once("srv", || {
+                "o core não deixou textura no slot 0 do pixel shader (v1)".into()
+            });
+            return;
+        };
+        // SAFETY: consultas COM sobre o SRV que acabamos de receber.
+        match unsafe { view.GetResource() }.and_then(|r| r.cast::<ID3D11Texture2D>()) {
+            Ok(t) => t,
+            Err(e) => {
+                ctx.warn_once("tex", || format!("o slot 0 não é uma Texture2D: {e}"));
+                return;
+            }
         }
     };
     let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -901,6 +1001,8 @@ pub(crate) fn read_frame() -> Option<ReadFrame> {
         s.shared += 1;
         return Some(ReadFrame::Slot(slot, w, h));
     }
+    // O `Map` abaixo usa o contexto imediato (v2: `lock_context` avisa).
+    ctx.touched = true;
     // `next` já aponta para o slot do quadro anterior: é o que se lê. No
     // modo síncrono, o que acabou de ser copiado.
     let idx = if sync_readback() {

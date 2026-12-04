@@ -319,6 +319,10 @@ const D3D11_BY_OPTION: &[(&str, &str)] = &[
     // SwanStation: v1, quadro `R8G8B8A8_UNORM` no slot 0 do pixel shader
     // (`LibretroD3D11HostDisplay::Render` em `src/core/gpu_hw_d3d11.cpp`).
     ("swanstation_GPU_Renderer", "D3D11"),
+    // ParaLLEl PS2: interface v2 (`set_texture`), negociada em
+    // `gs_d3d11_negotiate_hw_interface` (`GSDevice11.c`), num device 11_0
+    // (`d3d11_context::cap_feature_level_11_0`).
+    ("pcsx2_renderer", "D3D11"),
 ];
 
 fn is_direct3d(context_type: c_uint) -> bool {
@@ -556,6 +560,21 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 "set_negotiation_interface\t{}\t{}",
                 hdr.interface_type, hdr.interface_version
             ));
+            // Direct3D 11 (`libretro_d3d11.h`): o core diz até que versão
+            // da interface sabe usar; com 2, a interface do contexto já
+            // aceito passa para a v2 antes do `GET_HW_RENDER_INTERFACE`.
+            #[cfg(windows)]
+            if hdr.interface_type
+                == crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11
+            {
+                if st.d3d_interface_ptr.is_none() {
+                    return false;
+                }
+                let neg = &*(data
+                    as *const crate::d3d_sys::retro_hw_render_context_negotiation_interface_d3d);
+                crate::d3d11_context::negotiate(neg.max_render_interface_version);
+                return true;
+            }
             if hdr.interface_type != vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN {
                 return false;
             }
@@ -586,6 +605,18 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             {
                 hdr.interface_version =
                     vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
+                return true;
+            }
+            // Direct3D 11: negociação v1 (`RETRO_HW_RENDER_CONTEXT_
+            // NEGOTIATION_INTERFACE_D3D11_VERSION`), que é por onde o core pede
+            // a v2 da interface ("probe.interface_version >= 1" em
+            // `libretro_d3d11.h`). O D3D12 segue sem resposta.
+            #[cfg(windows)]
+            if hdr.interface_type
+                == crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11
+            {
+                hdr.interface_version =
+                    crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11_VERSION;
                 return true;
             }
             false

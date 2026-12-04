@@ -386,6 +386,14 @@ impl DesktopCoreLoader {
 
         // O guard inicializa o estado global e garante um-core-por-processo.
         let guard = self.acquire_core(core_id)?;
+        #[cfg(windows)]
+        crate::d3d11_context::cap_feature_level_11_0(
+            // O id pode vir como caminho da DLL (testes, `--run`).
+            Path::new(&core_id.0)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with("pcsx2")),
+        );
         if self.vulkan_only || self.vulkan_in_child {
             // Rota in-process (etapa 12) ou Vulkan no filho (C3): só Vulkan serve aqui, então é o que
             // `GET_PREFERRED_HW_RENDER` responde — o flycast escolhe o

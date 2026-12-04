@@ -568,6 +568,33 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-04 — Direct3D 11 v2 e ParaLLEl PS2 em D3D11**. O
+  `pcsx2_renderer=D3D11` ficava sem imagem ("GS: no device could be
+  created"). Havia dois motivos:
+  - O core negocia a interface v2 do `libretro_d3d11.h` (libretro-common
+    `master`) e entrega o quadro por `set_texture`. Agora o app responde à
+    negociação com a versão 1 da interface de negociação e, quando o core
+    pede a v2, promove a interface do contexto já criado. No filho, o core e
+    o app usam o contexto imediato na mesma thread, então:
+    - `lock_context` só informa se o app usou o contexto (a cópia do quadro
+      e o `Map`);
+    - há um índice de sincronia só, e `wait_sync_index` não espera. O
+      cabeçalho diz que no D3D11 não há fence, porque o que o frontend
+      emite vem antes do próximo comando do core.
+  - Defeito do core: num device de nível 11_1, `gs_d3d_compile_shader`
+    (`pcsx2/GS/Renderers/DX11/D3D.c` do parallel-ps2) compila com
+    `vs_5_1`/`ps_5_1`, shader model que só existe no D3D12. A camada de
+    depuração acusa "Shader must be vs_4_0, vs_4_1, or vs_5_0". O device do
+    PCSX2 é criado em 11_0 (`cap_feature_level_11_0`) e compila com
+    `vs_5_0`. Os outros cores seguem em 11_1.
+  - Resultados:
+    - sem o app: 2102 quadros pela CPU e 1800 de 1800 pelo anel sem cópia,
+      com a imagem conferida;
+    - SwanStation (v1), Flycast e Dolphin seguem funcionando em D3D11;
+    - no app: anel importado com cópia zero e fechamento limpo.
+  - Também testados no app hoje e fechados no TASKS: SwanStation em Vulkan
+    e em D3D11, PCSX2 em Vulkan e em paraLLEl-GS (negociação v2), e
+    parallel_n64 em Vulkan.
 - **2026-12-04 — Fechamento OpenGL: `context_destroy` antes do
   `retro_unload_game`**. Esta é a causa do "não saiu em 3s — matando". Na
   rota OpenGL o filho chamava o `context_destroy` do core depois do
