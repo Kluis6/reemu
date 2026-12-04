@@ -374,15 +374,21 @@ impl DesktopCore {
         self.last_realtime_frame = None;
     }
 
+    /// Core com HW render (GL, Vulkan ou Direct3D 11). Os anéis desses três
+    /// esperam que todo frame iniciado seja consumido por `next_hw_frame`,
+    /// `next_vk_frame` ou `next_d3d11_frame`, então o frame headless não vale.
+    fn renders_in_hardware(&self) -> bool {
+        self.gl.is_some() || self.vk.is_some() || self.is_d3d11()
+    }
+
     /// Liga ou desliga o modo headless: sem vídeo nem áudio, e o core é avisado
     /// pelo ambiente `GET_AUDIO_VIDEO_ENABLE`. Fica ligado até ser desligado.
     /// Não faz nada se não há estado de core carregado.
     ///
     /// Só vale para core de software: devolve `false` e não muda nada quando o
-    /// core renderiza por GL ou Vulkan, porque os anéis de GL/Vulkan esperam que
-    /// todo frame iniciado seja consumido por `next_hw_frame`/`next_vk_frame`.
+    /// core renderiza por GL, Vulkan ou Direct3D 11 (`renders_in_hardware`).
     pub fn set_headless(&mut self, on: bool) -> bool {
-        if self.gl.is_some() || self.vk.is_some() {
+        if self.renders_in_hardware() {
             return false;
         }
         if let Some(st) = ffi_state::lock().as_mut() {
@@ -394,15 +400,14 @@ impl DesktopCore {
     /// Roda um frame sem produzir vídeo nem áudio, com o `reference` no relógio
     /// do core (como o rewind), e devolve o flag headless ao valor anterior.
     ///
-    /// Só para core de software: em core GL/Vulkan devolve `false` sem rodar
-    /// frame (os anéis de GL/Vulkan esperam que todo frame iniciado seja
-    /// consumido por `next_hw_frame`/`next_vk_frame`). Devolve `true` quando rodou.
+    /// Só para core de software: em core GL, Vulkan ou Direct3D 11 devolve
+    /// `false` sem rodar frame (`renders_in_hardware`). Devolve `true` quando rodou.
     pub fn run_headless_frame(&mut self) -> bool {
-        if self.gl.is_some() || self.vk.is_some() {
+        if self.renders_in_hardware() {
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 log::warn!(
-                    "frame headless ainda não é suportado para cores com HW render (GL/Vulkan)"
+                    "frame headless ainda não é suportado para cores com HW render (GL, Vulkan ou D3D11)"
                 );
             });
             return false;
