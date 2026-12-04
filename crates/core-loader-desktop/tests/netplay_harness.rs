@@ -359,7 +359,7 @@ fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64) -> Stri
     assert_eq!(a, b, "contexto normal de savestate");
 
     format!(
-        "FIDELITY core={} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} state_bytes={size} ok",
+        "FIDELITY core={} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} state_bytes={size} quirks=0x{quirks:x} ok",
         name
     )
 }
