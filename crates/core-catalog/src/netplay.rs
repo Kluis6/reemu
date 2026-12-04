@@ -53,7 +53,7 @@ pub struct NetplayVerified {
 ///   core zera no `retro_unserialize` os contadores de ritmo de frame
 ///   (`libretro_samples_count`, `libretro_frames_count`), que decidem quando
 ///   um `retro_run` repete o quadro sem emular (causa provável, lida no fonte).
-///   No mgba, mesmo sem botão apertado; causa não investigada.
+///   No mgba, mesmo sem botão apertado; causa não identificada (a hipótese do idle loop, `mgba_idle_optimization`, não muda o resultado).
 /// - genesis_plus_gx falha cedo e em toda variação (fidelidade no ponto 0 com
 ///   uma ROM e no ponto 10 com outra, no ponto 4 com o harness atual; duas
 ///   sementes; os dois contextos de savestate; também sem nenhum botão
@@ -68,7 +68,7 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 13776,
-        rollback_us: 1459,
+        rollback_us: 1329,
         budget_us: 16639,
         notes: "",
     },
@@ -80,7 +80,7 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 19456,
-        rollback_us: 7469,
+        rollback_us: 8535,
         budget_us: 16639,
         notes: "",
     },
@@ -92,7 +92,7 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         buttons: 0x0fff,
         quirks: 0x0,
         state_bytes: 823407,
-        rollback_us: 2189,
+        rollback_us: 1887,
         budget_us: 16639,
         notes: "",
     },
