@@ -42,7 +42,9 @@
 //!
 //! `verify_core` roda os três verificadores e só então imprime a linha
 //! `VERIFIED ...`, que vira uma entrada da tabela de cores verificados.
-//! Sem as variáveis, os testes ignorados avisam em uma linha e passam.
+//! Sem as duas variáveis, os testes ignorados avisam em uma linha e passam;
+//! com só uma delas, ou com valor inválido em `FRAMES`, `SEED` ou `BUTTONS`,
+//! falham (um erro de digitação não vira "ok" nem o valor padrão).
 //!
 //! `REEMU_NETPLAY_BUTTONS` limita os botões que o harness aperta (máscara do
 //! retropad em hex; sem valor, todos). Alguns cores guardam contadores movidos
@@ -163,11 +165,13 @@ fn hash_of(ram: Option<&[u8]>, state: &[u8]) -> u32 {
 }
 
 /// xxh32 de `system_ram()`, ou do `serialize_state()` quando o core não
-/// expõe RAM de sistema.
+/// expõe RAM de sistema. Sem nenhum dos dois não há o que comparar, e o hash
+/// de um vetor vazio passaria sempre: falha alto.
 fn ram_hash(core: &mut DesktopCore) -> u32 {
     let ram = core.system_ram();
     let state = if ram.is_none() {
-        core.serialize_state().unwrap_or_default()
+        core.serialize_state()
+            .expect("o core não expõe RAM de sistema nem serializa o estado: não há o que comparar")
     } else {
         Vec::new()
     };
@@ -258,15 +262,9 @@ fn twin_child() {
     };
     let rom = std::env::var_os("REEMU_NETPLAY_TWIN_ROM").expect("REEMU_NETPLAY_TWIN_ROM");
     let system = std::env::var_os("REEMU_NETPLAY_TWIN_SYSTEM").map(PathBuf::from);
-    let frames: u32 = std::env::var("REEMU_NETPLAY_TWIN_FRAMES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .expect("REEMU_NETPLAY_TWIN_FRAMES");
-    let seed: u64 = std::env::var("REEMU_NETPLAY_TWIN_SEED")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .expect("REEMU_NETPLAY_TWIN_SEED");
-    let buttons = parse_buttons(std::env::var("REEMU_NETPLAY_TWIN_BUTTONS").ok());
+    let frames = env_required("REEMU_NETPLAY_TWIN_FRAMES", parse_frames);
+    let seed = env_required("REEMU_NETPLAY_TWIN_SEED", |v| v.parse().ok());
+    let buttons = env_required("REEMU_NETPLAY_TWIN_BUTTONS", parse_buttons);
 
     let rollback = std::env::var("REEMU_NETPLAY_TWIN_ROLLBACK").is_ok_and(|v| v == "1");
 
@@ -674,40 +672,63 @@ struct RealEnv {
     buttons: u16,
 }
 
+/// Sem `REEMU_NETPLAY_CORE` nem `REEMU_NETPLAY_ROM`, avisa e devolve `None`
+/// (o teste passa sem fazer nada). Configuração pela metade ou inválida é
+/// `panic!`: um erro de digitação não pode virar "ok" nem o valor padrão.
 fn real_env() -> Option<RealEnv> {
-    let (Some(core), Some(rom)) = (
+    let (core, rom) = match (
         std::env::var_os("REEMU_NETPLAY_CORE"),
         std::env::var_os("REEMU_NETPLAY_ROM"),
-    ) else {
-        eprintln!("defina REEMU_NETPLAY_CORE e REEMU_NETPLAY_ROM");
-        return None;
+    ) {
+        (Some(core), Some(rom)) => (core, rom),
+        (None, None) => {
+            eprintln!("defina REEMU_NETPLAY_CORE e REEMU_NETPLAY_ROM");
+            return None;
+        }
+        (Some(_), None) => panic!("REEMU_NETPLAY_CORE definida sem REEMU_NETPLAY_ROM"),
+        (None, Some(_)) => panic!("REEMU_NETPLAY_ROM definida sem REEMU_NETPLAY_CORE"),
     };
     Some(RealEnv {
         core: PathBuf::from(core),
         rom: PathBuf::from(rom),
         system: std::env::var_os("REEMU_NETPLAY_SYSTEM").map(PathBuf::from),
-        frames: std::env::var("REEMU_NETPLAY_FRAMES")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_FRAMES),
-        seed: std::env::var("REEMU_NETPLAY_SEED")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_SEED),
-        buttons: parse_buttons(std::env::var("REEMU_NETPLAY_BUTTONS").ok()),
+        frames: env_or("REEMU_NETPLAY_FRAMES", DEFAULT_FRAMES, parse_frames),
+        seed: env_or("REEMU_NETPLAY_SEED", DEFAULT_SEED, |v| v.parse().ok()),
+        buttons: env_or("REEMU_NETPLAY_BUTTONS", 0xffff, parse_buttons),
     })
 }
 
-/// Máscara de botões, `0x...` ou decimal; sem valor, todos (`0xffff`).
-fn parse_buttons(v: Option<String>) -> u16 {
-    v.and_then(|v| {
-        let v = v.trim();
-        match v.strip_prefix("0x") {
-            Some(hex) => u16::from_str_radix(hex, 16).ok(),
-            None => v.parse().ok(),
-        }
-    })
-    .unwrap_or(0xffff)
+/// Variável opcional: ausente, o padrão; presente e inválida, `panic!`.
+fn env_or<T>(name: &str, default: T, parse: impl Fn(&str) -> Option<T>) -> T {
+    match std::env::var(name) {
+        Ok(v) => parse(v.trim()).unwrap_or_else(|| panic!("{name}={v:?} é inválido")),
+        Err(std::env::VarError::NotPresent) => default,
+        Err(e) => panic!("{name}: {e}"),
+    }
+}
+
+/// Variável que o pai sempre passa ao filho.
+fn env_required<T>(name: &str, parse: impl Fn(&str) -> Option<T>) -> T {
+    let v = std::env::var(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    parse(v.trim()).unwrap_or_else(|| panic!("{name}={v:?} é inválido"))
+}
+
+/// Número de frames, maior que zero.
+fn parse_frames(v: &str) -> Option<u32> {
+    v.parse().ok().filter(|&f| f > 0)
+}
+
+/// Máscara de botões do retropad: hex com `0x` ou `0X`, ou decimal. `None`
+/// para qualquer outra coisa, inclusive valor acima de 16 bits.
+fn parse_buttons(v: &str) -> Option<u16> {
+    let (digits, radix) = match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+        Some(hex) => (hex, 16),
+        None => (v, 10),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    u16::from_str_radix(digits, radix).ok()
 }
 
 /// Data de hoje `AAAA-MM-DD`: `REEMU_NETPLAY_DATE` ou o relógio do sistema.
@@ -930,4 +951,24 @@ fn twin_output_survives_core_text_glued_to_the_line() {
     );
     assert_eq!(out.done, Some(600));
     assert_eq!(out.rollbacks, 4);
+}
+
+#[test]
+fn parse_buttons_takes_hex_or_decimal_and_nothing_else() {
+    assert_eq!(parse_buttons("0x01fd"), Some(0x01fd));
+    assert_eq!(parse_buttons("0X01FD"), Some(0x01fd));
+    assert_eq!(parse_buttons("0xffff"), Some(0xffff));
+    assert_eq!(parse_buttons("509"), Some(509));
+    for bad in [
+        "01fd", "0x10000", "65536", "", "0x", "0x+1", "+5", "-1", "0x01fd ",
+    ] {
+        assert_eq!(parse_buttons(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn parse_frames_refuses_zero_and_garbage() {
+    assert_eq!(parse_frames("10000"), Some(10_000));
+    assert_eq!(parse_frames("0"), None);
+    assert_eq!(parse_frames("10_000"), None);
 }
