@@ -19,7 +19,11 @@
 //!    ao vivo, restaura, re-simula 7 em headless e o 8º ao vivo (como o motor)
 //!    e compara. Prova que a RAM volta igual em 50 pontos, 8 frames depois; o
 //!    que o savestate perde e só aparece mais tarde fica para os gêmeos.
-//! 3. orçamento: um rollback de 4 frames cabe em um tempo de frame.
+//! 3. orçamento: um rollback de 4 frames cabe em um tempo de frame. O custo é
+//!    o do motor, que salva o estado antes de cada frame re-simulado e antes
+//!    do ao vivo: `restore + 4 × (serialize + headless) + serialize + ao vivo`,
+//!    com a média de 20 amostras de cada operação (o pior caso, com os
+//!    máximos, sai impresso, mas não reprova).
 //!
 //! Na CI roda o que dá para provar com o core falso, que espelha o frame e o
 //! input na RAM (então os gêmeos dele conseguem divergir): gêmeos iguais, um
@@ -580,6 +584,12 @@ struct Budget {
     budget_us: u128,
 }
 
+/// Custo de um rollback de 4 frames, como o motor executa: restaura, salva e
+/// roda em headless cada um dos 4 frames, salva e roda o frame ao vivo.
+fn rollback4_us(serialize: u128, restore: u128, headless: u128, live: u128) -> u128 {
+    restore + 4 * (serialize + headless) + serialize + live
+}
+
 /// Roda sobre um core já carregado (uma instância por processo).
 fn run_budget(c: &mut DesktopCore, name: &str, seed: u64, buttons: u16) -> Budget {
     let inputs = seeded_inputs(seed, WARMUP_FRAMES + SAMPLES as u32, buttons);
@@ -623,15 +633,13 @@ fn run_budget(c: &mut DesktopCore, name: &str, seed: u64, buttons: u16) -> Budge
     let avg = |v: &[u128]| v.iter().sum::<u128>() / v.len() as u128;
     let max = |v: &[u128]| v.iter().copied().max().unwrap_or(0);
     let (s, r, h, l) = (avg(&ser), avg(&res), avg(&head), avg(&live));
-    let total_us = r + 4 * h + l + s;
+    let (ms, mr, mh, ml) = (max(&ser), max(&res), max(&head), max(&live));
+    let total_us = rollback4_us(s, r, h, l);
+    let worst_us = rollback4_us(ms, mr, mh, ml);
     let line = format!(
-        "BUDGET core={} fps={fps:.2} serialize={s} restore={r} headless={h} live={l} \
-         total4={total_us} budget={budget_us} (max serialize={} restore={} headless={} live={})",
-        name,
-        max(&ser),
-        max(&res),
-        max(&head),
-        max(&live),
+        "BUDGET core={name} fps={fps:.2} serialize={s} restore={r} headless={h} live={l} \
+         total4={total_us} budget={budget_us} worst4={worst_us} \
+         (max serialize={ms} restore={mr} headless={mh} live={ml})"
     );
     assert!(
         total_us <= budget_us,
@@ -894,4 +902,10 @@ fn rollback_plan_spreads_short_rollbacks_over_the_match() {
     assert!(end <= 10_000);
     assert_eq!(plan, rollback_plan(1, 10_000));
     assert!(rollback_plan(1, 59).is_empty());
+}
+
+#[test]
+fn rollback_cost_counts_a_save_per_frame() {
+    // restore 10 + 4 × (save 1 + headless 100) + save 1 + ao vivo 200
+    assert_eq!(rollback4_us(1, 10, 100, 200), 615);
 }
