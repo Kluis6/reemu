@@ -5,9 +5,10 @@
 //! `core_id` (decisão D219): uma `library_version` diferente só gera aviso,
 //! nunca bloqueia o netplay.
 
-/// Um core que passou no harness de netplay. `library_version` é a versão
-/// testada, não uma exigência; `machine` é `std::env::consts::{OS, ARCH}`
-/// (ex: `windows-x86_64`).
+/// Um core que passou no harness de netplay. Todo campo, menos `notes`, é
+/// transcrito da linha `VERIFIED` da rodada (`verify_core`); `notes` é a única
+/// coisa escrita à mão, para uma ressalva. `library_version` é a versão
+/// testada, não uma exigência.
 pub struct NetplayVerified {
     /// Igual a [`CatalogEntry::id`](crate::CatalogEntry::id).
     pub core_id: &'static str,
@@ -15,27 +16,60 @@ pub struct NetplayVerified {
     pub library_version: &'static str,
     /// Data do teste, AAAA-MM-DD.
     pub tested_on: &'static str,
-    /// Máquina do teste, `SO-arquitetura`.
+    /// Máquina do teste, `std::env::consts::{OS, ARCH}` (ex: `windows-x86_64`).
+    /// Informativo: hoje não restringe com quem o core joga.
     pub machine: &'static str,
-    /// Máscara do retropad (ids libretro, bit `1 << id`) com que o core passou;
-    /// `0xffff` é todos. Abaixo disso, o netplay só entrega esses botões ao core.
+    /// Máscara do retropad (ids libretro, bit `1 << id`) que o harness apertou
+    /// de fato: no máximo os ids 0 a 11 (`0x0fff`; L2, R2, L3 e R3 nunca). Bit
+    /// ausente nunca chegou ao core no harness, e o netplay nunca o entrega ao
+    /// core. Start com Select juntos nunca foi exercitado: o gerador do harness
+    /// não aperta os dois no mesmo frame.
     pub buttons: u16,
-    /// Vazio, ou a ressalva (ex: "só mesmo SO e arquitetura (PLATFORM_DEPENDENT)").
+    /// Quirks de serialização que o core declarou
+    /// (`domain::core_loader::serialization_quirk`); 0 = nenhum.
+    pub quirks: u64,
+    /// Tamanho do estado de rewind, em bytes.
+    pub state_bytes: u32,
+    /// Custo médio de um rollback de 4 frames, em µs, como o motor executa:
+    /// `restore + 4 × (serialize + headless) + serialize + ao vivo`.
+    pub rollback_us: u32,
+    /// Tempo de um frame do core, em µs (`1e6 / fps`).
+    pub budget_us: u32,
+    /// Vazio, ou a ressalva escrita à mão.
     pub notes: &'static str,
 }
 
 /// Cores verificados. Cada entrada é a linha `VERIFIED` de uma rodada real do
-/// harness (`core-loader-desktop/tests/netplay_harness.rs`, teste `verify_core`),
-/// nunca escrita à mão. O genesis_plus_gx ficou fora em 2026-12-04: o estado do
-/// gamepad (contador TH, timeout, latência) não entra no savestate do core, e a
-/// fidelidade falha desde o primeiro ponto mesmo sem botão apertado.
+/// harness (`core-loader-desktop/tests/netplay_harness.rs`, teste
+/// `verify_core`), mais `notes`.
+///
+/// Fora da lista na rodada de 2026-12-04 (fontes e commits em
+/// `docs/historico.md`):
+///
+/// - gambatte e mgba passam nos gêmeos sem rollback e na fidelidade de 8
+///   frames, mas divergem nos gêmeos com rollback: salvar e restaurar o
+///   estado, mesmo sem previsão errada nem frame headless, muda a partida
+///   centenas de frames depois. No gambatte, só com botão apertado; o glue do
+///   core zera no `retro_unserialize` os contadores de ritmo de frame
+///   (`libretro_samples_count`, `libretro_frames_count`), que decidem quando
+///   um `retro_run` repete o quadro sem emular (causa provável, lida no fonte).
+///   No mgba, mesmo sem botão apertado; causa não investigada.
+/// - genesis_plus_gx falha cedo e em toda variação (fidelidade no ponto 0 com
+///   uma ROM e no ponto 10 com outra, no ponto 4 com o harness atual; duas
+///   sementes; os dois contextos de savestate; também sem nenhum botão
+///   apertado): o estado do gamepad (contador TH, timeout, latência) não entra
+///   no savestate do core.
 pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
     NetplayVerified {
         core_id: "fceumm_libretro",
         library_version: "(SVN) fb919fb",
         tested_on: "2026-12-04",
         machine: "windows-x86_64",
-        buttons: 0xffff,
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 13776,
+        rollback_us: 1459,
+        budget_us: 16639,
         notes: "",
     },
     NetplayVerified {
@@ -43,7 +77,11 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         library_version: "0.9.9",
         tested_on: "2026-12-04",
         machine: "windows-x86_64",
-        buttons: 0xffff,
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 19456,
+        rollback_us: 7469,
+        budget_us: 16639,
         notes: "",
     },
     NetplayVerified {
@@ -51,23 +89,11 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         library_version: "1.63 204ea1c",
         tested_on: "2026-12-04",
         machine: "windows-x86_64",
-        buttons: 0xffff,
-        notes: "",
-    },
-    NetplayVerified {
-        core_id: "gambatte_libretro",
-        library_version: "v0.5.0-netlink b14881d",
-        tested_on: "2026-12-04",
-        machine: "windows-x86_64",
-        buttons: 0x01fd,
-        notes: "só B, A, Select, Start e direcional: turbo em X/Y e troca de paleta em L/R são contadores do glue libretro fora do savestate",
-    },
-    NetplayVerified {
-        core_id: "mgba_libretro",
-        library_version: "0.11-205-1cf9aba",
-        tested_on: "2026-12-04",
-        machine: "windows-x86_64",
-        buttons: 0xffff,
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 823407,
+        rollback_us: 2189,
+        budget_us: 16639,
         notes: "",
     },
 ];
@@ -93,7 +119,11 @@ mod tests {
             library_version: "1.63 fae2fea",
             tested_on: "2026-12-03",
             machine: "windows-x86_64",
-            buttons: 0xffff,
+            buttons: 0x0fff,
+            quirks: 0,
+            state_bytes: 823_407,
+            rollback_us: 2_000,
+            budget_us: 16_639,
             notes: "",
         }];
         assert_eq!(
@@ -116,20 +146,50 @@ mod tests {
             );
         }
     }
+    /// O frame headless da re-simulação só existe para core de software.
+    #[test]
+    fn every_verified_core_is_software() {
+        for v in NETPLAY_VERIFIED {
+            let entry = crate::CATALOG
+                .iter()
+                .find(|c| c.id == v.core_id)
+                .unwrap_or_else(|| panic!("{} fora do catálogo", v.core_id));
+            assert!(
+                entry.hw == crate::CoreHw::Software && entry.renderers().is_empty(),
+                "{} renderiza por GPU",
+                v.core_id
+            );
+        }
+    }
     #[test]
     fn verified_buttons_are_never_empty() {
         for v in NETPLAY_VERIFIED {
             assert_ne!(v.buttons, 0, "{}", v.core_id);
         }
     }
+    /// O harness nunca aperta L2, R2, L3 nem R3 (ids 12 a 15).
+    #[test]
+    fn verified_buttons_were_all_pressed_by_the_harness() {
+        for v in NETPLAY_VERIFIED {
+            assert_eq!(v.buttons & !0x0fff, 0, "{}", v.core_id);
+        }
+    }
+    #[test]
+    fn verified_rollback_fits_the_frame() {
+        for v in NETPLAY_VERIFIED {
+            assert!(v.rollback_us <= v.budget_us, "{}", v.core_id);
+        }
+    }
     #[test]
     fn verified_dates_are_iso() {
         for v in NETPLAY_VERIFIED {
-            assert!(
-                v.tested_on.len() == 10 && v.tested_on.as_bytes()[4] == b'-',
-                "{}",
-                v.tested_on
-            );
+            let b = v.tested_on.as_bytes();
+            let ok = b.len() == 10
+                && b.iter().enumerate().all(|(i, c)| match i {
+                    4 | 7 => *c == b'-',
+                    _ => c.is_ascii_digit(),
+                });
+            assert!(ok, "{}", v.tested_on);
         }
     }
 }
