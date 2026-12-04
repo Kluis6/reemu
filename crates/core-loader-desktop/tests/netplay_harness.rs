@@ -25,8 +25,9 @@
 //!    máximos, sai impresso, mas não reprova).
 //!
 //! Na CI roda o que dá para provar com o core falso, que espelha o frame e o
-//! input na RAM (então os gêmeos dele conseguem divergir): gêmeos iguais, um
-//! controle negativo (sementes diferentes divergem e a comparação acusa) e as
+//! input na RAM (então os gêmeos dele conseguem divergir) e conta na SRAM os
+//! frames headless (B tem de re-simular em headless, A nunca): gêmeos iguais,
+//! com ao menos um `HASH` em frame re-simulado, um controle negativo (sementes diferentes divergem e a comparação acusa) e as
 //! partes puras. Os demais são `#[ignore]` e rodam à mão contra cores reais.
 //! Um core por processo (libretro), então uma execução por core:
 //!
@@ -260,8 +261,8 @@ fn stem_of(core: &Path) -> String {
 /// Papel de filho: carrega o core e a ROM das variáveis REEMU_NETPLAY_TWIN_*,
 /// roda os frames com o input da semente (`play_twin`; com
 /// `REEMU_NETPLAY_TWIN_ROLLBACK=1`, o gêmeo B, com rollbacks) e imprime
-/// `HASH <frame> <xxh32>` a cada 60 frames e `DONE <frames> <rollbacks>` no
-/// fim. Chamado pelo próprio binário de teste (`current_exe()`), uma vez por
+/// `HASH <frame> <xxh32>` a cada 60 frames e `DONE <frames> <rollbacks>
+/// headless=<n> resim_hashes=<n>` no fim (rollbacks executados, não planejados). Chamado pelo próprio binário de teste (`current_exe()`), uma vez por
 /// processo, porque libretro é uma instância por processo.
 #[test]
 #[ignore = "papel de processo filho dos testes de gêmeos"]
@@ -286,8 +287,21 @@ fn twin_child() {
     };
     // o libtest deixa "test twin_child ... " sem quebra de linha: começa limpo
     println!();
-    play_twin(&mut c, &inputs, &plan);
-    println!("DONE {frames} {}", plan.len());
+    let run = play_twin(&mut c, &inputs, &plan);
+    // só o core falso conta frames headless (SRAM[8..12], fora da RAM hasheada)
+    let headless = if Path::new(&core) == Path::new(testcore_path()) {
+        c.save_ram()
+            .filter(|r| r.len() >= 12)
+            .map_or("-".to_string(), |r| {
+                u32::from_le_bytes([r[8], r[9], r[10], r[11]]).to_string()
+            })
+    } else {
+        "-".to_string()
+    };
+    println!(
+        "DONE {frames} {} headless={headless} resim_hashes={}",
+        run.rollbacks, run.resim_hashes
+    );
 }
 
 /// Pontos de rollback do gêmeo B, `(k, d)`: depois do frame `k`, `d` frames
@@ -309,11 +323,38 @@ fn rollback_plan(seed: u64, frames: u32) -> Vec<(usize, usize)> {
     }
 }
 
-/// `HASH <frame> <xxh32>` quando `frame` (1 = o primeiro) é múltiplo de 60.
-fn emit_hash(c: &mut DesktopCore, frame: usize) {
-    if (frame as u32).is_multiple_of(HASH_EVERY) {
+/// `HASH <frame> <xxh32>` quando `frame` (1 = o primeiro) é múltiplo de 60;
+/// devolve se imprimiu.
+fn emit_hash(c: &mut DesktopCore, frame: usize) -> bool {
+    let due = (frame as u32).is_multiple_of(HASH_EVERY);
+    if due {
         println!("HASH {frame} {:08x}", ram_hash(c));
     }
+    due
+}
+
+/// Salva o estado de rewind em `buf`, com o tamanho que o core dá AGORA
+/// (perguntado a cada save: um core `MUST_INITIALIZE` devolve 0 antes do
+/// primeiro frame, e o tamanho pode mudar). `buf` fica com exatamente esse
+/// comprimento, então um restore nunca vê cauda de um save anterior.
+fn save_rewind(c: &mut DesktopCore, buf: &mut Vec<u8>, what: &str) {
+    let size = c.rewind_serialize_size();
+    assert!(
+        size > 0,
+        "{what}: o core não dá tamanho de savestate de rewind"
+    );
+    buf.clear();
+    buf.resize(size, 0);
+    assert!(c.serialize_rewind_into(buf), "{what}: salvar falhou");
+}
+
+/// O que `play_twin` fez de fato.
+struct TwinRun {
+    /// Rollbacks executados.
+    rollbacks: usize,
+    /// `HASH` que saíram de frames re-simulados (dentro de uma janela de
+    /// rollback, o último ao vivo inclusive).
+    resim_hashes: usize,
 }
 
 /// Roda a partida de um gêmeo; só imprime o `HASH` de um frame quando ele fica
@@ -323,17 +364,12 @@ fn emit_hash(c: &mut DesktopCore, frame: usize) {
 /// (a previsão; nada impresso), restaura, re-simula `k+1..k+d` em headless com
 /// o input real e roda `k+d` ao vivo. Como o motor, salva o estado antes de
 /// cada frame re-simulado e antes do ao vivo.
-fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) {
-    let size = if plan.is_empty() {
-        0
-    } else {
-        c.rewind_serialize_size()
+fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) -> TwinRun {
+    let (mut saved, mut scratch) = (Vec::new(), Vec::new());
+    let mut run = TwinRun {
+        rollbacks: 0,
+        resim_hashes: 0,
     };
-    assert!(
-        plan.is_empty() || size > 0,
-        "o core não dá tamanho de savestate de rewind"
-    );
-    let (mut saved, mut scratch) = (vec![0u8; size], vec![0u8; size]);
     let mut plan = plan.iter().copied().peekable();
     let mut done = 0usize; // frames finais
     while done < inputs.len() {
@@ -343,10 +379,7 @@ fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) {
             emit_hash(c, done);
             continue;
         };
-        assert!(
-            c.serialize_rewind_into(&mut saved),
-            "rollback depois do frame {k}: salvar falhou"
-        );
+        save_rewind(c, &mut saved, &format!("rollback depois do frame {k}"));
         let predicted = inputs[k - 1];
         for _ in 0..d {
             step(c, predicted);
@@ -357,27 +390,49 @@ fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) {
         );
         for (i, input) in inputs[k..k + d].iter().enumerate() {
             let frame = k + i + 1;
-            assert!(
-                c.serialize_rewind_into(&mut scratch),
-                "re-simulação do frame {frame}: salvar falhou"
-            );
+            save_rewind(c, &mut scratch, &format!("re-simulação do frame {frame}"));
             if frame < k + d {
                 step_headless(c, *input);
             } else {
                 step(c, *input);
             }
-            emit_hash(c, frame);
+            if emit_hash(c, frame) {
+                run.resim_hashes += 1;
+            }
         }
+        run.rollbacks += 1;
         done = k + d;
     }
+    run
+}
+
+/// Quantos `HASH` caem em frames re-simulados do plano (frames `k+1..=k+d`).
+fn resim_hash_count(plan: &[(usize, usize)]) -> usize {
+    plan.iter()
+        .map(|&(k, d)| {
+            (k + 1..=k + d)
+                .filter(|f| (*f as u32).is_multiple_of(HASH_EVERY))
+                .count()
+        })
+        .sum()
+}
+
+/// Frames re-simulados em headless pelo plano (`d - 1` por rollback).
+fn resim_headless_count(plan: &[(usize, usize)]) -> usize {
+    plan.iter().map(|&(_, d)| d - 1).sum()
 }
 
 /// Saída de um filho: as linhas `HASH` em ordem, e o `DONE` com os frames
-/// rodados e os rollbacks feitos.
+/// rodados, os rollbacks executados, os frames headless contados pelo core
+/// falso e os `HASH` de frames re-simulados.
 struct TwinOutput {
     hashes: Vec<(u32, String)>,
     done: Option<u32>,
     rollbacks: u32,
+    /// Frames headless que o core falso contou na SRAM (`headless=-` nos
+    /// outros cores).
+    headless: Option<u32>,
+    resim_hashes: u32,
 }
 
 /// O que vem depois da última ocorrência de `tag` na linha.
@@ -394,6 +449,8 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
         hashes: Vec::new(),
         done: None,
         rollbacks: 0,
+        headless: None,
+        resim_hashes: 0,
     };
     for line in stdout.lines() {
         if let Some(rest) = after_tag(line, "HASH ") {
@@ -407,6 +464,15 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
             let mut f = rest.split_whitespace();
             out.done = f.next().and_then(|v| v.parse().ok());
             out.rollbacks = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            out.headless = f
+                .next()
+                .and_then(|v| v.strip_prefix("headless="))
+                .and_then(|v| v.parse().ok());
+            out.resim_hashes = f
+                .next()
+                .and_then(|v| v.strip_prefix("resim_hashes="))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
         }
     }
     out
@@ -504,18 +570,34 @@ fn run_twins(
     if let Err(e) = compare_twins(&a, &b, frames) {
         panic!("{e}");
     }
+    let plan = rollback_plan(seed, frames);
     assert_eq!(a.rollbacks, 0, "o gêmeo A roda tudo ao vivo");
     assert_eq!(
         b.rollbacks as usize,
-        rollback_plan(seed, frames).len(),
-        "o gêmeo B fez os rollbacks do plano"
+        plan.len(),
+        "o gêmeo B executou menos rollbacks que o plano"
     );
+    assert_eq!(a.resim_hashes, 0, "o gêmeo A não re-simula frame nenhum");
+    assert_eq!(
+        b.resim_hashes as usize,
+        resim_hash_count(&plan),
+        "HASH de frames re-simulados do gêmeo B"
+    );
+    if testcore_path() == core.to_string_lossy() {
+        assert_eq!(a.headless, Some(0), "o gêmeo A nunca roda headless");
+        assert_eq!(
+            b.headless.map(|n| n as usize),
+            Some(resim_headless_count(&plan)),
+            "o gêmeo B re-simula em headless: o core falso contou outro número"
+        );
+    }
     format!(
-        "TWINS core={} frames={frames} buttons=0x{:04x} ports={PORTS} rollbacks={} hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{:04x} ports={PORTS} rollbacks={} hashes={} resim_hashes={} ok",
         stem_of(core),
         ALLOWED & buttons,
         b.rollbacks,
-        a.hashes.len()
+        a.hashes.len(),
+        b.resim_hashes
     )
 }
 
@@ -788,12 +870,29 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 fn twins_agree_with_the_fake_core() {
     let rom = tmp_dir().join("twin.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
-    let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 7, 0xffff);
+    // semente 20: dois múltiplos de 60 caem dentro de janelas re-simuladas
+    // (com a 7, nenhum caía, e um input errado na re-simulação passava)
+    let plan = rollback_plan(20, 600);
+    let rollbacks = plan.len();
+    assert!(rollbacks > 0, "a semente 20 dá rollbacks em 600 frames");
+    assert!(
+        resim_hash_count(&plan) > 0,
+        "a semente 20 tem HASH em frame re-simulado"
+    );
+    assert!(
+        resim_headless_count(&plan) > 0,
+        "a semente 20 re-simula frames em headless"
+    );
+    // `run_twins` confere, com o core falso, headless > 0 em B, == 0 em A e
+    // igual à soma dos frames re-simulados do plano
+    let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 20, 0xffff);
     assert!(summary.contains("hashes=10"), "{summary}");
-    let rollbacks = rollback_plan(7, 600).len();
-    assert!(rollbacks > 0, "a semente 7 dá rollbacks em 600 frames");
     assert!(
         summary.contains(&format!("rollbacks={rollbacks} ")),
+        "{summary}"
+    );
+    assert!(
+        summary.contains(&format!("resim_hashes={} ", resim_hash_count(&plan))),
         "{summary}"
     );
 }
@@ -818,6 +917,8 @@ fn compare_twins_catches_each_kind_of_failure() {
         hashes: hashes.iter().map(|(f, h)| (*f, h.to_string())).collect(),
         done,
         rollbacks: 0,
+        headless: None,
+        resim_hashes: 0,
     };
     let ok = out(&[(60, "aa"), (120, "bb")], Some(120));
     assert!(compare_twins(&ok, &ok, 120).is_ok());

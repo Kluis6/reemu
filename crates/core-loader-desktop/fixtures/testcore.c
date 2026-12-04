@@ -133,7 +133,10 @@ static struct retro_hw_render_callback hw_cb;
 /* SAVE_RAM de 64 bytes, pré-carregada com um padrão reconhecível — deixa o
    `emu-session` exercitar o fluxo de battery save de verdade. SRAM[2] recebe
    o valor atual da core option `testcore_mark` a cada `retro_run`; SRAM[7], a
-   resposta do ambiente 47 (3 = vídeo e áudio ligados, 0 = headless). */
+   resposta do ambiente 47 (3 = vídeo e áudio ligados, 0 = headless);
+   SRAM[8..12], little endian, conta os frames rodados com vídeo e áudio
+   desligados (headless), fora do savestate e da WRAM hasheada: o harness de
+   netplay lê a contagem no fim para provar que a re-simulação roda headless. */
 static unsigned char testcore_sram[64] = {0xA5, 0x5A};
 /* WRAM[0..4] é um padrão fixo (o teste de MMAP lê); WRAM[8..16] espelha, a cada
    `retro_run`, o frame e o input das portas 0 e 1 (`mirror_to_wram`). */
@@ -309,6 +312,13 @@ RETRO_API void retro_run(void) {
    if (!ignore_av && env_cb && !env_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av))
       av = 3;
    testcore_sram[7] = (unsigned char)av;
+   if ((av & 3) == 0) {
+      uint32_t n = (uint32_t)testcore_sram[8] | ((uint32_t)testcore_sram[9] << 8) |
+                   ((uint32_t)testcore_sram[10] << 16) | ((uint32_t)testcore_sram[11] << 24);
+      n++;
+      for (unsigned i = 0; i < 4; i++)
+         testcore_sram[8 + i] = (unsigned char)((n >> (8 * i)) & 0xFF);
+   }
 
    /* Espelha o valor atual da opção `testcore_mark` no SRAM[2] — deixa os
       testes verificarem o roundtrip de core options. */
