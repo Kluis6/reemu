@@ -11,6 +11,10 @@
 //!    determinístico, que o frame headless deixa o mesmo estado que o ao vivo,
 //!    e que o estado restaurado não esconde nada que só apareça depois: a
 //!    comparação segue pela partida inteira, não só alguns frames depois.
+//!    O B começa 1,5 s depois do A, para os dois não lerem o mesmo segundo do
+//!    relógio de parede; jogos com relógio de cartucho (RTC) não foram
+//!    verificados, e um core que lê a hora real só aparece aqui se o segundo
+//!    mudar no meio da partida.
 //! 2. fidelidade: em 50 pontos de uma partida longa, salva, avança 8 frames
 //!    ao vivo, restaura, re-simula 7 em headless e o 8º ao vivo (como o motor)
 //!    e compara. Prova que a RAM volta igual em 50 pontos, 8 frames depois; o
@@ -57,7 +61,7 @@ use domain::frame_source::FrameSource;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use twox_hash::XxHash32;
 
 const DEFAULT_FRAMES: u32 = 10_000;
@@ -70,6 +74,8 @@ const FIDELITY_POINTS: u32 = 50;
 const FIDELITY_ADVANCE: usize = 8;
 /// Rollback mais longo do motor (e dos gêmeos com rollback), em frames.
 const MAX_ROLLBACK: usize = 8;
+/// Atraso do gêmeo B: o relógio de parede dos dois filhos não coincide.
+const TWIN_B_DELAY: Duration = Duration::from_millis(1_500);
 /// Amostras de cada operação do orçamento.
 const SAMPLES: usize = 20;
 /// De quantos em quantos frames o filho imprime o hash.
@@ -461,8 +467,8 @@ fn compare_twins(a: &TwinOutput, b: &TwinOutput, frames: u32) -> Result<(), Stri
     Ok(())
 }
 
-/// O gêmeo A (tudo ao vivo) e o gêmeo B (com rollbacks), com as mesmas
-/// entradas; compara o que cada um imprimiu e devolve a linha `TWINS`.
+/// O gêmeo A (tudo ao vivo) e, 1,5 s depois, o gêmeo B (com rollbacks), com
+/// as mesmas entradas; compara o que cada um imprimiu e devolve a linha `TWINS`.
 fn run_twins(
     core: &Path,
     rom: &Path,
@@ -472,6 +478,7 @@ fn run_twins(
     buttons: u16,
 ) -> String {
     let a = spawn_twin(core, rom, system, frames, seed, buttons, false);
+    std::thread::sleep(TWIN_B_DELAY);
     let b = spawn_twin(core, rom, system, frames, seed, buttons, true);
     let (a, b) = (twin_output("A", a), twin_output("B", b));
     if let Err(e) = compare_twins(&a, &b, frames) {
