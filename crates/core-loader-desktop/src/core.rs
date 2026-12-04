@@ -674,8 +674,20 @@ impl Drop for DesktopCore {
             // É aqui que o ParaLLEl-RDP do mupen64plus_next encerra o device e
             // as threads dele (`parallel_deinit`); sem isso, no Windows, elas
             // seguiam rodando depois do `FreeLibrary` e o app caía.
-            if self.vk.is_some() || self.is_d3d11() {
+            //
+            // OpenGL na mesma ordem, com o contexto corrente: o core solta os
+            // recursos GL dele aqui. Antes o GL chamava o `context_destroy`
+            // depois do `retro_unload_game`, e o SwanStation, que no
+            // `context_destroy` troca para o renderizador por software,
+            // quebrava com o jogo já descarregado (segfault em 6 de 6 no
+            // `--run`; no app, "não saiu em 3s — matando"). Fonte:
+            // `core_unload_game` (runloop.c) e `video_driver_free_hw_context`
+            // (gfx/video_driver.c) do RetroArch.
+            if self.vk.is_some() || self.is_d3d11() || self.gl.is_some() {
                 crate::stage::set(crate::stage::Stage::ContextDestroy);
+                if let Some(gl) = &self.gl {
+                    let _ = gl.make_current();
+                }
                 let destroy = ffi_state::lock()
                     .as_ref()
                     .and_then(|st| st.hw_render)
@@ -688,20 +700,8 @@ impl Drop for DesktopCore {
             crate::stage::set(crate::stage::Stage::UnloadGame);
             (self.raw.unload_game)();
 
-            // HW render: o core solta os recursos GL dele (`context_destroy`)
-            // enquanto o contexto ainda está corrente; depois o `GlContext`
-            // dropa e destrói o EGL.
-            if let Some(gl) = &self.gl {
-                crate::stage::set(crate::stage::Stage::ContextDestroy);
-                let _ = gl.make_current();
-                let destroy = ffi_state::lock()
-                    .as_ref()
-                    .and_then(|st| st.hw_render)
-                    .and_then(|r| r.context_destroy);
-                if let Some(f) = destroy {
-                    f();
-                }
-            }
+            // O `GlContext` dropa e destrói o contexto (WGL/EGL) depois do
+            // `retro_unload_game`, que ainda pode usar o GL.
             crate::stage::set(crate::stage::Stage::GlRelease);
             self.gl = None;
 

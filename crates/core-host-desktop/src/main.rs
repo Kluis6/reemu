@@ -285,8 +285,16 @@ fn run_rom(args: &[String]) -> ! {
                 );
             }
             // o processo sai já: sem `retro_deinit` (alguns cores caem nele,
-            // como o VBA-M no probe)
-            std::mem::forget(core);
+            // como o VBA-M no probe). `REEMU_RUN_TEARDOWN=1` faz a
+            // desmontagem do app (a do `Shutdown`), para testar o fechamento.
+            if std::env::var_os("REEMU_RUN_TEARDOWN").is_some() {
+                watch_shutdown();
+                let t0 = std::time::Instant::now();
+                drop(core);
+                println!("REEMU_RUN_TEARDOWN	{} ms", t0.elapsed().as_millis());
+            } else {
+                std::mem::forget(core);
+            }
             0
         }
     };

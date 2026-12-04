@@ -568,6 +568,33 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-04 — Fechamento OpenGL: `context_destroy` antes do
+  `retro_unload_game`**. Esta é a causa do "não saiu em 3s — matando". Na
+  rota OpenGL o filho chamava o `context_destroy` do core depois do
+  `retro_unload_game`. Nesse ponto o SwanStation, que no `context_destroy`
+  troca para o renderizador por software, quebrava com falha de acesso à
+  memória. Fora do app foram 6 falhas em 6 fechamentos. No app o processo
+  ficava vivo após a falha e o pai o matava. O vigia do fechamento não
+  escrevia nada, porque o processo já tinha quebrado. Hipótese não
+  verificada: o Relatório de Erros do Windows segura o processo enquanto
+  coleta os dados da falha.
+  - Correção: o OpenGL segue a ordem do Vulkan e do D3D11, que é a do
+    RetroArch. Primeiro `context_destroy` com o contexto corrente, depois
+    `retro_unload_game`, depois a liberação do contexto e por fim
+    `retro_deinit`. Fonte: `core_unload_game` em `runloop.c`, que chama
+    `video_driver_free_hw_context()` antes de `retro_unload_game()`, e
+    `video_driver_free_hw_context` em `gfx/video_driver.c`, que chama
+    `hw_render.context_destroy()`. As duas são do RetroArch `master`.
+  - Teste novo: `reemu-core-host --run` com `REEMU_RUN_TEARDOWN=1`
+    desmonta o core como o app faz e informa o tempo.
+  - Resultados em OpenGL com a ordem nova:
+    - SwanStation: 9 fechamentos limpos em 9.
+    - Beetle PSX HW, parallel_n64 (glide64), Flycast e PCSX2: 3 em 3
+      cada um.
+    - mupen64plus_next (GLideN64): 37 em 38. A única falha foi na primeira
+      execução, com o cache de shaders ainda sendo criado, e não se
+      repetiu. Na ordem antiga o mesmo teste deu 13 em 13.
+    - No app, o SwanStation em OpenGL fechou limpo.
 - **2026-12-04 — Histerese no ritmo casado com o monitor**. O NAOMI
   (59,794 fps, 16,724 ms) num monitor de ~60,03 Hz fica a 0,40% de
   diferença, exatamente o `RATE_MATCH_TOLERANCE`. Com 1 µs de variação na
