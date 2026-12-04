@@ -889,10 +889,11 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 image_flags,
                 image_usage,
             } => {
-                // B3: o contexto GL importa no próximo quadro e fica dono
-                // dos handles. Um anel novo substitui o anterior.
+                // B3: quem pediu (o contexto GL ou o apresentador Vulkan)
+                // importa no próximo quadro e fica dono dos handles. Um anel
+                // novo substitui o anterior.
                 log::info!(
-                    "interop GL→Vulkan: anel recebido — {} imagem(ns) {width}x{height}, dedicada={dedicated}",
+                    "anel compartilhado recebido — {} imagem(ns) {width}x{height}, dedicada={dedicated}",
                     images.len()
                 );
                 core_loader_desktop::offer_interop_images(Some(
@@ -1092,7 +1093,10 @@ fn run_one_frame(
     }
     // B2: contexto GL compatível + interop pedido → pede o anel ao pai.
     if let Some((max_w, max_h, vulkan)) = core_loader_desktop::take_interop_request() {
-        log::info!("interop GL→Vulkan: pedindo o anel de imagens ({max_w}x{max_h})");
+        // O mesmo anel serve aos dois produtores: o contexto GL (B2) e o
+        // core Vulkan no filho (C3b, `vulkan = true`).
+        let source = if vulkan { "core Vulkan" } else { "GL→Vulkan" };
+        log::info!("anel compartilhado ({source}): pedindo as imagens ao app ({max_w}x{max_h})");
         let _ = channel.send(
             &ToParent::InteropRequest {
                 max_w,
