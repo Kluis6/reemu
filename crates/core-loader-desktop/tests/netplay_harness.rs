@@ -14,6 +14,10 @@
 //!    alguns frames depois. O B começa 1,5 s depois do A: um core que lê o
 //!    relógio de parede vê horas diferentes nos dois e diverge, se a hora
 //!    chegar à RAM. Jogos com relógio de cartucho (RTC) não foram verificados.
+//!    Depois do primeiro frame, o B carrega o estado do A (contexto normal,
+//!    como o convidado carrega o estado do host no handshake, D204): um core
+//!    que sorteia RAM ou registradores no boot só passa se o savestate levar
+//!    tudo o que o sorteio tocou.
 //! 2. fidelidade: em 50 pontos de uma partida longa, salva, avança 8 frames
 //!    ao vivo, restaura, re-simula 7 em headless e o 8º ao vivo (como o motor)
 //!    e compara. Prova que a RAM volta igual em 50 pontos, 8 frames depois; o
@@ -91,6 +95,8 @@ const MAX_ROLLBACK: usize = 8;
 const TWIN_B_DELAY: Duration = Duration::from_millis(1_500);
 /// Amostras de cada operação do orçamento.
 const SAMPLES: usize = 20;
+/// Quanto o gêmeo B espera o estado do A aparecer (carga do core + 1 frame).
+const HANDOFF_WAIT: Duration = Duration::from_secs(30);
 /// De quantos em quantos frames o filho imprime o hash.
 const HASH_EVERY: u32 = 60;
 /// Portas com input: a 0 (host) e a 1 (convidado, D203), por onde chega o
@@ -277,6 +283,17 @@ fn twin_child() {
     let buttons = env_required("REEMU_NETPLAY_TWIN_BUTTONS", parse_buttons);
 
     let rollback = std::env::var("REEMU_NETPLAY_TWIN_ROLLBACK").is_ok_and(|v| v == "1");
+    let handoff = match (
+        std::env::var_os("REEMU_NETPLAY_TWIN_STATE_OUT"),
+        std::env::var_os("REEMU_NETPLAY_TWIN_STATE_IN"),
+    ) {
+        (Some(p), None) => Some(Handoff::Write(PathBuf::from(p))),
+        (None, Some(p)) => Some(Handoff::Load(PathBuf::from(p))),
+        (None, None) => None,
+        (Some(_), Some(_)) => {
+            panic!("REEMU_NETPLAY_TWIN_STATE_OUT e REEMU_NETPLAY_TWIN_STATE_IN juntos")
+        }
+    };
 
     let mut c = open_at(Path::new(&core), Path::new(&rom), system.as_deref());
     let inputs = seeded_inputs(seed, frames, buttons);
@@ -287,7 +304,7 @@ fn twin_child() {
     };
     // o libtest deixa "test twin_child ... " sem quebra de linha: começa limpo
     println!();
-    let run = play_twin(&mut c, &inputs, &plan);
+    let run = play_twin(&mut c, &inputs, &plan, handoff.as_ref());
     // só o core falso conta frames headless (SRAM[8..12], fora da RAM hasheada)
     let headless = if Path::new(&core) == Path::new(testcore_path()) {
         c.save_ram()
@@ -299,9 +316,51 @@ fn twin_child() {
         "-".to_string()
     };
     println!(
-        "DONE {frames} {} headless={headless} resim_hashes={}",
-        run.rollbacks, run.resim_hashes
+        "DONE {frames} {} headless={headless} resim_hashes={} handoff={}",
+        run.rollbacks, run.resim_hashes, run.handoff
     );
+}
+
+/// Passagem do estado do gêmeo A ao B depois do primeiro frame, como o
+/// convidado parte do estado do host (D204): A escreve o estado em contexto
+/// normal (`serialize_state`, o que cruza processos) e B o carrega com
+/// `restore_state`. A escrita vai para `.part` e é renomeada, para B nunca ler
+/// um arquivo pela metade.
+enum Handoff {
+    Write(PathBuf),
+    Load(PathBuf),
+}
+
+fn do_handoff(c: &mut DesktopCore, h: &Handoff) -> &'static str {
+    match h {
+        Handoff::Write(path) => {
+            let bytes = c
+                .serialize_state()
+                .expect("handoff: o core não serializa depois do primeiro frame");
+            let part = path.with_extension("part");
+            std::fs::write(&part, &bytes).expect("handoff: escreve o estado");
+            std::fs::rename(&part, path).expect("handoff: publica o estado");
+            "written"
+        }
+        Handoff::Load(path) => {
+            let deadline = Instant::now() + HANDOFF_WAIT;
+            let bytes = loop {
+                if let Ok(b) = std::fs::read(path) {
+                    break b;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "handoff: o estado do gêmeo A não apareceu em {HANDOFF_WAIT:?}"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            assert!(
+                c.restore_state(&bytes),
+                "handoff: o core recusou o estado do gêmeo A"
+            );
+            "loaded"
+        }
+    }
 }
 
 /// Pontos de rollback do gêmeo B, `(k, d)`: depois do frame `k`, `d` frames
@@ -355,6 +414,8 @@ struct TwinRun {
     /// `HASH` que saíram de frames re-simulados (dentro de uma janela de
     /// rollback, o último ao vivo inclusive).
     resim_hashes: usize,
+    /// `written` (A publicou o estado), `loaded` (B partiu dele) ou `none`.
+    handoff: &'static str,
 }
 
 /// Roda a partida de um gêmeo; só imprime o `HASH` de um frame quando ele fica
@@ -363,12 +424,19 @@ struct TwinRun {
 /// `k`, roda `k+1..=k+d` ao vivo repetindo o último input real de cada porta
 /// (a previsão; nada impresso), restaura, re-simula `k+1..k+d` em headless com
 /// o input real e roda `k+d` ao vivo. Como o motor, salva o estado antes de
-/// cada frame re-simulado e antes do ao vivo.
-fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) -> TwinRun {
+/// cada frame re-simulado e antes do ao vivo. Depois do primeiro frame, faz a
+/// passagem de estado pedida (`handoff`): A escreve, B carrega.
+fn play_twin(
+    c: &mut DesktopCore,
+    inputs: &[Inputs],
+    plan: &[(usize, usize)],
+    handoff: Option<&Handoff>,
+) -> TwinRun {
     let (mut saved, mut scratch) = (Vec::new(), Vec::new());
     let mut run = TwinRun {
         rollbacks: 0,
         resim_hashes: 0,
+        handoff: "none",
     };
     let mut plan = plan.iter().copied().peekable();
     let mut done = 0usize; // frames finais
@@ -377,6 +445,11 @@ fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) ->
             step(c, inputs[done]);
             done += 1;
             emit_hash(c, done);
+            if done == 1 {
+                if let Some(h) = handoff {
+                    run.handoff = do_handoff(c, h);
+                }
+            }
             continue;
         };
         save_rewind(c, &mut saved, &format!("rollback depois do frame {k}"));
@@ -433,6 +506,8 @@ struct TwinOutput {
     /// outros cores).
     headless: Option<u32>,
     resim_hashes: u32,
+    /// `written`, `loaded` ou `none` (ver `Handoff`).
+    handoff: Option<String>,
 }
 
 /// O que vem depois da última ocorrência de `tag` na linha.
@@ -451,6 +526,7 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
         rollbacks: 0,
         headless: None,
         resim_hashes: 0,
+        handoff: None,
     };
     for line in stdout.lines() {
         if let Some(rest) = after_tag(line, "HASH ") {
@@ -473,13 +549,23 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
                 .and_then(|v| v.strip_prefix("resim_hashes="))
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
+            out.handoff = f
+                .next()
+                .and_then(|v| v.strip_prefix("handoff="))
+                .map(str::to_string);
         }
     }
     out
 }
 
-/// Relança este binário de teste no papel `twin_child`; `rollback` faz dele
-/// o gêmeo B.
+/// Papel de um gêmeo: A roda tudo ao vivo e pode publicar o estado depois do
+/// primeiro frame; B faz rollback e pode partir do estado do A.
+enum TwinRole<'a> {
+    A { state_out: Option<&'a Path> },
+    B { state_in: Option<&'a Path> },
+}
+
+/// Relança este binário de teste no papel `twin_child`, no papel `role`.
 fn spawn_twin(
     core: &Path,
     rom: &Path,
@@ -487,7 +573,7 @@ fn spawn_twin(
     frames: u32,
     seed: u64,
     buttons: u16,
-    rollback: bool,
+    role: TwinRole<'_>,
 ) -> Child {
     let exe = std::env::current_exe().expect("caminho do binário de teste");
     let mut cmd = Command::new(exe);
@@ -496,11 +582,21 @@ fn spawn_twin(
         .env("REEMU_NETPLAY_TWIN_ROM", rom)
         .env("REEMU_NETPLAY_TWIN_FRAMES", frames.to_string())
         .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string())
-        .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"))
-        .env(
-            "REEMU_NETPLAY_TWIN_ROLLBACK",
-            if rollback { "1" } else { "0" },
-        );
+        .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"));
+    match role {
+        TwinRole::A { state_out } => {
+            cmd.env("REEMU_NETPLAY_TWIN_ROLLBACK", "0");
+            if let Some(p) = state_out {
+                cmd.env("REEMU_NETPLAY_TWIN_STATE_OUT", p);
+            }
+        }
+        TwinRole::B { state_in } => {
+            cmd.env("REEMU_NETPLAY_TWIN_ROLLBACK", "1");
+            if let Some(p) = state_in {
+                cmd.env("REEMU_NETPLAY_TWIN_STATE_IN", p);
+            }
+        }
+    }
     if let Some(system) = system {
         cmd.env("REEMU_NETPLAY_TWIN_SYSTEM", system);
     }
@@ -554,7 +650,8 @@ fn compare_twins(a: &TwinOutput, b: &TwinOutput, frames: u32) -> Result<(), Stri
 }
 
 /// O gêmeo A (tudo ao vivo) e, 1,5 s depois, o gêmeo B (com rollbacks), com
-/// as mesmas entradas; compara o que cada um imprimiu e devolve a linha `TWINS`.
+/// as mesmas entradas; B parte do estado que A publicou depois do primeiro
+/// frame (D204); compara o que cada um imprimiu e devolve a linha `TWINS`.
 fn run_twins(
     core: &Path,
     rom: &Path,
@@ -563,13 +660,46 @@ fn run_twins(
     seed: u64,
     buttons: u16,
 ) -> String {
-    let a = spawn_twin(core, rom, system, frames, seed, buttons, false);
+    let state = tmp_dir().join(format!("twin-handoff-{}-{seed}.state", stem_of(core)));
+    let _ = std::fs::remove_file(&state);
+    let a = spawn_twin(
+        core,
+        rom,
+        system,
+        frames,
+        seed,
+        buttons,
+        TwinRole::A {
+            state_out: Some(&state),
+        },
+    );
     std::thread::sleep(TWIN_B_DELAY);
-    let b = spawn_twin(core, rom, system, frames, seed, buttons, true);
+    let b = spawn_twin(
+        core,
+        rom,
+        system,
+        frames,
+        seed,
+        buttons,
+        TwinRole::B {
+            state_in: Some(&state),
+        },
+    );
     let (a, b) = (twin_output("A", a), twin_output("B", b));
+    let _ = std::fs::remove_file(&state);
     if let Err(e) = compare_twins(&a, &b, frames) {
         panic!("{e}");
     }
+    assert_eq!(
+        a.handoff.as_deref(),
+        Some("written"),
+        "o gêmeo A publica o estado depois do primeiro frame"
+    );
+    assert_eq!(
+        b.handoff.as_deref(),
+        Some("loaded"),
+        "o gêmeo B parte do estado do A"
+    );
     let plan = rollback_plan(seed, frames);
     assert_eq!(a.rollbacks, 0, "o gêmeo A roda tudo ao vivo");
     assert_eq!(
@@ -592,7 +722,7 @@ fn run_twins(
         );
     }
     format!(
-        "TWINS core={} frames={frames} buttons=0x{:04x} ports={PORTS} rollbacks={} hashes={} resim_hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{:04x} ports={PORTS} rollbacks={} hashes={} resim_hashes={} handoff=1 ok",
         stem_of(core),
         ALLOWED & buttons,
         b.rollbacks,
@@ -904,8 +1034,24 @@ fn twins_with_different_inputs_diverge() {
     let rom = tmp_dir().join("twin-diverge.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     let core = Path::new(testcore_path());
-    let a = spawn_twin(core, &rom, None, 600, 7, 0xffff, false);
-    let b = spawn_twin(core, &rom, None, 600, 8, 0xffff, false);
+    let a = spawn_twin(
+        core,
+        &rom,
+        None,
+        600,
+        7,
+        0xffff,
+        TwinRole::A { state_out: None },
+    );
+    let b = spawn_twin(
+        core,
+        &rom,
+        None,
+        600,
+        8,
+        0xffff,
+        TwinRole::A { state_out: None },
+    );
     let (a, b) = (twin_output("A", a), twin_output("B", b));
     let err = compare_twins(&a, &b, 600).expect_err("sementes diferentes têm de divergir");
     assert!(err.contains("divergem"), "{err}");
@@ -919,6 +1065,7 @@ fn compare_twins_catches_each_kind_of_failure() {
         rollbacks: 0,
         headless: None,
         resim_hashes: 0,
+        handoff: None,
     };
     let ok = out(&[(60, "aa"), (120, "bb")], Some(120));
     assert!(compare_twins(&ok, &ok, 120).is_ok());
