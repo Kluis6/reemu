@@ -373,21 +373,30 @@ struct TwinOutput {
     rollbacks: u32,
 }
 
+/// O que vem depois da última ocorrência de `tag` na linha.
+fn after_tag<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
+    line.rfind(tag).map(|i| line[i + tag.len()..].trim())
+}
+
+/// O stdout do filho é dividido com o core, que também imprime (o snes9x, por
+/// exemplo); o stdio do C, em pipe, sai em blocos, e um bloco sem quebra de
+/// linha gruda na frente da nossa linha. Por isso `HASH ` e `DONE ` valem em
+/// qualquer posição da linha: a nossa sempre a termina.
 fn parse_twin_output(stdout: &str) -> TwinOutput {
     let mut out = TwinOutput {
         hashes: Vec::new(),
         done: None,
         rollbacks: 0,
     };
-    for line in stdout.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("HASH ") {
+    for line in stdout.lines() {
+        if let Some(rest) = after_tag(line, "HASH ") {
             let mut f = rest.split_whitespace();
             if let (Some(frame), Some(hash)) = (f.next(), f.next()) {
                 if let Ok(frame) = frame.parse() {
                     out.hashes.push((frame, hash.to_string()));
                 }
             }
-        } else if let Some(rest) = line.strip_prefix("DONE ") {
+        } else if let Some(rest) = after_tag(line, "DONE ") {
             let mut f = rest.split_whitespace();
             out.done = f.next().and_then(|v| v.parse().ok());
             out.rollbacks = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -908,4 +917,17 @@ fn rollback_plan_spreads_short_rollbacks_over_the_match() {
 fn rollback_cost_counts_a_save_per_frame() {
     // restore 10 + 4 × (save 1 + headless 100) + save 1 + ao vivo 200
     assert_eq!(rollback4_us(1, 10, 100, 200), 615);
+}
+
+#[test]
+fn twin_output_survives_core_text_glued_to_the_line() {
+    let out = parse_twin_output(
+        "\nMap_LoROMMapHASH 60 0000abcd\nHASH 120 1111ffff\nsem quebraDONE 600 4\n",
+    );
+    assert_eq!(
+        out.hashes,
+        vec![(60, "0000abcd".to_string()), (120, "1111ffff".to_string())]
+    );
+    assert_eq!(out.done, Some(600));
+    assert_eq!(out.rollbacks, 4);
 }
