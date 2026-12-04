@@ -1,10 +1,20 @@
-//! Harness de determinismo do netplay (spec 5.9). Prova três coisas sobre um
+//! Harness de determinismo do netplay (spec 5.9). Três verificadores sobre um
 //! core libretro, nesta ordem:
 //!
-//! 1. gêmeos: dois processos alimentados com as mesmas entradas, nas portas
-//!    0 e 1, ficam idênticos (hash xxh32 da RAM do sistema a cada 60 frames);
-//! 2. fidelidade: o savestate captura tudo (salva, avança 8 frames, restaura,
-//!    avança os mesmos 8 e compara), em 50 pontos de uma partida longa;
+//! 1. gêmeos com rollback: dois processos com as mesmas entradas nas portas
+//!    0 e 1. O gêmeo A roda tudo ao vivo; o gêmeo B faz rollback em pontos
+//!    sorteados pela semente (um a cada ~120 frames, de 1 a 8 frames), como o
+//!    par que errou a previsão: salva, roda os frames repetindo o último input
+//!    real, restaura, re-simula em headless com o input real e roda o último
+//!    ao vivo. O hash xxh32 da RAM do sistema a cada 60 frames, sempre do
+//!    estado final do frame, tem de bater do começo ao fim. Prova que o core é
+//!    determinístico, que o frame headless deixa o mesmo estado que o ao vivo,
+//!    e que o estado restaurado não esconde nada que só apareça depois: a
+//!    comparação segue pela partida inteira, não só alguns frames depois.
+//! 2. fidelidade: em 50 pontos de uma partida longa, salva, avança 8 frames
+//!    ao vivo, restaura, re-simula 7 em headless e o 8º ao vivo (como o motor)
+//!    e compara. Prova que a RAM volta igual em 50 pontos, 8 frames depois; o
+//!    que o savestate perde e só aparece mais tarde fica para os gêmeos.
 //! 3. orçamento: um rollback de 4 frames cabe em um tempo de frame.
 //!
 //! Na CI roda o que dá para provar com o core falso, que espelha o frame e o
@@ -58,6 +68,8 @@ const WARMUP_FRAMES: u32 = 600;
 const FIDELITY_POINTS: u32 = 50;
 /// Frames avançados depois de cada salvamento.
 const FIDELITY_ADVANCE: usize = 8;
+/// Rollback mais longo do motor (e dos gêmeos com rollback), em frames.
+const MAX_ROLLBACK: usize = 8;
 /// Amostras de cada operação do orçamento.
 const SAMPLES: usize = 20;
 /// De quantos em quantos frames o filho imprime o hash.
@@ -166,6 +178,26 @@ fn step(core: &mut DesktopCore, inputs: Inputs) {
     let _ = core.drain_audio();
 }
 
+/// Um frame headless, o da re-simulação do rollback (`RunFrame { live: false }`
+/// no motor): sem vídeo nem áudio, e o core avisado pelo ambiente 47.
+fn step_headless(core: &mut DesktopCore, inputs: Inputs) {
+    set_inputs(inputs);
+    assert!(
+        core.run_headless_frame(),
+        "o core não roda frame headless (precisa ser de software)"
+    );
+}
+
+/// Re-simulação depois de um restore, como o motor: todos os frames de
+/// `inputs` em headless, menos o último, que roda ao vivo.
+fn resimulate(core: &mut DesktopCore, inputs: &[Inputs]) {
+    let (last, headless) = inputs.split_last().expect("re-simula ao menos um frame");
+    for input in headless {
+        step_headless(core, *input);
+    }
+    step(core, *last);
+}
+
 fn tmp_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("reemu-netplay-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("cria pasta temporária");
@@ -203,10 +235,11 @@ fn stem_of(core: &Path) -> String {
 // ---------------------------------------------------------------------------
 
 /// Papel de filho: carrega o core e a ROM das variáveis REEMU_NETPLAY_TWIN_*,
-/// roda os frames com as máscaras da semente e imprime `HASH <frame> <xxh32>`
-/// a cada 60 frames e `DONE <frames>` no fim. Chamado pelo próprio binário de
-/// teste (`current_exe()`), uma vez por processo, porque libretro é uma
-/// instância por processo.
+/// roda os frames com o input da semente (`play_twin`; com
+/// `REEMU_NETPLAY_TWIN_ROLLBACK=1`, o gêmeo B, com rollbacks) e imprime
+/// `HASH <frame> <xxh32>` a cada 60 frames e `DONE <frames> <rollbacks>` no
+/// fim. Chamado pelo próprio binário de teste (`current_exe()`), uma vez por
+/// processo, porque libretro é uma instância por processo.
 #[test]
 #[ignore = "papel de processo filho dos testes de gêmeos"]
 fn twin_child() {
@@ -225,30 +258,116 @@ fn twin_child() {
         .expect("REEMU_NETPLAY_TWIN_SEED");
     let buttons = parse_buttons(std::env::var("REEMU_NETPLAY_TWIN_BUTTONS").ok());
 
+    let rollback = std::env::var("REEMU_NETPLAY_TWIN_ROLLBACK").is_ok_and(|v| v == "1");
+
     let mut c = open_at(Path::new(&core), Path::new(&rom), system.as_deref());
     let inputs = seeded_inputs(seed, frames, buttons);
+    let plan = if rollback {
+        rollback_plan(seed, frames)
+    } else {
+        Vec::new()
+    };
     // o libtest deixa "test twin_child ... " sem quebra de linha: começa limpo
     println!();
-    for (i, input) in inputs.iter().enumerate() {
-        step(&mut c, *input);
-        let frame = i as u32 + 1;
-        if frame.is_multiple_of(HASH_EVERY) {
-            println!("HASH {frame} {:08x}", ram_hash(&mut c));
-        }
-    }
-    println!("DONE {frames}");
+    play_twin(&mut c, &inputs, &plan);
+    println!("DONE {frames} {}", plan.len());
 }
 
-/// Saída de um filho: as linhas `HASH` em ordem e o `DONE`.
+/// Pontos de rollback do gêmeo B, `(k, d)`: depois do frame `k`, `d` frames
+/// (1 a 8) de previsão errada. Um a cada ~120 frames (o intervalo sorteado vai
+/// de 60 a 180), de uma sequência da semente separada da do input; `k` nunca é
+/// menor que 60, e `k + d` nunca passa de `frames`.
+fn rollback_plan(seed: u64, frames: u32) -> Vec<(usize, usize)> {
+    let mut next = xorshift(seed ^ 0xA076_1D64_78BD_642F);
+    let mut plan = Vec::new();
+    let mut k = 0usize;
+    loop {
+        k += 60 + (next() % 121) as usize;
+        let d = 1 + (next() % MAX_ROLLBACK as u64) as usize;
+        if k + d > frames as usize {
+            return plan;
+        }
+        plan.push((k, d));
+        k += d;
+    }
+}
+
+/// `HASH <frame> <xxh32>` quando `frame` (1 = o primeiro) é múltiplo de 60.
+fn emit_hash(c: &mut DesktopCore, frame: usize) {
+    if (frame as u32).is_multiple_of(HASH_EVERY) {
+        println!("HASH {frame} {:08x}", ram_hash(c));
+    }
+}
+
+/// Roda a partida de um gêmeo; só imprime o `HASH` de um frame quando ele fica
+/// final. Sem `plan` (gêmeo A), tudo ao vivo. Em cada `(k, d)` do plano (gêmeo
+/// B), o que o motor faz quando a previsão erra: salva o estado depois do frame
+/// `k`, roda `k+1..=k+d` ao vivo repetindo o último input real de cada porta
+/// (a previsão; nada impresso), restaura, re-simula `k+1..k+d` em headless com
+/// o input real e roda `k+d` ao vivo. Como o motor, salva o estado antes de
+/// cada frame re-simulado e antes do ao vivo.
+fn play_twin(c: &mut DesktopCore, inputs: &[Inputs], plan: &[(usize, usize)]) {
+    let size = if plan.is_empty() {
+        0
+    } else {
+        c.rewind_serialize_size()
+    };
+    assert!(
+        plan.is_empty() || size > 0,
+        "o core não dá tamanho de savestate de rewind"
+    );
+    let (mut saved, mut scratch) = (vec![0u8; size], vec![0u8; size]);
+    let mut plan = plan.iter().copied().peekable();
+    let mut done = 0usize; // frames finais
+    while done < inputs.len() {
+        let Some((k, d)) = plan.next_if(|&(k, _)| k == done) else {
+            step(c, inputs[done]);
+            done += 1;
+            emit_hash(c, done);
+            continue;
+        };
+        assert!(
+            c.serialize_rewind_into(&mut saved),
+            "rollback depois do frame {k}: salvar falhou"
+        );
+        let predicted = inputs[k - 1];
+        for _ in 0..d {
+            step(c, predicted);
+        }
+        assert!(
+            c.restore_rewind_state(&saved),
+            "rollback depois do frame {k}: restaurar falhou"
+        );
+        for (i, input) in inputs[k..k + d].iter().enumerate() {
+            let frame = k + i + 1;
+            assert!(
+                c.serialize_rewind_into(&mut scratch),
+                "re-simulação do frame {frame}: salvar falhou"
+            );
+            if frame < k + d {
+                step_headless(c, *input);
+            } else {
+                step(c, *input);
+            }
+            emit_hash(c, frame);
+        }
+        done = k + d;
+    }
+}
+
+/// Saída de um filho: as linhas `HASH` em ordem, e o `DONE` com os frames
+/// rodados e os rollbacks feitos.
 struct TwinOutput {
     hashes: Vec<(u32, String)>,
     done: Option<u32>,
+    rollbacks: u32,
 }
 
 fn parse_twin_output(stdout: &str) -> TwinOutput {
     let mut out = TwinOutput {
         hashes: Vec::new(),
         done: None,
+        rollbacks: 0,
     };
     for line in stdout.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("HASH ") {
@@ -259,13 +378,16 @@ fn parse_twin_output(stdout: &str) -> TwinOutput {
                 }
             }
         } else if let Some(rest) = line.strip_prefix("DONE ") {
-            out.done = rest.trim().parse().ok();
+            let mut f = rest.split_whitespace();
+            out.done = f.next().and_then(|v| v.parse().ok());
+            out.rollbacks = f.next().and_then(|v| v.parse().ok()).unwrap_or(0);
         }
     }
     out
 }
 
-/// Relança este binário de teste no papel `twin_child`.
+/// Relança este binário de teste no papel `twin_child`; `rollback` faz dele
+/// o gêmeo B.
 fn spawn_twin(
     core: &Path,
     rom: &Path,
@@ -273,6 +395,7 @@ fn spawn_twin(
     frames: u32,
     seed: u64,
     buttons: u16,
+    rollback: bool,
 ) -> Child {
     let exe = std::env::current_exe().expect("caminho do binário de teste");
     let mut cmd = Command::new(exe);
@@ -281,7 +404,11 @@ fn spawn_twin(
         .env("REEMU_NETPLAY_TWIN_ROM", rom)
         .env("REEMU_NETPLAY_TWIN_FRAMES", frames.to_string())
         .env("REEMU_NETPLAY_TWIN_SEED", seed.to_string())
-        .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"));
+        .env("REEMU_NETPLAY_TWIN_BUTTONS", format!("0x{buttons:04x}"))
+        .env(
+            "REEMU_NETPLAY_TWIN_ROLLBACK",
+            if rollback { "1" } else { "0" },
+        );
     if let Some(system) = system {
         cmd.env("REEMU_NETPLAY_TWIN_SYSTEM", system);
     }
@@ -334,8 +461,8 @@ fn compare_twins(a: &TwinOutput, b: &TwinOutput, frames: u32) -> Result<(), Stri
     Ok(())
 }
 
-/// Dois filhos ao mesmo tempo, com as mesmas entradas; compara o que cada um
-/// imprimiu e devolve a linha `TWINS`.
+/// O gêmeo A (tudo ao vivo) e o gêmeo B (com rollbacks), com as mesmas
+/// entradas; compara o que cada um imprimiu e devolve a linha `TWINS`.
 fn run_twins(
     core: &Path,
     rom: &Path,
@@ -344,15 +471,22 @@ fn run_twins(
     seed: u64,
     buttons: u16,
 ) -> String {
-    let a = spawn_twin(core, rom, system, frames, seed, buttons);
-    let b = spawn_twin(core, rom, system, frames, seed, buttons);
+    let a = spawn_twin(core, rom, system, frames, seed, buttons, false);
+    let b = spawn_twin(core, rom, system, frames, seed, buttons, true);
     let (a, b) = (twin_output("A", a), twin_output("B", b));
     if let Err(e) = compare_twins(&a, &b, frames) {
         panic!("{e}");
     }
+    assert_eq!(a.rollbacks, 0, "o gêmeo A roda tudo ao vivo");
+    assert_eq!(
+        b.rollbacks as usize,
+        rollback_plan(seed, frames).len(),
+        "o gêmeo B fez os rollbacks do plano"
+    );
     format!(
-        "TWINS core={} frames={frames} buttons=0x{buttons:04x} ports={PORTS} hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{buttons:04x} ports={PORTS} rollbacks={} hashes={} ok",
         stem_of(core),
+        b.rollbacks,
         a.hashes.len()
     )
 }
@@ -395,31 +529,32 @@ fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons
     let mut buf = vec![0u8; size];
     for k in 0..FIDELITY_POINTS {
         advance(c, &mut cursor, stride);
+        let frame = cursor;
         assert!(
             c.serialize_rewind_into(&mut buf),
-            "ponto {k}: salvar falhou"
+            "ponto {k} (frame {frame}): salvar falhou"
         );
-        let start = cursor;
         advance(c, &mut cursor, FIDELITY_ADVANCE);
         let a = ram_hash(c);
-        assert!(c.restore_rewind_state(&buf), "ponto {k}: restaurar falhou");
-        cursor = start;
-        advance(c, &mut cursor, FIDELITY_ADVANCE);
+        assert!(
+            c.restore_rewind_state(&buf),
+            "ponto {k} (frame {frame}): restaurar falhou"
+        );
+        resimulate(c, &inputs[frame..cursor]);
         let b = ram_hash(c);
-        assert_eq!(a, b, "ponto {k}");
+        assert_eq!(a, b, "ponto {k} (frame {frame})");
     }
 
     // contexto normal de savestate, uma vez
     advance(c, &mut cursor, stride);
+    let frame = cursor;
     let state = c.serialize_state().expect("serialize_state");
-    let start = cursor;
     advance(c, &mut cursor, FIDELITY_ADVANCE);
     let a = ram_hash(c);
     assert!(c.restore_state(&state), "restore_state falhou");
-    cursor = start;
-    advance(c, &mut cursor, FIDELITY_ADVANCE);
+    resimulate(c, &inputs[frame..cursor]);
     let b = ram_hash(c);
-    assert_eq!(a, b, "contexto normal de savestate");
+    assert_eq!(a, b, "contexto normal de savestate (frame {frame})");
 
     format!(
         "FIDELITY core={} points={FIDELITY_POINTS} advance={FIDELITY_ADVANCE} state_bytes={size} quirks=0x{quirks:x} ok",
@@ -588,6 +723,12 @@ fn twins_agree_with_the_fake_core() {
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     let summary = run_twins(Path::new(testcore_path()), &rom, None, 600, 7, 0xffff);
     assert!(summary.contains("hashes=10"), "{summary}");
+    let rollbacks = rollback_plan(7, 600).len();
+    assert!(rollbacks > 0, "a semente 7 dá rollbacks em 600 frames");
+    assert!(
+        summary.contains(&format!("rollbacks={rollbacks} ")),
+        "{summary}"
+    );
 }
 
 /// Controle negativo: o core falso espelha o frame e o input na WRAM, então
@@ -597,8 +738,8 @@ fn twins_with_different_inputs_diverge() {
     let rom = tmp_dir().join("twin-diverge.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     let core = Path::new(testcore_path());
-    let a = spawn_twin(core, &rom, None, 600, 7, 0xffff);
-    let b = spawn_twin(core, &rom, None, 600, 8, 0xffff);
+    let a = spawn_twin(core, &rom, None, 600, 7, 0xffff, false);
+    let b = spawn_twin(core, &rom, None, 600, 8, 0xffff, false);
     let (a, b) = (twin_output("A", a), twin_output("B", b));
     let err = compare_twins(&a, &b, 600).expect_err("sementes diferentes têm de divergir");
     assert!(err.contains("divergem"), "{err}");
@@ -609,6 +750,7 @@ fn compare_twins_catches_each_kind_of_failure() {
     let out = |hashes: &[(u32, &str)], done| TwinOutput {
         hashes: hashes.iter().map(|(f, h)| (*f, h.to_string())).collect(),
         done,
+        rollbacks: 0,
     };
     let ok = out(&[(60, "aa"), (120, "bb")], Some(120));
     assert!(compare_twins(&ok, &ok, 120).is_ok());
@@ -729,4 +871,20 @@ fn seeded_inputs_drive_both_ports_independently() {
     assert_eq!(port0, seeded_masks(1, 10_000, 0xffff));
     // mesma semente, mesmas entradas
     assert_eq!(inputs, seeded_inputs(1, 10_000, 0xffff));
+}
+
+#[test]
+fn rollback_plan_spreads_short_rollbacks_over_the_match() {
+    let plan = rollback_plan(1, 10_000);
+    // um a cada ~120 frames: entre 60 e 180 de intervalo, mais o próprio rollback
+    assert!((50..=170).contains(&plan.len()), "{} rollbacks", plan.len());
+    let mut end = 0;
+    for &(k, d) in &plan {
+        assert!(k >= end + 60, "intervalo curto em {k}");
+        assert!((1..=MAX_ROLLBACK).contains(&d), "d={d}");
+        end = k + d;
+    }
+    assert!(end <= 10_000);
+    assert_eq!(plan, rollback_plan(1, 10_000));
+    assert!(rollback_plan(1, 59).is_empty());
 }
