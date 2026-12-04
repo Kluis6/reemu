@@ -17,13 +17,60 @@ pub struct NetplayVerified {
     pub tested_on: &'static str,
     /// Máquina do teste, `SO-arquitetura`.
     pub machine: &'static str,
+    /// Máscara do retropad (ids libretro, bit `1 << id`) com que o core passou;
+    /// `0xffff` é todos. Abaixo disso, o netplay só entrega esses botões ao core.
+    pub buttons: u16,
     /// Vazio, ou a ressalva (ex: "só mesmo SO e arquitetura (PLATFORM_DEPENDENT)").
     pub notes: &'static str,
 }
 
-/// Cores verificados. Vazio até o harness rodar de verdade: as entradas
-/// entram a partir de rodadas reais, nunca escritas à mão.
-pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[];
+/// Cores verificados. Cada entrada é a linha `VERIFIED` de uma rodada real do
+/// harness (`core-loader-desktop/tests/netplay_harness.rs`, teste `verify_core`),
+/// nunca escrita à mão. O genesis_plus_gx ficou fora em 2026-12-04: o estado do
+/// gamepad (contador TH, timeout, latência) não entra no savestate do core, e a
+/// fidelidade falha desde o primeiro ponto mesmo sem botão apertado.
+pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
+    NetplayVerified {
+        core_id: "fceumm_libretro",
+        library_version: "(SVN) fb919fb",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0xffff,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "mesen_libretro",
+        library_version: "0.9.9",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0xffff,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "snes9x_libretro",
+        library_version: "1.63 204ea1c",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0xffff,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "gambatte_libretro",
+        library_version: "v0.5.0-netlink b14881d",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0x01fd,
+        notes: "só B, A, Select, Start e direcional: turbo em X/Y e troca de paleta em L/R são contadores do glue libretro fora do savestate",
+    },
+    NetplayVerified {
+        core_id: "mgba_libretro",
+        library_version: "0.11-205-1cf9aba",
+        tested_on: "2026-12-04",
+        machine: "windows-x86_64",
+        buttons: 0xffff,
+        notes: "",
+    },
+];
 
 /// Procura o `core_id` exato na tabela informada.
 pub fn find_in<'a>(table: &'a [NetplayVerified], core_id: &str) -> Option<&'a NetplayVerified> {
@@ -46,6 +93,7 @@ mod tests {
             library_version: "1.63 fae2fea",
             tested_on: "2026-12-03",
             machine: "windows-x86_64",
+            buttons: 0xffff,
             notes: "",
         }];
         assert_eq!(
@@ -66,6 +114,12 @@ mod tests {
                 "{}",
                 v.core_id
             );
+        }
+    }
+    #[test]
+    fn verified_buttons_are_never_empty() {
+        for v in NETPLAY_VERIFIED {
+            assert_ne!(v.buttons, 0, "{}", v.core_id);
         }
     }
     #[test]
