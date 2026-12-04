@@ -1,8 +1,8 @@
 //! Harness de determinismo do netplay (spec 5.9). Prova três coisas sobre um
 //! core libretro, nesta ordem:
 //!
-//! 1. gêmeos: dois processos alimentados com as mesmas entradas ficam
-//!    idênticos (hash xxh32 da RAM do sistema a cada 60 frames);
+//! 1. gêmeos: dois processos alimentados com as mesmas entradas, nas portas
+//!    0 e 1, ficam idênticos (hash xxh32 da RAM do sistema a cada 60 frames);
 //! 2. fidelidade: o savestate captura tudo (salva, avança 8 frames, restaura,
 //!    avança os mesmos 8 e compara), em 50 pontos de uma partida longa;
 //! 3. orçamento: um rollback de 4 frames cabe em um tempo de frame.
@@ -62,6 +62,12 @@ const FIDELITY_ADVANCE: usize = 8;
 const SAMPLES: usize = 20;
 /// De quantos em quantos frames o filho imprime o hash.
 const HASH_EVERY: u32 = 60;
+/// Portas com input: a 0 (host) e a 1 (convidado, D203), por onde chega o
+/// input da rede que dispara o rollback.
+const PORTS: usize = 2;
+
+/// Input de um frame, uma máscara do retropad por porta.
+type Inputs = [u16; PORTS];
 
 /// Libretro é estado global do processo e o `cargo test` roda testes em
 /// threads: os testes que carregam core neste processo andam em série.
@@ -91,7 +97,7 @@ fn xorshift(seed: u64) -> impl FnMut() -> u64 {
     }
 }
 
-/// Máscaras do retropad da porta 0, uma por frame: a máscara muda a cada 8 a
+/// Máscaras do retropad de uma porta, uma por frame: a máscara muda a cada 8 a
 /// 40 frames; só bits de B, A, Y, X, L, R, Start/Select e d-pad, nunca Start
 /// e Select juntos, e só dentro de `buttons` (`REEMU_NETPLAY_BUTTONS`).
 fn seeded_masks(seed: u64, frames: u32, buttons: u16) -> Vec<u16> {
@@ -114,6 +120,21 @@ fn seeded_masks(seed: u64, frames: u32, buttons: u16) -> Vec<u16> {
     out
 }
 
+/// Input das portas 0 e 1, um por frame: duas sequências independentes da
+/// mesma semente (a porta `p` usa `seed ^ p × constante`).
+fn seeded_inputs(seed: u64, frames: u32, buttons: u16) -> Vec<Inputs> {
+    let ports: [Vec<u16>; PORTS] = std::array::from_fn(|p| {
+        seeded_masks(
+            seed ^ (p as u64).wrapping_mul(0xD1B5_4A32_D192_ED03),
+            frames,
+            buttons,
+        )
+    });
+    (0..frames as usize)
+        .map(|i| std::array::from_fn(|p| ports[p][i]))
+        .collect()
+}
+
 /// Parte pura de `ram_hash`: xxh32 da RAM, ou do estado quando não há RAM.
 fn hash_of(ram: Option<&[u8]>, state: &[u8]) -> u32 {
     xxh32(ram.unwrap_or(state))
@@ -131,9 +152,16 @@ fn ram_hash(core: &mut DesktopCore) -> u32 {
     hash_of(ram.as_deref(), &state)
 }
 
-/// Um frame ao vivo com a máscara da porta 0; descarta o áudio produzido.
-fn step(core: &mut DesktopCore, mask: u16) {
-    retropad().set_mask(0, mask);
+/// Aplica o input das portas 0 e 1.
+fn set_inputs(inputs: Inputs) {
+    for (port, mask) in inputs.into_iter().enumerate() {
+        retropad().set_mask(port, mask);
+    }
+}
+
+/// Um frame ao vivo com o input das portas 0 e 1; descarta o áudio produzido.
+fn step(core: &mut DesktopCore, inputs: Inputs) {
+    set_inputs(inputs);
     let _ = core.next_frame();
     let _ = core.drain_audio();
 }
@@ -198,11 +226,11 @@ fn twin_child() {
     let buttons = parse_buttons(std::env::var("REEMU_NETPLAY_TWIN_BUTTONS").ok());
 
     let mut c = open_at(Path::new(&core), Path::new(&rom), system.as_deref());
-    let masks = seeded_masks(seed, frames, buttons);
+    let inputs = seeded_inputs(seed, frames, buttons);
     // o libtest deixa "test twin_child ... " sem quebra de linha: começa limpo
     println!();
-    for (i, mask) in masks.iter().enumerate() {
-        step(&mut c, *mask);
+    for (i, input) in inputs.iter().enumerate() {
+        step(&mut c, *input);
         let frame = i as u32 + 1;
         if frame.is_multiple_of(HASH_EVERY) {
             println!("HASH {frame} {:08x}", ram_hash(&mut c));
@@ -323,7 +351,7 @@ fn run_twins(
         panic!("{e}");
     }
     format!(
-        "TWINS core={} frames={frames} buttons=0x{buttons:04x} hashes={} ok",
+        "TWINS core={} frames={frames} buttons=0x{buttons:04x} ports={PORTS} hashes={} ok",
         stem_of(core),
         a.hashes.len()
     )
@@ -339,11 +367,11 @@ fn run_fidelity(c: &mut DesktopCore, name: &str, frames: u32, seed: u64, buttons
     let stride = (frames / FIDELITY_POINTS).max(1) as usize;
     let total =
         WARMUP_FRAMES as usize + (FIDELITY_POINTS as usize + 1) * (stride + FIDELITY_ADVANCE);
-    let masks = seeded_masks(seed, total as u32, buttons);
+    let inputs = seeded_inputs(seed, total as u32, buttons);
     let mut cursor = 0usize;
     let advance = |c: &mut DesktopCore, cursor: &mut usize, n: usize| {
         for _ in 0..n {
-            step(c, masks[*cursor]);
+            step(c, inputs[*cursor]);
             *cursor += 1;
         }
     };
@@ -412,9 +440,9 @@ struct Budget {
 
 /// Roda sobre um core já carregado (uma instância por processo).
 fn run_budget(c: &mut DesktopCore, name: &str, seed: u64, buttons: u16) -> Budget {
-    let masks = seeded_masks(seed, WARMUP_FRAMES + SAMPLES as u32, buttons);
-    for mask in masks.iter().take(WARMUP_FRAMES as usize) {
-        step(c, *mask);
+    let inputs = seeded_inputs(seed, WARMUP_FRAMES + SAMPLES as u32, buttons);
+    for input in inputs.iter().take(WARMUP_FRAMES as usize) {
+        step(c, *input);
     }
     let fps = c.system_av_info().timing.fps;
     assert!(fps > 0.0, "o core não informou fps");
@@ -444,7 +472,7 @@ fn run_budget(c: &mut DesktopCore, name: &str, seed: u64, buttons: u16) -> Budge
             "amostra {i}: o core não roda frame headless (precisa ser de software)"
         );
 
-        retropad().set_mask(0, masks[WARMUP_FRAMES as usize + i]);
+        set_inputs(inputs[WARMUP_FRAMES as usize + i]);
         let t = Instant::now();
         let _ = c.next_frame();
         live.push(t.elapsed().as_micros());
@@ -663,7 +691,7 @@ fn verify_core() {
     let dir = e.core.parent().unwrap_or_else(|| Path::new("."));
     let version = core_version(dir, &stem).unwrap_or_else(|| "unknown".to_string());
     println!(
-        "VERIFIED core_id={stem} library_version={version} tested_on={} machine={}-{} buttons=0x{:04x} \
+        "VERIFIED core_id={stem} library_version={version} tested_on={} machine={}-{} buttons=0x{:04x} ports={PORTS} \
          notes=twins_{}f_fidelity_{FIDELITY_POINTS}pts_budget_{}us_of_{}us",
         today(),
         std::env::consts::OS,
@@ -685,4 +713,20 @@ fn ram_hash_falls_back_to_the_state() {
     let mut c = open_fake(b"NETPLAY!");
     let ram = c.system_ram().unwrap();
     assert_eq!(ram_hash(&mut c), xxh32(&ram));
+}
+
+#[test]
+fn seeded_inputs_drive_both_ports_independently() {
+    let inputs = seeded_inputs(1, 10_000, 0xffff);
+    assert_eq!(inputs.len(), 10_000);
+    assert!(inputs.iter().any(|i| i[1] != 0), "a porta 1 recebe input");
+    assert!(
+        inputs.iter().filter(|i| i[0] != i[1]).count() > 5_000,
+        "as duas portas não andam juntas"
+    );
+    // a porta 0 é a mesma sequência de antes (uma porta só)
+    let port0: Vec<u16> = inputs.iter().map(|i| i[0]).collect();
+    assert_eq!(port0, seeded_masks(1, 10_000, 0xffff));
+    // mesma semente, mesmas entradas
+    assert_eq!(inputs, seeded_inputs(1, 10_000, 0xffff));
 }
