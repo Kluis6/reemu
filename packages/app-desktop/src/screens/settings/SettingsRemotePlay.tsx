@@ -444,7 +444,18 @@ export function SettingsRemotePlay() {
         </FieldBlock>
       </BlockGroup>
 
-      {/* 5. Gamepad Bluetooth e Wi-Fi */}
+      {/* 5. LG webOS TV (App .ipk) */}
+      <BlockGroup title={t("remotePlay.webosGroup")}>
+        <FieldBlock wide>
+          <MessageBar intent="info">
+            <MessageBarBody>
+              {t("remotePlay.webosHint", { ip: status.lanIp, port: cfg.lanPort })}
+            </MessageBarBody>
+          </MessageBar>
+        </FieldBlock>
+      </BlockGroup>
+
+      {/* 6. Gamepad Bluetooth e Wi-Fi */}
       <BlockGroup title={t("remotePlay.inputGroup")} fill>
         <div className={s.pair}>
           <SelectBlock
@@ -481,7 +492,7 @@ export function SettingsRemotePlay() {
         </FieldBlock>
       </BlockGroup>
 
-      {/* 6. Qualidade de vídeo */}
+      {/* 7. Qualidade de vídeo */}
       <BlockGroup title={t("remotePlay.qualityGroup")} fill>
         <SelectBlock
           label={t("remotePlay.resolutionLabel")}

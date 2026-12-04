@@ -2046,7 +2046,12 @@ export async function onPodcastTrayCommand(
 
 // --- TV e Transmissão (Google Chromecast / Google TV / Apple TV Moonlight / Gamepad Wi-Fi) ---
 
-export type RemoteClientKind = 'chromecast' | 'google_tv' | 'apple_tv_moonlight' | 'wifi_gamepad'
+export type RemoteClientKind =
+  | 'chromecast'
+  | 'google_tv'
+  | 'webos_tv'
+  | 'apple_tv_moonlight'
+  | 'wifi_gamepad'
 export type RemoteInputMode = 'hybrid' | 'pc_only' | 'remote_only'
 export type RemoteVideoResolution = 'p720' | 'p1080'
 export type RemoteEncoderPreference = 'auto' | 'nvenc' | 'amf' | 'qsv' | 'vaapi' | 'software'

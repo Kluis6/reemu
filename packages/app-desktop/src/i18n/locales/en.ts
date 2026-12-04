@@ -89,7 +89,7 @@ const en: Messages = {
       metadata: 'Cover art and game info lookup',
       hotkeys: 'Shortcut keys while playing',
       controllers: 'Connected controllers and mapping',
-      remotePlay: 'Chromecast, Google TV, Apple TV (Moonlight) and Wi-Fi gamepad',
+      remotePlay: 'Chromecast, Google TV, LG webOS, Apple TV (Moonlight) and Wi-Fi gamepad',
       cores: 'Installed emulators and catalog',
       bios: 'System BIOS files',
       system: 'Language, interface and hardware',
@@ -2314,6 +2314,8 @@ const en: Messages = {
     moonlightEnable: 'Advertise Moonlight-compatible host',
     moonlightDesc: 'Exposes your ReEmu library and games to the Moonlight app on Apple TV (mDNS _nvstream._tcp, ports {{http}}/{{https}}/{{rtsp}}).',
     appleTvHint: 'On Apple TV, open Moonlight, pick "{{host}}", enter the PIN above, and play using a Bluetooth controller paired to Apple TV or your PC.',
+    webosGroup: 'LG webOS TV (.ipk App)',
+    webosHint: 'In the ReEmu TV app on your LG webOS TV (apps/webos), enter {{ip}}:{{port}} and type the PIN generated above. Supports Magic Remote, TV Bluetooth gamepads, and PC/Wi-Fi controllers.',
     inputGroup: 'Bluetooth & Wi-Fi Gamepad',
     inputModeLabel: 'Controller input source',
     inputModes: {
