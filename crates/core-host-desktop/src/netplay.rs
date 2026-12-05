@@ -42,10 +42,17 @@
 //! Depois do fim, falha do link é esperada e só vai ao log.
 //!
 //! Um período ([`NetplayHost::frame`]): o que ficou das chamadas sem core
-//! (`leave`, `set_paused`, `set_input_delay`, `start`), o controle, os
-//! datagramas, os erros do link, o `tick` com o input local, o evento `Running`
-//! na entrada da partida e os `Stats` a cada 1 s. O relógio do motor é
-//! `started.elapsed()` em microssegundos.
+//! (`leave`, `set_paused`, `set_input_delay`, `start`), o que o portão do
+//! `start` segurava, o controle, os datagramas, os erros do link, o `tick` com
+//! o input local, o evento `Running` na entrada da partida e os `Stats` a cada
+//! 1 s. O relógio do motor é `started.elapsed()` em microssegundos.
+//!
+//! Portão do `NetplayStart` ([`StartGate`]): o `new` já começa o handshake,
+//! mas a partida só entra depois do `start` deste lado. O host segura o
+//! `ServeInitialState` e o convidado segura o `Control::State` (e o que vier
+//! depois dele) até o próprio `start`; o `Bye` passa sempre. O `tick` segue
+//! nos dois lados (no handshake ele só manda Ping), então o par não vê
+//! silêncio, e o `frame` devolve `Stalled` enquanto espera.
 //!
 //! Save do convidado (D214): o convidado guarda a própria SRAM no primeiro
 //! `LoadExternalState`, joga com a do host e, no fim (qualquer motivo,
@@ -72,7 +79,7 @@ use flate2::Compression;
 use library_scan::FileRomHasher;
 use netplay::checksum::{checksum_source, xxh32, ChecksumSource};
 use netplay::handshake::{Hello, Manifest};
-use netplay::proto::{decode_control, encode_control, ProtoError};
+use netplay::proto::{decode_control, encode_control, Control, ProtoError};
 use netplay::{
     Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, MAX_PORTS, MAX_ROLLBACK,
     PROTOCOL_VERSION,
@@ -180,6 +187,59 @@ struct Progress {
     slowdown: f32,
 }
 
+/// Portão do `NetplayStart` (R-T3d): até o `start` com a porta do papel, o
+/// motor não sai do handshake. O host segura o `ServeInitialState`; o
+/// convidado segura o `Control::State` do host e tudo o que vem depois dele,
+/// em ordem. O `Bye` passa sempre. O `tick` continua (no handshake ele só
+/// manda Ping e conta o silêncio, não roda frame), então o par não vê
+/// silêncio enquanto um lado espera o outro.
+#[derive(Default)]
+struct StartGate {
+    open: bool,
+    /// Host: o motor pediu o estado inicial antes do `start`.
+    serve_pending: bool,
+    /// Convidado: o `State` do host e o que chegou depois dele.
+    held: VecDeque<Control>,
+}
+
+impl StartGate {
+    /// Controle do par: `Some` entra no motor agora, `None` ficou guardado.
+    fn admit(&mut self, msg: Control) -> Option<Control> {
+        let hold = !self.open
+            && !matches!(msg, Control::Bye { .. })
+            && (!self.held.is_empty() || matches!(msg, Control::State { .. }));
+        if hold {
+            self.held.push_back(msg);
+            None
+        } else {
+            Some(msg)
+        }
+    }
+
+    /// Host: `true` se o `ServeInitialState` tem de esperar o `start`.
+    fn defer_serve(&mut self) -> bool {
+        if self.open {
+            return false;
+        }
+        self.serve_pending = true;
+        true
+    }
+
+    fn open(&mut self) {
+        self.open = true;
+    }
+
+    /// Aberto: o que esperava (o pedido do estado inicial e os controles
+    /// guardados, em ordem), uma vez só. Fechado: nada.
+    fn take_released(&mut self) -> (bool, Vec<Control>) {
+        if !self.open {
+            return (false, Vec::new());
+        }
+        let serve = std::mem::take(&mut self.serve_pending);
+        (serve, std::mem::take(&mut self.held).into())
+    }
+}
+
 /// A sessão de netplay deste lado, ligada ao core e ao link.
 pub struct NetplayHost {
     session: Session,
@@ -195,6 +255,8 @@ pub struct NetplayHost {
     local_mask: Input,
     /// Atraso pedido no `start`, à espera de valer (o convidado só pede já na partida).
     wanted_delay: Option<u8>,
+    /// A partida só começa depois do `start` deste lado.
+    gate: StartGate,
     /// Convidado: a SRAM própria, guardada no primeiro `LoadExternalState`.
     guest_sram: Option<Vec<u8>>,
     guest_sram_saved: bool,
@@ -254,6 +316,7 @@ impl NetplayHost {
             has_system_ram,
             local_mask: 0,
             wanted_delay: None,
+            gate: StartGate::default(),
             guest_sram: None,
             guest_sram_saved: false,
             running_sent: false,
@@ -269,11 +332,14 @@ impl NetplayHost {
         Ok(host)
     }
 
-    /// `NetplayStart`. O motor fixa a porta local no `new`, antes do `Hello`
-    /// (D203), então uma porta diferente da do papel encerra a partida com
-    /// erro em vez de trocar os controles em silêncio. O atraso pedido vale no
-    /// host já no período seguinte; no convidado vira pedido ao host quando a
-    /// partida começa (o motor só aceita o pedido dele na partida).
+    /// `NetplayStart`: abre o portão da partida ([`StartGate`]). Antes dele o
+    /// handshake corre, mas o host não serve o estado inicial e o convidado não
+    /// o carrega, então nenhum frame roda. O motor fixa a porta local no `new`,
+    /// antes do `Hello` (D203): uma porta diferente da do papel encerra com
+    /// erro, sem abrir o portão, em vez de trocar os controles em silêncio. O
+    /// atraso pedido vale no host no período seguinte, antes de servir o estado;
+    /// no convidado vira pedido ao host quando a partida começa (o motor só
+    /// aceita o pedido dele na partida).
     pub fn start(&mut self, input_delay: Option<u8>, local_port: u8) {
         if usize::from(local_port) != self.local_port {
             self.pending_failures.push(Failure::Port {
@@ -283,6 +349,7 @@ impl NetplayHost {
             return;
         }
         self.wanted_delay = input_delay;
+        self.gate.open();
     }
 
     /// Input local dos próximos frames (o primeiro controle do jogador). Chega
@@ -332,6 +399,7 @@ impl NetplayHost {
         let pending = std::mem::take(&mut self.pending);
         self.run(core, emit, pending, &mut progress);
         self.apply_wanted_delay(core, emit, &mut progress);
+        self.release_gate(core, emit, now, &mut progress);
         self.drain_control(core, emit, now, &mut progress);
         self.drain_datagrams(core, emit, now, &mut progress);
         self.drain_errors(core, emit, &mut progress);
@@ -393,6 +461,32 @@ impl NetplayHost {
         self.run(core, emit, out, progress);
     }
 
+    /// Depois do `start`: o estado inicial que o host segurou e os controles
+    /// que o convidado guardou, na ordem em que chegaram.
+    fn release_gate(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        now: u64,
+        progress: &mut Progress,
+    ) {
+        if self.ended() {
+            return;
+        }
+        let (serve, held) = self.gate.take_released();
+        if serve {
+            self.run(core, emit, vec![Action::ServeInitialState], progress);
+        }
+        for msg in held {
+            if self.ended() {
+                return;
+            }
+            let mut out = Vec::new();
+            self.session.receive_control(msg, now, &mut out);
+            self.run(core, emit, out, progress);
+        }
+    }
+
     fn drain_control(
         &mut self,
         core: &mut DesktopCore,
@@ -413,6 +507,9 @@ impl NetplayHost {
             };
             match decode_control(&bytes) {
                 Ok(msg) => {
+                    let Some(msg) = self.gate.admit(msg) else {
+                        continue;
+                    };
                     let mut out = Vec::new();
                     self.session.receive_control(msg, now, &mut out);
                     self.run(core, emit, out, progress);
@@ -557,6 +654,9 @@ impl NetplayHost {
                 Ok(())
             }
             Action::ServeInitialState => {
+                if self.gate.defer_serve() {
+                    return Ok(());
+                }
                 let bytes = pack_current(core)?;
                 let options = self.cfg.options.clone();
                 self.session
@@ -1014,5 +1114,40 @@ mod tests {
             assert!(!addr.ip().is_multicast());
             assert!(!addr.ip().is_unspecified());
         }
+    }
+
+    #[test]
+    fn start_gate_holds_the_match_until_start() {
+        let mut gate = StartGate::default();
+        // O handshake passa antes do `start`.
+        let hello = Control::Hello(hello_for(&cfg(), 1));
+        assert_eq!(gate.admit(hello.clone()), Some(hello));
+        assert_eq!(gate.admit(Control::ContentOk), Some(Control::ContentOk));
+        // Host: o estado inicial espera o `start`.
+        assert!(gate.defer_serve());
+        // Convidado: o `State` espera, e o que vem depois dele também, em ordem.
+        let state = Control::State {
+            frame: 0,
+            bytes: vec![1, 2, 3],
+        };
+        let delay = Control::InputDelay {
+            frames: 2,
+            manual: true,
+        };
+        assert_eq!(gate.admit(state.clone()), None);
+        assert_eq!(gate.admit(delay.clone()), None);
+        // O `Bye` passa na hora, mesmo com o portão fechado.
+        let bye = Control::Bye {
+            reason: EndReason::PeerLeft,
+        };
+        assert_eq!(gate.admit(bye.clone()), Some(bye));
+        // Fechado, nada sai.
+        assert_eq!(gate.take_released(), (false, Vec::new()));
+        gate.open();
+        assert_eq!(gate.take_released(), (true, vec![state.clone(), delay]));
+        assert_eq!(gate.take_released(), (false, Vec::new()));
+        // Aberto, nada mais espera.
+        assert!(!gate.defer_serve());
+        assert_eq!(gate.admit(state.clone()), Some(state));
     }
 }
