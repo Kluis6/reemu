@@ -11,16 +11,21 @@
 
 mod netplay;
 
+use crate::netplay::{empty_manifest, parse_candidates, FrameOutcome, NetplayConfig, NetplayHost};
+use ::netplay::{EndReason, Role};
 #[cfg(unix)]
 use core_ipc::HwPlaneMeta;
-use core_ipc::{Channel, FrameKind, PortInput, ToChild, ToParent};
+use core_ipc::{Channel, FrameKind, NetplayEvent, PortInput, ToChild, ToParent};
 use core_loader_desktop::{
     DesktopCore, DesktopCoreLoader, PaceStats, Pacer, RateMatch, RewindController,
 };
 use domain::core_loader::{CoreId, LoadedCore};
 use domain::frame_source::{FrameOrigin, FrameSource};
+use netplay_link::{BoundLoopback, LoopbackLink};
 #[cfg(unix)]
 use rustix::fd::{AsFd, FromRawFd, OwnedFd};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -628,11 +633,20 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
     // `REEMU_VSYNC_PACING=0` desliga (sempre o período do core).
     let rate_match_enabled = std::env::var("REEMU_VSYNC_PACING").map_or(true, |v| v.trim() != "0");
     let mut rate = RateMatch::new(pacer.budget());
+    // Netplay: o jogo aberto (a config da partida sai dele), o socket do
+    // `NetplayPrepare` à espera do par e, do `NetplayPeer` ao fim, a partida.
+    let mut game: Option<OpenGame> = None;
+    let mut prepared: Option<Prepared> = None;
+    let mut netplay: Option<NetplayHost> = None;
 
     loop {
         core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Message);
         let msg = if core.is_none() {
             rx.recv().ok()
+        } else if netplay.is_some() {
+            // A partida nunca bloqueia: o motor precisa do período inteiro,
+            // inclusive pausado, para drenar o link e mandar o Ping.
+            rx.try_recv().ok()
         } else if paused {
             if ra.is_some() {
                 match rx.recv_timeout(Duration::from_millis(100)) {
@@ -660,6 +674,18 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             if matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
                 break;
             }
+            if netplay.is_some() {
+                if let Some(c) = core.as_mut() {
+                    let mut out = FrameOut {
+                        channel: &channel,
+                        ring: ring.as_ref(),
+                        frame_slot: &mut frame_slot,
+                        sample_rate: &mut core_sample_rate,
+                    };
+                    run_netplay_frame(&mut netplay, c, &mut out, &mut pacer, &mut rate);
+                }
+                continue;
+            }
             run_one_frame(
                 &mut core,
                 &mut rewind,
@@ -676,6 +702,12 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             continue;
         };
 
+        if let Some(host) = netplay.as_mut() {
+            if handle_during_match(host, core.as_ref(), &channel, &mut paused, &msg) {
+                continue;
+            }
+        }
+
         match msg {
             ToChild::Load {
                 core_id,
@@ -689,6 +721,9 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 vk_interop,
                 vulkan_in_child,
             } => {
+                close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
+                prepared = None;
+                game = None;
                 ra = None;
                 core = None; // não deveria haver um core já — o pai mata e sobe de novo a cada troca.
                 core_loader_desktop::set_dmabuf_import_modifiers(dmabuf_modifiers);
@@ -696,6 +731,12 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 core_loader_desktop::silence_core_stdout();
                 core_loader_desktop::set_pending_core_option_values(initial_option_values);
                 rewind.clear();
+                let opened = OpenGame {
+                    core_id: core_id.clone(),
+                    rom_path: rom_path.clone(),
+                    cores_dir: cores_dir.clone(),
+                    system_dir: system_dir.clone(),
+                };
                 let mut loader = DesktopCoreLoader::new(cores_dir, system_dir, save_dir);
                 if vulkan_in_child {
                     // C3: o core Vulkan roda aqui, com device próprio.
@@ -782,6 +823,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         frame_slot = 0;
                         paused = false;
                         diag = diag_enabled().then(LoopDiag::default);
+                        game = Some(opened);
                         core = Some(c);
                     }
                     Err(e) => {
@@ -987,25 +1029,408 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                     flush_ra_drain(&channel, c, &mut rewind, drain);
                 }
             }
-            ToChild::NetplayPrepare { .. }
-            | ToChild::NetplayPeer { .. }
-            | ToChild::NetplayStart { .. }
-            | ToChild::NetplaySetInputDelay(_)
-            | ToChild::NetplayPause(_)
-            | ToChild::NetplayStop { .. } => {
-                let _ = channel.send(
-                    &ToParent::Warn("netplay ainda não está no filho".into()),
-                    &[],
-                );
+            ToChild::NetplayPrepare {
+                session_id,
+                role,
+                system,
+                buttons,
+                ..
+            } => {
+                if netplay.is_some() {
+                    warn_netplay(&channel, "NetplayPrepare com a partida já conectada");
+                } else {
+                    let ask = MatchRequest {
+                        session_id,
+                        role,
+                        system,
+                        buttons,
+                    };
+                    prepared = netplay_prepare(&channel, core.as_ref(), game.as_ref(), ask);
+                }
+            }
+            ToChild::NetplayPeer { candidates, .. } => {
+                if netplay.is_some() {
+                    log::debug!("netplay: candidatos a mais ignorados, a partida já conectou");
+                } else {
+                    netplay = netplay_connect(&channel, core.as_mut(), &mut prepared, &candidates);
+                    if netplay.is_some() {
+                        // D216: do handshake ao fim, o período do core.
+                        pacer.set_period(rate.core_budget());
+                    }
+                }
+            }
+            ToChild::NetplayStart {
+                input_delay,
+                local_port,
+            } => match netplay.as_mut() {
+                Some(host) => {
+                    netplay_start(host, core.as_mut(), &mut rewind, input_delay, local_port)
+                }
+                None => warn_netplay(&channel, "NetplayStart sem partida conectada"),
+            },
+            ToChild::NetplaySetInputDelay(frames) => match netplay.as_mut() {
+                Some(host) => host.set_input_delay(frames),
+                None => warn_netplay(&channel, "NetplaySetInputDelay sem partida"),
+            },
+            ToChild::NetplayPause(on) => match netplay.as_mut() {
+                Some(host) => host.set_paused(on),
+                None => warn_netplay(&channel, "NetplayPause sem partida"),
+            },
+            ToChild::NetplayStop { reason } => {
+                log::info!("netplay: o app encerrou a partida ({reason:?})");
+                prepared = None;
+                close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
             }
             ToChild::Shutdown => break,
         }
     }
+    // `Shutdown` ou pai sumido no meio da partida: o `Bye` sai e a SRAM do
+    // convidado volta ao core antes de ele descarregar.
+    close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
     drop(ra);
     core_loader_desktop::offer_interop_images(None);
     // `core` dropa aqui (se ainda `Some`) → `DesktopCore::Drop` faz o
     // teardown libretro/GL. O processo sai logo em seguida de qualquer jeito
     // — não importa mais se esse teardown deixa estado global sujo.
+}
+
+/// O que o `Load` abriu: a [`NetplayConfig`] sai daqui no `NetplayPrepare`.
+struct OpenGame {
+    core_id: String,
+    rom_path: String,
+    cores_dir: PathBuf,
+    system_dir: PathBuf,
+}
+
+/// O que o pai pediu no `NetplayPrepare`; o resto da config vem do jogo aberto.
+struct MatchRequest {
+    session_id: String,
+    role: Role,
+    system: String,
+    buttons: u16,
+}
+
+/// Do `NetplayPrepare` ao `NetplayPeer`: o socket aberto, cujo endereço já foi
+/// ao pai, e a config da partida.
+struct Prepared {
+    socket: BoundLoopback,
+    cfg: NetplayConfig,
+}
+
+/// Para onde vão a imagem e o som do frame ao vivo da partida.
+struct FrameOut<'a> {
+    channel: &'a Channel,
+    ring: Option<&'a core_ipc::FrameRing>,
+    frame_slot: &'a mut u32,
+    sample_rate: &'a mut u32,
+}
+
+/// Resposta das trancas da partida.
+const MATCH_LOCK: &str = "indisponível durante a partida online";
+
+fn send_netplay_event(channel: &Channel, event: NetplayEvent) {
+    let _ = channel.send(&ToParent::NetplayEvent(event), &[]);
+}
+
+fn warn_netplay(channel: &Channel, what: &str) {
+    let _ = channel.send(&ToParent::Warn(format!("netplay: {what}")), &[]);
+}
+
+/// `NetplayPrepare`. Sem jogo aberto, só o `NeedsLoad`, vazio (o fluxo do
+/// convidado sem o jogo é do plano 4). Com jogo, monta a config da partida,
+/// abre o socket do link de loopback e manda o endereço dele em
+/// `NetplayLocal` (o PR 4 troca o loopback pelo transporte de verdade).
+fn netplay_prepare(
+    channel: &Channel,
+    core: Option<&DesktopCore>,
+    game: Option<&OpenGame>,
+    ask: MatchRequest,
+) -> Option<Prepared> {
+    let (Some(core), Some(game)) = (core, game) else {
+        send_netplay_event(
+            channel,
+            NetplayEvent::NeedsLoad {
+                options: Vec::new(),
+                manifest: Box::new(empty_manifest()),
+                rom_bytes: None,
+            },
+        );
+        return None;
+    };
+    let cfg = match_config(core, game, ask);
+    match LoopbackLink::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))) {
+        Ok((socket, addr)) => {
+            let _ = channel.send(
+                &ToParent::NetplayLocal {
+                    fingerprint: String::new(),
+                    candidates: vec![addr.to_string()],
+                },
+                &[],
+            );
+            Some(Prepared { socket, cfg })
+        }
+        Err(e) => {
+            send_netplay_event(channel, NetplayEvent::Error(format!("netplay: {e}")));
+            None
+        }
+    }
+}
+
+/// A config da partida: o pedido do pai, o jogo aberto e o core como está
+/// agora (timing, quirks, opções). As opções vão ao convidado no handshake e,
+/// no convidado, são as que voltam ao core no fim.
+fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> NetplayConfig {
+    let timing = core.system_av_info().timing;
+    // O manifesto leva o hash da ROM, não o do .zip/.7z que a continha.
+    let rom_path = core.extracted_rom_path().map_or_else(
+        || game.rom_path.clone(),
+        |path| path.to_string_lossy().into_owned(),
+    );
+    // Versão vazia nos dois lados compara igual; diferente, o motor só avisa.
+    let library_version = core_loader_desktop::core_version(&game.cores_dir, &game.core_id)
+        .unwrap_or_else(|| {
+            log::warn!(
+                "netplay: sem a versão do core {}; o Hello vai sem ela",
+                game.core_id
+            );
+            String::new()
+        });
+    let mut options: Vec<(String, String)> = core_loader_desktop::core_option_values()
+        .into_iter()
+        .collect();
+    options.sort();
+    NetplayConfig {
+        role: ask.role,
+        session_id: ask.session_id,
+        system: ask.system,
+        buttons: ask.buttons,
+        core_id: game.core_id.clone(),
+        library_version,
+        rom_path,
+        system_dir: game.system_dir.clone(),
+        fps: timing.fps,
+        sample_rate: timing.sample_rate,
+        quirks: core_loader_desktop::serialization_quirks(),
+        options,
+    }
+}
+
+/// `NetplayPeer`: liga o socket do `NetplayPrepare` ao primeiro candidato que
+/// serve e sobe o anfitrião, que já começa o handshake. Sem candidato que
+/// sirva, o socket fica à espera de outro `NetplayPeer`.
+fn netplay_connect(
+    channel: &Channel,
+    core: Option<&mut DesktopCore>,
+    prepared: &mut Option<Prepared>,
+    candidates: &[String],
+) -> Option<NetplayHost> {
+    let Some(peer) = parse_candidates(candidates).into_iter().next() else {
+        send_netplay_event(
+            channel,
+            NetplayEvent::Error("netplay: nenhum candidato do outro jogador serve".into()),
+        );
+        return None;
+    };
+    let (Some(core), Some(Prepared { socket, cfg })) = (core, prepared.take()) else {
+        send_netplay_event(
+            channel,
+            NetplayEvent::Error("netplay: NetplayPeer sem NetplayPrepare".into()),
+        );
+        return None;
+    };
+    let host = socket
+        .connect(peer, None)
+        .map_err(|e| format!("netplay: {e}"))
+        .and_then(|link| NetplayHost::new(cfg, link, core));
+    match host {
+        Ok(host) => {
+            send_netplay_event(channel, NetplayEvent::Connected);
+            Some(host)
+        }
+        Err(e) => {
+            send_netplay_event(channel, NetplayEvent::Error(e));
+            None
+        }
+    }
+}
+
+/// `NetplayStart`: abre o portão da partida e tira dela o que vinha de antes,
+/// que seria diferente nos dois lados: o rewind (desligado e limpo), os cheats
+/// (zerados; o `SetCheats` já está trancado desde o `NetplayPeer`) e o input.
+/// O motor escreve só os botões das portas 0 e 1 a cada frame; o analógico e
+/// as portas 2 e 3 ficariam com o que estava apertado antes.
+fn netplay_start(
+    host: &mut NetplayHost,
+    core: Option<&mut DesktopCore>,
+    rewind: &mut RewindController,
+    input_delay: Option<u8>,
+    local_port: u8,
+) {
+    host.start(input_delay, local_port);
+    rewind.configure(false, 0, 0);
+    rewind.clear();
+    if let Some(core) = core {
+        core.set_cheats(&[]);
+    }
+    core_loader_desktop::retropad().clear();
+    core_loader_desktop::analog().clear();
+}
+
+/// Mensagens do pai que mudam com a partida ativa (do `NetplayPeer` ao fim).
+/// O `Input` vira o input local do motor, sem `apply_input` (o
+/// `set_local_input` deixa só os botões verificados do core, R1). O `SetPaused`
+/// vira a pausa do motor, que vale nos dois lados, e fica guardado para o
+/// laço depois do fim. O `GetSaveRam` do convidado devolve a SRAM própria
+/// (D214). As trancas recusam o que mudaria o jogo de um lado só, e o
+/// `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
+fn handle_during_match(
+    host: &mut NetplayHost,
+    core: Option<&DesktopCore>,
+    channel: &Channel,
+    paused: &mut bool,
+    msg: &ToChild,
+) -> bool {
+    let reply = match msg {
+        ToChild::Input { ports } => {
+            host.set_local_input(ports[0].joypad_mask);
+            return true;
+        }
+        ToChild::SetPaused(on) => {
+            host.set_paused(*on);
+            *paused = *on;
+            ToParent::PausedAck {
+                applied: true,
+                frames_remaining: 0,
+            }
+        }
+        ToChild::GetSaveRam => ToParent::SaveRamResult(core.and_then(|c| host.disk_save_ram(c))),
+        ToChild::SaveState => ToParent::SaveStateResult(None),
+        ToChild::RestoreState(_) => ToParent::RestoreStateResult(false),
+        ToChild::SetCoreOption { .. } => {
+            let _ = channel.send(&ToParent::Warn(MATCH_LOCK.into()), &[]);
+            ToParent::SetCoreOptionResult(false)
+        }
+        ToChild::SetCheats(_)
+        | ToChild::ConfigureRewind { .. }
+        | ToChild::SetRewinding(_)
+        | ToChild::ClearRewind => ToParent::Warn(MATCH_LOCK.into()),
+        ToChild::DisplayPeriod { .. } => return true,
+        _ => return false,
+    };
+    let _ = channel.send(&reply, &[]);
+    true
+}
+
+/// Um período com a partida ativa, no lugar de [`run_one_frame`]: o motor
+/// decide o que o core roda ([`NetplayHost::frame`]); o frame ao vivo vai ao
+/// pai como no jogo normal e o `Pacer` anda no período do core, esticado pela
+/// deriva (D216). Sem frame ao vivo (handshake, pausa, stall), só espera o
+/// período. No fim, o laço volta ao jogo normal.
+fn run_netplay_frame(
+    netplay: &mut Option<NetplayHost>,
+    core: &mut DesktopCore,
+    out: &mut FrameOut<'_>,
+    pacer: &mut Pacer,
+    rate: &mut RateMatch,
+) {
+    let Some(host) = netplay.as_mut() else { return };
+    if let Some(t) = core.take_av_update() {
+        // O mesmo nos dois lados: o core muda o timing no mesmo frame.
+        let fps = t.fps.max(1.0);
+        pacer.set_budget(Duration::from_secs_f64(1.0 / fps));
+        rate.set_core_budget(pacer.budget());
+        *out.sample_rate = (t.sample_rate.round() as u32).max(1);
+        log::info!(
+            "timing atualizado na partida: fps={fps:.3} sample_rate={} Hz",
+            out.sample_rate
+        );
+    }
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::RunFrame);
+    let channel = out.channel;
+    let outcome = host.frame(core, &mut |event| send_netplay_event(channel, event));
+    match outcome {
+        FrameOutcome::Live {
+            frame,
+            audio,
+            slowdown,
+        } => {
+            forward_core_set_options(channel);
+            core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Send);
+            if let (Some(frame), Some(ring)) = (frame, out.ring) {
+                if let Some(buf) = send_frame(channel, ring, out.frame_slot, frame) {
+                    core.recycle_frame_buffer(buf);
+                }
+            }
+            if !audio.is_empty() {
+                let _ = channel.send(
+                    &ToParent::AudioBatch {
+                        samples: audio,
+                        sample_rate: *out.sample_rate,
+                    },
+                    &[],
+                );
+            }
+            pacer.set_period(netplay_period(rate.core_budget(), slowdown));
+        }
+        FrameOutcome::Stalled => {}
+        FrameOutcome::Ended(reason) => {
+            return match_ended(netplay, core, channel, pacer, rate, reason);
+        }
+    }
+    core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Pace);
+    pacer.pace();
+}
+
+/// Encerra a partida ativa, se houver, pelo `leave` (`NetplayStop`, `Load`,
+/// `Shutdown`): o `Bye` sai e a SRAM do convidado volta ao core antes de o
+/// anfitrião cair, e o pai recebe o `Ended`.
+fn close_match(
+    netplay: &mut Option<NetplayHost>,
+    core: Option<&mut DesktopCore>,
+    channel: &Channel,
+    pacer: &mut Pacer,
+    rate: &RateMatch,
+) {
+    let (Some(host), Some(core)) = (netplay.as_mut(), core) else {
+        return;
+    };
+    let reason = host.close(core, &mut |event| send_netplay_event(channel, event));
+    match_ended(netplay, core, channel, pacer, rate, reason);
+}
+
+/// Fim da partida, por qualquer caminho: o pai recebe o `Ended` e só depois o
+/// anfitrião cai (o link fecha, com o `Bye` já na fila). O laço volta ao jogo
+/// normal: o `Input` volta ao `apply_input`, o `Pacer` ao período do core (o
+/// `RateMatch` volta no próximo `DisplayPeriod`) e o relógio de parede do
+/// core recomeça, como na volta da pausa.
+fn match_ended(
+    netplay: &mut Option<NetplayHost>,
+    core: &mut DesktopCore,
+    channel: &Channel,
+    pacer: &mut Pacer,
+    rate: &RateMatch,
+    reason: EndReason,
+) {
+    log::info!("netplay: partida encerrada ({reason:?})");
+    send_netplay_event(channel, NetplayEvent::Ended { reason });
+    *netplay = None;
+    core.reset_frame_time();
+    pacer.set_period(rate.core_budget());
+}
+
+/// Maior fração que o controle de deriva do motor pede (`netplay::drift`).
+const MAX_SLOWDOWN: f32 = 0.02;
+
+/// Período do `Pacer` durante a partida (D216): o do core (`budget`, 1/fps,
+/// nunca o do monitor), esticado pela fração de deriva do motor. A deriva só
+/// desacelera: fora de 0 a [`MAX_SLOWDOWN`] trava na ponta mais perto, e NaN vale 0.
+fn netplay_period(budget: Duration, slowdown: f32) -> Duration {
+    let slowdown = if slowdown.is_nan() {
+        0.0
+    } else {
+        slowdown.clamp(0.0, MAX_SLOWDOWN)
+    };
+    budget + budget.mul_f64(f64::from(slowdown))
 }
 
 /// Nomes dos botões num `joypad_mask` (bit = id libretro), pro
@@ -1357,6 +1782,20 @@ mod tests {
             sb.0.clone()
         };
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn netplay_period_applies_the_slowdown_within_bounds() {
+        let budget = Duration::from_micros(16_667);
+        let near = |got: Duration, want: Duration| got.abs_diff(want) <= Duration::from_micros(1);
+        assert_eq!(netplay_period(budget, 0.0), budget);
+        assert!(near(netplay_period(budget, 0.02), budget.mul_f64(1.02)));
+        assert!(near(netplay_period(budget, 0.01), budget.mul_f64(1.01)));
+        // Acima do teto do motor, trava em ×1,02.
+        assert!(near(netplay_period(budget, 0.5), budget.mul_f64(1.02)));
+        // A deriva só desacelera: negativo e NaN ficam no período do core.
+        assert_eq!(netplay_period(budget, -0.3), budget);
+        assert_eq!(netplay_period(budget, f32::NAN), budget);
     }
 
     #[test]

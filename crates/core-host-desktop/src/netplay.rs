@@ -50,25 +50,31 @@
 //! Portão do `NetplayStart` ([`StartGate`]): o `new` já começa o handshake,
 //! mas a partida só entra depois do `start` deste lado. O host segura o
 //! `ServeInitialState` e o convidado segura o `Control::State` (e o que vier
-//! depois dele) até o próprio `start`; o `Bye` passa sempre. O `tick` segue
-//! nos dois lados (no handshake ele só manda Ping), então o par não vê
-//! silêncio, e o `frame` devolve `Stalled` enquanto espera.
+//! depois dele, até [`MAX_HELD`] controles) até o próprio `start`; o `Bye`
+//! passa sempre. O `tick` segue nos dois lados (no handshake ele só manda
+//! Ping), então o par não vê silêncio, e o `frame` devolve `Stalled` enquanto
+//! espera.
 //!
 //! Save do convidado (D214): o convidado guarda a própria SRAM no primeiro
 //! `LoadExternalState`, joga com a do host e, no fim (qualquer motivo,
 //! inclusive `leave`), devolve a própria ao core antes de entregar o
-//! `FrameOutcome::Ended`. Quem não grava o `.srm` durante a partida é o pai.
+//! `FrameOutcome::Ended`. Enquanto isso, a SRAM que o pai lê para o `.srm`
+//! ([`NetplayHost::disk_save_ram`]) é a própria, não a da partida. As opções
+//! do core também voltam: o convidado jogou com as do host (`ApplyOptions`) e,
+//! no fim, o core volta aos valores de antes do `NetplayPrepare`.
 //!
-//! Trancas que o laço do filho aplica com a partida ativa (Tarefa 4):
-//! `SaveState` responde `None` e `RestoreState` responde `false`; `SetCheats`,
-//! `ConfigureRewind`, `SetRewinding`, `ClearRewind` e `SetCoreOption` respondem
-//! `Warn` (e `SetCoreOptionResult(false)`); o rewind é desligado e limpo ao
-//! começar; o `RateMatch` fica desligado (D216) e o período do `Pacer` é o do
-//! core, esticado pelo `slowdown`; o `Input` do pai vira [`NetplayHost::set_local_input`]
-//! no lugar de `apply_input`.
-
-// Nada chama o módulo até a Tarefa 4, que remove esta linha.
-#![allow(dead_code)]
+//! O laço do filho (`main.rs`), do `NetplayPeer` ao fim, chama
+//! [`NetplayHost::frame`] a cada período no lugar do frame normal e tranca o
+//! que mudaria o jogo de um lado só: `SaveState` responde `None` e
+//! `RestoreState` responde `false`; `SetCheats`, `ConfigureRewind`,
+//! `SetRewinding`, `ClearRewind` e `SetCoreOption` respondem `Warn` (e
+//! `SetCoreOptionResult(false)`); o rewind é desligado e limpo no `start`; o
+//! `RateMatch` fica desligado (D216) e o período do `Pacer` é o do core,
+//! esticado pelo `slowdown`; o `Input` do pai vira [`NetplayHost::set_local_input`]
+//! no lugar de `apply_input`, e o `SetPaused` vira [`NetplayHost::set_paused`].
+//! Todo fim pedido pelo laço (`NetplayStop`, `Load`, `Shutdown`) passa por
+//! [`NetplayHost::close`], que manda o `Bye` e devolve a SRAM antes de o
+//! anfitrião ser derrubado.
 
 use core_ipc::NetplayEvent;
 use core_loader_desktop::DesktopCore;
@@ -104,6 +110,11 @@ const MAX_CANDIDATES: usize = 16;
 
 /// Período de frame usado quando o fps da config não serve (60 fps).
 const FALLBACK_FRAME_US: u32 = 16_667;
+
+/// Controles que o convidado segura antes do próprio `start`. Um host de
+/// verdade manda o `State`, talvez um `InputDelay` e o `Ready`; mais que isso
+/// é um par enchendo a memória (cada controle pode ter até 64 MiB).
+const MAX_HELD: usize = 8;
 
 /// O que o filho sabe do jogo aberto e da partida pedida.
 pub struct NetplayConfig {
@@ -177,6 +188,8 @@ enum Failure {
     Decode(ProtoError),
     #[error("porta local {asked} pedida, mas o papel joga na porta {fixed}")]
     Port { asked: u8, fixed: usize },
+    #[error("o host mandou mais de {MAX_HELD} controles antes do início da partida")]
+    HeldOverflow,
 }
 
 /// O que um período produziu até aqui.
@@ -187,15 +200,16 @@ struct Progress {
     slowdown: f32,
 }
 
-/// Portão do `NetplayStart` (R-T3d): até o `start` com a porta do papel, o
-/// motor não sai do handshake. O host segura o `ServeInitialState`; o
-/// convidado segura o `Control::State` do host e tudo o que vem depois dele,
-/// em ordem. O `Bye` passa sempre. O `tick` continua (no handshake ele só
-/// manda Ping e conta o silêncio, não roda frame), então o par não vê
-/// silêncio enquanto um lado espera o outro.
-#[derive(Default)]
+/// Portão do `NetplayStart`: a partida espera o `NetplayStart` deste lado,
+/// enquanto o handshake e o Ping seguem correndo. O host segura o
+/// `ServeInitialState`; o convidado segura o `Control::State` do host e tudo o
+/// que vem depois dele, em ordem, até [`MAX_HELD`]. O `Bye` passa sempre. O
+/// `tick` continua (no handshake ele só manda Ping e conta o silêncio, não roda
+/// frame), então o par não vê silêncio enquanto um lado espera o outro.
 struct StartGate {
     open: bool,
+    /// Só o convidado segura controles: o host não recebe estado.
+    holds_controls: bool,
     /// Host: o motor pediu o estado inicial antes do `start`.
     serve_pending: bool,
     /// Convidado: o `State` do host e o que chegou depois dele.
@@ -203,17 +217,30 @@ struct StartGate {
 }
 
 impl StartGate {
+    fn new(role: Role) -> Self {
+        Self {
+            open: false,
+            holds_controls: role == Role::Guest,
+            serve_pending: false,
+            held: VecDeque::new(),
+        }
+    }
+
     /// Controle do par: `Some` entra no motor agora, `None` ficou guardado.
-    fn admit(&mut self, msg: Control) -> Option<Control> {
-        let hold = !self.open
+    /// Passar de [`MAX_HELD`] guardados é falha.
+    fn admit(&mut self, msg: Control) -> Result<Option<Control>, Failure> {
+        let hold = self.holds_controls
+            && !self.open
             && !matches!(msg, Control::Bye { .. })
             && (!self.held.is_empty() || matches!(msg, Control::State { .. }));
-        if hold {
-            self.held.push_back(msg);
-            None
-        } else {
-            Some(msg)
+        if !hold {
+            return Ok(Some(msg));
         }
+        if self.held.len() >= MAX_HELD {
+            return Err(Failure::HeldOverflow);
+        }
+        self.held.push_back(msg);
+        Ok(None)
     }
 
     /// Host: `true` se o `ServeInitialState` tem de esperar o `start`.
@@ -306,6 +333,7 @@ impl NetplayHost {
             cfg.session_id,
             cfg.role
         );
+        let gate = StartGate::new(cfg.role);
         let now = Instant::now();
         let mut host = Self {
             session,
@@ -316,7 +344,7 @@ impl NetplayHost {
             has_system_ram,
             local_mask: 0,
             wanted_delay: None,
-            gate: StartGate::default(),
+            gate,
             guest_sram: None,
             guest_sram_saved: false,
             running_sent: false,
@@ -352,8 +380,8 @@ impl NetplayHost {
         self.gate.open();
     }
 
-    /// Input local dos próximos frames (o primeiro controle do jogador). Chega
-    /// já mascarado por `buttons`; mascara de novo, que é de graça.
+    /// Input local dos próximos frames: o `joypad_mask` do primeiro controle
+    /// do jogador, que entra no motor só com os botões verificados do core (R1).
     pub fn set_local_input(&mut self, mask: u16) {
         self.local_mask = mask_input(mask, self.cfg.buttons);
     }
@@ -372,16 +400,43 @@ impl NetplayHost {
         self.run_detached(out);
     }
 
+    /// Sai da partida e fecha o período: o `Bye` sai já, a SRAM própria do
+    /// convidado e as opções de antes voltam ao core, e os avisos do fim saem
+    /// por `emit`. Devolve o motivo; o laço manda o `NetplayEvent::Ended` e só
+    /// então derruba o anfitrião (o `Drop` sozinho não manda o `Bye`).
+    pub fn close(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+    ) -> EndReason {
+        self.leave();
+        match self.frame(core, emit) {
+            FrameOutcome::Ended(reason) => reason,
+            // O `leave` deixa a sessão em `Ended` (o motor encerra na hora), e
+            // o `frame` lê o fim do estado antes de devolver qualquer outra
+            // coisa: este braço não acontece.
+            FrameOutcome::Live { .. } | FrameOutcome::Stalled => EndReason::LocalLeft,
+        }
+    }
+
+    /// A SRAM que o pai pode gravar no `.srm` deste lado: a do core, menos no
+    /// convidado depois que a do host entrou, quando é a própria guardada
+    /// (D214). Assim o `GetSaveRam` do `unload` no meio da partida nunca grava
+    /// o save do host no do convidado.
+    pub fn disk_save_ram(&self, core: &DesktopCore) -> Option<Vec<u8>> {
+        if self.guest_sram_saved && !self.finished {
+            self.guest_sram.clone()
+        } else {
+            core.save_ram()
+        }
+    }
+
     /// Sai da partida: o `Bye` sai já; o `FrameOutcome::Ended` sai no próximo
     /// [`NetplayHost::frame`], que devolve a SRAM do convidado ao core antes.
-    pub fn leave(&mut self) {
+    fn leave(&mut self) {
         let mut out = Vec::new();
         self.session.leave(&mut out);
         self.run_detached(out);
-    }
-
-    pub fn state(&self) -> &State {
-        self.session.state()
     }
 
     /// Um período de frame: drena o link, `tick`, executa as ações. Emite
@@ -506,14 +561,15 @@ impl NetplayHost {
                 }
             };
             match decode_control(&bytes) {
-                Ok(msg) => {
-                    let Some(msg) = self.gate.admit(msg) else {
-                        continue;
-                    };
-                    let mut out = Vec::new();
-                    self.session.receive_control(msg, now, &mut out);
-                    self.run(core, emit, out, progress);
-                }
+                Ok(msg) => match self.gate.admit(msg) {
+                    Ok(Some(msg)) => {
+                        let mut out = Vec::new();
+                        self.session.receive_control(msg, now, &mut out);
+                        self.run(core, emit, out, progress);
+                    }
+                    Ok(None) => {}
+                    Err(why) => return self.fail(core, emit, why, progress),
+                },
                 Err(e) => return self.fail(core, emit, Failure::Decode(e), progress),
             }
         }
@@ -777,8 +833,9 @@ impl NetplayHost {
         }
     }
 
-    /// Fecho da partida, uma vez: a SRAM própria volta ao core (D214) e o
-    /// `PeerLeft` sai antes do `Ended` que o laço manda.
+    /// Fecho da partida, uma vez: a SRAM própria volta ao core (D214), as
+    /// opções do convidado voltam às de antes do handshake e o `PeerLeft` sai
+    /// antes do `Ended` que o laço manda.
     fn finish(
         &mut self,
         core: &mut DesktopCore,
@@ -795,6 +852,9 @@ impl NetplayHost {
                 emit(NetplayEvent::Error(Failure::OwnSram.to_string()));
             }
         }
+        if self.cfg.role == Role::Guest {
+            restore_options(&self.cfg.options);
+        }
         if *reason == EndReason::PeerLeft {
             emit(NetplayEvent::PeerLeft);
         }
@@ -807,6 +867,18 @@ impl Drop for NetplayHost {
     fn drop(&mut self) {
         let stop = std::mem::replace(&mut self.link.stop, Box::new(|| {}));
         stop();
+    }
+}
+
+/// Convidado no fim da partida: o core volta aos valores de antes do
+/// handshake (`NetplayConfig::options`, lidos no `NetplayPrepare`), que o
+/// `ApplyOptions` trocou pelos do host. Só o que mudou é escrito.
+fn restore_options(before: &[(String, String)]) {
+    let now = core_loader_desktop::core_option_values();
+    for (key, value) in before {
+        if now.get(key) != Some(value) && !core_loader_desktop::set_core_option(key, value) {
+            log::warn!("netplay: a opção {key}={value} não voltou ao core");
+        }
     }
 }
 
@@ -925,6 +997,20 @@ pub fn manifest_for(cfg: &NetplayConfig) -> io::Result<Manifest> {
         bios,
         rom_offer: false,
     })
+}
+
+/// Manifesto vazio do `NeedsLoad` que o filho manda quando o `NetplayPrepare`
+/// chega sem jogo aberto. O fluxo com oferta de ROM (plano 4) preenche.
+pub fn empty_manifest() -> Manifest {
+    Manifest {
+        system: String::new(),
+        rom_size: 0,
+        crc32: 0,
+        md5: String::new(),
+        sha1: None,
+        bios: Vec::new(),
+        rom_offer: false,
+    }
 }
 
 fn md5_of(path: &Path) -> io::Result<String> {
@@ -1118,12 +1204,15 @@ mod tests {
 
     #[test]
     fn start_gate_holds_the_match_until_start() {
-        let mut gate = StartGate::default();
+        let mut gate = StartGate::new(Role::Guest);
         // O handshake passa antes do `start`.
         let hello = Control::Hello(hello_for(&cfg(), 1));
-        assert_eq!(gate.admit(hello.clone()), Some(hello));
-        assert_eq!(gate.admit(Control::ContentOk), Some(Control::ContentOk));
-        // Host: o estado inicial espera o `start`.
+        assert_eq!(gate.admit(hello.clone()).unwrap(), Some(hello));
+        assert_eq!(
+            gate.admit(Control::ContentOk).unwrap(),
+            Some(Control::ContentOk)
+        );
+        // O pedido do estado inicial (só o motor do host o faz) espera o `start`.
         assert!(gate.defer_serve());
         // Convidado: o `State` espera, e o que vem depois dele também, em ordem.
         let state = Control::State {
@@ -1134,13 +1223,13 @@ mod tests {
             frames: 2,
             manual: true,
         };
-        assert_eq!(gate.admit(state.clone()), None);
-        assert_eq!(gate.admit(delay.clone()), None);
+        assert_eq!(gate.admit(state.clone()).unwrap(), None);
+        assert_eq!(gate.admit(delay.clone()).unwrap(), None);
         // O `Bye` passa na hora, mesmo com o portão fechado.
         let bye = Control::Bye {
             reason: EndReason::PeerLeft,
         };
-        assert_eq!(gate.admit(bye.clone()), Some(bye));
+        assert_eq!(gate.admit(bye.clone()).unwrap(), Some(bye.clone()));
         // Fechado, nada sai.
         assert_eq!(gate.take_released(), (false, Vec::new()));
         gate.open();
@@ -1148,6 +1237,36 @@ mod tests {
         assert_eq!(gate.take_released(), (false, Vec::new()));
         // Aberto, nada mais espera.
         assert!(!gate.defer_serve());
-        assert_eq!(gate.admit(state.clone()), Some(state));
+        assert_eq!(gate.admit(state.clone()).unwrap(), Some(state.clone()));
+
+        // Convidado: até `MAX_HELD` guardados; o seguinte é falha, mas o
+        // `Bye` ainda passa com a fila cheia.
+        let mut gate = StartGate::new(Role::Guest);
+        assert_eq!(gate.admit(state.clone()).unwrap(), None);
+        for _ in 1..MAX_HELD {
+            assert_eq!(gate.admit(Control::ContentOk).unwrap(), None);
+        }
+        assert!(matches!(
+            gate.admit(Control::ContentOk),
+            Err(Failure::HeldOverflow)
+        ));
+        assert_eq!(gate.admit(bye.clone()).unwrap(), Some(bye));
+        gate.open();
+        assert_eq!(gate.take_released().1.len(), MAX_HELD);
+
+        // Host: nunca segura controle, nem um `State` vindo do par; só o
+        // próprio estado inicial espera o `start`.
+        let mut gate = StartGate::new(Role::Host);
+        assert_eq!(gate.admit(state.clone()).unwrap(), Some(state));
+        for _ in 0..2 * MAX_HELD {
+            assert_eq!(
+                gate.admit(Control::ContentOk).unwrap(),
+                Some(Control::ContentOk)
+            );
+        }
+        assert!(gate.defer_serve());
+        assert_eq!(gate.take_released(), (false, Vec::new()));
+        gate.open();
+        assert_eq!(gate.take_released(), (true, Vec::new()));
     }
 }
