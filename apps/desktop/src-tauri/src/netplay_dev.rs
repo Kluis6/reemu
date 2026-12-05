@@ -1,28 +1,30 @@
 //! Modo de desenvolvimento do netplay: cinco comandos Tauri para dois ReEmus
 //! trocarem um código de conexão colado à mão e jogarem uma partida, sem
-//! interface nem sinalização (isso é o PR 4). Só para quem desenvolve.
+//! interface nem sinalização (o transporte entre máquinas é o PR 4). Só para
+//! quem desenvolve.
 //!
 //! Os comandos estão sempre registrados, mas recusam tudo, a menos que o app
 //! tenha subido com `REEMU_NETPLAY_DEV=1` (lido uma vez em [`init`]). O
 //! RetroAchievements em hardcore não é desligado pela partida neste PR: use o
 //! modo com o hardcore desligado.
 //!
-//! # Roteiro com dois PCs na mesma rede local
+//! # Roteiro com dois apps ReEmu no mesmo PC
 //!
-//! O loopback de um PC só exigiria dois apps ao mesmo tempo, o que o
-//! `tauri dev` não permite. Com dois PCs na LAN o transporte já funciona: o
-//! candidato é o IP da interface. Este roteiro NÃO foi executado ao escrever o
-//! módulo (só há uma máquina e o app dela já estava em uso).
+//! O filho anuncia só `127.0.0.1` como candidato, então a partida funciona
+//! apenas entre dois processos na mesma máquina. Dois PCs NÃO funcionam até o
+//! PR 4 (candidatos nas interfaces reais). Subir um segundo app ao lado do
+//! `tauri dev` na mesma máquina não foi tentado ao escrever este módulo: o
+//! roteiro abaixo continua pendente de execução manual.
 //!
-//! 1. Nos dois PCs, subir com `REEMU_NETPLAY_DEV=1`, abrir o mesmo jogo, do
+//! 1. Nos dois apps, subir com `REEMU_NETPLAY_DEV=1`, abrir o mesmo jogo, do
 //!    mesmo core, e ter o hardcore do RetroAchievements desligado.
-//! 2. PC A (host), no console da janela:
+//! 2. App A (host), no console da janela:
 //!    `await __TAURI__.core.invoke('netplay_dev_host', { system: 'snes', buttons: 4095 })`
 //!    devolve `reemu-np1:...`. Copiar só o código.
-//! 3. PC B (convidado):
+//! 3. App B (convidado):
 //!    `await __TAURI__.core.invoke('netplay_dev_join', { code: '<código do A>', system: 'snes', buttons: 4095 })`
 //!    devolve o código do convidado.
-//! 4. PC A: `netplay_dev_join` com o código do B (devolve `null`).
+//! 4. App A: `netplay_dev_join` com o código do B (devolve `null`).
 //! 5. Nos dois: `await __TAURI__.core.invoke('netplay_dev_start')`. O motor
 //!    segura a partida até o início local dos dois lados.
 //! 6. Acompanhar com `__TAURI__.event.listen('netplay-status', e => console.log(e.payload))`

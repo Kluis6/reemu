@@ -1,5 +1,6 @@
 //! Link de loopback: um `UdpSocket` só, sem cifra, para os testes de dois
-//! filhos e para a LAN do modo de desenvolvimento.
+//! filhos e para o modo de desenvolvimento no loopback de um PC. Os links de
+//! rede local e de internet chegam no PR 4.
 //!
 //! Cada pacote começa por um byte de tipo; inteiros em little-endian:
 //!
