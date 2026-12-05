@@ -81,6 +81,14 @@ Fontes oficiais · [TGB Dual](https://docs.libretro.com/library/tgb_dual/) ·
 
 ## 3. Netplay por controles sincronizados
 
+**Decisões de 2026-12-04 (issue #113, RFC da TellurianCorp):** a ordem
+abaixo mudou: o primeiro cenário é **pela internet** (o RFC: convite pela
+rede do Alvanista, QUIC sobre UDP com STUN e relay TURN, motor no processo
+filho); a LAN vem junto, sem ser o alvo. As dependências do RFC estão
+autorizadas (`twox-hash`, `quinn`, `rustls`, `rcgen`, `socket2`; `turn` se o
+PR 4 a escolher). A oferta de ROM fica no backlog, para decisão futura, e não
+entra no upstream até lá.
+
 - [ ] **Piloto com Snes9x.** Repetir a mesma sequência de entradas em dois
   processos, confirmar determinismo e medir captura, restauração e reexecução
   antes de implementar o rollback. Usar a base de serialização e respeitar os
