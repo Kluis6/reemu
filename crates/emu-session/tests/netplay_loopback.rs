@@ -8,10 +8,12 @@
 //!   limpa dos dois lados quando o host sai;
 //! - o `.srm` do convidado não é gravado na partida, nem com a SRAM do host
 //!   depois dela (D214);
-//! - um par que some (processo morto, sem `Bye`) encerra a partida do outro
-//!   uma vez só, por `PeerLost`, e o jogo dele volta ao normal;
+//! - um par que some (processo morto, sem `Bye`), no meio da partida ou ainda
+//!   no handshake, encerra a partida do outro uma vez só, por `PeerLost`, e o
+//!   jogo dele volta ao normal, com o save state de volta;
 //! - um link morto (o corte de teste do filho) segura os frames a 8 de
-//!   rollback e encerra por `PeerLost` depois dos 15 s de silêncio;
+//!   rollback, avisa o stall uma vez só, passa pela marca de instável e
+//!   encerra uma vez só por `PeerLost` depois dos 15 s de silêncio;
 //! - à mão (`#[ignore]`), um core real joga por minutos sem desync.
 //!
 //! Os ajudantes `lock`, `rom`, `session` e `load` vêm de `common`, os mesmos
@@ -20,17 +22,17 @@
 //! e só o filho subido enquanto ela existe a herda. O teste sem jogo não sobe
 //! filho e não pega o `lock()`.
 //!
-//! Orçamento: uns 60 s somados no `cargo test -p emu-session`. A partida
+//! Orçamento: uns 80 s somados no `cargo test -p emu-session`. A partida
 //! básica leva ~5 s; o `.srm`, ~16 s (segura a partida por mais que o flush de
-//! 10 s); o par que some e o link morto, ~20 s cada (os 15 s de silêncio do
-//! motor, `DISCONNECT_AFTER_US`).
+//! 10 s); o par que some (na partida e no handshake) e o link morto, ~20 s
+//! cada (os 15 s de silêncio do motor, `DISCONNECT_AFTER_US`).
 
 mod common;
 
 use common::{load, lock, rom, session};
 use core_ipc::{NetplayEvent, PortInput};
 use emu_session::{srm_path, EmuSession, NetplayPrepareArgs, SessionConfig, SessionError};
-use netplay::{EndReason, Role, Stats};
+use netplay::{EndReason, Role, Stats, UNSTABLE_AFTER_US};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -248,12 +250,11 @@ impl Drop for Side {
     }
 }
 
-/// Leva host e convidado do jogo aberto à partida rodando, na ordem do app:
-/// preparo dos dois, cada um recebe a impressão digital e os candidatos do
-/// outro, e os dois começam (host na porta 0, convidado na 1). Os dois têm de
-/// ver o `Connected` em até 10 s do `netplay_peer` e o `Running` em até 10 s
-/// do `netplay_start`. Devolve a hora do último dos dois `Running`.
-fn start_match(host: &Side, guest: &Side, rules: Rules) -> Instant {
+/// Leva host e convidado do jogo aberto ao `Connected`, na ordem do app:
+/// preparo dos dois e cada um recebe a impressão digital e os candidatos do
+/// outro. Os dois têm de ver o `Connected` em até 10 s do `netplay_peer`.
+/// Ninguém começou: o handshake corre até o portão do `netplay_start`.
+fn connect(host: &Side, guest: &Side, rules: Rules) {
     let args = |role| NetplayPrepareArgs {
         system: rules.system.into(),
         buttons: rules.buttons,
@@ -281,6 +282,20 @@ fn start_match(host: &Side, guest: &Side, rules: Rules) -> Instant {
         .events
         .wait_for(from_g, deadline, "Connected do convidado", connected);
     assert!(host.s.netplay_active() && guest.s.netplay_active());
+    println!(
+        "Connected {:?}/{:?} depois do peer",
+        conn_h - peered,
+        conn_g - peered
+    );
+}
+
+/// Leva host e convidado do jogo aberto à partida rodando: [`connect`], e os
+/// dois começam (host na porta 0, convidado na 1). Os dois têm de ver o
+/// `Running` em até 10 s do `netplay_start`. Devolve a hora do último dos dois
+/// `Running`.
+fn start_match(host: &Side, guest: &Side, rules: Rules) -> Instant {
+    let (from_h, from_g) = (host.events.len(), guest.events.len());
+    connect(host, guest, rules);
 
     let started = Instant::now();
     host.s.netplay_start(rules.host_delay, 0).unwrap();
@@ -294,9 +309,7 @@ fn start_match(host: &Side, guest: &Side, rules: Rules) -> Instant {
         .events
         .wait_for(from_g, deadline, "Running do convidado", running);
     println!(
-        "partida: Connected {:?}/{:?} depois do peer, Running {:?}/{:?} depois do start",
-        conn_h - peered,
-        conn_g - peered,
+        "Running {:?}/{:?} depois do start",
         run_h - started,
         run_g - started
     );
@@ -495,10 +508,12 @@ fn netplay_commands_fail_cleanly_without_a_game() {
 
 /// A partida inteira com o core falso: entra (`Connected` e `Running` dos dois
 /// em até 10 s), anda com input sintético dos dois lados até os dois passarem
-/// do frame 200 em até 5 s do `Running` (~300 frames a 60 fps), sem `Desync`
-/// nem `Error`, com o save state trancado; o host sai e, em até 5 s, ele vê
-/// `Ended { LocalLeft }` e o convidado `Ended { PeerLeft }`, uma vez cada; a
-/// partida deixa de estar ativa e o save state do host volta.
+/// do frame 200 em até 8 s do `Running`, sem `Desync` nem `Error`, com o save
+/// state trancado. O frame 200 roda ~3,3 s depois do `Running` (60 fps), mas o
+/// pai só o vê no `Stats` seguinte, que sai a cada 1 s: ~4 s. O prazo de 8 s é
+/// o dobro disso, para uma máquina carregada. Depois o host sai e, em até 5 s,
+/// ele vê `Ended { LocalLeft }` e o convidado `Ended { PeerLeft }`, uma vez
+/// cada; a partida deixa de estar ativa e o save state do host volta.
 #[test]
 fn two_children_play_a_match_over_loopback() {
     let _g = lock();
@@ -513,7 +528,7 @@ fn two_children_play_a_match_over_loopback() {
     );
 
     let mut script = InputScript::new(600, BUTTONS, 60.0);
-    let deadline = running + Duration::from_secs(5);
+    let deadline = running + Duration::from_secs(8);
     loop {
         script.push(&host.s, &guest.s);
         let frame = |side: &Side| side.events.last_stats().map_or(0, |s| s.frame);
@@ -527,7 +542,7 @@ fn two_children_play_a_match_over_loopback() {
         }
         assert!(
             Instant::now() < deadline,
-            "5 s depois do Running, frames {h} e {g}; host {}; convidado {}",
+            "8 s depois do Running, frames {h} e {g}; host {}; convidado {}",
             host.events.summary(),
             guest.events.summary()
         );
@@ -669,8 +684,9 @@ fn guest_save_file_is_never_written() {
 /// então nenhum `Bye` sai. O host vê exatamente um `Ended { PeerLost }` em até
 /// 25 s do kill (os 15 s de silêncio do motor, `DISCONNECT_AFTER_US`, mais
 /// folga para uma máquina carregada), nenhum `Stalled(true)` depois dele, e o
-/// jogo dele volta ao normal (`frame_seq` cresce). O lado morto segue ativo
-/// até o `unload`, que entrega a ele um único `Ended { LocalLeft }`.
+/// jogo dele volta ao normal (o save state volta e o `frame_seq` cresce). O
+/// lado morto segue ativo até o `unload`, que entrega a ele um único
+/// `Ended { LocalLeft }`.
 #[test]
 fn peer_vanishing_ends_the_match_once() {
     const OBSERVE: Duration = Duration::from_secs(2);
@@ -712,6 +728,14 @@ fn peer_vanishing_ends_the_match_once() {
         host.events.summary()
     );
     assert!(!host.s.netplay_active());
+    // O save state volta com o fim, seja qual for o motivo. O rewind também
+    // volta e não precisa de conta aqui: o pai devolve ao filho a configuração
+    // dele em todo `Ended`, sem olhar o motivo (`on_netplay_event` chama o
+    // `restore_after_match`).
+    assert!(
+        host.s.save_state().unwrap().is_some(),
+        "depois do PeerLost o save state volta"
+    );
 
     // De volta ao jogo normal: os frames voltam a chegar ao pai. A mesma
     // janela de 2 s serve para ver que nada da partida chega depois do fim.
@@ -760,6 +784,110 @@ fn peer_vanishing_ends_the_match_once() {
     );
 }
 
+/// O convidado some no handshake: os dois lados viram o `Connected` (os dois
+/// `netplay_peer` feitos) e ninguém chamou o `netplay_start`. O processo do
+/// convidado morre e só então o host começa, e serve o estado inicial a um par
+/// morto. O host nunca vê `Running` e vê exatamente um `Ended`, `PeerLost`, em
+/// até 25 s do kill: o motor conta o silêncio também no handshake (15 s,
+/// `DISCONNECT_AFTER_US`), e o resto é folga para uma máquina carregada.
+/// Nenhum `Stalled(true)` depois dele, e o jogo do host volta ao normal: a
+/// partida não está mais ativa, o save state volta e o `frame_seq` cresce. A
+/// limpeza é a do teste anterior.
+#[test]
+fn peer_vanishing_during_handshake_ends_once() {
+    const OBSERVE: Duration = Duration::from_secs(2);
+    // Do `Connected` ao portão do `netplay_start`, o handshake (Hello,
+    // manifesto, conteúdo confirmado) leva uns 100 ms. Esperar 1 s faz o kill
+    // cair com o host já segurando o estado inicial, e o `netplay_start` dele
+    // serve esse estado ao par morto. Sem a espera o teste segue valendo (o
+    // host ainda está no handshake), só não passa pelo serviço do estado.
+    const HANDSHAKE: Duration = Duration::from_secs(1);
+    let _g = lock();
+    let host = Side::open();
+    let guest = Side::open();
+    connect(&host, &guest, FAKE);
+    sleep(HANDSHAKE);
+
+    let from_g = guest.events.len();
+    guest.s.kill_child_for_test();
+    let killed = Instant::now();
+    host.s.netplay_start(None, 0).unwrap();
+
+    let ended = |e: &NetplayEvent| matches!(e, NetplayEvent::Ended { .. });
+    let (end_i, end_at) =
+        host.events
+            .wait_for(0, killed + Duration::from_secs(25), "Ended do host", ended);
+    println!(
+        "PeerLost {:?} depois do kill, no handshake",
+        end_at - killed
+    );
+    assert!(
+        matches!(
+            host.events.get(end_i),
+            NetplayEvent::Ended {
+                reason: EndReason::PeerLost
+            }
+        ),
+        "{}",
+        host.events.summary()
+    );
+    assert!(!host.s.netplay_active());
+    // O save state volta com o fim, seja qual for o motivo. O rewind também
+    // volta e não precisa de conta aqui: o pai devolve ao filho a configuração
+    // dele em todo `Ended`, sem olhar o motivo (`on_netplay_event` chama o
+    // `restore_after_match`).
+    assert!(
+        host.s.save_state().unwrap().is_some(),
+        "depois do PeerLost o save state volta"
+    );
+
+    let seq_at_end = host.s.frame_seq();
+    sleep(OBSERVE);
+    let grown = host.s.frame_seq() - seq_at_end;
+    assert!(
+        grown >= 30,
+        "o host rodou {grown} frames em {OBSERVE:?} depois do fim"
+    );
+    assert_eq!(host.events.count(0, ended), 1, "{}", host.events.summary());
+    assert_eq!(
+        host.events
+            .count(0, |e| matches!(e, NetplayEvent::Running { .. })),
+        0,
+        "o host não podia entrar na partida; {}",
+        host.events.summary()
+    );
+    assert_eq!(
+        host.events
+            .count(end_i, |e| matches!(e, NetplayEvent::Stalled(true))),
+        0,
+        "{}",
+        host.events.summary()
+    );
+    host.events.assert_clean("host");
+
+    guest.s.unload().unwrap();
+    assert!(!guest.s.netplay_active());
+    assert_eq!(
+        guest.events.count(from_g, ended),
+        1,
+        "{}",
+        guest.events.summary()
+    );
+    assert!(
+        guest
+            .events
+            .find(from_g, |e| matches!(
+                e,
+                NetplayEvent::Ended {
+                    reason: EndReason::LocalLeft
+                }
+            ))
+            .is_some(),
+        "{}",
+        guest.events.summary()
+    );
+}
+
 /// O link morre sem ninguém sair: o filho do convidado sobe com
 /// `REEMU_NETPLAY_TEST_DROP_AFTER=120` e, passado o frame ao vivo 120, o link
 /// dele descarta tudo nas duas direções. O corte é no convidado e a conta é no
@@ -770,8 +898,10 @@ fn peer_vanishing_ends_the_match_once() {
 /// Cortado no host, a fronteira dele seria o frame em que o convidado estivesse
 /// no corte, que pode passar de N.
 ///
-/// O host emite `Stalled(true)`, nenhum frame dele chega ao pai até o fim, o
-/// `Stats.frame` para e não passa de N + 8, e o `Ended { PeerLost }` chega
+/// O host emite `Stalled(true)` uma vez só, nenhum frame dele chega ao pai até
+/// o fim, o `Stats.frame` para e não passa de N + 8, o silêncio passa da marca
+/// de instável (5 s, `UNSTABLE_AFTER_US`, lido no `silent_us` dos `Stats`: o
+/// instável não tem evento ao pai), e o `Ended { PeerLost }` chega uma vez só,
 /// entre 15 e 25 s depois do corte; o convidado também encerra por `PeerLost`.
 #[test]
 fn a_dead_link_stalls_then_ends_without_running_frames() {
@@ -829,13 +959,24 @@ fn a_dead_link_stalls_then_ends_without_running_frames() {
         host.events.summary()
     );
 
-    // O stall do corte é o último antes do fim e não volta (`Stalled(false)`):
-    // sem pacote, o motor não sai dele. Um stall passageiro de antes do corte,
-    // numa máquina carregada, voltou e não conta.
-    let stall_i = (0..end_i)
+    // O stall do corte é o primeiro `Stalled(true)` depois do último
+    // `Stalled(false)` antes do fim: sem pacote, o motor não sai dele. Um stall
+    // passageiro de antes do corte, numa máquina carregada, voltou e não conta.
+    // Do stall do corte ao fim, o aviso sai uma vez só: um segundo
+    // `Stalled(true)` no silêncio (na marca de 5 s, por exemplo) é duplicado.
+    let is_stall = |i: usize| matches!(host.events.get(i), NetplayEvent::Stalled(true));
+    let resumed = (0..end_i)
         .rev()
-        .find(|&i| matches!(host.events.get(i), NetplayEvent::Stalled(true)))
+        .find(|&i| matches!(host.events.get(i), NetplayEvent::Stalled(false)));
+    let stall_i = (resumed.map_or(0, |i| i + 1)..end_i)
+        .find(|&i| is_stall(i))
         .unwrap_or_else(|| panic!("o host não parou; {}", host.events.summary()));
+    assert_eq!(
+        (stall_i..=end_i).filter(|&i| is_stall(i)).count(),
+        1,
+        "{}",
+        host.events.summary()
+    );
     assert_eq!(
         host.events
             .count(stall_i, |e| matches!(e, NetplayEvent::Stalled(false))),
@@ -880,6 +1021,20 @@ fn a_dead_link_stalls_then_ends_without_running_frames() {
         "o frame andou depois do stall: {after_stall:?}"
     );
 
+    // O instável (5 s sem pacote) não tem evento ao pai: o pai lê o
+    // `silent_us` dos `Stats`. Um `Stats` do stall com 5 s ou mais de silêncio
+    // mostra a marca e mostra que o `tick` seguiu rodando com o host parado.
+    let quietest = after_stall
+        .iter()
+        .map(|(_, s)| s.silent_us)
+        .max()
+        .unwrap_or(0);
+    println!("silêncio no stall: até {quietest} µs");
+    assert!(
+        quietest >= UNSTABLE_AFTER_US,
+        "nenhum Stats do stall chegou a {UNSTABLE_AFTER_US} µs de silêncio: {after_stall:?}"
+    );
+
     // O corte visto pelo host é o último pacote do convidado, de onde o motor
     // conta os 15 s (`DISCONNECT_AFTER_US`): cada `Stats` depois dele traz o
     // silêncio (`silent_us`), e a hora de chegada menos o silêncio dá esse
@@ -911,6 +1066,15 @@ fn a_dead_link_stalls_then_ends_without_running_frames() {
                 }
             )
         },
+    );
+    // Um `Ended` só no host: um segundo, atrasado, cairia nesta janela.
+    sleep(Duration::from_secs(1));
+    assert_eq!(
+        host.events
+            .count(0, |e| matches!(e, NetplayEvent::Ended { .. })),
+        1,
+        "{}",
+        host.events.summary()
     );
     host.events.assert_clean("host");
     guest.events.assert_clean("convidado");
