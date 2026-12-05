@@ -682,7 +682,14 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         frame_slot: &mut frame_slot,
                         sample_rate: &mut core_sample_rate,
                     };
-                    run_netplay_frame(&mut netplay, c, &mut out, &mut pacer, &mut rate, paused);
+                    run_netplay_frame(
+                        &mut netplay,
+                        c,
+                        &mut out,
+                        &mut pacer,
+                        &mut rate,
+                        &mut paused,
+                    );
                 }
                 continue;
             }
@@ -1279,12 +1286,13 @@ fn netplay_start(
 /// O `Input` vira o input local do motor, sem `apply_input` (o
 /// `set_local_input` deixa só os botões verificados do core, R1). O `SetPaused`
 /// (pausa do jogador) e o `NetplayPause` (comando de netplay) são a mesma
-/// pausa: a do motor, que vale nos dois lados, guardada num `paused` só. Antes
-/// do início o motor não pausa, e o [`run_netplay_frame`] a aplica na entrada;
-/// o laço a honra depois do fim. O `GetSaveRam` do convidado devolve a SRAM
-/// própria (D214). As trancas recusam o que mudaria o jogo de um lado só (o
-/// `InitAchievements` também: o RA se arma antes ou depois da partida), e o
-/// `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
+/// pausa: a do motor, que vale nos dois lados, guardada num `paused` só, que
+/// também segue a pausa e a retomada do outro jogador ([`run_netplay_frame`]).
+/// Antes do início o motor não pausa, e o [`run_netplay_frame`] a aplica na
+/// entrada; o laço a honra depois do fim. O `GetSaveRam` do convidado devolve
+/// a SRAM própria (D214). As trancas recusam o que mudaria o jogo de um lado
+/// só (o `InitAchievements` também: o RA se arma antes ou depois da partida),
+/// e o `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
 fn handle_during_match(
     host: &mut NetplayHost,
     core: Option<&DesktopCore>,
@@ -1340,7 +1348,7 @@ fn run_netplay_frame(
     out: &mut FrameOut<'_>,
     pacer: &mut Pacer,
     rate: &mut RateMatch,
-    paused: bool,
+    paused: &mut bool,
 ) {
     let Some(host) = netplay.as_mut() else { return };
     if let Some(t) = core.take_av_update() {
@@ -1358,12 +1366,19 @@ fn run_netplay_frame(
     let channel = out.channel;
     let mut entered = false;
     let outcome = host.frame(core, &mut |event| {
-        entered |= matches!(event, NetplayEvent::Running { .. });
+        match event {
+            NetplayEvent::Running { .. } => entered = true,
+            // A pausa do motor é uma só para os dois jogadores: quando o outro
+            // pausa ou retoma, o `paused` guardado segue, e o laço sai da
+            // partida no estado que o pai viu por último.
+            NetplayEvent::PeerPaused(on) => *paused = on,
+            _ => {}
+        }
         send_netplay_event(channel, event);
     });
     // O motor ignora a pausa antes da partida; a que o pai pediu entre o
     // `Connected` e o início vale aqui, na entrada.
-    if entered && paused {
+    if entered && *paused {
         host.set_paused(true);
     }
     match outcome {
