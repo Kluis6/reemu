@@ -121,6 +121,41 @@ pub enum ToChild {
         status_code: i32,
         body: Vec<u8>,
     },
+    /// Pai para filho: prepara a partida de netplay no core já carregado (o pai
+    /// manda depois do `Load`): papel, sistema, máscara de botões da ficha do
+    /// core, servidores STUN e relay opcional. `rom_offer` e `relay_only`
+    /// ajustam o fluxo de conexão.
+    NetplayPrepare {
+        session_id: String,
+        role: netplay::Role,
+        system: String,
+        buttons: u16,
+        stun_servers: Vec<String>,
+        relay: Option<RelayCredentials>,
+        rom_offer: bool,
+        relay_only: bool,
+    },
+    /// Pai para filho: impressão digital e candidatos de rede do outro jogador,
+    /// recebidos pelo código de conexão ou pelo servidor de sinalização.
+    NetplayPeer {
+        fingerprint: String,
+        candidates: Vec<String>,
+    },
+    /// Pai para filho: inicia a partida depois de `NetplayEvent::Connected`.
+    /// `input_delay` vazio deixa o motor escolher pelo RTT; `local_port` é a
+    /// porta do controle local (0 host, 1 convidado).
+    NetplayStart {
+        input_delay: Option<u8>,
+        local_port: u8,
+    },
+    /// Pai para filho: o jogador mudou o atraso de input durante a partida (0 a 4).
+    NetplaySetInputDelay(u8),
+    /// Pai para filho: o jogador pausou (`true`) ou retomou (`false`) a partida.
+    NetplayPause(bool),
+    /// Pai para filho: encerra a partida de netplay pelo motivo dado.
+    NetplayStop {
+        reason: netplay::EndReason,
+    },
     Shutdown,
 }
 
@@ -229,8 +264,82 @@ pub enum ToParent {
     RaGameLoaded(Box<achievements::RaLoadedSnapshot>),
     /// Evento em tempo real disparado pelo `rcheevos` (`AchievementTriggered`, etc.).
     RaEvent(Box<achievements::AchievementEvent>),
+    /// Filho para pai: impressão digital e candidatos locais, mandados depois de
+    /// `NetplayPrepare` para o pai entregar ao outro jogador.
+    NetplayLocal {
+        fingerprint: String,
+        candidates: Vec<String>,
+    },
+    /// Filho para pai: evento da partida de netplay (conexão, progresso, stats, fim).
+    NetplayEvent(NetplayEvent),
     /// Sessão de conquistas encerrada sem jogo ativo (`RC_NO_GAME_LOADED` ou erro).
     RaSessionInactive,
+}
+
+/// Credenciais TURN do relay, entregues pelo pai em `ToChild::NetplayPrepare`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RelayCredentials {
+    pub urls: Vec<String>,
+    pub username: String,
+    pub credential: String,
+}
+
+/// Caminho de rede escolhido para a partida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PathKind {
+    Direct6,
+    Direct4,
+    Relay,
+    Loopback,
+}
+
+/// O que está sendo transferido entre os jogadores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransferWhat {
+    InitialState,
+    Rom,
+    ResyncState,
+}
+
+/// Eventos do filho sobre a partida de netplay (`ToParent::NetplayEvent`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum NetplayEvent {
+    /// O filho começou a sondar os caminhos de rede.
+    Probing,
+    /// O filho escolheu o caminho e mediu o RTT.
+    PathSelected { kind: PathKind, rtt_ms: u32 },
+    /// O filho conectou com o outro jogador e espera `NetplayStart`.
+    Connected,
+    /// O filho não tem o jogo carregado: o pai precisa abrir o conteúdo do manifesto.
+    NeedsLoad {
+        options: Vec<(String, String)>,
+        manifest: Box<netplay::handshake::Manifest>,
+        rom_bytes: Option<Vec<u8>>,
+    },
+    /// O filho informa o avanço de uma transferência (estado inicial, ROM, ressinc).
+    TransferProgress {
+        what: TransferWhat,
+        received: u64,
+        total: u64,
+    },
+    /// O filho entrou em partida com o atraso de input efetivo.
+    Running { input_delay: u8 },
+    /// O filho manda os números do HUD a cada segundo.
+    Stats(netplay::Stats),
+    /// O filho entrou (`true`) ou saiu (`false`) de stall por rollback fundo.
+    Stalled(bool),
+    /// O filho detectou divergência de checksum no frame dado.
+    Desync { frame: u32 },
+    /// O filho concluiu a ressincronização depois de um desync.
+    Resynced,
+    /// O outro jogador pausou (`true`) ou retomou (`false`).
+    PeerPaused(bool),
+    /// O outro jogador saiu da partida.
+    PeerLeft,
+    /// A partida terminou pelo motivo dado.
+    Ended { reason: netplay::EndReason },
+    /// Erro do filho no netplay, em texto para o pai mostrar.
+    Error(String),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -284,4 +393,46 @@ pub struct InteropImage {
     /// (VUID-VkMemoryAllocateInfo-allocationSize-01743).
     #[serde(default)]
     pub memory_type: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netplay_messages_round_trip_through_bincode() {
+        let cfg = bincode::config::standard();
+        let to_child = ToChild::NetplayPrepare {
+            session_id: "s1".into(),
+            role: netplay::Role::Host,
+            system: "snes".into(),
+            buttons: 0x0fff,
+            stun_servers: vec!["stun.cloudflare.com:3478".into()],
+            relay: None,
+            rom_offer: false,
+            relay_only: false,
+        };
+        let bytes = bincode::serde::encode_to_vec(&to_child, cfg).unwrap();
+        let (back, _): (ToChild, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
+        assert!(matches!(
+            back,
+            ToChild::NetplayPrepare {
+                buttons: 0x0fff,
+                ..
+            }
+        ));
+        let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
+            kind: PathKind::Direct6,
+            rtt_ms: 23,
+        });
+        let bytes = bincode::serde::encode_to_vec(&ev, cfg).unwrap();
+        let (back, _): (ToParent, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
+        assert!(matches!(
+            back,
+            ToParent::NetplayEvent(NetplayEvent::PathSelected {
+                kind: PathKind::Direct6,
+                rtt_ms: 23
+            })
+        ));
+    }
 }

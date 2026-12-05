@@ -1208,6 +1208,7 @@ dependencies = [
  "achievements",
  "bincode",
  "domain",
+ "netplay",
  "rustix 1.1.6",
  "serde",
  "windows-sys 0.61.2",

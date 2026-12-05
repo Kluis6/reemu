@@ -985,6 +985,17 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                     flush_ra_drain(&channel, c, &mut rewind, drain);
                 }
             }
+            ToChild::NetplayPrepare { .. }
+            | ToChild::NetplayPeer { .. }
+            | ToChild::NetplayStart { .. }
+            | ToChild::NetplaySetInputDelay(_)
+            | ToChild::NetplayPause(_)
+            | ToChild::NetplayStop { .. } => {
+                let _ = channel.send(
+                    &ToParent::Warn("netplay ainda não está no filho".into()),
+                    &[],
+                );
+            }
             ToChild::Shutdown => break,
         }
     }
