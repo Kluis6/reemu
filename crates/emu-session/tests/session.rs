@@ -1,75 +1,19 @@
 //! `EmuSession` (processo filho descartável) + `FocusController`, contra o
 //! core-fake do `core-loader-desktop` — agora spawnado de verdade como
-//! `reemu-core-host` (não mais in-process). Os testes serializam por `LOCK`
-//! porque libretro é um-core-por-processo E porque cada teste sobe/mata
-//! processos reais (evita competir por porta/socket entre testes paralelos).
+//! `reemu-core-host` (não mais in-process). Os testes serializam pelo
+//! `lock()` de `common` porque libretro é um-core-por-processo E porque cada
+//! teste sobe/mata processos reais (evita competir por porta/socket entre
+//! testes paralelos).
 
-use core_loader_desktop::testcore_path;
+mod common;
+
+use common::{load, lock, rom, session};
 use domain::focus::{FocusManager, InputFocus};
-use emu_session::{EmuSession, FocusController, SessionConfig, SessionState};
+use emu_session::{EmuSession, FocusController, SessionState};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
-
-static LOCK: Mutex<()> = Mutex::new(());
-static NONCE: AtomicU32 = AtomicU32::new(0);
-
-fn lock() -> std::sync::MutexGuard<'static, ()> {
-    // `cargo test -p emu-session` isolado NÃO recompila o binário irmão
-    // `reemu-core-host` (crate separada) — sem isto os testes rodariam contra
-    // uma versão velha do IPC. `cargo test --workspace` (CI) já compila tudo,
-    // então lá isto é no-op rápido.
-    static BUILT: std::sync::Once = std::sync::Once::new();
-    BUILT.call_once(|| {
-        // Na mesma pasta `target` deste teste (`<target>/debug/deps/<teste>`),
-        // que é onde a sessão procura o binário. Sem `--target-dir`, o `cargo`
-        // de dentro do teste compilava no `target/` padrão quando o teste rodava
-        // com outro `CARGO_TARGET_DIR`; a sessão não achava o binário e caía no
-        // ReEmu instalado em `/usr/lib/ReEmu`, com um IPC de outra versão.
-        let exe = std::env::current_exe().expect("caminho do teste");
-        let target_dir = exe
-            .ancestors()
-            .nth(3)
-            .expect("teste fora de <target>/<perfil>/deps");
-        let ok = std::process::Command::new(env!("CARGO"))
-            .args([
-                "build",
-                "-p",
-                "core-host-desktop",
-                "--quiet",
-                "--target-dir",
-            ])
-            .arg(target_dir)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        assert!(ok, "falha ao compilar reemu-core-host pros testes");
-    });
-    LOCK.lock().unwrap_or_else(|p| p.into_inner())
-}
-
-/// O core-fake tem `need_fullpath = false` → o loader lê o arquivo. Cria um.
-fn rom() -> std::path::PathBuf {
-    let n = NONCE.fetch_add(1, Ordering::Relaxed);
-    let p = std::env::temp_dir().join(format!("reemu-sess-{}-{n}.bin", std::process::id()));
-    std::fs::write(&p, b"content").unwrap();
-    p
-}
-
-fn session() -> EmuSession {
-    let tmp = std::env::temp_dir();
-    EmuSession::spawn(SessionConfig::new(tmp.clone(), tmp.clone(), tmp))
-}
-
-/// `s.load(testcore_path(), <rom>)` sem opções — o caso comum dos testes.
-fn load(
-    s: &EmuSession,
-    rom: &std::path::Path,
-) -> Result<domain::core_loader::SystemAvInfo, emu_session::SessionError> {
-    s.load(testcore_path(), rom.to_str().unwrap(), HashMap::new())
-}
 
 #[test]
 fn load_runs_and_frames_advance() {
@@ -435,7 +379,11 @@ fn ppsspp_d3d11_through_the_session() {
     );
     let save = std::env::temp_dir().join(format!("reemu-d3d-save-{}", std::process::id()));
     std::fs::create_dir_all(&save).unwrap();
-    let s = EmuSession::spawn(SessionConfig::new(cores.into(), system.into(), save));
+    let s = EmuSession::spawn(emu_session::SessionConfig::new(
+        cores.into(),
+        system.into(),
+        save,
+    ));
     let opts = HashMap::from([("ppsspp_backend".to_string(), "d3d11".to_string())]);
 
     // Duas cargas seguidas: a segunda sobe um processo novo e um device novo.
