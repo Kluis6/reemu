@@ -1077,8 +1077,15 @@ export const useDetailStyles = makeStyles({
     "@media (prefers-reduced-motion: reduce)": {
       '&[data-loading="true"]': { transform: "none" },
     },
-    minHeight: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${PAGE_TOP}px) - ${M.SAFE_Y}px)`,
+    minHeight: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${PAGE_TOP}) - ${M.SAFE_Y}px)`,
     marginBottom: `-${M.PAGE_PAD_B - M.SAFE_Y}px`,
+    // Com controle conectado, a barra de dicas fixa (`ButtonHints`, 42 px a
+    // 25 px do fundo) sobrepõe os botões da direita do painel se a página
+    // descer até `SAFE_Y`: devolve a folga de `--reemuScrollPadB` da `.scroll`.
+    ":global(.reemu-app:has(.reemu-hints))": {
+      minHeight: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${PAGE_TOP}) - var(--reemuScrollPadB, ${M.PAGE_PAD_B}px))`,
+      marginBottom: 0,
+    },
   },
   hero: {
     position: "relative",

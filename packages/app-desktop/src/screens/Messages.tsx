@@ -387,7 +387,7 @@ const useStyles = makeStyles({
     padding: tokens.spacingHorizontalM,
     backgroundColor: 'var(--reemuSurface1)',
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
-    ':global(.reemu-app:has(.reemu-hints)) &': { paddingBottom: '52px' },
+    ':global(.reemu-app:has(.reemu-hints))': { paddingBottom: '52px' },
   },
   composerBar: {
     display: 'flex',
