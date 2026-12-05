@@ -26,6 +26,10 @@ artes vibrantes e claras.
   1. **Nível 1 (Painéis, Hero, Barra de filtros, Abas e Cartões):**
      `backgroundColor: 'var(--reemuSurface1)'` com
      `boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)'`.
+     O card geral da tela (`pagePanel.card`) leva também a sombra dos cards
+     gerais (`CARD_SHADOW`, em `styles/elevation.ts`). Os cards de dentro
+     dele, os cards de jogo e os cards de opção das Configurações ficam sem
+     sombra.
   2. **Nível 2 (Avatares, miniaturas, chips internos, hover/foco de cartão):**
      `var(--reemuSurface2)` em repouso, `var(--reemuSurface2Hover)` no hover/foco
      e `var(--reemuSurface2Pressed)` no clique.

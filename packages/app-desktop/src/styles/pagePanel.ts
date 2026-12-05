@@ -1,4 +1,5 @@
 import { makeStyles, tokens } from "@fluentui/react-components";
+import { CARD_SHADOW } from "./elevation";
 import { PAGE_PAD_B, PAGE_TOP, SAFE_Y, SCROLLBAR_W } from "./metrics";
 
 export const usePagePanelStyles = makeStyles({
@@ -33,8 +34,9 @@ export const usePagePanelStyles = makeStyles({
     display: "flex",
     // `Background1`, um pouco mais fechado nos temas claros (`liftTokens`)
     backgroundColor: "var(--reemuSurface1)",
-    // Sem borda e sem sombra (pedido do usuário, como no modo XBOX): o card
-    // se destaca da página só pela cor (a superfície, `reemuSurface1`).
+    // Sem borda (pedido do usuário, como no modo XBOX); a sombra é a dos
+    // cards gerais (`CARD_SHADOW`). Os cards de dentro ficam sem.
+    boxShadow: CARD_SHADOW,
     borderRadius: tokens.borderRadiusLarge,
     overflow: "hidden",
     // Camadas de dentro (cards, linhas, campos): os tokens do Fluent viram

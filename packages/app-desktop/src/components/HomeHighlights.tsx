@@ -1,6 +1,7 @@
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { useTranslation } from "react-i18next";
 import { wallpaperPosterUrl } from "../lib/wallpapers";
+import { CARD_SHADOW } from "../styles/elevation";
 import { CARD_GAP } from "../styles/metrics";
 import { useBrowseStyles } from "../styles/xbox";
 import { SectionHeader } from "./SectionHeader";
@@ -22,6 +23,7 @@ const useStyles = makeStyles({
     minHeight: "140px",
     borderRadius: tokens.borderRadiusLarge,
     backgroundColor: "var(--reemuSurface2)",
+    boxShadow: CARD_SHADOW,
     color: "#fff",
     "&::before": {
       content: '""',

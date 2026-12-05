@@ -3,11 +3,13 @@ import { useTranslation } from 'react-i18next'
 import symbol from '../../assets/alvanista-symbol.svg'
 import { AlvanistaButton } from '../../components/AlvanistaButton'
 import { useAlvanistaConnect } from '../../hooks/useAlvanistaConnect'
+import { CARD_SHADOW } from '../../styles/elevation'
 
 const useStyles = makeStyles({
   card: {
     backgroundColor: tokens.colorNeutralBackground2,
     borderRadius: tokens.borderRadiusMedium,
+    boxShadow: CARD_SHADOW,
     padding: '16px 18px',
     minWidth: 0,
   },

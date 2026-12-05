@@ -15,6 +15,7 @@ import { makeStyles, shorthands, tokens } from "@fluentui/react-components";
 import { cardSizeCss, SHELF_GAP, SHELF_PAD } from "../lib/shelf";
 import { PANEL_BUTTON_MIN_WIDTH, STROKE } from "./buttons";
 import * as M from "./metrics";
+import { CARD_SHADOW } from "./elevation";
 
 // Só os valores NÃO-cor do "console look". Cor de marca, elevações e o fundo
 // da casca vêm do tema (tokens Fluent + tokens custom `--reemu*`, ver
@@ -562,8 +563,9 @@ export const useBrowseStyles = makeStyles({
     // quase sumia (print do usuário, 2026-10-29); assim, medido nos 15
     // temas, fica de 1,52:1 (Alva claro) a 3,01:1 (alto contraste).
     backgroundImage: `linear-gradient(135deg, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBrandAccent) 35%) 0%, ${tokens.colorNeutralBackground2} 60%)`,
-    // sem sombra nem borda (pedidos do usuário): a separação da página é só
-    // o tom do card
+    // Sem borda; a sombra dos cards gerais (`CARD_SHADOW`, aprovada no
+    // "Adicionados recentemente" e levada aos outros em 2026-12-05).
+    boxShadow: CARD_SHADOW,
   },
   featuredPlayed: {
     backgroundImage: `linear-gradient(135deg, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBg3) 35%) 0%, color-mix(in srgb, ${tokens.colorNeutralBackground2}, var(--reemuBg4) 24%) 34%, ${tokens.colorNeutralBackground2} 60%)`,
