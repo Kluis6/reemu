@@ -155,6 +155,10 @@ const useStyles = makeStyles({
   rootBleed: {
     height: `calc(100% + ${M.PAGE_PAD_B - M.SAFE_Y}px)`,
     marginBottom: `-${M.PAGE_PAD_B - M.SAFE_Y}px`,
+    ":global(.reemu-app:has(.reemu-hints))": {
+      height: "100%",
+      marginBottom: 0,
+    },
   },
   sectionFill: { flexGrow: 1, minHeight: 0 },
   motionSetting: { width: "min(100%, 420px)", height: "auto", flexShrink: 0 },

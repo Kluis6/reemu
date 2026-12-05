@@ -10,6 +10,7 @@ import {
 } from "@fluentui/react-components";
 import { useEffect, useRef, type ReactNode } from "react";
 import { DIALOG_FADE_ONLY } from "../lib/motion";
+import { PAGE_PAD_B } from "../styles/metrics";
 import { CloseButton } from "./CloseButton";
 
 const useStyles = makeStyles({
@@ -23,6 +24,11 @@ const useStyles = makeStyles({
     borderRadius: 0,
     // na cor da página: nestes temas `Background1` é igual ao fundo dos blocos
     backgroundColor: "var(--reemuPage)",
+    // Com controle conectado, evita que `ButtonHints` (fixo no canto inferior
+    // direito acima do dialog) cubra o rodapé `DialogActions` ou o conteúdo.
+    ":global(html:has(.reemu-hints))": {
+      paddingBottom: `calc(${PAGE_PAD_B}px + var(--reemuOverscan, 0) * 1vh)`,
+    },
   },
   body: { height: "100%", maxHeight: "none", gridTemplateRows: "auto minmax(0, 1fr)" },
   // com rodapé (`actions`): título, conteúdo que rola e botões embaixo
