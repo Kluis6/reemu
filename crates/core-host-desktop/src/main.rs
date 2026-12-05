@@ -11,7 +11,9 @@
 
 mod netplay;
 
-use crate::netplay::{empty_manifest, parse_candidates, FrameOutcome, NetplayConfig, NetplayHost};
+use crate::netplay::{
+    empty_manifest, parse_candidates, FrameOutcome, LinkCut, NetplayConfig, NetplayHost,
+};
 use ::netplay::{EndReason, Role};
 #[cfg(unix)]
 use core_ipc::HwPlaneMeta;
@@ -638,15 +640,27 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
     let mut game: Option<OpenGame> = None;
     let mut prepared: Option<Prepared> = None;
     let mut netplay: Option<NetplayHost> = None;
+    let mut pinned_sram = PinnedSram::default();
 
     loop {
         core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Message);
+        // `None`: nenhuma mensagem agora, roda um frame. Canal fechado (pai
+        // sumiu/morreu): nada mais a fazer, ninguém vai ler o que a gente
+        // mandar; sai em vez de girar pra sempre como órfão. Uma leitura só
+        // por volta, para não engolir uma mensagem que chegue entre duas.
         let msg = if core.is_none() {
-            rx.recv().ok()
+            match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => break,
+            }
         } else if netplay.is_some() {
             // A partida nunca bloqueia: o motor precisa do período inteiro,
             // inclusive pausado, para drenar o link e mandar o Ping.
-            rx.try_recv().ok()
+            match rx.try_recv() {
+                Ok(m) => Some(m),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
         } else if paused {
             if ra.is_some() {
                 match rx.recv_timeout(Duration::from_millis(100)) {
@@ -661,19 +675,20 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             } else {
-                rx.recv().ok()
+                match rx.recv() {
+                    Ok(m) => Some(m),
+                    Err(_) => break,
+                }
             }
         } else {
-            rx.try_recv().ok()
+            match rx.try_recv() {
+                Ok(m) => Some(m),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
         };
 
         let Some(msg) = msg else {
-            // Canal fechado (pai sumiu/morreu) — nada mais a fazer, ninguém
-            // vai ler o que a gente mandar. Sai em vez de girar pra sempre
-            // como órfão.
-            if matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
-                break;
-            }
             if netplay.is_some() {
                 if let Some(c) = core.as_mut() {
                     let mut out = FrameOut {
@@ -689,6 +704,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         &mut pacer,
                         &mut rate,
                         &mut paused,
+                        &mut pinned_sram,
                     );
                 }
                 continue;
@@ -710,7 +726,14 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
         };
 
         if let Some(host) = netplay.as_mut() {
-            if handle_during_match(host, core.as_ref(), &channel, &mut paused, &msg) {
+            if handle_during_match(
+                host,
+                core.as_ref(),
+                &channel,
+                &pinned_sram,
+                &mut paused,
+                &msg,
+            ) {
                 continue;
             }
         }
@@ -728,7 +751,15 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 vk_interop,
                 vulkan_in_child,
             } => {
-                close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
+                close_match(
+                    &mut netplay,
+                    core.as_mut(),
+                    &channel,
+                    &mut pacer,
+                    &rate,
+                    &mut pinned_sram,
+                );
+                pinned_sram = PinnedSram::default();
                 prepared = None;
                 game = None;
                 ra = None;
@@ -915,7 +946,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 let _ = channel.send(&ToParent::RestoreStateResult(ok), &[]);
             }
             ToChild::GetSaveRam => {
-                let bytes = core.as_ref().and_then(|c| c.save_ram());
+                let bytes = pinned_sram.reply(|| core.as_ref().and_then(|c| c.save_ram()));
                 let _ = channel.send(&ToParent::SaveRamResult(bytes), &[]);
             }
             ToChild::SetSaveRam(bytes) => {
@@ -1085,14 +1116,28 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             ToChild::NetplayStop { reason } => {
                 log::info!("netplay: o app encerrou a partida ({reason:?})");
                 prepared = None;
-                close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
+                close_match(
+                    &mut netplay,
+                    core.as_mut(),
+                    &channel,
+                    &mut pacer,
+                    &rate,
+                    &mut pinned_sram,
+                );
             }
             ToChild::Shutdown => break,
         }
     }
     // `Shutdown` ou pai sumido no meio da partida: o `Bye` sai e a SRAM do
     // convidado volta ao core antes de ele descarregar.
-    close_match(&mut netplay, core.as_mut(), &channel, &mut pacer, &rate);
+    close_match(
+        &mut netplay,
+        core.as_mut(),
+        &channel,
+        &mut pacer,
+        &rate,
+        &mut pinned_sram,
+    );
     drop(ra);
     core_loader_desktop::offer_interop_images(None);
     // `core` dropa aqui (se ainda `Some`) → `DesktopCore::Drop` faz o
@@ -1129,6 +1174,31 @@ struct FrameOut<'a> {
     ring: Option<&'a core_ipc::FrameRing>,
     frame_slot: &'a mut u32,
     sample_rate: &'a mut u32,
+}
+
+/// D214 depois do fim: a SRAM própria do convidado que o core recusou de
+/// volta ([`NetplayHost::take_unrestored_sram`]). Enquanto ela existe, o
+/// `GetSaveRam` responde com ela, dentro ou fora de outra partida, até o
+/// próximo `Load`: sem isso, o próximo flush do pai gravaria no `.srm` do
+/// convidado a SRAM que ficou no core, a do host.
+#[derive(Default)]
+struct PinnedSram(Option<Vec<u8>>);
+
+impl PinnedSram {
+    /// Guarda a SRAM que não voltou ao core. A primeira fica: numa partida
+    /// seguinte, a "própria" que o anfitrião guardou já era a do host
+    /// anterior.
+    fn pin(&mut self, unrestored: Option<Vec<u8>>) {
+        if self.0.is_none() {
+            self.0 = unrestored;
+        }
+    }
+
+    /// A resposta do `GetSaveRam`: a guardada, se houver; senão a de sempre
+    /// (`current`, só chamada nesse caso).
+    fn reply(&self, current: impl FnOnce() -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+        self.0.clone().or_else(current)
+    }
 }
 
 /// Resposta das trancas da partida.
@@ -1183,8 +1253,8 @@ fn netplay_prepare(
 }
 
 /// A config da partida: o pedido do pai, o jogo aberto e o core como está
-/// agora (timing, quirks, opções). As opções vão ao convidado no handshake e,
-/// no convidado, são as que voltam ao core no fim.
+/// agora (timing, quirks, opções). As opções são lidas de novo no
+/// `NetplayPeer` ([`netplay_connect`]).
 fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> NetplayConfig {
     let timing = core.system_av_info().timing;
     // O manifesto leva o hash da ROM, não o do .zip/.7z que a continha.
@@ -1201,10 +1271,6 @@ fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> Netpl
             );
             String::new()
         });
-    let mut options: Vec<(String, String)> = core_loader_desktop::core_option_values()
-        .into_iter()
-        .collect();
-    options.sort();
     NetplayConfig {
         role: ask.role,
         session_id: ask.session_id,
@@ -1217,13 +1283,31 @@ fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> Netpl
         fps: timing.fps,
         sample_rate: timing.sample_rate,
         quirks: core_loader_desktop::serialization_quirks(),
-        options,
+        options: core_options_now(),
     }
+}
+
+/// As opções do core agora, em ordem de chave.
+fn core_options_now() -> Vec<(String, String)> {
+    let mut options: Vec<(String, String)> = core_loader_desktop::core_option_values()
+        .into_iter()
+        .collect();
+    options.sort();
+    options
 }
 
 /// `NetplayPeer`: liga o socket do `NetplayPrepare` ao primeiro candidato que
 /// serve e sobe o anfitrião, que já começa o handshake. Sem candidato que
 /// sirva, o socket fica à espera de outro `NetplayPeer`.
+///
+/// As opções do core são lidas de novo aqui, e não só no `NetplayPrepare`: no
+/// modo manual os dois passos ficam minutos separados, e o jogador ou o
+/// próprio core (`SET_VARIABLE`) podem trocar uma opção nesse meio tempo, que
+/// não é tranca (a partida ainda nem existe). O host manda ao convidado as que
+/// o core roda quando o handshake começa, e o convidado volta, no fim, às
+/// últimas que escolheu. Daqui em diante o `SetCoreOption` é recusado.
+///
+/// Só para teste, lê aqui `REEMU_NETPLAY_TEST_DROP_AFTER` ([`LinkCut`]).
 fn netplay_connect(
     channel: &Channel,
     core: Option<&mut DesktopCore>,
@@ -1237,17 +1321,24 @@ fn netplay_connect(
         );
         return None;
     };
-    let (Some(core), Some(Prepared { socket, cfg })) = (core, prepared.take()) else {
+    let (Some(core), Some(Prepared { socket, mut cfg })) = (core, prepared.take()) else {
         send_netplay_event(
             channel,
             NetplayEvent::Error("netplay: NetplayPeer sem NetplayPrepare".into()),
         );
         return None;
     };
+    cfg.options = core_options_now();
+    let cut = LinkCut::from_env().unwrap_or_else(|why| {
+        log::warn!("netplay: {why}");
+        warn_netplay(channel, &why);
+        None
+    });
+    let switch = cut.as_ref().map(LinkCut::switch);
     let host = socket
-        .connect(peer, None, None)
+        .connect(peer, None, switch)
         .map_err(|e| format!("netplay: {e}"))
-        .and_then(|link| NetplayHost::new(cfg, link, core));
+        .and_then(|link| NetplayHost::new(cfg, link, cut, core));
     match host {
         Ok(host) => {
             send_netplay_event(channel, NetplayEvent::Connected);
@@ -1290,13 +1381,16 @@ fn netplay_start(
 /// também segue a pausa e a retomada do outro jogador ([`run_netplay_frame`]).
 /// Antes do início o motor não pausa, e o [`run_netplay_frame`] a aplica na
 /// entrada; o laço a honra depois do fim. O `GetSaveRam` do convidado devolve
-/// a SRAM própria (D214). As trancas recusam o que mudaria o jogo de um lado
-/// só (o `InitAchievements` também: o RA se arma antes ou depois da partida),
-/// e o `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
+/// a SRAM própria (D214), e a guardada de uma partida anterior, se houver
+/// ([`PinnedSram`]). As trancas recusam o que mudaria o jogo de um lado só (o
+/// `InitAchievements` também: o RA se arma antes ou depois da partida; e o
+/// `SetSaveRam`, que nenhum pai manda hoje e não tem resposta), e o
+/// `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
 fn handle_during_match(
     host: &mut NetplayHost,
     core: Option<&DesktopCore>,
     channel: &Channel,
+    pinned_sram: &PinnedSram,
     paused: &mut bool,
     msg: &ToChild,
 ) -> bool {
@@ -1318,7 +1412,9 @@ fn handle_during_match(
             *paused = *on;
             return true;
         }
-        ToChild::GetSaveRam => ToParent::SaveRamResult(core.and_then(|c| host.disk_save_ram(c))),
+        ToChild::GetSaveRam => {
+            ToParent::SaveRamResult(pinned_sram.reply(|| core.and_then(|c| host.disk_save_ram(c))))
+        }
         ToChild::SaveState => ToParent::SaveStateResult(None),
         ToChild::RestoreState(_) => ToParent::RestoreStateResult(false),
         ToChild::SetCoreOption { .. } => {
@@ -1329,6 +1425,7 @@ fn handle_during_match(
         | ToChild::ConfigureRewind { .. }
         | ToChild::SetRewinding(_)
         | ToChild::ClearRewind
+        | ToChild::SetSaveRam(_)
         | ToChild::InitAchievements(_) => ToParent::Warn(MATCH_LOCK.into()),
         ToChild::DisplayPeriod { .. } => return true,
         _ => return false,
@@ -1349,6 +1446,7 @@ fn run_netplay_frame(
     pacer: &mut Pacer,
     rate: &mut RateMatch,
     paused: &mut bool,
+    pinned_sram: &mut PinnedSram,
 ) {
     let Some(host) = netplay.as_mut() else { return };
     if let Some(t) = core.take_av_update() {
@@ -1407,7 +1505,7 @@ fn run_netplay_frame(
         }
         FrameOutcome::Stalled => {}
         FrameOutcome::Ended(reason) => {
-            return match_ended(netplay, core, channel, pacer, rate, reason);
+            return match_ended(netplay, core, channel, pacer, rate, reason, pinned_sram);
         }
     }
     core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Pace);
@@ -1423,19 +1521,21 @@ fn close_match(
     channel: &Channel,
     pacer: &mut Pacer,
     rate: &RateMatch,
+    pinned_sram: &mut PinnedSram,
 ) {
     let (Some(host), Some(core)) = (netplay.as_mut(), core) else {
         return;
     };
     let reason = host.close(core, &mut |event| send_netplay_event(channel, event));
-    match_ended(netplay, core, channel, pacer, rate, reason);
+    match_ended(netplay, core, channel, pacer, rate, reason, pinned_sram);
 }
 
 /// Fim da partida, por qualquer caminho: o pai recebe o `Ended` e só depois o
-/// anfitrião cai (o link fecha, com o `Bye` já na fila). O laço volta ao jogo
-/// normal: o `Input` volta ao `apply_input`, o `Pacer` ao período do core (o
-/// `RateMatch` volta no próximo `DisplayPeriod`) e o relógio de parede do
-/// core recomeça, como na volta da pausa.
+/// anfitrião cai (o link fecha, com o `Bye` já na fila), deixando com o laço a
+/// SRAM própria do convidado que o core recusou de volta ([`PinnedSram`]). O
+/// laço volta ao jogo normal: o `Input` volta ao `apply_input`, o `Pacer` ao
+/// período do core (o `RateMatch` volta no próximo `DisplayPeriod`) e o
+/// relógio de parede do core recomeça, como na volta da pausa.
 fn match_ended(
     netplay: &mut Option<NetplayHost>,
     core: &mut DesktopCore,
@@ -1443,10 +1543,19 @@ fn match_ended(
     pacer: &mut Pacer,
     rate: &RateMatch,
     reason: EndReason,
+    pinned_sram: &mut PinnedSram,
 ) {
     log::info!("netplay: partida encerrada ({reason:?})");
     send_netplay_event(channel, NetplayEvent::Ended { reason });
-    *netplay = None;
+    let unrestored = netplay
+        .take()
+        .and_then(|mut host| host.take_unrestored_sram());
+    if unrestored.is_some() {
+        log::warn!(
+            "netplay: o .srm deste lado fica com a SRAM própria guardada até o próximo Load"
+        );
+    }
+    pinned_sram.pin(unrestored);
     core.reset_frame_time();
     pacer.set_period(rate.core_budget());
 }
@@ -1853,6 +1962,28 @@ mod tests {
         skip_ra_reset_in_match(&mut drain, true);
         assert!(!drain.reset_core, "na partida o reset não acontece");
         assert_eq!(drain.warnings, ["aviso"], "o resto do drain segue");
+    }
+
+    #[test]
+    fn pinned_sram_answers_until_the_next_load() {
+        let host = || Some(vec![0x22; 4]);
+        let mut pinned = PinnedSram::default();
+        // Sem nada preso, a de sempre.
+        assert_eq!(pinned.reply(host), host());
+        pinned.pin(None);
+        assert_eq!(pinned.reply(host), host());
+        // Preso: a própria, mesmo com outra SRAM no core.
+        pinned.pin(Some(vec![0x11; 4]));
+        assert_eq!(pinned.reply(host), Some(vec![0x11; 4]));
+        assert_eq!(pinned.reply(|| None), Some(vec![0x11; 4]));
+        // Uma partida seguinte não troca a presa (a "própria" dela era a do
+        // host anterior), com ou sem falha nova.
+        pinned.pin(Some(vec![0x33; 4]));
+        pinned.pin(None);
+        assert_eq!(pinned.reply(host), Some(vec![0x11; 4]));
+        // O `Load` começa outra.
+        let pinned = PinnedSram::default();
+        assert_eq!(pinned.reply(host), host());
     }
 
     #[test]

@@ -50,10 +50,10 @@
 //! Portão do `NetplayStart` ([`StartGate`]): o `new` já começa o handshake,
 //! mas a partida só entra depois do `start` deste lado. O host segura o
 //! `ServeInitialState` e o convidado segura o `Control::State` (e o que vier
-//! depois dele, até [`MAX_HELD`] controles) até o próprio `start`; o `Bye`
-//! passa sempre. O `tick` segue nos dois lados (no handshake ele só manda
-//! Ping), então o par não vê silêncio, e o `frame` devolve `Stalled` enquanto
-//! espera.
+//! depois dele, até [`MAX_HELD`] controles fora os `InputDelay`, e até 64 MiB
+//! no total) até o próprio `start`; o `Bye` passa sempre. O `tick` segue nos
+//! dois lados (no handshake ele só manda Ping), então o par não vê silêncio, e
+//! o `frame` devolve `Stalled` enquanto espera.
 //!
 //! Save do convidado (D214): o convidado guarda a própria SRAM no primeiro
 //! `LoadExternalState`, joga com a do host e, no fim (qualquer motivo,
@@ -61,20 +61,30 @@
 //! `FrameOutcome::Ended`. Enquanto isso, a SRAM que o pai lê para o `.srm`
 //! ([`NetplayHost::disk_save_ram`]) é a própria, não a da partida. As opções
 //! do core também voltam: o convidado jogou com as do host (`ApplyOptions`) e,
-//! no fim, o core volta aos valores de antes do `NetplayPrepare`.
+//! no fim, o core volta aos valores de antes do handshake (lidos no
+//! `NetplayPeer`). Se o core recusar a SRAM própria de volta, o anfitrião a
+//! entrega ao laço ([`NetplayHost::take_unrestored_sram`]), que segue
+//! respondendo o `GetSaveRam` com ela até o próximo `Load`.
 //!
 //! O laço do filho (`main.rs`), do `NetplayPeer` ao fim, chama
 //! [`NetplayHost::frame`] a cada período no lugar do frame normal e tranca o
 //! que mudaria o jogo de um lado só: `SaveState` responde `None` e
 //! `RestoreState` responde `false`; `SetCheats`, `ConfigureRewind`,
-//! `SetRewinding`, `ClearRewind` e `SetCoreOption` respondem `Warn` (e
-//! `SetCoreOptionResult(false)`); o rewind é desligado e limpo no `start`; o
-//! `RateMatch` fica desligado (D216) e o período do `Pacer` é o do core,
+//! `SetRewinding`, `ClearRewind`, `SetSaveRam` e `SetCoreOption` respondem
+//! `Warn` (e `SetCoreOptionResult(false)`); o rewind é desligado e limpo no
+//! `start`; o `RateMatch` fica desligado (D216) e o período do `Pacer` é o do core,
 //! esticado pelo `slowdown`; o `Input` do pai vira [`NetplayHost::set_local_input`]
 //! no lugar de `apply_input`, e o `SetPaused` vira [`NetplayHost::set_paused`].
 //! Todo fim pedido pelo laço (`NetplayStop`, `Load`, `Shutdown`) passa por
 //! [`NetplayHost::close`], que manda o `Bye` e devolve a SRAM antes de o
 //! anfitrião ser derrubado.
+//!
+//! Só para teste: `REEMU_NETPLAY_TEST_DROP_AFTER=<frame>` no ambiente do
+//! filho, lida uma vez no `NetplayPeer` ([`LinkCut::from_env`]), corta o link
+//! de loopback nas duas direções depois do frame ao vivo `<frame>` e para
+//! sempre: o motor deste lado e o do outro veem o par sumir (stall e, sem
+//! pacote por 15 s, `PeerLost`). Sem a variável, nada muda; um valor que não é
+//! número de frame vira `Warn` ao pai e a partida segue sem corte.
 
 use core_ipc::NetplayEvent;
 use core_loader_desktop::DesktopCore;
@@ -95,7 +105,9 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Intervalo dos `Stats` para o pai.
@@ -111,10 +123,20 @@ const MAX_CANDIDATES: usize = 16;
 /// Período de frame usado quando o fps da config não serve (60 fps).
 const FALLBACK_FRAME_US: u32 = 16_667;
 
-/// Controles que o convidado segura antes do próprio `start`. Um host de
-/// verdade manda o `State`, talvez um `InputDelay` e o `Ready`; mais que isso
-/// é um par enchendo a memória (cada controle pode ter até 64 MiB).
+/// Controles que o convidado segura antes do próprio `start`, fora os
+/// `InputDelay`. Um host de verdade manda o `State` e o `Ready`; mais que isso
+/// é um par enchendo a memória (cada controle pode ter até 64 MiB). O
+/// `InputDelay` não conta aqui: o host pode mudar o atraso quantas vezes
+/// quiser enquanto espera o convidado, e cada mudança é um controle. Ele conta
+/// no teto em bytes, [`MAX_HELD_BYTES`].
 const MAX_HELD: usize = 8;
+
+/// Teto, em bytes, de tudo o que o convidado segura antes do próprio `start`
+/// ([`held_cost`]): o de uma mensagem de controle.
+const MAX_HELD_BYTES: usize = MAX_CONTROL_BYTES;
+
+/// Variável só de teste que corta o link depois de um frame ao vivo.
+const TEST_DROP_AFTER: &str = "REEMU_NETPLAY_TEST_DROP_AFTER";
 
 /// O que o filho sabe do jogo aberto e da partida pedida.
 pub struct NetplayConfig {
@@ -188,7 +210,9 @@ enum Failure {
     Decode(ProtoError),
     #[error("porta local {asked} pedida, mas o papel joga na porta {fixed}")]
     Port { asked: u8, fixed: usize },
-    #[error("o host mandou mais de {MAX_HELD} controles antes do início da partida")]
+    #[error(
+        "o host mandou mais de {MAX_HELD} controles, ou mais de 64 MiB, antes do início da partida"
+    )]
     HeldOverflow,
 }
 
@@ -200,11 +224,20 @@ struct Progress {
     slowdown: f32,
 }
 
+/// Custo de um controle guardado no portão: o tamanho dele no fio, nunca
+/// menos que o lugar que ele ocupa na fila. Sem o piso, um `InputDelay` (3 B
+/// no fio) contaria quase nada, e milhões deles passariam do teto em memória
+/// sem passar do teto em bytes.
+fn held_cost(wire_len: usize) -> usize {
+    wire_len.max(std::mem::size_of::<Control>())
+}
+
 /// Portão do `NetplayStart`: a partida espera o `NetplayStart` deste lado,
 /// enquanto o handshake e o Ping seguem correndo. O host segura o
 /// `ServeInitialState`; o convidado segura o `Control::State` do host e tudo o
-/// que vem depois dele, em ordem, até [`MAX_HELD`]. O `Bye` passa sempre. O
-/// `tick` continua (no handshake ele só manda Ping e conta o silêncio, não roda
+/// que vem depois dele, em ordem, até [`MAX_HELD`] controles (os `InputDelay`
+/// não contam) e [`MAX_HELD_BYTES`] no total. O `Bye` passa sempre. O `tick`
+/// continua (no handshake ele só manda Ping e conta o silêncio, não roda
 /// frame), então o par não vê silêncio enquanto um lado espera o outro.
 struct StartGate {
     open: bool,
@@ -214,6 +247,10 @@ struct StartGate {
     serve_pending: bool,
     /// Convidado: o `State` do host e o que chegou depois dele.
     held: VecDeque<Control>,
+    /// Guardados que contam em [`MAX_HELD`] (todos menos os `InputDelay`).
+    held_counted: usize,
+    /// Soma de [`held_cost`] dos guardados.
+    held_bytes: usize,
 }
 
 impl StartGate {
@@ -223,12 +260,15 @@ impl StartGate {
             holds_controls: role == Role::Guest,
             serve_pending: false,
             held: VecDeque::new(),
+            held_counted: 0,
+            held_bytes: 0,
         }
     }
 
-    /// Controle do par: `Some` entra no motor agora, `None` ficou guardado.
-    /// Passar de [`MAX_HELD`] guardados é falha.
-    fn admit(&mut self, msg: Control) -> Result<Option<Control>, Failure> {
+    /// Controle do par, com o tamanho dele no fio: `Some` entra no motor
+    /// agora, `None` ficou guardado. Passar de [`MAX_HELD`] guardados (fora
+    /// os `InputDelay`) ou de [`MAX_HELD_BYTES`] é falha.
+    fn admit(&mut self, msg: Control, wire_len: usize) -> Result<Option<Control>, Failure> {
         let hold = self.holds_controls
             && !self.open
             && !matches!(msg, Control::Bye { .. })
@@ -236,9 +276,13 @@ impl StartGate {
         if !hold {
             return Ok(Some(msg));
         }
-        if self.held.len() >= MAX_HELD {
+        let counted = !matches!(msg, Control::InputDelay { .. });
+        let bytes = self.held_bytes.saturating_add(held_cost(wire_len));
+        if (counted && self.held_counted >= MAX_HELD) || bytes > MAX_HELD_BYTES {
             return Err(Failure::HeldOverflow);
         }
+        self.held_counted += usize::from(counted);
+        self.held_bytes = bytes;
         self.held.push_back(msg);
         Ok(None)
     }
@@ -263,8 +307,45 @@ impl StartGate {
             return (false, Vec::new());
         }
         let serve = std::mem::take(&mut self.serve_pending);
+        self.held_counted = 0;
+        self.held_bytes = 0;
         (serve, std::mem::take(&mut self.held).into())
     }
+}
+
+/// Corte de teste do link (`REEMU_NETPLAY_TEST_DROP_AFTER`): o interruptor do
+/// `LoopbackLink` e o frame ao vivo depois do qual ele liga.
+pub struct LinkCut {
+    after: Frame,
+    switch: Arc<AtomicBool>,
+}
+
+impl LinkCut {
+    /// Lê a variável (uma vez, no `NetplayPeer`). Sem ela, `Ok(None)`; com um
+    /// valor que não é número de frame, `Err` com o aviso para o pai, e a
+    /// partida segue sem corte.
+    pub fn from_env() -> Result<Option<Self>, String> {
+        let Some(raw) = std::env::var_os(TEST_DROP_AFTER) else {
+            return Ok(None);
+        };
+        let after = raw.to_str().and_then(parse_drop_after).ok_or_else(|| {
+            format!("{TEST_DROP_AFTER}={raw:?} não é um número de frame; ignorada")
+        })?;
+        Ok(Some(Self {
+            after,
+            switch: Arc::new(AtomicBool::new(false)),
+        }))
+    }
+
+    /// O interruptor, para o `connect` do link.
+    pub fn switch(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.switch)
+    }
+}
+
+/// O frame de `REEMU_NETPLAY_TEST_DROP_AFTER`; espaços em volta não contam.
+fn parse_drop_after(raw: &str) -> Option<Frame> {
+    raw.trim().parse().ok()
 }
 
 /// A sessão de netplay deste lado, ligada ao core e ao link.
@@ -287,6 +368,11 @@ pub struct NetplayHost {
     /// Convidado: a SRAM própria, guardada no primeiro `LoadExternalState`.
     guest_sram: Option<Vec<u8>>,
     guest_sram_saved: bool,
+    /// Convidado: a SRAM própria que o core recusou de volta no fim, para o
+    /// laço ([`NetplayHost::take_unrestored_sram`]).
+    unrestored_sram: Option<Vec<u8>>,
+    /// Teste: corta o link depois de um frame ao vivo (`REEMU_NETPLAY_TEST_DROP_AFTER`).
+    cut: Option<LinkCut>,
     running_sent: bool,
     finished: bool,
     /// Ações das chamadas sem core, para o próximo período.
@@ -300,8 +386,14 @@ pub struct NetplayHost {
 impl NetplayHost {
     /// Monta a sessão do motor (D203: o host na porta 0, o convidado na 1), o
     /// `Hello` por [`hello_for`] e o manifesto por [`manifest_for`], e começa o
-    /// handshake (`Session::begin`, que manda o `Hello`).
-    pub fn new(cfg: NetplayConfig, link: Link, core: &mut DesktopCore) -> Result<Self, String> {
+    /// handshake (`Session::begin`, que manda o `Hello`). `cut` é só de teste:
+    /// o interruptor do `link` e o frame depois do qual ele liga.
+    pub fn new(
+        cfg: NetplayConfig,
+        link: Link,
+        cut: Option<LinkCut>,
+        core: &mut DesktopCore,
+    ) -> Result<Self, String> {
         // `set_headless` recusa core de render por hardware, que não tem o
         // frame sem saída da re-simulação.
         if !core.set_headless(false) {
@@ -347,6 +439,8 @@ impl NetplayHost {
             gate,
             guest_sram: None,
             guest_sram_saved: false,
+            unrestored_sram: None,
+            cut,
             running_sent: false,
             finished: false,
             pending: Vec::new(),
@@ -429,6 +523,14 @@ impl NetplayHost {
         } else {
             core.save_ram()
         }
+    }
+
+    /// Depois do fim: a SRAM própria do convidado que o core recusou de volta,
+    /// se foi o caso (uma vez). O laço responde o `GetSaveRam` com ela até o
+    /// próximo `Load`; sem isso, o `.srm` do convidado receberia a SRAM que
+    /// ficou no core, a do host (D214).
+    pub fn take_unrestored_sram(&mut self) -> Option<Vec<u8>> {
+        self.unrestored_sram.take()
     }
 
     /// Sai da partida: o `Bye` sai já; o `FrameOutcome::Ended` sai no próximo
@@ -561,7 +663,7 @@ impl NetplayHost {
                 }
             };
             match decode_control(&bytes) {
-                Ok(msg) => match self.gate.admit(msg) {
+                Ok(msg) => match self.gate.admit(msg, bytes.len()) {
                     Ok(Some(msg)) => {
                         let mut out = Vec::new();
                         self.session.receive_control(msg, now, &mut out);
@@ -796,11 +898,23 @@ impl NetplayHost {
         if live {
             let produced = core.next_frame();
             progress.live = Some((produced, core.drain_audio()));
+            self.cut_link_after(frame);
             Ok(())
         } else if core.run_headless_frame() {
             Ok(())
         } else {
             Err(Failure::Headless(frame))
+        }
+    }
+
+    /// Teste (`REEMU_NETPLAY_TEST_DROP_AFTER`): passado o frame ao vivo
+    /// pedido, liga o interruptor do link, uma vez e para sempre.
+    fn cut_link_after(&mut self, frame: Frame) {
+        if self.cut.as_ref().is_some_and(|cut| frame >= cut.after) {
+            if let Some(cut) = self.cut.take() {
+                cut.switch.store(true, Ordering::Relaxed);
+                log::warn!("netplay: teste: link cortado depois do frame {frame}");
+            }
         }
     }
 
@@ -833,9 +947,10 @@ impl NetplayHost {
         }
     }
 
-    /// Fecho da partida, uma vez: a SRAM própria volta ao core (D214), as
-    /// opções do convidado voltam às de antes do handshake e o `PeerLeft` sai
-    /// antes do `Ended` que o laço manda.
+    /// Fecho da partida, uma vez: a SRAM própria volta ao core (D214; se o
+    /// core recusar, ela fica em `unrestored_sram` para o laço), as opções do
+    /// convidado voltam às de antes do handshake e o `PeerLeft` sai antes do
+    /// `Ended` que o laço manda.
     fn finish(
         &mut self,
         core: &mut DesktopCore,
@@ -850,6 +965,7 @@ impl NetplayHost {
             if !core.restore_save_ram(&own) {
                 log::warn!("netplay: {}", Failure::OwnSram);
                 emit(NetplayEvent::Error(Failure::OwnSram.to_string()));
+                self.unrestored_sram = Some(own);
             }
         }
         if self.cfg.role == Role::Guest {
@@ -871,7 +987,7 @@ impl Drop for NetplayHost {
 }
 
 /// Convidado no fim da partida: o core volta aos valores de antes do
-/// handshake (`NetplayConfig::options`, lidos no `NetplayPrepare`), que o
+/// handshake (`NetplayConfig::options`, lidos no `NetplayPeer`), que o
 /// `ApplyOptions` trocou pelos do host. Só o que mudou é escrito.
 fn restore_options(before: &[(String, String)]) {
     let now = core_loader_desktop::core_option_values();
@@ -1081,11 +1197,15 @@ pub fn mask_input(mask: u16, buttons: u16) -> u32 {
 
 /// Candidatos do outro jogador, na ordem: ignora o que não parseia como
 /// `SocketAddr`, endereço multicast, não especificado e porta 0, e fica com
-/// no máximo 16.
+/// no máximo 16. Um IPv4 escrito como IPv6 (`[::ffff:224.0.0.1]`) é julgado
+/// como o IPv4 que é.
 pub fn parse_candidates(raw: &[String]) -> Vec<SocketAddr> {
     raw.iter()
         .filter_map(|s| s.parse::<SocketAddr>().ok())
-        .filter(|addr| addr.port() != 0 && !addr.ip().is_unspecified() && !addr.ip().is_multicast())
+        .filter(|addr| {
+            let ip = addr.ip().to_canonical();
+            addr.port() != 0 && !ip.is_unspecified() && !ip.is_multicast()
+        })
         .take(MAX_CANDIDATES)
         .collect()
 }
@@ -1184,7 +1304,15 @@ mod tests {
                 }
             })
             .collect();
-        let bad = ["x", "224.0.0.1:5", "0.0.0.0:7", "10.0.0.1:0"];
+        let bad = [
+            "x",
+            "224.0.0.1:5",
+            "0.0.0.0:7",
+            "10.0.0.1:0",
+            // IPv4 escrito como IPv6: o mesmo multicast e o mesmo não especificado.
+            "[::ffff:224.0.0.1]:5",
+            "[::ffff:0.0.0.0]:7",
+        ];
         // Os ruins antes e no meio dos válidos, para o teto não escondê-los.
         let mut raw: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
         raw.extend(valid[..5].iter().cloned());
@@ -1197,8 +1325,8 @@ mod tests {
         assert_eq!(parsed, expected);
         for addr in &parsed {
             assert_ne!(addr.port(), 0);
-            assert!(!addr.ip().is_multicast());
-            assert!(!addr.ip().is_unspecified());
+            assert!(!addr.ip().to_canonical().is_multicast());
+            assert!(!addr.ip().to_canonical().is_unspecified());
         }
     }
 
@@ -1207,9 +1335,9 @@ mod tests {
         let mut gate = StartGate::new(Role::Guest);
         // O handshake passa antes do `start`.
         let hello = Control::Hello(hello_for(&cfg(), 1));
-        assert_eq!(gate.admit(hello.clone()).unwrap(), Some(hello));
+        assert_eq!(gate.admit(hello.clone(), 64).unwrap(), Some(hello));
         assert_eq!(
-            gate.admit(Control::ContentOk).unwrap(),
+            gate.admit(Control::ContentOk, 1).unwrap(),
             Some(Control::ContentOk)
         );
         // O pedido do estado inicial (só o motor do host o faz) espera o `start`.
@@ -1223,44 +1351,53 @@ mod tests {
             frames: 2,
             manual: true,
         };
-        assert_eq!(gate.admit(state.clone()).unwrap(), None);
-        assert_eq!(gate.admit(delay.clone()).unwrap(), None);
+        assert_eq!(gate.admit(state.clone(), 1_000).unwrap(), None);
+        assert_eq!(gate.admit(delay.clone(), 3).unwrap(), None);
         // O `Bye` passa na hora, mesmo com o portão fechado.
         let bye = Control::Bye {
             reason: EndReason::PeerLeft,
         };
-        assert_eq!(gate.admit(bye.clone()).unwrap(), Some(bye.clone()));
+        assert_eq!(gate.admit(bye.clone(), 2).unwrap(), Some(bye.clone()));
         // Fechado, nada sai.
         assert_eq!(gate.take_released(), (false, Vec::new()));
         gate.open();
-        assert_eq!(gate.take_released(), (true, vec![state.clone(), delay]));
+        assert_eq!(
+            gate.take_released(),
+            (true, vec![state.clone(), delay.clone()])
+        );
         assert_eq!(gate.take_released(), (false, Vec::new()));
         // Aberto, nada mais espera.
         assert!(!gate.defer_serve());
-        assert_eq!(gate.admit(state.clone()).unwrap(), Some(state.clone()));
+        assert_eq!(
+            gate.admit(state.clone(), 1_000).unwrap(),
+            Some(state.clone())
+        );
 
         // Convidado: até `MAX_HELD` guardados; o seguinte é falha, mas o
         // `Bye` ainda passa com a fila cheia.
         let mut gate = StartGate::new(Role::Guest);
-        assert_eq!(gate.admit(state.clone()).unwrap(), None);
+        assert_eq!(gate.admit(state.clone(), 1_000).unwrap(), None);
         for _ in 1..MAX_HELD {
-            assert_eq!(gate.admit(Control::ContentOk).unwrap(), None);
+            assert_eq!(gate.admit(Control::ContentOk, 1).unwrap(), None);
         }
         assert!(matches!(
-            gate.admit(Control::ContentOk),
+            gate.admit(Control::ContentOk, 1),
             Err(Failure::HeldOverflow)
         ));
-        assert_eq!(gate.admit(bye.clone()).unwrap(), Some(bye));
+        assert_eq!(gate.admit(bye.clone(), 2).unwrap(), Some(bye));
         gate.open();
         assert_eq!(gate.take_released().1.len(), MAX_HELD);
 
         // Host: nunca segura controle, nem um `State` vindo do par; só o
         // próprio estado inicial espera o `start`.
         let mut gate = StartGate::new(Role::Host);
-        assert_eq!(gate.admit(state.clone()).unwrap(), Some(state));
+        assert_eq!(
+            gate.admit(state.clone(), 1_000).unwrap(),
+            Some(state.clone())
+        );
         for _ in 0..2 * MAX_HELD {
             assert_eq!(
-                gate.admit(Control::ContentOk).unwrap(),
+                gate.admit(Control::ContentOk, 1).unwrap(),
                 Some(Control::ContentOk)
             );
         }
@@ -1268,5 +1405,63 @@ mod tests {
         assert_eq!(gate.take_released(), (false, Vec::new()));
         gate.open();
         assert_eq!(gate.take_released(), (true, Vec::new()));
+
+        // Convidado: o host muda o atraso quantas vezes quiser enquanto
+        // espera; os `InputDelay` não contam no teto por contagem.
+        let mut gate = StartGate::new(Role::Guest);
+        assert_eq!(gate.admit(state.clone(), 1_000).unwrap(), None);
+        for _ in 0..4 * MAX_HELD {
+            assert_eq!(gate.admit(delay.clone(), 3).unwrap(), None);
+        }
+        let ready = Control::Ready { rtt_us: 16_000 };
+        assert_eq!(gate.admit(ready.clone(), 5).unwrap(), None);
+        gate.open();
+        let (_, held) = gate.take_released();
+        assert_eq!(held.len(), 4 * MAX_HELD + 2);
+        assert_eq!(held.first(), Some(&state));
+        assert_eq!(held.last(), Some(&ready));
+
+        // Teto em bytes: dois controles de pouco mais de 32 MiB não cabem,
+        // nem um `InputDelay` gordo depois de um `State` de 64 MiB.
+        let mut gate = StartGate::new(Role::Guest);
+        let half = MAX_HELD_BYTES / 2 + 1;
+        assert_eq!(gate.admit(state.clone(), half).unwrap(), None);
+        assert!(matches!(
+            gate.admit(Control::ContentOk, half),
+            Err(Failure::HeldOverflow)
+        ));
+        let mut gate = StartGate::new(Role::Guest);
+        assert_eq!(gate.admit(state.clone(), MAX_HELD_BYTES - 1).unwrap(), None);
+        assert!(matches!(
+            gate.admit(delay.clone(), 3),
+            Err(Failure::HeldOverflow)
+        ));
+        // Depois de soltar, a conta recomeça.
+        gate.open();
+        assert_eq!(gate.take_released().1.len(), 1);
+        assert_eq!(gate.held_bytes, 0);
+
+        // O piso do custo: um controle pequeno no fio conta o lugar que ocupa
+        // na fila, para milhões de `InputDelay` não passarem do teto.
+        let floor = std::mem::size_of::<Control>();
+        assert_eq!(held_cost(3), floor);
+        assert_eq!(held_cost(1 << 20), 1 << 20);
+        assert!(MAX_HELD_BYTES / floor < 1_000_000);
+    }
+
+    #[test]
+    fn drop_after_reads_a_frame_number_or_nothing() {
+        assert_eq!(parse_drop_after("300"), Some(300));
+        assert_eq!(
+            parse_drop_after(
+                " 42
+"
+            ),
+            Some(42)
+        );
+        assert_eq!(parse_drop_after("0"), Some(0));
+        for bad in ["", "x", "-1", "1.5", "99999999999"] {
+            assert_eq!(parse_drop_after(bad), None, "{bad:?}");
+        }
     }
 }
