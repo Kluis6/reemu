@@ -1073,10 +1073,8 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 Some(host) => host.set_input_delay(frames),
                 None => warn_netplay(&channel, "NetplaySetInputDelay sem partida"),
             },
-            ToChild::NetplayPause(on) => match netplay.as_mut() {
-                Some(host) => host.set_paused(on),
-                None => warn_netplay(&channel, "NetplayPause sem partida"),
-            },
+            // Com a partida conectada, o `handle_during_match` já tratou.
+            ToChild::NetplayPause(_) => warn_netplay(&channel, "NetplayPause sem partida"),
             ToChild::NetplayStop { reason } => {
                 log::info!("netplay: o app encerrou a partida ({reason:?})");
                 prepared = None;
@@ -1280,9 +1278,10 @@ fn netplay_start(
 /// Mensagens do pai que mudam com a partida ativa (do `NetplayPeer` ao fim).
 /// O `Input` vira o input local do motor, sem `apply_input` (o
 /// `set_local_input` deixa só os botões verificados do core, R1). O `SetPaused`
-/// vira a pausa do motor, que vale nos dois lados, e fica guardado: antes do
-/// início o motor não pausa, e o [`run_netplay_frame`] a aplica na entrada; o
-/// laço o honra depois do fim. O `GetSaveRam` do convidado devolve a SRAM
+/// (pausa do jogador) e o `NetplayPause` (comando de netplay) são a mesma
+/// pausa: a do motor, que vale nos dois lados, guardada num `paused` só. Antes
+/// do início o motor não pausa, e o [`run_netplay_frame`] a aplica na entrada;
+/// o laço a honra depois do fim. O `GetSaveRam` do convidado devolve a SRAM
 /// própria (D214). As trancas recusam o que mudaria o jogo de um lado só (o
 /// `InitAchievements` também: o RA se arma antes ou depois da partida), e o
 /// `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
@@ -1305,6 +1304,11 @@ fn handle_during_match(
                 applied: true,
                 frames_remaining: 0,
             }
+        }
+        ToChild::NetplayPause(on) => {
+            host.set_paused(*on);
+            *paused = *on;
+            return true;
         }
         ToChild::GetSaveRam => ToParent::SaveRamResult(core.and_then(|c| host.disk_save_ram(c))),
         ToChild::SaveState => ToParent::SaveStateResult(None),
