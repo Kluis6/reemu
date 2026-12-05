@@ -5237,12 +5237,12 @@ name = "remote-play"
 version = "0.1.21"
 dependencies = [
  "aes 0.9.4",
- "base64 0.22.1",
  "chrono",
  "futures-util",
  "hex",
  "jpeg-encoder",
  "log",
+ "png",
  "rand 0.10.4",
  "rcgen",
  "rustls",

@@ -39,6 +39,12 @@ pub struct RemoteGameEntry {
     pub platform_id: String,
     pub platform_name: String,
     pub favorite: bool,
+    pub last_played_at: Option<i64>,
+    pub added_at: i64,
+    pub play_time_secs: u64,
+    pub game_uuid: Option<String>,
+    pub has_hero: bool,
+    pub has_logo: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -94,10 +100,13 @@ pub struct RemotePlayStatus {
     pub active_viewers: usize,
 }
 
-/// Porta hexagonal: acesso somente-leitura à biblioteca e capas do ReEmu.
+/// Porta hexagonal: acesso somente-leitura à biblioteca, capas e mídias do ReEmu.
 pub trait RemoteLibraryProvider: Send + Sync {
     fn list_games(&self) -> Vec<RemoteGameEntry>;
     fn read_cover(&self, rom_id: &str) -> Option<Vec<u8>>;
+    fn read_media(&self, _game_uuid: &str, _kind: &str) -> Option<Vec<u8>> {
+        None
+    }
     fn active_rom_id(&self) -> Option<String>;
 }
 
@@ -133,6 +142,7 @@ pub struct SharedCore {
     active_cast: Mutex<Option<ActiveCastSession>>,
     active_sessions: Mutex<Vec<ActiveRemoteSession>>,
     remote_gamepads: Mutex<Vec<ConnectedRemoteGamepad>>,
+    cover_thumb_cache: Mutex<std::collections::HashMap<String, (&'static str, Arc<Vec<u8>>)>>,
     state_hook: Mutex<Option<StateChangeHook>>,
     running: AtomicBool,
 }
@@ -196,6 +206,49 @@ impl SharedCore {
         let mut cfg = self.config.lock().unwrap_or_else(|p| p.into_inner());
         cfg.paired_clients.retain(|c| c.id != id);
         let _ = cfg.save(&self.data_dir);
+    }
+
+    /// Devolve miniatura JPEG leve da capa (cacheada em RAM) para carregamento
+    /// instantâneo na TV webOS / Google TV.
+    pub fn get_cover_asset(&self, rom_id: &str, max_width: Option<u32>) -> Option<(&'static str, Arc<Vec<u8>>)> {
+        let target_w = max_width.unwrap_or(0).clamp(0, 720);
+        let cache_key = format!("{rom_id}:{target_w}");
+        if let Some(hit) = self
+            .cover_thumb_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&cache_key)
+            .cloned()
+        {
+            return Some(hit);
+        }
+
+        let raw = self.library.as_ref()?.read_cover(rom_id)?;
+        let result: (&'static str, Arc<Vec<u8>>) = if target_w > 0 && raw.starts_with(b"\x89PNG") {
+            match media::transcode_png_to_jpeg_thumb(&raw, target_w, 80) {
+                Some(jpg) => ("image/jpeg", Arc::new(jpg)),
+                None => ("image/png", Arc::new(raw)),
+            }
+        } else {
+            let ct = if raw.starts_with(b"\x89PNG") {
+                "image/png"
+            } else if raw.starts_with(b"RIFF") {
+                "image/webp"
+            } else {
+                "image/jpeg"
+            };
+            (ct, Arc::new(raw))
+        };
+
+        let mut cache = self
+            .cover_thumb_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if cache.len() > 400 {
+            cache.clear();
+        }
+        cache.insert(cache_key, result.clone());
+        Some(result)
     }
 
     pub fn register_active_session(
@@ -355,6 +408,7 @@ impl RemotePlayService {
             active_cast: Mutex::new(None),
             active_sessions: Mutex::new(Vec::new()),
             remote_gamepads: Mutex::new(Vec::new()),
+            cover_thumb_cache: Mutex::new(std::collections::HashMap::new()),
             state_hook: Mutex::new(None),
             running: AtomicBool::new(false),
         });
@@ -684,6 +738,12 @@ mod tests {
                 platform_id: "snes".into(),
                 platform_name: "Super Nintendo".into(),
                 favorite: true,
+                last_played_at: Some(1_700_000_000),
+                added_at: 1_700_000_000,
+                play_time_secs: 3600,
+                game_uuid: None,
+                has_hero: false,
+                has_logo: false,
             }]
         }
         fn read_cover(&self, _rom_id: &str) -> Option<Vec<u8>> {

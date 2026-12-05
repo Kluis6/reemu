@@ -1,11 +1,12 @@
 //! Hub de mídia em tempo real (vídeo + áudio PCM) com fast-path atômico
 //! (`AtomicBool`) — custo zero quando nenhum cliente TV/Cast está conectado.
 //!
-//! - Vídeo: recebe quadros RGBA8 do `reemu-video-pump` / `poll_frame`, faz
-//!   downscale leve se exceder a resolução configurada, codifica JPEG rápido
-//!   em memória e publica num `tokio::sync::broadcast` consumido por:
-//!   - `/ws/media` (clientes Google TV / Cast Web Receiver / navegador LAN);
-//!   - `/stream/video.mjpg` (Default Media Receiver / fallback HTTP).
+//! - Vídeo: `push_rgba_frame` apenas deposita o quadro RGBA mais recente numa
+//!   caixa de 1 vaga (`latest-wins`) e retorna em < 0,1 ms, sem travar o
+//!   `reemu-video-pump`. Uma thread dedicada (`reemu-remote-encode`) faz o
+//!   downscale + codificação JPEG em segundo plano e publica num
+//!   `tokio::sync::watch` (o cliente na TV recebe sempre o quadro mais novo,
+//!   sem acumular fila de frames antigos quando o Wi-Fi oscila).
 //! - Áudio: recebe blocos PCM estéreo `i16` do `audio-desktop::tap` e publica
 //!   em pacotes binários `[magic "RAUD"][sample_rate u32 LE][pcm i16 LE...]`
 //!   para reprodução em tempo real via Web Audio API no receptor da TV.
@@ -15,9 +16,9 @@ use jpeg_encoder::{ColorType, Encoder};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 #[derive(Debug, Clone)]
 pub struct EncodedVideoFrame {
@@ -35,38 +36,112 @@ pub struct AudioChunk {
     pub packet: Arc<Vec<u8>>,
 }
 
+struct RawFrame {
+    w: u32,
+    h: u32,
+    aspect: f32,
+    rgba: Vec<u8>,
+}
+
+struct EncodeMailbox {
+    pending: Mutex<Option<RawFrame>>,
+    wake: Condvar,
+    stop: AtomicBool,
+}
+
 pub struct MediaHub {
     active_viewers: AtomicUsize,
     streaming_enabled: AtomicBool,
     target_interval_ms: AtomicU64,
     last_frame_ms: AtomicU64,
-    max_width: AtomicU32,
-    max_height: AtomicU32,
-    jpeg_quality: AtomicU32,
-    frame_seq: AtomicU64,
-    video_tx: broadcast::Sender<EncodedVideoFrame>,
+    max_width: Arc<AtomicU32>,
+    max_height: Arc<AtomicU32>,
+    jpeg_quality: Arc<AtomicU32>,
+    mailbox: Arc<EncodeMailbox>,
+    video_tx: watch::Sender<Option<EncodedVideoFrame>>,
     audio_tx: broadcast::Sender<AudioChunk>,
-    latest_video: Mutex<Option<EncodedVideoFrame>>,
 }
 
 impl MediaHub {
     pub fn new(resolution: VideoResolution, target_fps: u32, jpeg_quality: u8) -> Self {
         let (max_w, max_h) = resolution.max_dimensions();
         let fps = target_fps.clamp(15, 60);
-        let (video_tx, _) = broadcast::channel(8);
-        let (audio_tx, _) = broadcast::channel(32);
+        let (video_tx, _) = watch::channel(None);
+        let (audio_tx, _) = broadcast::channel(24);
+
+        let max_width = Arc::new(AtomicU32::new(max_w));
+        let max_height = Arc::new(AtomicU32::new(max_h));
+        let quality_atom = Arc::new(AtomicU32::new(u32::from(jpeg_quality.clamp(40, 95))));
+        let mailbox = Arc::new(EncodeMailbox {
+            pending: Mutex::new(None),
+            wake: Condvar::new(),
+            stop: AtomicBool::new(false),
+        });
+
+        let w_mbox = Arc::clone(&mailbox);
+        let w_max_w = Arc::clone(&max_width);
+        let w_max_h = Arc::clone(&max_height);
+        let w_qual = Arc::clone(&quality_atom);
+        let w_tx = video_tx.clone();
+        let _ = std::thread::Builder::new()
+            .name("reemu-remote-encode".into())
+            .spawn(move || {
+                let mut seq = 0u64;
+                let mut rgb_scratch: Vec<u8> = Vec::new();
+                loop {
+                    let raw = {
+                        let mut guard = w_mbox.pending.lock().unwrap_or_else(|p| p.into_inner());
+                        while guard.is_none() && !w_mbox.stop.load(Ordering::Acquire) {
+                            guard = w_mbox.wake.wait(guard).unwrap_or_else(|p| p.into_inner());
+                        }
+                        if w_mbox.stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        guard.take()
+                    };
+                    let Some(frame) = raw else {
+                        continue;
+                    };
+                    let mw = w_max_w.load(Ordering::Relaxed).max(320);
+                    let mh = w_max_h.load(Ordering::Relaxed).max(240);
+                    let q = w_qual.load(Ordering::Relaxed).clamp(40, 95) as u8;
+                    let (tw, th) = scale_rgba_to_rgb_into(
+                        frame.w,
+                        frame.h,
+                        frame.aspect,
+                        &frame.rgba,
+                        mw,
+                        mh,
+                        &mut rgb_scratch,
+                    );
+                    let mut jpeg = Vec::with_capacity((tw as usize * th as usize) / 8);
+                    let encoder = Encoder::new(&mut jpeg, q);
+                    if encoder
+                        .encode(&rgb_scratch, tw as u16, th as u16, ColorType::Rgb)
+                        .is_ok()
+                    {
+                        seq += 1;
+                        let _ = w_tx.send(Some(EncodedVideoFrame {
+                            seq,
+                            width: tw,
+                            height: th,
+                            jpeg: Arc::new(jpeg),
+                        }));
+                    }
+                }
+            });
+
         Self {
             active_viewers: AtomicUsize::new(0),
             streaming_enabled: AtomicBool::new(false),
             target_interval_ms: AtomicU64::new((1000 / u64::from(fps)).max(16)),
             last_frame_ms: AtomicU64::new(0),
-            max_width: AtomicU32::new(max_w),
-            max_height: AtomicU32::new(max_h),
-            jpeg_quality: AtomicU32::new(u32::from(jpeg_quality.clamp(40, 95))),
-            frame_seq: AtomicU64::new(0),
+            max_width,
+            max_height,
+            jpeg_quality: quality_atom,
+            mailbox,
             video_tx,
             audio_tx,
-            latest_video: Mutex::new(None),
         }
     }
 
@@ -94,7 +169,7 @@ impl MediaHub {
         self.active_viewers.load(Ordering::Acquire)
     }
 
-    pub fn subscribe_video(&self) -> broadcast::Receiver<EncodedVideoFrame> {
+    pub fn subscribe_video(&self) -> watch::Receiver<Option<EncodedVideoFrame>> {
         self.video_tx.subscribe()
     }
 
@@ -103,10 +178,7 @@ impl MediaHub {
     }
 
     pub fn latest_video(&self) -> Option<EncodedVideoFrame> {
-        self.latest_video
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.video_tx.borrow().clone()
     }
 
     /// Fast-path chamado no `reemu-video-pump` / `poll_frame`.
@@ -135,34 +207,27 @@ impl MediaHub {
             && self.active_viewers.load(Ordering::Relaxed) > 0
     }
 
-    /// Codifica e publica um quadro RGBA8 para todos os espectadores ativos.
-    pub fn push_rgba_frame(&self, w: u32, h: u32, rgba: &[u8]) {
+    /// Enfileira o quadro RGBA8 mais recente para codificação assíncrona (sem
+    /// travar a thread de vídeo do emulador).
+    pub fn push_rgba_frame(&self, w: u32, h: u32, rgba: Vec<u8>) {
+        self.push_rgba_frame_with_aspect(w, h, 0.0, rgba);
+    }
+
+    /// Igual a `push_rgba_frame`, mas aceita a proporção de exibição do core
+    /// (ex.: `4/3` em consoles 256×240) para manter a imagem nítida e correta.
+    pub fn push_rgba_frame_with_aspect(&self, w: u32, h: u32, aspect: f32, rgba: Vec<u8>) {
         if w == 0 || h == 0 || rgba.len() < (w as usize) * (h as usize) * 4 {
             return;
         }
-        let max_w = self.max_width.load(Ordering::Relaxed).max(320);
-        let max_h = self.max_height.load(Ordering::Relaxed).max(240);
-        let quality = self.jpeg_quality.load(Ordering::Relaxed).clamp(40, 95) as u8;
-
-        let (tw, th, rgb) = downscale_rgba_to_rgb(w, h, rgba, max_w, max_h);
-        let mut jpeg = Vec::with_capacity((tw as usize * th as usize) / 6);
-        let encoder = Encoder::new(&mut jpeg, quality);
-        if encoder
-            .encode(&rgb, tw as u16, th as u16, ColorType::Rgb)
-            .is_err()
-        {
-            return;
+        if let Ok(mut guard) = self.mailbox.pending.try_lock() {
+            *guard = Some(RawFrame {
+                w,
+                h,
+                aspect,
+                rgba,
+            });
+            self.mailbox.wake.notify_one();
         }
-
-        let seq = self.frame_seq.fetch_add(1, Ordering::Relaxed) + 1;
-        let frame = EncodedVideoFrame {
-            seq,
-            width: tw,
-            height: th,
-            jpeg: Arc::new(jpeg),
-        };
-        *self.latest_video.lock().unwrap_or_else(|p| p.into_inner()) = Some(frame.clone());
-        let _ = self.video_tx.send(frame);
     }
 
     /// Publica amostras PCM estéreo `i16` para clientes de mídia na LAN.
@@ -187,6 +252,13 @@ impl MediaHub {
     }
 }
 
+impl Drop for MediaHub {
+    fn drop(&mut self) {
+        self.mailbox.stop.store(true, Ordering::Release);
+        self.mailbox.wake.notify_all();
+    }
+}
+
 pub struct ViewerGuard<'a> {
     hub: &'a MediaHub,
 }
@@ -204,44 +276,124 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Converte RGBA8 para RGB8, aplicando downscale nearest rápido se exceder
-/// `(max_w, max_h)` para manter 60 fps estáveis na LAN.
-fn downscale_rgba_to_rgb(
+/// Converte RGBA8 para RGB8 reutilizando `dst`. Aplica downscale se exceder
+/// `(max_w, max_h)` e corrige proporção pixel-crisp em resoluções retrô baixas
+/// (ex.: 256×224 com aspect 4:3 → 640×480 nítido, leve e rápido).
+fn scale_rgba_to_rgb_into(
     w: u32,
     h: u32,
+    aspect: f32,
     rgba: &[u8],
     max_w: u32,
     max_h: u32,
-) -> (u32, u32, Vec<u8>) {
-    if w <= max_w && h <= max_h {
+    dst: &mut Vec<u8>,
+) -> (u32, u32) {
+    dst.clear();
+
+    // Alvo de exibição considerando aspect_ratio do core quando informado.
+    let (mut target_w, mut target_h) = if aspect > 0.2 && aspect < 4.0 {
+        let base_h = if h < 320 { (h * 2).min(max_h) } else { h };
+        let base_w = (base_h as f32 * aspect).round() as u32;
+        (base_w.max(2), base_h.max(2))
+    } else {
+        (w, h)
+    };
+
+    if target_w > max_w || target_h > max_h {
+        let scale = (max_w as f64 / target_w as f64).min(max_h as f64 / target_h as f64);
+        target_w = ((target_w as f64 * scale).round() as u32).clamp(2, max_w);
+        target_h = ((target_h as f64 * scale).round() as u32).clamp(2, max_h);
+    }
+    target_w &= !1;
+    target_h &= !1;
+
+    if target_w == w && target_h == h {
         let pixels = (w as usize) * (h as usize);
-        let mut rgb = Vec::with_capacity(pixels * 3);
+        dst.reserve(pixels * 3);
         for chunk in rgba[..pixels * 4].chunks_exact(4) {
-            rgb.push(chunk[0]);
-            rgb.push(chunk[1]);
-            rgb.push(chunk[2]);
+            dst.push(chunk[0]);
+            dst.push(chunk[1]);
+            dst.push(chunk[2]);
         }
-        return (w, h, rgb);
+        return (w, h);
     }
 
-    let scale_w = max_w as f64 / w as f64;
-    let scale_h = max_h as f64 / h as f64;
-    let scale = scale_w.min(scale_h);
-    let tw = ((w as f64 * scale).round() as u32).clamp(2, max_w) & !1;
-    let th = ((h as f64 * scale).round() as u32).clamp(2, max_h) & !1;
+    dst.reserve((target_w as usize) * (target_h as usize) * 3);
+    for y in 0..target_h {
+        let sy = ((y as u64 * h as u64) / target_h as u64).min(h as u64 - 1) as usize;
+        let row_base = sy * (w as usize) * 4;
+        for x in 0..target_w {
+            let sx = ((x as u64 * w as u64) / target_w as u64).min(w as u64 - 1) as usize;
+            let idx = row_base + sx * 4;
+            dst.push(rgba[idx]);
+            dst.push(rgba[idx + 1]);
+            dst.push(rgba[idx + 2]);
+        }
+    }
+    (target_w, target_h)
+}
+
+/// Decodifica um PNG de capa e gera miniatura JPEG redimensionada (~15–25 KB)
+/// para carregamento quase instantâneo na grade da TV.
+pub fn transcode_png_to_jpeg_thumb(png_bytes: &[u8], max_width: u32, quality: u8) -> Option<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let w = info.width;
+    let h = info.height;
+    if w == 0 || h == 0 {
+        return None;
+    }
+
+    let bytes = &buf[..info.buffer_size()];
+    let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
+    match info.color_type {
+        png::ColorType::Rgba => rgba.extend_from_slice(bytes),
+        png::ColorType::Rgb => {
+            for c in bytes.chunks_exact(3) {
+                rgba.extend_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for c in bytes.chunks_exact(2) {
+                rgba.extend_from_slice(&[c[0], c[0], c[0], c[1]]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for &g in bytes {
+                rgba.extend_from_slice(&[g, g, g, 255]);
+            }
+        }
+        _ => return None,
+    }
+
+    let tw = w.min(max_width.max(120));
+    let th = ((h as u64 * tw as u64) / w as u64).max(1) as u32;
     let mut rgb = Vec::with_capacity((tw as usize) * (th as usize) * 3);
     for y in 0..th {
         let sy = ((y as u64 * h as u64) / th as u64).min(h as u64 - 1) as usize;
         let row_base = sy * (w as usize) * 4;
         for x in 0..tw {
             let sx = ((x as u64 * w as u64) / tw as u64).min(w as u64 - 1) as usize;
-            let idx = row_base + sx * 4;
-            rgb.push(rgba[idx]);
-            rgb.push(rgba[idx + 1]);
-            rgb.push(rgba[idx + 2]);
+            let i = row_base + sx * 4;
+            let a = u16::from(rgba[i + 3]);
+            // Compõe sobre fundo escuro (#12151e) para capas PNG com transparência
+            let r = ((u16::from(rgba[i]) * a + 18 * (255 - a)) / 255) as u8;
+            let g = ((u16::from(rgba[i + 1]) * a + 21 * (255 - a)) / 255) as u8;
+            let b = ((u16::from(rgba[i + 2]) * a + 30 * (255 - a)) / 255) as u8;
+            rgb.push(r);
+            rgb.push(g);
+            rgb.push(b);
         }
     }
-    (tw, th, rgb)
+
+    let mut jpeg = Vec::with_capacity((tw as usize * th as usize) / 6);
+    Encoder::new(&mut jpeg, quality.clamp(50, 92))
+        .encode(&rgb, tw as u16, th as u16, ColorType::Rgb)
+        .ok()?;
+    Some(jpeg)
 }
 
 /// Detecta o melhor encoder H.264 disponível no FFmpeg local (para streaming
@@ -290,8 +442,8 @@ pub fn detect_h264_encoder(ffmpeg_bin: &Path, pref: EncoderPreference) -> String
 mod tests {
     use super::*;
 
-    #[test]
-    fn encodes_video_and_audio_when_viewer_active() {
+    #[tokio::test]
+    async fn encodes_video_and_audio_when_viewer_active() {
         let hub = MediaHub::new(VideoResolution::P720, 60, 75);
         hub.set_enabled(true);
         assert!(!hub.should_sample_video());
@@ -304,8 +456,12 @@ mod tests {
         let mut rx_a = hub.subscribe_audio();
 
         let rgba = vec![128u8; 64 * 48 * 4];
-        hub.push_rgba_frame(64, 48, &rgba);
-        let vf = rx_v.try_recv().unwrap();
+        hub.push_rgba_frame(64, 48, rgba);
+        tokio::time::timeout(std::time::Duration::from_secs(2), rx_v.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let vf = rx_v.borrow().clone().unwrap();
         assert_eq!((vf.width, vf.height), (64, 48));
         assert!(vf.jpeg.len() > 100);
 

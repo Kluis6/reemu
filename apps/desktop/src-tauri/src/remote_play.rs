@@ -40,9 +40,15 @@ pub fn should_sample_video_frame() -> bool {
         .is_some_and(|svc| svc.media().should_sample_video())
 }
 
-pub fn push_video_frame(w: u32, h: u32, rgba: &[u8]) {
+pub fn push_video_frame(w: u32, h: u32, rgba: Vec<u8>) {
     if let Some(svc) = GLOBAL_SERVICE.get() {
         svc.media().push_rgba_frame(w, h, rgba);
+    }
+}
+
+pub fn push_video_frame_with_aspect(w: u32, h: u32, aspect: f32, rgba: Vec<u8>) {
+    if let Some(svc) = GLOBAL_SERVICE.get() {
+        svc.media().push_rgba_frame_with_aspect(w, h, aspect, rgba);
     }
 }
 
@@ -57,25 +63,43 @@ impl RemoteLibraryProvider for DesktopLibraryAdapter {
             return Vec::new();
         };
         let handle = tokio::runtime::Handle::try_current();
+        let media_dir = state.media_dir.clone();
         let fut = async move {
             let repo = db::RomsRepo::new(pool.clone());
             let meta_repo = db::MetadataRepo::new(pool);
             let roms = repo.list().await.unwrap_or_default();
+            let play_times = repo.play_times().await.unwrap_or_default();
             let summaries = meta_repo.library_summaries().await.unwrap_or_default();
             roms.into_iter()
                 .map(|r| {
+                    let meta = summaries.get(&r.id);
                     let title = r
                         .user_title
                         .clone()
-                        .or_else(|| summaries.get(&r.id).map(|m| m.title.clone()))
+                        .or_else(|| meta.map(|m| m.title.clone()))
                         .unwrap_or_else(|| commands::rom_title(&r));
+                    let game_uuid = meta.and_then(|m| m.game_uuid.clone());
+                    let (has_hero, has_logo) = match game_uuid.as_deref() {
+                        Some(uuid) => (
+                            has_cached_media(&media_dir, uuid, "hero"),
+                            has_cached_media(&media_dir, uuid, "logo"),
+                        ),
+                        None => (false, false),
+                    };
                     let platform_name = system_display_name(&r.system_id);
+                    let play_time_secs = play_times.get(&r.id).copied().unwrap_or(0);
                     RemoteGameEntry {
                         rom_id: r.id,
                         title,
                         platform_id: r.system_id,
                         platform_name,
                         favorite: r.is_favorite,
+                        last_played_at: r.last_played_at,
+                        added_at: r.added_at,
+                        play_time_secs,
+                        game_uuid,
+                        has_hero,
+                        has_logo,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -108,6 +132,29 @@ impl RemoteLibraryProvider for DesktopLibraryAdapter {
         None
     }
 
+    fn read_media(&self, game_uuid: &str, kind: &str) -> Option<Vec<u8>> {
+        if !matches!(kind, "hero" | "logo" | "title")
+            || game_uuid.is_empty()
+            || game_uuid.len() > 64
+            || !game_uuid
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return None;
+        }
+        let state = self.app.state::<AppState>();
+        let dir = state.media_dir.join(game_uuid);
+        for ext in ["jpg", "jpeg", "png", "webp"] {
+            let p = dir.join(format!("{kind}.{ext}"));
+            if p.is_file() {
+                if let Ok(bytes) = std::fs::read(p) {
+                    return Some(bytes);
+                }
+            }
+        }
+        None
+    }
+
     fn active_rom_id(&self) -> Option<String> {
         let state = self.app.state::<AppState>();
         let rom = state
@@ -128,54 +175,82 @@ impl RemoteSessionController for DesktopSessionAdapter {
         let app = self.app.clone();
         let rom_id = rom_id.to_owned();
         let requested_core = core_id.map(ToOwned::to_owned);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
 
         tauri::async_runtime::spawn(async move {
-            let state = app.state::<AppState>();
-            let Some(pool) = state.db.clone() else {
-                log::warn!("remote-play: SQLite indisponível ao abrir ROM {rom_id}");
-                return;
-            };
-            let rom_repo = db::RomsRepo::new(pool.clone());
-            let Ok(Some(rom)) = rom_repo.get(&rom_id).await else {
-                log::warn!("remote-play: ROM '{rom_id}' não encontrada");
-                return;
-            };
+            let outcome: Result<(), String> = async {
+                let state = app.state::<AppState>();
+                let pool = state
+                    .db
+                    .clone()
+                    .ok_or_else(|| "SQLite indisponível ao abrir o jogo".to_owned())?;
+                let rom_repo = db::RomsRepo::new(pool.clone());
+                let rom = rom_repo
+                    .get(&rom_id)
+                    .await
+                    .map_err(|e| format!("lendo ROM: {e}"))?
+                    .ok_or_else(|| format!("ROM '{rom_id}' não encontrada"))?;
 
-            let chosen_core = match requested_core {
-                Some(c) if !c.trim().is_empty() => Some(c),
-                _ => resolve_core_for_system(&pool, &state.cores_dir, &rom.system_id).await,
-            };
-            let Some(core) = chosen_core else {
-                log::warn!(
-                    "remote-play: nenhum core instalado para o sistema '{}'",
-                    rom.system_id
-                );
-                return;
-            };
+                let chosen_core = match requested_core {
+                    Some(c) if !c.trim().is_empty() => Some(c),
+                    _ => resolve_core_for_system(&pool, &state.cores_dir, &rom.system_id).await,
+                };
+                let core = chosen_core.ok_or_else(|| {
+                    format!(
+                        "Nenhum core instalado para '{}'. Instale em Configurações › Cores no PC.",
+                        system_display_name(&rom.system_id)
+                    )
+                })?;
 
-            if let Err(e) = commands::load_game(
-                app.clone(),
-                core,
-                rom.file_path,
-                Some(rom.id.clone()),
-                Some(true),
-            )
-            .await
-            {
-                log::warn!(
-                    "remote-play: falha ao iniciar ROM {}: {}",
+                log::info!(
+                    "remote-play: iniciando ROM '{}' ({}) no core '{}'",
                     rom.id,
-                    e.message
+                    rom.system_id,
+                    core
                 );
+                commands::load_game(
+                    app.clone(),
+                    core,
+                    rom.file_path,
+                    Some(rom.id.clone()),
+                    Some(true),
+                )
+                .await
+                .map_err(|e| e.message)?;
+
+                // Garante foco no jogo e emulação despausada mesmo se a janela
+                // do PC estiver minimizada na bandeja.
+                state
+                    .focus
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .set(domain::focus::InputFocus::GameFocused);
+                if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+                    bg.set_game_running(true);
+                }
+                Ok(())
             }
+            .await;
+
+            if let Err(ref e) = outcome {
+                log::warn!("remote-play: falha ao iniciar ROM {rom_id}: {e}");
+            }
+            let _ = tx.send(outcome);
         });
-        Ok(())
+
+        tokio::task::block_in_place(|| {
+            rx.recv_timeout(Duration::from_secs(45))
+                .map_err(|_| "Tempo esgotado iniciando o jogo no PC".to_owned())?
+        })
     }
 
     fn stop_game(&self) -> Result<(), String> {
         let app = self.app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = commands::unload_game(app).await;
+            let _ = commands::unload_game(app.clone()).await;
+            if let Some(bg) = app.try_state::<BackgroundRuntime>() {
+                bg.set_game_running(false);
+            }
         });
         Ok(())
     }
@@ -279,18 +354,24 @@ async fn resolve_core_for_system(
             }
         }
     }
-    // Fallback: primeiro core instalado compatível no catálogo oficial.
-    for entry in core_catalog::CATALOG {
-        if installed.iter().any(|id| id == entry.id)
-            && entry
-                .systems
-                .split(',')
-                .any(|s| s.trim().eq_ignore_ascii_case(system_id))
+    // Usa o mapeamento canônico `core_catalog::system_ids(&core_id)` — nunca
+    // abre um core de outro console por ordem alfabética (ex.: dolphin para NES).
+    for core_id in &installed {
+        if core_catalog::system_ids(core_id)
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(system_id))
         {
-            return Some(entry.id.to_owned());
+            return Some(core_id.clone());
         }
     }
-    installed.into_iter().next()
+    None
+}
+
+fn has_cached_media(media_dir: &Path, game_uuid: &str, kind: &str) -> bool {
+    let dir = media_dir.join(game_uuid);
+    ["jpg", "jpeg", "png", "webp"]
+        .iter()
+        .any(|ext| dir.join(format!("{kind}.{ext}")).is_file())
 }
 
 fn system_display_name(system_id: &str) -> String {

@@ -13,6 +13,7 @@
   "disableBackHistoryAPI": true,
   "handlesRelaunch": true,
   "supportGamepad": true,
+  "requiredACG": [],
   "accessibility": {
     "supportsAudioGuidance": false
   }

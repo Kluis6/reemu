@@ -7,126 +7,235 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Tela de conexão / pareamento com o PC -->
-  <section id="connectView" class="screen">
-    <div class="connect-layout">
-      <div class="connect-brand">
-        <img src="largeIcon.png" alt="ReEmu" class="brand-logo" />
-        <div>
-          <h1 class="brand-title">ReEmu</h1>
-          <p class="brand-sub" data-i18n="connect.subtitle"></p>
-        </div>
+  <!-- Fundo cinematográfico dinâmico (Hero / capa desfocada do jogo focado) -->
+  <div id="backdropLayer" class="backdrop-layer">
+    <div id="backdropImg" class="backdrop-img"></div>
+    <div class="backdrop-vignette"></div>
+  </div>
+
+  <!-- Shell principal estilo ReEmu Desktop (Rail lateral + Conteúdo) -->
+  <div id="appShell" class="app-shell">
+    <aside id="navRail" class="nav-rail hidden">
+      <div class="rail-brand">
+        <img src="icon.png" alt="ReEmu" class="rail-logo" />
       </div>
-
-      <div class="connect-columns">
-        <div class="panel" id="savedHostsPanel">
-          <h2 class="panel-title" data-i18n="connect.savedTitle"></h2>
-          <div id="savedHostsList" class="host-list"></div>
-          <p id="noSavedHosts" class="muted" data-i18n="connect.noSaved"></p>
-        </div>
-
-        <div class="panel">
-          <h2 class="panel-title" data-i18n="connect.addTitle"></h2>
-          <p class="muted" data-i18n="connect.hint"></p>
-
-          <div class="form-row">
-            <label for="hostIpInput" data-i18n="connect.ipLabel"></label>
-            <input id="hostIpInput" class="tv-input focusable" type="text" placeholder="192.168.1.10" autocomplete="off" />
-          </div>
-
-          <div class="form-row form-row-inline">
-            <div class="field-half">
-              <label for="hostPortInput" data-i18n="connect.portLabel"></label>
-              <input id="hostPortInput" class="tv-input focusable" type="number" value="47990" min="1" max="65535" />
-            </div>
-            <div class="field-half">
-              <label for="pinInput" data-i18n="connect.pinLabel"></label>
-              <input id="pinInput" class="tv-input tv-pin focusable" type="text" maxlength="4" inputmode="numeric" placeholder="0000" autocomplete="off" />
-            </div>
-          </div>
-
-          <div class="btn-row">
-            <button id="testHostBtn" class="tv-btn focusable" type="button" data-i18n="connect.testBtn"></button>
-            <button id="pairBtn" class="tv-btn tv-btn-primary focusable" type="button" data-i18n="connect.pairBtn"></button>
-          </div>
-
-          <div id="connectStatus" class="status-banner" role="status" aria-live="polite"></div>
-        </div>
+      <nav class="rail-nav">
+        <button id="navHomeBtn" class="rail-btn focusable active" type="button" data-tab="home" aria-label="Início">
+          <svg viewBox="0 0 24 24" class="rail-svg"><path d="M12 3.2 3 10.5v9.3a1 1 0 0 0 1 1h5.8v-6.4h4.4v6.4H20a1 1 0 0 0 1-1v-9.3L12 3.2z"/></svg>
+          <span class="rail-tip" data-i18n="nav.home"></span>
+        </button>
+        <button id="navLibraryBtn" class="rail-btn focusable" type="button" data-tab="library" aria-label="Meus jogos">
+          <svg viewBox="0 0 24 24" class="rail-svg"><path d="M4 4h6.5v6.5H4V4zm9.5 0H20v6.5h-6.5V4zM4 13.5h6.5V20H4v-6.5zm9.5 0H20V20h-6.5v-6.5z"/></svg>
+          <span class="rail-tip" data-i18n="nav.library"></span>
+        </button>
+        <button id="navFavBtn" class="rail-btn focusable" type="button" data-tab="favorites" aria-label="Favoritos">
+          <svg viewBox="0 0 24 24" class="rail-svg"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4 6.2 20.5l1.1-6.5-4.7-4.6 6.5-.9L12 2.6z"/></svg>
+          <span class="rail-tip" data-i18n="nav.favorites"></span>
+        </button>
+        <button id="navConnectBtn" class="rail-btn focusable" type="button" data-tab="connect" aria-label="PCs">
+          <svg viewBox="0 0 24 24" class="rail-svg"><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5v2h3v2H7v-2h3v-2H5a2 2 0 0 1-2-2V5zm2 0v10h14V5H5z"/></svg>
+          <span class="rail-tip" data-i18n="nav.pcs"></span>
+        </button>
+      </nav>
+      <div class="rail-bottom">
+        <button id="railLangBtn" class="rail-lang focusable" type="button">PT</button>
       </div>
+    </aside>
 
-      <footer class="connect-footer">
-        <span class="pill" id="connectPadBadge"></span>
-        <button id="langToggleBtn" class="tv-chip focusable" type="button"></button>
+    <div class="main-stage">
+      <!-- Topbar flutuante estilo ReEmu Desktop -->
+      <header id="topBar" class="topbar hidden">
+        <div class="topbar-left">
+          <h1 id="pageTitle" class="page-title">Início</h1>
+          <span class="pill pill-host" id="hostBadge">ReEmu PC</span>
+        </div>
+        <div class="topbar-right">
+          <span class="pill" id="padBadge"></span>
+          <button id="resumeGameBtn" class="btn btn-brand focusable hidden" type="button" data-i18n="library.resume"></button>
+          <button id="refreshLibBtn" class="btn btn-ghost focusable" type="button" data-i18n="library.refresh"></button>
+          <span class="clock" id="clockText"></span>
+        </div>
+      </header>
+
+      <!-- 1. Tela de Conexão / Pareamento -->
+      <section id="connectView" class="view-scroll connect-view">
+        <div class="connect-hero">
+          <img src="largeIcon.png" alt="ReEmu" class="connect-logo" />
+          <div>
+            <h1 class="connect-title">ReEmu</h1>
+            <p class="connect-sub" data-i18n="connect.subtitle"></p>
+          </div>
+          <div style="margin-left:auto;display:flex;gap:14px;align-items:center">
+            <span class="pill" id="connectPadBadge"></span>
+            <button id="langToggleBtn" class="btn btn-ghost focusable" type="button"></button>
+          </div>
+        </div>
+
+        <div class="connect-grid">
+          <div class="glass-panel">
+            <h2 class="section-heading" data-i18n="connect.savedTitle"></h2>
+            <div id="savedHostsList" class="host-list"></div>
+            <p id="noSavedHosts" class="muted" data-i18n="connect.noSaved"></p>
+          </div>
+
+          <div class="glass-panel">
+            <h2 class="section-heading" data-i18n="connect.addTitle"></h2>
+            <p class="muted" data-i18n="connect.hint"></p>
+            <div class="form-row">
+              <label for="hostIpInput" data-i18n="connect.ipLabel"></label>
+              <input id="hostIpInput" class="tv-input focusable" type="text" placeholder="192.168.0.244" autocomplete="off" />
+            </div>
+            <div class="form-row-inline">
+              <div class="form-row" style="flex:1">
+                <label for="hostPortInput" data-i18n="connect.portLabel"></label>
+                <input id="hostPortInput" class="tv-input focusable" type="number" value="47990" min="1" max="65535" />
+              </div>
+              <div class="form-row" style="flex:1">
+                <label for="pinInput" data-i18n="connect.pinLabel"></label>
+                <input id="pinInput" class="tv-input tv-pin focusable" type="text" maxlength="4" inputmode="numeric" placeholder="0000" autocomplete="off" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button id="testHostBtn" class="btn btn-ghost focusable" type="button" data-i18n="connect.testBtn"></button>
+              <button id="pairBtn" class="btn btn-brand focusable" type="button" data-i18n="connect.pairBtn"></button>
+            </div>
+            <div id="connectStatus" class="status-banner" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Tela Início (Hero + Prateleiras estilo Xbox) -->
+      <section id="homeView" class="view-scroll hidden">
+        <div id="homeHero" class="hero-card">
+          <div id="homeHeroBg" class="hero-card-bg"></div>
+          <div class="hero-card-scrim"></div>
+          <div class="hero-card-content">
+            <span id="homeHeroPlatform" class="hero-kicker"></span>
+            <img id="homeHeroLogo" class="hero-logo hidden" alt="" />
+            <h2 id="homeHeroTitle" class="hero-title">ReEmu</h2>
+            <p id="homeHeroMeta" class="hero-meta"></p>
+            <div class="btn-row">
+              <button id="homePlayBtn" class="btn btn-brand btn-lg focusable" type="button" data-i18n="home.playNow"></button>
+              <button id="homeDetailBtn" class="btn btn-glass btn-lg focusable" type="button" data-i18n="home.details"></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="shelfContinueWrap" class="shelf-section hidden">
+          <div class="shelf-head">
+            <h2 class="section-heading" data-i18n="home.continuePlaying"></h2>
+          </div>
+          <div id="shelfContinue" class="shelf-row"></div>
+        </div>
+
+        <div id="shelfFavWrap" class="shelf-section hidden">
+          <div class="shelf-head">
+            <h2 class="section-heading" data-i18n="home.favorites"></h2>
+          </div>
+          <div id="shelfFav" class="shelf-row"></div>
+        </div>
+
+        <div id="shelfRecentWrap" class="shelf-section hidden">
+          <div class="shelf-head">
+            <h2 class="section-heading" data-i18n="home.recentlyAdded"></h2>
+          </div>
+          <div id="shelfRecent" class="shelf-row"></div>
+        </div>
+
+        <div id="shelfPlatformsWrap" class="shelf-section hidden">
+          <div class="shelf-head">
+            <h2 class="section-heading" data-i18n="home.platforms"></h2>
+          </div>
+          <div id="shelfPlatforms" class="platform-tiles"></div>
+        </div>
+      </section>
+
+      <!-- 3. Tela Meus Jogos / Favoritos -->
+      <section id="libraryView" class="view-scroll hidden">
+        <div class="lib-controls">
+          <div id="platformBar" class="chip-bar"></div>
+          <div class="sort-bar">
+            <button id="sortBtn" class="btn btn-ghost focusable" type="button"></button>
+            <span class="pill" id="gamesCountBadge">0</span>
+          </div>
+        </div>
+        <div id="gamesGrid" class="games-grid"></div>
+        <div id="emptyLibrary" class="empty-state hidden" data-i18n="library.empty"></div>
+      </section>
+
+      <!-- Barra de dicas estilo Xbox no canto inferior direito -->
+      <footer id="hintBar" class="hint-bar hidden">
+        <span class="hint-item"><span class="btn-glyph glyph-a">A</span><span data-i18n="hints.select"></span></span>
+        <span class="hint-item"><span class="btn-glyph glyph-b">B</span><span data-i18n="hints.back"></span></span>
+        <span class="hint-item"><span class="btn-glyph glyph-nav">✛</span><span data-i18n="hints.navigate"></span></span>
       </footer>
+    </div>
+  </div>
+
+  <!-- Tela de Detalhe do Jogo estilo RomDetail -->
+  <section id="detailModal" class="detail-overlay hidden" role="dialog" aria-modal="true">
+    <div id="detailHeroBg" class="detail-hero-bg"></div>
+    <div class="detail-scrim"></div>
+    <div class="detail-body">
+      <div class="detail-cover-box">
+        <img id="detailCoverImg" class="detail-cover" alt="" />
+      </div>
+      <div class="detail-info">
+        <span id="detailPlatform" class="hero-kicker"></span>
+        <img id="detailLogoImg" class="detail-logo hidden" alt="" />
+        <h2 id="detailTitle" class="detail-title"></h2>
+        <div id="detailStats" class="detail-stats"></div>
+        <div class="btn-row" style="margin-top:24px">
+          <button id="detailPlayBtn" class="btn btn-brand btn-lg focusable" type="button" data-i18n="home.playNow"></button>
+          <button id="detailCloseBtn" class="btn btn-glass btn-lg focusable" type="button" data-i18n="detail.back"></button>
+        </div>
+      </div>
     </div>
   </section>
 
-  <!-- Tela principal: Biblioteca 10-foot -->
-  <section id="libraryView" class="screen hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <img src="icon.png" alt="ReEmu" class="topbar-icon" />
-        <span class="topbar-brand">ReEmu</span>
-        <span class="pill pill-accent" id="hostBadge">PC</span>
-        <span class="pill" id="gamesCountBadge">0</span>
-      </div>
-      <div class="topbar-right">
-        <span class="pill" id="libPadBadge"></span>
-        <button id="resumeGameBtn" class="tv-btn tv-btn-primary focusable hidden" type="button" data-i18n="library.resume"></button>
-        <button id="refreshLibBtn" class="tv-btn focusable" type="button" data-i18n="library.refresh"></button>
-        <button id="switchPcBtn" class="tv-btn focusable" type="button" data-i18n="library.switchPc"></button>
-      </div>
-    </header>
-
-    <nav id="platformBar" class="platform-bar" aria-label="Platforms"></nav>
-
-    <main id="gridContainer" class="grid-scroll">
-      <div id="gamesGrid" class="games-grid"></div>
-      <div id="emptyLibrary" class="empty-state hidden" data-i18n="library.empty"></div>
-    </main>
-
-    <footer class="hint-bar">
-      <span data-i18n="hints.navigate"></span>
-      <span data-i18n="hints.select"></span>
-      <span data-i18n="hints.backExit"></span>
-    </footer>
-  </section>
-
-  <!-- Player tela cheia + Overlay rápido -->
+  <!-- Player tela cheia + Guide Lateral estilo Xbox -->
   <section id="playerView" class="player-screen hidden">
     <canvas id="videoCanvas" width="1280" height="720"></canvas>
     <div id="streamStatus" class="stream-toast hidden"></div>
 
-    <div id="playerOverlay" class="player-overlay hidden">
-      <div class="overlay-card">
-        <h2 id="playingTitle" class="overlay-title">ReEmu</h2>
-        <p id="playingSub" class="muted"></p>
-        <div class="overlay-actions">
-          <button id="ovResumeBtn" class="tv-btn tv-btn-primary focusable" type="button" data-i18n="player.resume"></button>
-          <button id="ovAudioBtn" class="tv-btn focusable" type="button" data-i18n="player.toggleAudio"></button>
-          <button id="ovPauseBtn" class="tv-btn focusable" type="button" data-i18n="player.pauseCore"></button>
-          <button id="ovSaveBtn" class="tv-btn focusable" type="button" data-i18n="player.quickSave"></button>
-          <button id="ovLoadBtn" class="tv-btn focusable" type="button" data-i18n="player.quickLoad"></button>
-          <button id="ovExitBtn" class="tv-btn tv-btn-danger focusable" type="button" data-i18n="player.backToLibrary"></button>
+    <div id="playerOverlay" class="guide-backdrop hidden">
+      <aside class="xbox-guide">
+        <div class="guide-head">
+          <img id="guideCover" class="guide-cover" alt="" />
+          <div class="guide-meta">
+            <h2 id="playingTitle" class="guide-title">ReEmu</h2>
+            <p id="playingSub" class="muted"></p>
+            <span id="streamFpsBadge" class="pill pill-host" style="margin-top:8px">60 fps</span>
+          </div>
         </div>
+
+        <div class="guide-actions">
+          <button id="ovResumeBtn" class="guide-btn guide-btn-primary focusable" type="button" data-i18n="player.resume"></button>
+          <button id="ovPauseBtn" class="guide-btn focusable" type="button" data-i18n="player.pauseCore"></button>
+          <button id="ovSaveBtn" class="guide-btn focusable" type="button" data-i18n="player.quickSave"></button>
+          <button id="ovLoadBtn" class="guide-btn focusable" type="button" data-i18n="player.quickLoad"></button>
+          <button id="ovAudioBtn" class="guide-btn focusable" type="button" data-i18n="player.toggleAudio"></button>
+          <button id="ovExitBtn" class="guide-btn guide-btn-danger focusable" type="button" data-i18n="player.backToLibrary"></button>
+        </div>
+
         <div class="color-legend">
-          <span class="dot dot-red"></span><span data-i18n="player.colorRed"></span>
-          <span class="dot dot-green"></span><span data-i18n="player.colorGreen"></span>
-          <span class="dot dot-yellow"></span><span data-i18n="player.colorYellow"></span>
-          <span class="dot dot-blue"></span><span data-i18n="player.colorBlue"></span>
+          <span><i class="dot dot-red"></i><b data-i18n="player.colorRed"></b></span>
+          <span><i class="dot dot-green"></i><b data-i18n="player.colorGreen"></b></span>
+          <span><i class="dot dot-yellow"></i><b data-i18n="player.colorYellow"></b></span>
+          <span><i class="dot dot-blue"></i><b data-i18n="player.colorBlue"></b></span>
         </div>
-      </div>
+      </aside>
     </div>
   </section>
 
-  <!-- Diálogo de saída (padrão QA LG webOS ao pressionar Voltar na raiz) -->
+  <!-- Diálogo de saída (padrão QA LG webOS) -->
   <div id="exitModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
-      <h2 class="overlay-title" data-i18n="exit.title"></h2>
+      <h2 class="section-heading" data-i18n="exit.title"></h2>
       <p class="muted" data-i18n="exit.message"></p>
       <div class="btn-row">
-        <button id="exitCancelBtn" class="tv-btn focusable" type="button" data-i18n="exit.cancel"></button>
-        <button id="exitConfirmBtn" class="tv-btn tv-btn-danger focusable" type="button" data-i18n="exit.confirm"></button>
+        <button id="exitCancelBtn" class="btn btn-ghost focusable" type="button" data-i18n="exit.cancel"></button>
+        <button id="exitConfirmBtn" class="btn btn-danger focusable" type="button" data-i18n="exit.confirm"></button>
       </div>
     </div>
   </div>

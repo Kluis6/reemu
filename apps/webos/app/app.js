@@ -5,21 +5,25 @@
   var STORAGE_HOSTS = "reemu_webos_hosts_v1";
   var STORAGE_ACTIVE = "reemu_webos_active_host_v1";
 
-  // Teclas especiais do controle remoto LG webOS
   var KEY_BACK_WEBOS = 461;
   var KEY_RED = 403;
   var KEY_GREEN = 404;
   var KEY_YELLOW = 405;
   var KEY_BLUE = 406;
+  var ACK_PKT = new Uint8Array([0x06]);
 
   var state = {
-    view: "connect", // "connect" | "library" | "player"
+    tab: "connect", // "connect" | "home" | "library" | "favorites"
+    detailGame: null,
+    playing: false,
     overlayOpen: false,
     exitModalOpen: false,
     hosts: loadSavedHosts(),
-    activeHost: null, // { id, name, ip, port, token }
+    activeHost: null,
     games: [],
+    heroGame: null,
     selectedPlatform: "ALL",
+    sortMode: "recent", // "recent" | "alpha" | "played"
     activeGame: null,
     mediaWs: null,
     inputWs: null,
@@ -29,13 +33,18 @@
     nextAudioTime: 0,
     lastNavTime: 0,
     lastMenuBtn: false,
-    lastPadMask: -1,
-    decodingFrame: false
+    lastPadState: ["", "", "", ""],
+    lastPadSendAt: [0, 0, 0, 0],
+    decodingFrame: false,
+    pendingFrame: null,
+    fpsCount: 0,
+    fpsTimer: 0
   };
 
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $("videoCanvas");
-  var ctx2d = canvas.getContext("2d");
+  var ctx2d = canvas.getContext("2d", { alpha: false });
+  var coverObserver = null;
 
   function loadSavedHosts() {
     try {
@@ -50,38 +59,68 @@
   function saveHosts() {
     try {
       localStorage.setItem(STORAGE_HOSTS, JSON.stringify(state.hosts));
-      if (state.activeHost) {
-        localStorage.setItem(STORAGE_ACTIVE, state.activeHost.id);
-      }
+      if (state.activeHost) localStorage.setItem(STORAGE_ACTIVE, state.activeHost.id);
     } catch (_) {}
   }
 
-  function baseUrl(host) {
-    return "http://" + host.ip + ":" + host.port;
+  function baseUrl(host) { return "http://" + host.ip + ":" + host.port; }
+  function wsBaseUrl(host) { return "ws://" + host.ip + ":" + host.port; }
+
+  function coverUrl(romId, width) {
+    var h = state.activeHost;
+    var wq = width ? "&w=" + width : "";
+    return baseUrl(h) + "/api/v1/covers/" + encodeURIComponent(romId) +
+      "?token=" + encodeURIComponent(h.token) + wq;
   }
 
-  function wsBaseUrl(host) {
-    return "ws://" + host.ip + ":" + host.port;
+  function mediaUrl(gameUuid, kind) {
+    var h = state.activeHost;
+    return baseUrl(h) + "/api/v1/media/" + encodeURIComponent(gameUuid) + "/" + kind +
+      "?token=" + encodeURIComponent(h.token);
   }
 
   function apiFetch(host, path, opts) {
     opts = opts || {};
     var headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
-    if (host.token) {
-      headers["Authorization"] = "Bearer " + host.token;
-    }
+    if (host.token) headers["Authorization"] = "Bearer " + host.token;
     return fetch(baseUrl(host) + path, Object.assign({}, opts, { headers: headers }))
       .then(function (res) {
-        if (res.status === 401) {
-          throw new Error("UNAUTHORIZED");
-        }
+        if (res.status === 401) throw new Error("UNAUTHORIZED");
         return res.json().then(function (data) {
-          if (!res.ok) {
-            throw new Error((data && data.error) || ("HTTP " + res.status));
-          }
+          if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
           return data;
         });
       });
+  }
+
+  function formatPlayTime(secs) {
+    if (!secs || secs < 60) return t("home.neverPlayed");
+    var mins = Math.floor(secs / 60);
+    if (mins < 60) return t("home.playedTime", { time: mins + " min" });
+    var hrs = Math.floor(mins / 60);
+    var rem = mins % 60;
+    return t("home.playedTime", { time: rem > 0 ? hrs + "h " + rem + "m" : hrs + "h" });
+  }
+
+  function initialsOf(title) {
+    var words = (title || "R").trim().split(/\s+/);
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+    return (title || "RE").slice(0, 2).toUpperCase();
+  }
+
+  function updateBackdrop(game) {
+    var el = $("backdropImg");
+    if (!game || !state.activeHost) {
+      el.classList.remove("visible");
+      return;
+    }
+    var url = (game.hasHero && game.gameUuid)
+      ? mediaUrl(game.gameUuid, "hero")
+      : coverUrl(game.romId, 340);
+    if (el.dataset.url === url) return;
+    el.dataset.url = url;
+    el.style.backgroundImage = 'url("' + url + '")';
+    el.classList.add("visible");
   }
 
   function setConnectStatus(msg, isError) {
@@ -95,19 +134,54 @@
     el.textContent = msg;
     el.classList.remove("hidden");
     clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(function () {
-      el.classList.add("hidden");
-    }, 2200);
+    showToast._timer = setTimeout(function () { el.classList.add("hidden"); }, 2200);
   }
 
-  // --- Navegação espacial 5-way (setas LG + D-pad controle) ---
+  function updateClock() {
+    var d = new Date();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    var el = $("clockText");
+    if (el) el.textContent = hh + ":" + mm;
+  }
+
+  // --- Lazy-load de capas com IntersectionObserver (carregamento instantâneo) ---
+  function initCoverObserver() {
+    if (coverObserver) coverObserver.disconnect();
+    if (typeof window.IntersectionObserver !== "function") {
+      coverObserver = null;
+      return;
+    }
+    coverObserver = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (!entries[i].isIntersecting) continue;
+        var img = entries[i].target;
+        var src = img.dataset.src;
+        if (src && !img.src) {
+          img.src = src;
+        }
+        coverObserver.unobserve(img);
+      }
+    }, { rootMargin: "320px 180px" });
+  }
+
+  function attachCover(img, src, eager) {
+    img.onload = function () { img.classList.add("loaded"); };
+    img.onerror = function () { img.style.display = "none"; };
+    if (eager || !coverObserver) {
+      img.src = src;
+    } else {
+      img.dataset.src = src;
+      coverObserver.observe(img);
+    }
+  }
+
+  // --- Navegação espacial 5-way ---
   function getActiveScope() {
     if (state.exitModalOpen) return $("exitModal");
-    if (state.view === "player") {
-      return state.overlayOpen ? $("playerOverlay") : null;
-    }
-    if (state.view === "library") return $("libraryView");
-    return $("connectView");
+    if (state.playing) return state.overlayOpen ? $("playerOverlay") : null;
+    if (state.detailGame) return $("detailModal");
+    return $("appShell");
   }
 
   function getFocusables(scope) {
@@ -127,28 +201,23 @@
     if (!el) return;
     el.focus();
     if (typeof el.scrollIntoView === "function") {
-      try {
-        el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      } catch (_) {}
+      try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {}
     }
   }
 
-  function focusFirstInScope() {
-    var list = getFocusables(getActiveScope());
+  function focusFirstIn(container) {
+    var list = getFocusables(container || getActiveScope());
     if (list.length > 0) focusElement(list[0]);
   }
 
   function moveFocus(direction) {
-    var scope = getActiveScope();
-    var list = getFocusables(scope);
+    var list = getFocusables(getActiveScope());
     if (list.length === 0) return;
-
     var current = document.activeElement;
     if (!current || list.indexOf(current) === -1) {
       focusElement(list[0]);
       return;
     }
-
     var cr = current.getBoundingClientRect();
     var cx = cr.left + cr.width / 2;
     var cy = cr.top + cr.height / 2;
@@ -159,96 +228,325 @@
       var cand = list[i];
       if (cand === current) continue;
       var r = cand.getBoundingClientRect();
-      var x = r.left + r.width / 2;
-      var y = r.top + r.height / 2;
-      var dx = x - cx;
-      var dy = y - cy;
-
-      var valid = false;
-      var primary = 0;
-      var secondary = 0;
-      if (direction === "left" && dx < -8) {
-        valid = true; primary = -dx; secondary = Math.abs(dy);
-      } else if (direction === "right" && dx > 8) {
-        valid = true; primary = dx; secondary = Math.abs(dy);
-      } else if (direction === "up" && dy < -8) {
-        valid = true; primary = -dy; secondary = Math.abs(dx);
-      } else if (direction === "down" && dy > 8) {
-        valid = true; primary = dy; secondary = Math.abs(dx);
-      }
+      var dx = (r.left + r.width / 2) - cx;
+      var dy = (r.top + r.height / 2) - cy;
+      var valid = false, primary = 0, secondary = 0;
+      if (direction === "left" && dx < -10) { valid = true; primary = -dx; secondary = Math.abs(dy); }
+      else if (direction === "right" && dx > 10) { valid = true; primary = dx; secondary = Math.abs(dy); }
+      else if (direction === "up" && dy < -10) { valid = true; primary = -dy; secondary = Math.abs(dx); }
+      else if (direction === "down" && dy > 10) { valid = true; primary = dy; secondary = Math.abs(dx); }
       if (!valid) continue;
-
-      var score = primary + secondary * 2.4;
-      if (score < bestScore) {
-        bestScore = score;
-        best = cand;
-      }
+      var score = primary + secondary * 2.6;
+      if (score < bestScore) { bestScore = score; best = cand; }
     }
-
     if (best) focusElement(best);
   }
 
-  // --- Transições de tela ---
-  function showConnectView() {
-    closeStreams();
-    state.view = "connect";
-    state.overlayOpen = false;
-    $("connectView").classList.remove("hidden");
-    $("libraryView").classList.add("hidden");
-    $("playerView").classList.add("hidden");
-    $("playerOverlay").classList.add("hidden");
-    renderSavedHosts();
-    focusFirstInScope();
+  // --- Construção de card estilo Xbox ---
+  function createGameCard(g, eager) {
+    var card = document.createElement("button");
+    card.type = "button";
+    card.className = "game-card focusable";
+    var timeLabel = g.playTimeSecs >= 60 ? Math.floor(g.playTimeSecs / 60) + "m" : "";
+    card.innerHTML =
+      '<div class="game-cover-wrap">' +
+        '<span class="game-initials"></span>' +
+        '<img class="game-cover" alt="" />' +
+        (g.favorite ? '<span class="card-fav">★</span>' : '') +
+      '</div>' +
+      '<div class="game-meta">' +
+        '<div class="game-title"></div>' +
+        '<div class="game-sub"><span class="g-plat"></span><span class="g-time"></span></div>' +
+      '</div>';
+    card.querySelector(".game-initials").textContent = initialsOf(g.title);
+    card.querySelector(".game-title").textContent = g.title;
+    card.querySelector(".g-plat").textContent = g.platformName;
+    card.querySelector(".g-time").textContent = timeLabel;
+    attachCover(card.querySelector(".game-cover"), coverUrl(g.romId, 340), eager);
+
+    card.onfocus = function () { updateBackdrop(g); };
+    card.onmouseenter = function () { updateBackdrop(g); };
+    card.onclick = function () { openDetail(g); };
+    return card;
   }
 
-  function showLibraryView() {
-    closeMediaStream();
-    state.view = "library";
-    state.overlayOpen = false;
-    $("connectView").classList.add("hidden");
-    $("libraryView").classList.remove("hidden");
-    $("playerView").classList.add("hidden");
-    $("playerOverlay").classList.add("hidden");
-    renderPlatforms();
-    renderGamesGrid();
-    focusFirstInScope();
+  // --- Troca de abas ---
+  function setTab(tab) {
+    state.tab = tab;
+    var connected = !!state.activeHost && tab !== "connect";
+    $("navRail").classList.toggle("hidden", !state.activeHost);
+    $("topBar").classList.toggle("hidden", !connected);
+    $("hintBar").classList.toggle("hidden", !connected);
+
+    $("connectView").classList.toggle("hidden", tab !== "connect");
+    $("homeView").classList.toggle("hidden", tab !== "home");
+    $("libraryView").classList.toggle("hidden", tab !== "library" && tab !== "favorites");
+
+    var railBtns = document.querySelectorAll(".rail-btn");
+    for (var i = 0; i < railBtns.length; i++) {
+      railBtns[i].classList.toggle("active", railBtns[i].dataset.tab === tab);
+    }
+
+    if (tab === "home") {
+      $("pageTitle").textContent = t("nav.home");
+      renderHome();
+      focusFirstIn($("homeView"));
+    } else if (tab === "library" || tab === "favorites") {
+      $("pageTitle").textContent = tab === "favorites" ? t("nav.favorites") : t("nav.library");
+      renderLibrary();
+      focusFirstIn($("libraryView"));
+    } else {
+      renderSavedHosts();
+      focusFirstIn($("connectView"));
+    }
+  }
+
+  // --- Tela Início (Home estilo Xbox) ---
+  function renderHome() {
+    initCoverObserver();
+    var games = state.games;
+    var played = games
+      .filter(function (g) { return g.lastPlayedAt && g.lastPlayedAt > 0; })
+      .sort(function (a, b) { return (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0); });
+    var favs = games.filter(function (g) { return g.favorite; });
+    var recent = games.slice().sort(function (a, b) { return (b.addedAt || 0) - (a.addedAt || 0); });
+
+    var hero = played[0] || favs[0] || recent[0] || null;
+    state.heroGame = hero;
+    if (hero) {
+      $("homeHero").classList.remove("hidden");
+      $("homeHeroPlatform").textContent = hero.platformName;
+      $("homeHeroTitle").textContent = hero.title;
+      $("homeHeroMeta").textContent = formatPlayTime(hero.playTimeSecs);
+      var heroBgUrl = (hero.hasHero && hero.gameUuid)
+        ? mediaUrl(hero.gameUuid, "hero")
+        : coverUrl(hero.romId, 640);
+      $("homeHeroBg").style.backgroundImage = 'url("' + heroBgUrl + '")';
+      var logoEl = $("homeHeroLogo");
+      if (hero.hasLogo && hero.gameUuid) {
+        logoEl.src = mediaUrl(hero.gameUuid, "logo");
+        logoEl.classList.remove("hidden");
+        $("homeHeroTitle").classList.add("hidden");
+      } else {
+        logoEl.classList.add("hidden");
+        $("homeHeroTitle").classList.remove("hidden");
+      }
+      updateBackdrop(hero);
+    } else {
+      $("homeHero").classList.add("hidden");
+    }
+
+    renderShelf($("shelfContinueWrap"), $("shelfContinue"), played.slice(0, 12), true);
+    renderShelf($("shelfFavWrap"), $("shelfFav"), favs.slice(0, 12), false);
+    renderShelf($("shelfRecentWrap"), $("shelfRecent"), recent.slice(0, 12), false);
+
+    // Cards de plataformas
+    var platMap = {};
+    games.forEach(function (g) {
+      if (!platMap[g.platformId]) {
+        platMap[g.platformId] = { id: g.platformId, name: g.platformName, count: 0 };
+      }
+      platMap[g.platformId].count++;
+    });
+    var plats = Object.keys(platMap).map(function (k) { return platMap[k]; })
+      .sort(function (a, b) { return b.count - a.count; });
+    var pWrap = $("shelfPlatformsWrap");
+    var pRow = $("shelfPlatforms");
+    pRow.innerHTML = "";
+    if (plats.length > 0) {
+      pWrap.classList.remove("hidden");
+      plats.forEach(function (p) {
+        var tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "platform-tile focusable";
+        tile.innerHTML = '<div class="platform-tile-name"></div><div class="platform-tile-count"></div>';
+        tile.querySelector(".platform-tile-name").textContent = p.name;
+        tile.querySelector(".platform-tile-count").textContent = t("library.gamesCount", { count: p.count });
+        tile.onclick = function () {
+          state.selectedPlatform = p.id;
+          setTab("library");
+        };
+        pRow.appendChild(tile);
+      });
+    } else {
+      pWrap.classList.add("hidden");
+    }
+  }
+
+  function renderShelf(wrap, row, list, eager) {
+    row.innerHTML = "";
+    if (!list || list.length === 0) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    list.forEach(function (g, idx) {
+      row.appendChild(createGameCard(g, eager && idx < 6));
+    });
+  }
+
+  // --- Tela Biblioteca / Favoritos ---
+  function renderLibrary() {
+    initCoverObserver();
+    var isFavTab = state.tab === "favorites";
+    var baseList = isFavTab
+      ? state.games.filter(function (g) { return g.favorite; })
+      : state.games;
+
+    // Chips de plataforma
+    var bar = $("platformBar");
+    bar.innerHTML = "";
+    var chips = [{ id: "ALL", label: t("library.all", { count: baseList.length }) }];
+    var seen = {};
+    baseList.forEach(function (g) {
+      if (!seen[g.platformId]) {
+        seen[g.platformId] = true;
+        chips.push({ id: g.platformId, label: g.platformName });
+      }
+    });
+    if (state.selectedPlatform !== "ALL" && !seen[state.selectedPlatform]) {
+      state.selectedPlatform = "ALL";
+    }
+    chips.forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip focusable" + (state.selectedPlatform === c.id ? " active" : "");
+      b.textContent = c.label;
+      b.onclick = function () { state.selectedPlatform = c.id; renderLibrary(); };
+      bar.appendChild(b);
+    });
+
+    // Ordenação
+    var sortKey = state.sortMode === "alpha"
+      ? "library.sortAlpha"
+      : (state.sortMode === "played" ? "library.sortPlayed" : "library.sortRecent");
+    $("sortBtn").textContent = t(sortKey);
+
+    var filtered = baseList.filter(function (g) {
+      return state.selectedPlatform === "ALL" || g.platformId === state.selectedPlatform;
+    });
+    filtered.sort(function (a, b) {
+      if (state.sortMode === "alpha") return a.title.localeCompare(b.title);
+      if (state.sortMode === "played") return (b.playTimeSecs || 0) - (a.playTimeSecs || 0);
+      return (b.lastPlayedAt || b.addedAt || 0) - (a.lastPlayedAt || a.addedAt || 0);
+    });
+
+    $("gamesCountBadge").textContent = t("library.gamesCount", { count: filtered.length });
+    var grid = $("gamesGrid");
+    var empty = $("emptyLibrary");
+    grid.innerHTML = "";
+    if (filtered.length === 0) {
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    filtered.forEach(function (g, idx) {
+      grid.appendChild(createGameCard(g, idx < 12));
+    });
+  }
+
+  // --- Tela de Detalhe do Jogo ---
+  function openDetail(game) {
+    state.detailGame = game;
+    $("detailModal").classList.remove("hidden");
+    $("detailPlatform").textContent = game.platformName;
+    $("detailTitle").textContent = game.title;
+    $("detailCoverImg").src = coverUrl(game.romId, 520);
+    var heroBg = (game.hasHero && game.gameUuid)
+      ? mediaUrl(game.gameUuid, "hero")
+      : coverUrl(game.romId, 640);
+    $("detailHeroBg").style.backgroundImage = 'url("' + heroBg + '")';
+
+    var logo = $("detailLogoImg");
+    if (game.hasLogo && game.gameUuid) {
+      logo.src = mediaUrl(game.gameUuid, "logo");
+      logo.classList.remove("hidden");
+      $("detailTitle").classList.add("hidden");
+    } else {
+      logo.classList.add("hidden");
+      $("detailTitle").classList.remove("hidden");
+    }
+
+    var stats = $("detailStats");
+    stats.innerHTML = "";
+    var p1 = document.createElement("span");
+    p1.className = "pill";
+    p1.textContent = formatPlayTime(game.playTimeSecs);
+    stats.appendChild(p1);
+    if (game.favorite) {
+      var p2 = document.createElement("span");
+      p2.className = "pill pill-host";
+      p2.textContent = "★ " + t("nav.favorites");
+      stats.appendChild(p2);
+    }
+
+    focusElement($("detailPlayBtn"));
+  }
+
+  function closeDetail() {
+    state.detailGame = null;
+    $("detailModal").classList.add("hidden");
+    focusFirstIn(state.tab === "home" ? $("homeView") : $("libraryView"));
+  }
+
+  // --- Player + Guide Lateral + Baixa Latência ---
+  function launchGame(game) {
+    if (!state.activeHost || !game) return;
+    state.detailGame = null;
+    $("detailModal").classList.add("hidden");
+    openPlayerView(game);
+    showToast(t("player.launching"));
+    apiFetch(state.activeHost, "/api/v1/session/launch", {
+      method: "POST",
+      body: JSON.stringify({ romId: game.romId })
+    }).catch(function (err) {
+      var msg = (err && err.message) ? err.message : t("connect.unreachable");
+      showToast(msg);
+      setTimeout(function () {
+        if (state.playing) {
+          $("resumeGameBtn").classList.add("hidden");
+          closePlayerView();
+        }
+      }, 2800);
+    });
   }
 
   function openPlayerView(game) {
-    state.view = "player";
+    state.playing = true;
     state.overlayOpen = false;
     if (game) state.activeGame = game;
-    $("connectView").classList.add("hidden");
-    $("libraryView").classList.add("hidden");
     $("playerView").classList.remove("hidden");
     $("playerOverlay").classList.add("hidden");
     $("playingTitle").textContent = (state.activeGame && state.activeGame.title) || "ReEmu";
     $("playingSub").textContent = (state.activeGame && state.activeGame.platformName) || "";
+    if (state.activeGame) {
+      $("guideCover").src = coverUrl(state.activeGame.romId, 240);
+    }
     $("resumeGameBtn").classList.remove("hidden");
     ensureAudio();
     connectMediaStream();
     connectInputStream();
   }
 
+  function closePlayerView() {
+    closeMediaStream();
+    state.playing = false;
+    state.overlayOpen = false;
+    $("playerView").classList.add("hidden");
+    $("playerOverlay").classList.add("hidden");
+    focusFirstIn(state.tab === "home" ? $("homeView") : $("libraryView"));
+  }
+
   function setOverlayOpen(open) {
     state.overlayOpen = open;
-    if (open) {
-      $("playerOverlay").classList.remove("hidden");
-      focusFirstInScope();
-    } else {
-      $("playerOverlay").classList.add("hidden");
-    }
+    $("playerOverlay").classList.toggle("hidden", !open);
+    if (open) focusFirstIn($("playerOverlay"));
   }
 
   function setExitModalOpen(open) {
     state.exitModalOpen = open;
-    if (open) {
-      $("exitModal").classList.remove("hidden");
-      focusFirstInScope();
-    } else {
-      $("exitModal").classList.add("hidden");
-      focusFirstInScope();
-    }
+    $("exitModal").classList.toggle("hidden", !open);
+    focusFirstIn(open ? $("exitModal") : $("appShell"));
   }
 
   function exitApp() {
@@ -260,245 +558,10 @@
     window.close();
   }
 
-  // --- Fluxo de conexão e pareamento ---
-  function renderSavedHosts() {
-    var listEl = $("savedHostsList");
-    var emptyEl = $("noSavedHosts");
-    listEl.innerHTML = "";
-    if (state.hosts.length === 0) {
-      emptyEl.classList.remove("hidden");
-      return;
-    }
-    emptyEl.classList.add("hidden");
-
-    state.hosts.forEach(function (h) {
-      var wrap = document.createElement("div");
-      wrap.style.display = "flex";
-      wrap.style.gap = "10px";
-
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "host-card focusable";
-      btn.innerHTML = '<div><div class="host-name"></div><div class="host-addr"></div></div>';
-      btn.querySelector(".host-name").textContent = h.name || "ReEmu PC";
-      btn.querySelector(".host-addr").textContent = h.ip + ":" + h.port;
-      btn.onclick = function () { connectToHost(h); };
-
-      var del = document.createElement("button");
-      del.type = "button";
-      del.className = "tv-btn focusable";
-      del.textContent = t("connect.removeHost");
-      del.onclick = function () {
-        state.hosts = state.hosts.filter(function (x) { return x.id !== h.id; });
-        saveHosts();
-        renderSavedHosts();
-        focusFirstInScope();
-      };
-
-      wrap.appendChild(btn);
-      wrap.appendChild(del);
-      listEl.appendChild(wrap);
-    });
-  }
-
-  function readHostForm() {
-    var ip = ($("hostIpInput").value || "").trim();
-    var port = parseInt($("hostPortInput").value, 10) || 47990;
-    var pin = ($("pinInput").value || "").trim();
-    return { ip: ip, port: port, pin: pin };
-  }
-
-  function testHost() {
-    var f = readHostForm();
-    if (!f.ip) {
-      setConnectStatus(t("connect.unreachable"), true);
-      return;
-    }
-    setConnectStatus(t("connect.testing"), false);
-    fetch("http://" + f.ip + ":" + f.port + "/api/v1/ping")
-      .then(function (r) {
-        if (!r.ok) throw new Error("status " + r.status);
-        return r.json();
-      })
-      .then(function (info) {
-        setConnectStatus(t("connect.foundHost", { name: info.hostName || f.ip }), false);
-        focusElement($("pinInput"));
-      })
-      .catch(function () {
-        setConnectStatus(t("connect.unreachable"), true);
-      });
-  }
-
-  function pairHost() {
-    var f = readHostForm();
-    if (!f.ip) {
-      setConnectStatus(t("connect.unreachable"), true);
-      return;
-    }
-    if (f.pin.length !== 4) {
-      setConnectStatus(t("connect.pinInvalid"), true);
-      return;
-    }
-    setConnectStatus(t("connect.pairing"), false);
-    fetch("http://" + f.ip + ":" + f.port + "/api/v1/pair", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pin: f.pin,
-        name: "LG webOS TV",
-        kind: "webos_tv"
-      })
-    })
-      .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, data: d }; });
-      })
-      .then(function (res) {
-        if (!res.ok || !res.data || !res.data.token) {
-          setConnectStatus(t("connect.pinInvalid"), true);
-          return;
-        }
-        var hostObj = {
-          id: f.ip + ":" + f.port,
-          name: "ReEmu (" + f.ip + ")",
-          ip: f.ip,
-          port: f.port,
-          token: res.data.token
-        };
-        state.hosts = state.hosts.filter(function (x) { return x.id !== hostObj.id; });
-        state.hosts.unshift(hostObj);
-        saveHosts();
-        $("pinInput").value = "";
-        connectToHost(hostObj);
-      })
-      .catch(function () {
-        setConnectStatus(t("connect.unreachable"), true);
-      });
-  }
-
-  function connectToHost(host) {
-    state.activeHost = host;
-    saveHosts();
-    Promise.all([
-      apiFetch(host, "/api/v1/info"),
-      apiFetch(host, "/api/v1/library")
-    ])
-      .then(function (results) {
-        var info = results[0];
-        var lib = results[1];
-        if (info && info.hostName) {
-          host.name = info.hostName;
-          saveHosts();
-        }
-        state.games = (lib && lib.games) || [];
-        $("hostBadge").textContent = host.name || host.ip;
-        $("gamesCountBadge").textContent = t("library.gamesCount", { count: state.games.length });
-        if (info && info.activeRomId) {
-          $("resumeGameBtn").classList.remove("hidden");
-        } else {
-          $("resumeGameBtn").classList.add("hidden");
-        }
-        connectInputStream();
-        showLibraryView();
-      })
-      .catch(function (err) {
-        if (err && err.message === "UNAUTHORIZED") {
-          setConnectStatus(t("connect.pinInvalid"), true);
-          $("hostIpInput").value = host.ip;
-          $("hostPortInput").value = String(host.port);
-        } else {
-          setConnectStatus(t("connect.unreachable"), true);
-        }
-        showConnectView();
-      });
-  }
-
-  // --- Biblioteca 10-foot ---
-  function renderPlatforms() {
-    var bar = $("platformBar");
-    bar.innerHTML = "";
-    var platforms = [{ id: "ALL", label: t("library.all", { count: state.games.length }) }];
-    var hasFav = state.games.some(function (g) { return g.favorite; });
-    if (hasFav) {
-      platforms.push({ id: "FAV", label: t("library.favorites") });
-    }
-    var seen = {};
-    state.games.forEach(function (g) {
-      if (!seen[g.platformId]) {
-        seen[g.platformId] = true;
-        platforms.push({ id: g.platformId, label: g.platformName });
-      }
-    });
-
-    platforms.forEach(function (p) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "tv-chip focusable" + (state.selectedPlatform === p.id ? " active" : "");
-      b.textContent = p.label;
-      b.onclick = function () {
-        state.selectedPlatform = p.id;
-        renderPlatforms();
-        renderGamesGrid();
-      };
-      bar.appendChild(b);
-    });
-  }
-
-  function renderGamesGrid() {
-    var grid = $("gamesGrid");
-    var empty = $("emptyLibrary");
-    grid.innerHTML = "";
-    var list = state.games.filter(function (g) {
-      if (state.selectedPlatform === "ALL") return true;
-      if (state.selectedPlatform === "FAV") return !!g.favorite;
-      return g.platformId === state.selectedPlatform;
-    });
-
-    if (list.length === 0) {
-      empty.classList.remove("hidden");
-      return;
-    }
-    empty.classList.add("hidden");
-
-    var host = state.activeHost;
-    list.forEach(function (g) {
-      var card = document.createElement("button");
-      card.type = "button";
-      card.className = "game-card focusable";
-      var coverSrc = baseUrl(host) + "/api/v1/covers/" + encodeURIComponent(g.romId) +
-        "?token=" + encodeURIComponent(host.token);
-      card.innerHTML =
-        '<div class="game-cover-wrap"><img class="game-cover" alt="" /></div>' +
-        '<div class="game-meta"><div class="game-title"></div><div class="game-platform"></div></div>';
-      var img = card.querySelector(".game-cover");
-      img.src = coverSrc;
-      img.onerror = function () { img.style.display = "none"; };
-      card.querySelector(".game-title").textContent = g.title;
-      card.querySelector(".game-platform").textContent = g.platformName;
-      card.onclick = function () { launchGame(g); };
-      grid.appendChild(card);
-    });
-  }
-
-  function launchGame(game) {
-    if (!state.activeHost) return;
-    openPlayerView(game);
-    showToast(t("player.launching"));
-    apiFetch(state.activeHost, "/api/v1/session/launch", {
-      method: "POST",
-      body: JSON.stringify({ romId: game.romId })
-    }).catch(function () {
-      showToast(t("connect.unreachable"));
-    });
-  }
-
-  // --- Áudio WebAudio & Stream de Vídeo ---
   function ensureAudio() {
     if (!state.audioCtx) {
       var AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        state.audioCtx = new AC();
-        state.nextAudioTime = 0;
-      }
+      if (AC) { state.audioCtx = new AC(); state.nextAudioTime = 0; }
     }
     if (state.audioCtx && state.audioCtx.state === "suspended") {
       state.audioCtx.resume();
@@ -514,65 +577,80 @@
     if (frames <= 0) return;
 
     var buf = state.audioCtx.createBuffer(2, frames, sr);
-    var left = buf.getChannelData(0);
-    var right = buf.getChannelData(1);
+    var l = buf.getChannelData(0), r = buf.getChannelData(1);
     for (var i = 0; i < frames; i++) {
-      left[i] = samples[i * 2] / 32768;
-      right[i] = samples[i * 2 + 1] / 32768;
+      l[i] = samples[i * 2] / 32768;
+      r[i] = samples[i * 2 + 1] / 32768;
     }
     var src = state.audioCtx.createBufferSource();
     src.buffer = buf;
     src.connect(state.audioCtx.destination);
     var now = state.audioCtx.currentTime;
-    if (state.nextAudioTime < now || state.nextAudioTime > now + 0.18) {
-      state.nextAudioTime = now + 0.025;
+    if (state.nextAudioTime < now || state.nextAudioTime > now + 0.22) {
+      state.nextAudioTime = now + 0.032;
     }
     src.start(state.nextAudioTime);
     state.nextAudioTime += buf.duration;
   }
 
+  function sendFrameAck() {
+    if (state.mediaWs && state.mediaWs.readyState === 1) {
+      state.mediaWs.send(ACK_PKT);
+    }
+  }
+
   function drawJpegFrame(arrayBuf) {
-    if (state.decodingFrame) return;
+    if (state.decodingFrame) {
+      state.pendingFrame = arrayBuf;
+      return;
+    }
     state.decodingFrame = true;
     var blob = new Blob([arrayBuf], { type: "image/jpeg" });
+
+    var finish = function () {
+      state.decodingFrame = false;
+      state.fpsCount++;
+      sendFrameAck();
+      if (state.pendingFrame) {
+        var next = state.pendingFrame;
+        state.pendingFrame = null;
+        drawJpegFrame(next);
+      }
+    };
 
     if (typeof window.createImageBitmap === "function") {
       window.createImageBitmap(blob).then(function (bmp) {
         paintCentered(bmp, bmp.width, bmp.height);
         if (typeof bmp.close === "function") bmp.close();
-        state.decodingFrame = false;
-      }).catch(function () {
-        state.decodingFrame = false;
-      });
+        finish();
+      }).catch(finish);
       return;
     }
 
-    // Fallback para TVs webOS mais antigas sem createImageBitmap
     var url = URL.createObjectURL(blob);
     var img = new Image();
     img.onload = function () {
       paintCentered(img, img.naturalWidth, img.naturalHeight);
       URL.revokeObjectURL(url);
-      state.decodingFrame = false;
+      finish();
     };
-    img.onerror = function () {
-      URL.revokeObjectURL(url);
-      state.decodingFrame = false;
-    };
+    img.onerror = function () { URL.revokeObjectURL(url); finish(); };
     img.src = url;
   }
 
   function paintCentered(source, sw, sh) {
     if (!sw || !sh) return;
-    var cw = canvas.width;
-    var ch = canvas.height;
+    var cw = canvas.width, ch = canvas.height;
     var scale = Math.min(cw / sw, ch / sh);
     var dw = Math.round(sw * scale);
     var dh = Math.round(sh * scale);
     var dx = Math.round((cw - dw) / 2);
     var dy = Math.round((ch - dh) / 2);
-    ctx2d.fillStyle = "#000000";
-    ctx2d.fillRect(0, 0, cw, ch);
+    if (dx > 0 || dy > 0) {
+      ctx2d.fillStyle = "#000000";
+      ctx2d.fillRect(0, 0, cw, ch);
+    }
+    ctx2d.imageSmoothingEnabled = sw >= 640;
     ctx2d.drawImage(source, dx, dy, dw, dh);
   }
 
@@ -595,21 +673,17 @@
         drawJpegFrame(ev.data);
       }
     };
-
     ws.onclose = function () {
-      if (state.view === "player" && state.mediaWs === ws) {
+      if (state.playing && state.mediaWs === ws) {
         showToast(t("player.reconnecting"));
-        state.reconnectTimer = setTimeout(connectMediaStream, 1500);
+        state.reconnectTimer = setTimeout(connectMediaStream, 1200);
       }
     };
   }
 
   function closeMediaStream() {
     clearTimeout(state.reconnectTimer);
-    if (state.mediaWs) {
-      try { state.mediaWs.close(); } catch (_) {}
-      state.mediaWs = null;
-    }
+    if (state.mediaWs) { try { state.mediaWs.close(); } catch (_) {} state.mediaWs = null; }
   }
 
   function connectInputStream() {
@@ -620,22 +694,136 @@
     var ws = new WebSocket(url);
     state.inputWs = ws;
     ws.onclose = function () {
-      if (state.activeHost && state.inputWs === ws) {
-        setTimeout(connectInputStream, 2000);
-      }
+      if (state.activeHost && state.inputWs === ws) setTimeout(connectInputStream, 1500);
     };
   }
 
   function closeStreams() {
     closeMediaStream();
-    if (state.inputWs) {
-      try { state.inputWs.close(); } catch (_) {}
-      state.inputWs = null;
-    }
+    if (state.inputWs) { try { state.inputWs.close(); } catch (_) {} state.inputWs = null; }
   }
 
-  // --- Loop de Gamepad Bluetooth / USB (W3C Gamepad API) ---
-  function pollGamepads() {
+  // --- Conexão e pareamento ---
+  function renderSavedHosts() {
+    var listEl = $("savedHostsList");
+    var emptyEl = $("noSavedHosts");
+    listEl.innerHTML = "";
+    if (state.hosts.length === 0) {
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+    emptyEl.classList.add("hidden");
+    state.hosts.forEach(function (h) {
+      var row = document.createElement("div");
+      row.className = "host-row";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "host-card focusable";
+      btn.innerHTML = '<div class="host-name"></div><div class="host-addr"></div>';
+      btn.querySelector(".host-name").textContent = h.name || "ReEmu PC";
+      btn.querySelector(".host-addr").textContent = h.ip + ":" + h.port;
+      btn.onclick = function () { connectToHost(h); };
+
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn btn-ghost focusable";
+      del.textContent = t("connect.removeHost");
+      del.onclick = function () {
+        state.hosts = state.hosts.filter(function (x) { return x.id !== h.id; });
+        saveHosts();
+        renderSavedHosts();
+        focusFirstIn($("connectView"));
+      };
+
+      row.appendChild(btn);
+      row.appendChild(del);
+      listEl.appendChild(row);
+    });
+  }
+
+  function readHostForm() {
+    return {
+      ip: ($("hostIpInput").value || "").trim(),
+      port: parseInt($("hostPortInput").value, 10) || 47990,
+      pin: ($("pinInput").value || "").trim()
+    };
+  }
+
+  function testHost() {
+    var f = readHostForm();
+    if (!f.ip) { setConnectStatus(t("connect.unreachable"), true); return; }
+    setConnectStatus(t("connect.testing"), false);
+    fetch("http://" + f.ip + ":" + f.port + "/api/v1/ping")
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (info) {
+        setConnectStatus(t("connect.foundHost", { name: info.hostName || f.ip }), false);
+        focusElement($("pinInput"));
+      })
+      .catch(function () { setConnectStatus(t("connect.unreachable"), true); });
+  }
+
+  function pairHost() {
+    var f = readHostForm();
+    if (!f.ip) { setConnectStatus(t("connect.unreachable"), true); return; }
+    if (f.pin.length !== 4) { setConnectStatus(t("connect.pinInvalid"), true); return; }
+    setConnectStatus(t("connect.pairing"), false);
+    fetch("http://" + f.ip + ":" + f.port + "/api/v1/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: f.pin, name: "LG webOS TV", kind: "webos_tv" })
+    })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.token) {
+          setConnectStatus(t("connect.pinInvalid"), true);
+          return;
+        }
+        var hostObj = {
+          id: f.ip + ":" + f.port,
+          name: "ReEmu (" + f.ip + ")",
+          ip: f.ip,
+          port: f.port,
+          token: res.data.token
+        };
+        state.hosts = state.hosts.filter(function (x) { return x.id !== hostObj.id; });
+        state.hosts.unshift(hostObj);
+        saveHosts();
+        $("pinInput").value = "";
+        connectToHost(hostObj);
+      })
+      .catch(function () { setConnectStatus(t("connect.unreachable"), true); });
+  }
+
+  function connectToHost(host) {
+    state.activeHost = host;
+    saveHosts();
+    Promise.all([
+      apiFetch(host, "/api/v1/info"),
+      apiFetch(host, "/api/v1/library")
+    ])
+      .then(function (results) {
+        var info = results[0], lib = results[1];
+        if (info && info.hostName) { host.name = info.hostName; saveHosts(); }
+        state.games = (lib && lib.games) || [];
+        $("hostBadge").textContent = host.name || host.ip;
+        $("resumeGameBtn").classList.toggle("hidden", !(info && info.activeRomId));
+        connectInputStream();
+        setTab("home");
+      })
+      .catch(function (err) {
+        if (err && err.message === "UNAUTHORIZED") {
+          setConnectStatus(t("connect.pinInvalid"), true);
+          $("hostIpInput").value = host.ip;
+          $("hostPortInput").value = String(host.port);
+        } else {
+          setConnectStatus(t("connect.unreachable"), true);
+        }
+        setTab("connect");
+      });
+  }
+
+  // --- Gamepad Bluetooth/USB a 125 Hz (desacoplado da renderização de vídeo!) ---
+  function pollGamepadsFast() {
     var pads = navigator.getGamepads ? navigator.getGamepads() : [];
     var connected = 0;
     var now = Date.now();
@@ -646,46 +834,44 @@
       connected++;
 
       var pressed = function (idx) { return !!(gp.buttons[idx] && gp.buttons[idx].pressed); };
-      var ax0 = gp.axes[0] || 0;
-      var ax1 = gp.axes[1] || 0;
-      var ax2 = gp.axes[2] || 0;
-      var ax3 = gp.axes[3] || 0;
+      var ax0 = gp.axes[0] || 0, ax1 = gp.axes[1] || 0;
+      var ax2 = gp.axes[2] || 0, ax3 = gp.axes[3] || 0;
 
-      // Navegação pelos menus da TV com o controle 1
-      if (p === 0 && (state.view !== "player" || state.overlayOpen || state.exitModalOpen)) {
-        if (now - state.lastNavTime > 180) {
+      // Navegação nos menus (Controle 1)
+      if (p === 0 && (!state.playing || state.overlayOpen || state.exitModalOpen)) {
+        if (now - state.lastNavTime > 170) {
           if (pressed(12) || ax1 < -0.6) { moveFocus("up"); state.lastNavTime = now; }
           else if (pressed(13) || ax1 > 0.6) { moveFocus("down"); state.lastNavTime = now; }
           else if (pressed(14) || ax0 < -0.6) { moveFocus("left"); state.lastNavTime = now; }
           else if (pressed(15) || ax0 > 0.6) { moveFocus("right"); state.lastNavTime = now; }
           else if (pressed(0)) {
             if (document.activeElement) document.activeElement.click();
-            state.lastNavTime = now + 80;
+            state.lastNavTime = now + 90;
           } else if (pressed(1)) {
             handleBackKey();
-            state.lastNavTime = now + 100;
+            state.lastNavTime = now + 110;
           }
         }
       }
 
       var menuNow = pressed(16) || (pressed(8) && pressed(9));
-      if (p === 0 && menuNow && !state.lastMenuBtn && state.view === "player") {
+      if (p === 0 && menuNow && !state.lastMenuBtn && state.playing) {
         setOverlayOpen(!state.overlayOpen);
       }
       if (p === 0) state.lastMenuBtn = menuNow;
 
-      // Envio de entrada em tempo real durante o jogo
-      if (state.view === "player" && !state.overlayOpen &&
+      // Envio instantâneo por evento de mudança (+ heartbeat a cada 120ms)
+      if (state.playing && !state.overlayOpen &&
           state.inputWs && state.inputWs.readyState === 1) {
         var mask = 0;
         if (pressed(0)) mask |= (1 << 0);
         if (pressed(2)) mask |= (1 << 1);
         if (pressed(8)) mask |= (1 << 2);
         if (pressed(9)) mask |= (1 << 3);
-        if (pressed(12) || ax1 < -0.5) mask |= (1 << 4);
-        if (pressed(13) || ax1 > 0.5) mask |= (1 << 5);
-        if (pressed(14) || ax0 < -0.5) mask |= (1 << 6);
-        if (pressed(15) || ax0 > 0.5) mask |= (1 << 7);
+        if (pressed(12) || ax1 < -0.45) mask |= (1 << 4);
+        if (pressed(13) || ax1 > 0.45) mask |= (1 << 5);
+        if (pressed(14) || ax0 < -0.45) mask |= (1 << 6);
+        if (pressed(15) || ax0 > 0.45) mask |= (1 << 7);
         if (pressed(1)) mask |= (1 << 8);
         if (pressed(3)) mask |= (1 << 9);
         if (pressed(4)) mask |= (1 << 10);
@@ -695,49 +881,50 @@
         if (pressed(10)) mask |= (1 << 14);
         if (pressed(11)) mask |= (1 << 15);
 
-        var pkt = new ArrayBuffer(18);
-        var dv = new DataView(pkt);
-        dv.setUint8(0, 1);
-        dv.setUint8(1, p);
-        dv.setUint16(2, mask, true);
-        dv.setInt16(4, Math.round(ax0 * 32767), true);
-        dv.setInt16(6, Math.round(ax1 * 32767), true);
-        dv.setInt16(8, Math.round(ax2 * 32767), true);
-        dv.setInt16(10, Math.round(ax3 * 32767), true);
-        dv.setUint16(12, Math.round(((gp.buttons[6] && gp.buttons[6].value) || 0) * 32767), true);
-        dv.setUint16(14, Math.round(((gp.buttons[7] && gp.buttons[7].value) || 0) * 32767), true);
-        dv.setUint16(16, 0, true);
-        state.inputWs.send(pkt);
-        state.lastPadMask = mask;
+        var lx = Math.abs(ax0) < 0.08 ? 0 : Math.round(ax0 * 32767);
+        var ly = Math.abs(ax1) < 0.08 ? 0 : Math.round(ax1 * 32767);
+        var rx = Math.abs(ax2) < 0.08 ? 0 : Math.round(ax2 * 32767);
+        var ry = Math.abs(ax3) < 0.08 ? 0 : Math.round(ax3 * 32767);
+        var l2 = Math.round(((gp.buttons[6] && gp.buttons[6].value) || 0) * 32767);
+        var r2 = Math.round(((gp.buttons[7] && gp.buttons[7].value) || 0) * 32767);
+
+        var sig = mask + "|" + lx + "|" + ly + "|" + rx + "|" + ry + "|" + l2 + "|" + r2;
+        if (sig !== state.lastPadState[p] || (now - state.lastPadSendAt[p]) >= 120) {
+          state.lastPadState[p] = sig;
+          state.lastPadSendAt[p] = now;
+          var pkt = new ArrayBuffer(18);
+          var dv = new DataView(pkt);
+          dv.setUint8(0, 1);
+          dv.setUint8(1, p);
+          dv.setUint16(2, mask, true);
+          dv.setInt16(4, lx, true);
+          dv.setInt16(6, ly, true);
+          dv.setInt16(8, rx, true);
+          dv.setInt16(10, ry, true);
+          dv.setUint16(12, l2, true);
+          dv.setUint16(14, r2, true);
+          dv.setUint16(16, 0, true);
+          state.inputWs.send(pkt);
+        }
       }
     }
 
     var badgeText = connected > 0
       ? t("gamepad.active", { count: connected })
       : t("gamepad.none");
-    var badgeClass = "pill" + (connected > 0 ? " pill-accent" : "");
+    var cls = "pill" + (connected > 0 ? " pill-host" : "");
     $("connectPadBadge").textContent = badgeText;
-    $("connectPadBadge").className = badgeClass;
-    $("libPadBadge").textContent = badgeText;
-    $("libPadBadge").className = badgeClass;
-
-    requestAnimationFrame(pollGamepads);
+    $("connectPadBadge").className = cls;
+    $("padBadge").textContent = badgeText;
+    $("padBadge").className = cls;
   }
 
-  // --- Controle remoto LG webOS (teclas direcionais, Back 461, cores) ---
+  // --- Teclado / Magic Remote LG ---
   function handleBackKey() {
-    if (state.exitModalOpen) {
-      setExitModalOpen(false);
-      return;
-    }
-    if (state.view === "player") {
-      setOverlayOpen(!state.overlayOpen);
-      return;
-    }
-    if (state.view === "library") {
-      setExitModalOpen(true);
-      return;
-    }
+    if (state.exitModalOpen) { setExitModalOpen(false); return; }
+    if (state.playing) { setOverlayOpen(!state.overlayOpen); return; }
+    if (state.detailGame) { closeDetail(); return; }
+    if (state.tab === "library" || state.tab === "favorites") { setTab("home"); return; }
     setExitModalOpen(true);
   }
 
@@ -751,41 +938,20 @@
       return;
     }
 
-    if (state.view === "player" && !state.overlayOpen) {
-      if (code === KEY_RED) {
-        e.preventDefault();
-        quickSave();
-        return;
-      }
-      if (code === KEY_GREEN) {
-        e.preventDefault();
-        quickLoad();
-        return;
-      }
-      if (code === KEY_YELLOW) {
-        e.preventDefault();
-        toggleAudio();
-        return;
-      }
-      if (code === KEY_BLUE || code === 13) {
-        e.preventDefault();
-        setOverlayOpen(true);
-        return;
-      }
+    if (state.playing && !state.overlayOpen) {
+      if (code === KEY_RED) { e.preventDefault(); quickSave(); return; }
+      if (code === KEY_GREEN) { e.preventDefault(); quickLoad(); return; }
+      if (code === KEY_YELLOW) { e.preventDefault(); toggleAudio(); return; }
+      if (code === KEY_BLUE || code === 13) { e.preventDefault(); setOverlayOpen(true); return; }
     }
 
-    // Não interceptar setas esquerda/direita dentro de <input> de texto
-    if (activeTag === "INPUT" && (code === 37 || code === 39)) {
-      return;
-    }
-
+    if (activeTag === "INPUT" && (code === 37 || code === 39)) return;
     if (code === 37) { e.preventDefault(); moveFocus("left"); }
     else if (code === 38) { e.preventDefault(); moveFocus("up"); }
     else if (code === 39) { e.preventDefault(); moveFocus("right"); }
     else if (code === 40) { e.preventDefault(); moveFocus("down"); }
   });
 
-  // --- Ações de sessão ---
   function toggleAudio() {
     ensureAudio();
     state.audioMuted = !state.audioMuted;
@@ -814,37 +980,44 @@
       apiFetch(state.activeHost, "/api/v1/session/stop", { method: "POST" }).catch(function () {});
     }
     $("resumeGameBtn").classList.add("hidden");
-    showLibraryView();
+    closePlayerView();
   }
 
-  // Eventos de ciclo de vida do webOS
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden && state.view === "player") {
-      closeMediaStream();
-    } else if (!document.hidden && state.view === "player") {
-      connectMediaStream();
-    }
+    if (document.hidden && state.playing) closeMediaStream();
+    else if (!document.hidden && state.playing) connectMediaStream();
   });
 
-  document.addEventListener("webOSRelaunch", function () {
-    if (state.view === "player" && !state.mediaWs) {
-      connectMediaStream();
-    }
-  });
+  // --- Bindings ---
+  $("navHomeBtn").onclick = function () { setTab("home"); };
+  $("navLibraryBtn").onclick = function () { setTab("library"); };
+  $("navFavBtn").onclick = function () { setTab("favorites"); };
+  $("navConnectBtn").onclick = function () { setTab("connect"); };
 
-  // --- Bindings de botões ---
+  var cycleLanguage = function () {
+    window.ReemuI18n.cycle();
+    if (state.tab === "home") renderHome();
+    else if (state.tab === "library" || state.tab === "favorites") renderLibrary();
+    else renderSavedHosts();
+  };
+  $("langToggleBtn").onclick = cycleLanguage;
+  $("railLangBtn").onclick = cycleLanguage;
+
   $("testHostBtn").onclick = testHost;
   $("pairBtn").onclick = pairHost;
-  $("langToggleBtn").onclick = function () {
-    window.ReemuI18n.cycle();
-    renderSavedHosts();
-    if (state.view === "library") {
-      renderPlatforms();
-    }
-  };
   $("resumeGameBtn").onclick = function () { openPlayerView(state.activeGame); };
   $("refreshLibBtn").onclick = function () { if (state.activeHost) connectToHost(state.activeHost); };
-  $("switchPcBtn").onclick = showConnectView;
+
+  $("homePlayBtn").onclick = function () { if (state.heroGame) launchGame(state.heroGame); };
+  $("homeDetailBtn").onclick = function () { if (state.heroGame) openDetail(state.heroGame); };
+  $("sortBtn").onclick = function () {
+    var order = ["recent", "alpha", "played"];
+    state.sortMode = order[(order.indexOf(state.sortMode) + 1) % order.length];
+    renderLibrary();
+  };
+
+  $("detailPlayBtn").onclick = function () { if (state.detailGame) launchGame(state.detailGame); };
+  $("detailCloseBtn").onclick = closeDetail;
 
   $("ovResumeBtn").onclick = function () { setOverlayOpen(false); ensureAudio(); };
   $("ovAudioBtn").onclick = toggleAudio;
@@ -856,15 +1029,20 @@
   $("exitCancelBtn").onclick = function () { setExitModalOpen(false); };
   $("exitConfirmBtn").onclick = exitApp;
 
-  // --- Inicialização ---
+  // --- Boot ---
   window.ReemuI18n.apply();
-  requestAnimationFrame(pollGamepads);
+  updateClock();
+  setInterval(updateClock, 15000);
+  setInterval(pollGamepadsFast, 8); // 125 Hz independente do frame rate de vídeo
+  setInterval(function () {
+    if (state.playing) {
+      $("streamFpsBadge").textContent = state.fpsCount + " fps";
+    }
+    state.fpsCount = 0;
+  }, 1000);
 
   var lastId = localStorage.getItem(STORAGE_ACTIVE);
   var autoHost = state.hosts.find(function (h) { return h.id === lastId; }) || state.hosts[0];
-  if (autoHost) {
-    connectToHost(autoHost);
-  } else {
-    showConnectView();
-  }
+  if (autoHost) connectToHost(autoHost);
+  else setTab("connect");
 })();
