@@ -30,9 +30,13 @@ use std::sync::mpsc::{Receiver, Sender};
 /// Os dois canais do motor (datagramas sem garantia; controle confiável e
 /// ordenado), vistos do filho.
 ///
-/// Soltar o `Link` sem chamar [`Link::stop`] também encerra o transporte,
-/// assim que os dois `Sender` de saída caem; `stop` encerra na hora e espera
-/// as threads terminarem.
+/// Fecho: [`Link::stop`] pede o fim e espera as threads do transporte
+/// terminarem; antes de acabar, o controle que já estava na fila ainda sai e
+/// espera o ack por até 500 ms, então o `stop` volta em pouco mais que isso.
+/// Soltar qualquer um dos dois `Sender` de saída também encerra o transporte,
+/// sem ninguém esperar as threads: soltar o `dgram_tx` (ou o `Link` inteiro)
+/// dá ao controle na fila os mesmos 500 ms; soltar só o `ctrl_tx`, o tempo de
+/// o controle que faltava ter ack.
 pub struct Link {
     /// Datagramas para o par (`Action::Send`).
     pub dgram_tx: Sender<Vec<u8>>,
@@ -44,7 +48,8 @@ pub struct Link {
     pub ctrl_rx: Receiver<Vec<u8>>,
     /// Erros do transporte: mensagem grande demais, falha do socket.
     pub errors: Receiver<LinkError>,
-    /// Encerra as threads do transporte; depois dele os `Sender` falham.
+    /// Encerra as threads do transporte e espera por elas (o controle na
+    /// fila tem até 500 ms); depois dele os `Sender` falham.
     pub stop: Box<dyn FnOnce() + Send>,
 }
 

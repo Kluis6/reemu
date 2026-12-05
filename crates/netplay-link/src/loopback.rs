@@ -13,15 +13,18 @@
 //! `seq` (de 0 em diante, com volta) e é cortada em pedaços de 1.200 B, o
 //! último com o resto (o UDP não leva mais que ~65 KB num datagrama); todos os
 //! pedaços saem de uma vez e a mensagem fica guardada, reenviada inteira a
-//! cada [`ARQ_RESEND`] até chegar o ack do seu `seq`; só então sai a próxima. A
-//! cada reenvio a ordem dos pedaços gira uma posição, para que uma perda
-//! periódica não acerte sempre o mesmo pedaço. O receptor junta os pedaços do
-//! `seq` esperado, entrega a mensagem quando o último chega e manda o ack; um
-//! pedaço de mensagem já entregue ganha o ack de novo (o primeiro pode ter se
-//! perdido) e é descartado. Carga acima de [`MAX_CONTROL_BYTES`] vira
-//! [`LinkError::Oversize`] em `Link::errors` e não chega ao socket. Pacote
-//! malformado ou truncado é registrado em `debug` e ignorado: nunca derruba uma
-//! thread.
+//! cada [`ARQ_RESEND`] até chegar o ack do seu `seq`; só então sai a próxima.
+//! Cada pedaço é montado na hora de sair, de um buffer só, sem uma segunda
+//! cópia da mensagem. A cada reenvio a ordem dos pedaços gira uma posição,
+//! para que uma perda periódica não acerte sempre o mesmo pedaço. O receptor
+//! junta os pedaços do `seq` esperado, entrega a mensagem quando o último
+//! chega e manda o ack; um pedaço de mensagem já entregue ganha o ack de novo
+//! (o primeiro pode ter se perdido) e é descartado. Carga acima de
+//! [`MAX_CONTROL_BYTES`] vira [`LinkError::Oversize`] em `Link::errors` e não
+//! chega ao socket; do outro lado, o pedaço que passaria do teto (pelo total
+//! declarado ou pela posição dele) é recusado antes de guardar qualquer byte.
+//! Pacote malformado ou truncado é registrado em `debug` e ignorado: nunca
+//! derruba uma thread.
 //!
 //! Duas threads por link. `netplay-link-recv` lê o socket, com tempo limite de
 //! leitura para enxergar o fim, entrega o que chega e responde os acks.
@@ -29,13 +32,21 @@
 //! `std::sync::mpsc` não tem `select`, ela espera o próximo datagrama por no
 //! máximo `POLL` (5 ms) e olha o controle e os acks entre uma espera e outra.
 //!
-//! O link acaba no `stop` ou quando o dono solta um dos `Sender` de saída. Nos
-//! dois casos o controle que já estava na fila ainda sai e espera o ack por até
-//! `CLOSE_LINGER` (500 ms), com a leitura viva para receber os acks: o `Bye`
-//! do motor é a última mensagem antes do fim. Datagramas param na hora.
+//! O link acaba no `stop` ou quando o dono solta um dos `Sender` de saída
+//! (soltar o `Link` solta os dois). No `stop` e com o `dgram_tx` solto, o
+//! controle que já estava na fila ainda sai e espera o ack por até
+//! `CLOSE_LINGER` (500 ms), contados de quando o envio vê o pedido, mesmo no
+//! meio de uma transmissão: o pedaço seguinte já não sai depois do prazo. A
+//! leitura segue viva para receber os acks: o `Bye` do motor é a última
+//! mensagem antes do fim. Com só o `ctrl_tx` solto, o link acaba quando o
+//! controle que faltava tiver ack. Datagramas param na hora.
 //!
 //! O socket fica conectado ao par (`UdpSocket::connect`), e o sistema descarta
 //! o que vier de outro endereço.
+//!
+//! Duas falhas injetáveis, só para teste (`BoundLoopback::connect`): perder um
+//! pacote de saída a cada n, e um interruptor que, ligado, corta o link nas
+//! duas direções, como uma rede que caiu.
 
 use crate::{Link, LinkError, MAX_CONTROL_BYTES};
 use std::io::ErrorKind;
@@ -96,17 +107,30 @@ pub struct BoundLoopback {
 }
 
 impl BoundLoopback {
-    /// Conecta ao par e sobe as duas threads (leitura e reenvio do ARQ);
-    /// `drop_every` é só para teste (`None` fora dele): `Some(n)` descarta o
-    /// n-ésimo pacote de saída, o 2n-ésimo e assim por diante, sejam
-    /// datagramas, pedaços ou acks (`Some(0)` não descarta nada).
-    pub fn connect(self, peer: SocketAddr, drop_every: Option<u32>) -> Result<Link, LinkError> {
+    /// Conecta ao par e sobe as duas threads (leitura e reenvio do ARQ). Os
+    /// dois últimos parâmetros são só de teste (`None` fora deles):
+    /// - `drop_every`: `Some(n)` descarta o n-ésimo pacote de saída, o
+    ///   2n-ésimo e assim por diante, sejam datagramas, pedaços ou acks
+    ///   (`Some(0)` não descarta nada).
+    /// - `drop_switch`: enquanto ligado, o link descarta tudo o que chega e
+    ///   tudo o que sairia, nas duas direções; para o par, a rede caiu. Quem
+    ///   chama guarda um clone do `Arc` e liga quando quiser (o filho liga
+    ///   depois do frame de `REEMU_NETPLAY_TEST_DROP_AFTER`), e não desliga. O
+    ///   `stop` continua no prazo: o controle na fila nunca terá ack, e o
+    ///   fecho espera só os 500 ms.
+    pub fn connect(
+        self,
+        peer: SocketAddr,
+        drop_every: Option<u32>,
+        drop_switch: Option<Arc<AtomicBool>>,
+    ) -> Result<Link, LinkError> {
         self.socket.connect(peer)?;
         self.socket.set_read_timeout(Some(READ_TIMEOUT))?;
         let wire = Arc::new(Wire {
             socket: self.socket,
             drop_every,
             sent: AtomicU32::new(0),
+            cut: drop_switch,
         });
         let closing = Arc::new(AtomicBool::new(false));
         let done = Arc::new(AtomicBool::new(false));
@@ -167,16 +191,28 @@ impl BoundLoopback {
     }
 }
 
-/// O socket e a perda injetada, compartilhados pelas duas threads.
+/// O socket e as falhas injetadas, compartilhados pelas duas threads.
 struct Wire {
     socket: UdpSocket,
     drop_every: Option<u32>,
     /// Pacotes de saída até aqui, descartados inclusive.
     sent: AtomicU32,
+    /// Interruptor de teste (`drop_switch` do `connect`): ligado, nada sai nem
+    /// entra.
+    cut: Option<Arc<AtomicBool>>,
 }
 
 impl Wire {
+    /// O interruptor de teste está ligado. Só um aviso entre threads, sem
+    /// dado nenhum publicado por ele: `Relaxed` basta.
+    fn is_cut(&self) -> bool {
+        self.cut.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+
     fn send(&self, packet: &[u8]) {
+        if self.is_cut() {
+            return;
+        }
         let n = self.sent.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         if matches!(self.drop_every, Some(k) if k > 0 && n.is_multiple_of(k)) {
             return;
@@ -199,30 +235,6 @@ fn dgram_packet(payload: &[u8]) -> Vec<u8> {
 fn ack_packet(seq: u32) -> [u8; 5] {
     let s = seq.to_le_bytes();
     [TYPE_ACK, s[0], s[1], s[2], s[3]]
-}
-
-/// Os pacotes de uma mensagem de controle de até [`MAX_CONTROL_BYTES`]; a
-/// mensagem vazia é um pedaço vazio.
-fn chunk_packets(seq: u32, msg: &[u8]) -> Vec<Vec<u8>> {
-    let mut pieces: Vec<&[u8]> = msg.chunks(CHUNK_BYTES).collect();
-    if pieces.is_empty() {
-        pieces.push(&[]);
-    }
-    // Cabe: msg.len() <= MAX_CONTROL_BYTES, logo pieces.len() <= MAX_CHUNKS <= u16::MAX.
-    let total = pieces.len() as u16;
-    pieces
-        .iter()
-        .enumerate()
-        .map(|(index, piece)| {
-            let mut packet = Vec::with_capacity(9 + piece.len());
-            packet.push(TYPE_CHUNK);
-            packet.extend_from_slice(&seq.to_le_bytes());
-            packet.extend_from_slice(&(index as u16).to_le_bytes());
-            packet.extend_from_slice(&total.to_le_bytes());
-            packet.extend_from_slice(piece);
-            packet
-        })
-        .collect()
 }
 
 /// Pacote recebido, já separado do cabeçalho.
@@ -297,6 +309,11 @@ impl Reassembly {
         let last = chunk.index + 1 == chunk.total;
         if chunk.data.len() > CHUNK_BYTES || (!last && chunk.data.len() != CHUNK_BYTES) {
             return Accepted::Rejected("pedaço com tamanho errado");
+        }
+        // `MAX_CHUNKS` pedaços cheios passam do teto em 1.136 B: o fim deste
+        // pedaço na mensagem também tem de caber.
+        if usize::from(chunk.index) * CHUNK_BYTES + chunk.data.len() > MAX_CONTROL_BYTES {
+            return Accepted::Rejected("pedaço passa do teto de 64 MiB");
         }
         if chunk.seq != self.expected {
             // Com janela 1 o par só repete o que já foi entregue (o ack se
@@ -373,6 +390,9 @@ impl RecvLoop {
                     }
                 },
             };
+            if self.wire.is_cut() {
+                continue;
+            }
             self.handle(&buf[..len], &mut reassembly);
         }
     }
@@ -413,26 +433,53 @@ impl RecvLoop {
 /// Mensagem de controle em voo, guardada até o ack.
 struct Pending {
     seq: u32,
-    packets: Vec<Vec<u8>>,
+    /// A mensagem, de até [`MAX_CONTROL_BYTES`]; os pedaços saem dela.
+    msg: Vec<u8>,
+    /// Pedaços da mensagem; a vazia é um pedaço vazio.
+    total: u16,
     /// Primeiro pedaço da próxima transmissão; gira a cada reenvio.
     rotation: usize,
     deadline: Instant,
 }
 
 impl Pending {
-    fn new(seq: u32, msg: &[u8]) -> Self {
+    fn new(seq: u32, msg: Vec<u8>) -> Self {
+        // Cabe: msg.len() <= MAX_CONTROL_BYTES, logo o total <= MAX_CHUNKS <= u16::MAX.
+        let total = msg.len().div_ceil(CHUNK_BYTES).max(1) as u16;
         Self {
             seq,
-            packets: chunk_packets(seq, msg),
+            msg,
+            total,
             rotation: 0,
             deadline: Instant::now(),
         }
     }
 
-    fn transmit(&mut self, wire: &Wire) {
-        let n = self.packets.len();
+    /// O pacote do pedaço `index` em `packet`, que é esvaziado antes.
+    fn chunk_into(&self, index: usize, packet: &mut Vec<u8>) {
+        let start = index * CHUNK_BYTES;
+        let end = (start + CHUNK_BYTES).min(self.msg.len());
+        packet.clear();
+        packet.push(TYPE_CHUNK);
+        packet.extend_from_slice(&self.seq.to_le_bytes());
+        // Cabe: index < total <= u16::MAX.
+        packet.extend_from_slice(&(index as u16).to_le_bytes());
+        packet.extend_from_slice(&self.total.to_le_bytes());
+        packet.extend_from_slice(&self.msg[start..end]);
+    }
+
+    /// Manda os pedaços, a partir da rotação. `over` é olhado antes de cada
+    /// pedaço: no fecho, passado o prazo, o resto não sai (uma mensagem de 64
+    /// MiB são ~56 mil pedaços, perto de um segundo de envio).
+    fn transmit(&mut self, wire: &Wire, mut over: impl FnMut() -> bool) {
+        let n = usize::from(self.total);
+        let mut packet = Vec::with_capacity(9 + CHUNK_BYTES);
         for k in 0..n {
-            wire.send(&self.packets[(self.rotation + k) % n]);
+            if over() {
+                break;
+            }
+            self.chunk_into((self.rotation + k) % n, &mut packet);
+            wire.send(&packet);
         }
         self.rotation = (self.rotation + 1) % n;
         self.deadline = Instant::now() + ARQ_RESEND;
@@ -453,16 +500,22 @@ struct SendLoop {
 }
 
 impl SendLoop {
+    /// Começa o prazo do fecho na primeira vez que vê o `closing` e diz se ele
+    /// já acabou.
+    fn linger_over(&self, linger: &mut Option<Instant>) -> bool {
+        if linger.is_none() && self.closing.load(Ordering::Acquire) {
+            *linger = Some(Instant::now() + CLOSE_LINGER);
+        }
+        linger.is_some_and(|end| Instant::now() >= end)
+    }
+
     fn run(self) {
         let mut next_seq: u32 = 0;
         let mut pending: Option<Pending> = None;
         // Encerrando: prazo para o controle enfileirado sair e ter ack.
         let mut linger: Option<Instant> = None;
         loop {
-            if linger.is_none() && self.closing.load(Ordering::Acquire) {
-                linger = Some(Instant::now() + CLOSE_LINGER);
-            }
-            if linger.is_some_and(|end| Instant::now() >= end) {
+            if self.linger_over(&mut linger) {
                 break;
             }
             while let Ok(seq) = self.acks.try_recv() {
@@ -476,9 +529,9 @@ impl SendLoop {
                         let _ = self.errors.send(LinkError::Oversize(msg.len()));
                     }
                     Ok(msg) => {
-                        let mut p = Pending::new(next_seq, &msg);
+                        let mut p = Pending::new(next_seq, msg);
                         next_seq = next_seq.wrapping_add(1);
-                        p.transmit(&self.wire);
+                        p.transmit(&self.wire, || self.linger_over(&mut linger));
                         pending = Some(p);
                     }
                     // Encerrando, com todo o controle entregue.
@@ -491,7 +544,7 @@ impl SendLoop {
             let mut wait = POLL;
             if let Some(p) = pending.as_mut() {
                 if Instant::now() >= p.deadline {
-                    p.transmit(&self.wire);
+                    p.transmit(&self.wire, || self.linger_over(&mut linger));
                 }
                 wait = wait.min(p.deadline.saturating_duration_since(Instant::now()));
             }

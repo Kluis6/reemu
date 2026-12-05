@@ -1245,7 +1245,7 @@ fn netplay_connect(
         return None;
     };
     let host = socket
-        .connect(peer, None)
+        .connect(peer, None, None)
         .map_err(|e| format!("netplay: {e}"))
         .and_then(|link| NetplayHost::new(cfg, link, core));
     match host {
