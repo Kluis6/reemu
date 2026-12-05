@@ -40,35 +40,14 @@ impl FrameProcessor {
             .copied()
             .find(|f| !f.is_srgb())
             .unwrap_or(caps.formats[0]);
-        // `REEMU_PRESENT_MODE` (fifo, mailbox, immediate, fiforelaxed) força
-        // um modo pra teste (tarefa A4 do TASKS). Só vale se a surface
-        // suportar: o wgpu entra em pânico com modo não suportado
-        // (docs.rs wgpu 30, `SurfaceConfiguration::present_mode`).
-        let forced = std::env::var("REEMU_PRESENT_MODE").ok().and_then(|v| {
-            match v.trim().to_ascii_lowercase().as_str() {
-                "fifo" => Some(wgpu::PresentMode::Fifo),
-                "fiforelaxed" | "fifo_relaxed" => Some(wgpu::PresentMode::FifoRelaxed),
-                "mailbox" => Some(wgpu::PresentMode::Mailbox),
-                "immediate" => Some(wgpu::PresentMode::Immediate),
-                _ => None,
-            }
-        });
+        let forced = forced_present_mode();
         if let Some(m) = forced.filter(|m| !caps.present_modes.contains(m)) {
             log::warn!(
                 "REEMU_PRESENT_MODE={m:?} não suportado por esta surface ({:?}) — ignorado",
                 caps.present_modes
             );
         }
-        let present_mode = forced
-            .filter(|m| caps.present_modes.contains(m))
-            .into_iter()
-            .chain([
-                wgpu::PresentMode::Mailbox,
-                wgpu::PresentMode::Immediate,
-                wgpu::PresentMode::Fifo,
-            ])
-            .find(|m| caps.present_modes.contains(m))
-            .unwrap_or(wgpu::PresentMode::Fifo);
+        let present_mode = choose_present_mode(self.vsync, &caps.present_modes, forced);
         // `REEMU_FRAME_LATENCY` (1–3) pra teste; padrão 1. "Desired maximum
         // number of monitor refreshes between a get_current_texture call and
         // the texture being presented"; no Vulkan o swapchain fica com
@@ -150,6 +129,15 @@ impl FrameProcessor {
             hdr_active: false,
             display: Default::default(),
             hdr_used: (0.0, 0.0),
+            present_modes: caps.present_modes.clone(),
+            forced_present: forced,
+            #[cfg(windows)]
+            hwnd: match window {
+                raw_window_handle::RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+                _ => None,
+            },
+            #[cfg(windows)]
+            os_rate: None,
         });
         self.apply_hdr();
         true
@@ -215,6 +203,47 @@ impl FrameProcessor {
         s.hdr_used = (paper, peak.max(paper));
         self.queue
             .write_buffer(&s.blit_rect, 16, f32s_bytes(&[paper / 80.0, k, 0.0, 0.0]));
+    }
+
+    /// Troca a sincronia vertical (issue #112). Com a janela do jogo aberta,
+    /// reconfigura a surface com o modo novo: `Surface::configure` pode ser
+    /// chamado de novo e espera a GPU terminar o que usa a surface antes de
+    /// recriar o swapchain; só não pode haver `SurfaceTexture` viva (docs.rs
+    /// wgpu 30, `Surface::configure`). Isso vale aqui: a textura do
+    /// `render_to_surface` vive só dentro dele, e os dois rodam sob o mesmo
+    /// mutex `AppState::gpu`, como o `set_hdr`.
+    pub fn set_vsync(&mut self, mode: VsyncMode) {
+        self.vsync = mode;
+        let Some(s) = self.surface.as_mut() else {
+            return;
+        };
+        let m = choose_present_mode(mode, &s.present_modes, s.forced_present);
+        if s.config.present_mode == m {
+            return;
+        }
+        s.config.present_mode = m;
+        s.surface.configure(&self.device, &s.config);
+        // a espera no acquire muda com o modo: mede o monitor de novo
+        self.vblank = VblankEstimator::default();
+        log::info!("surface nativa: VSync {mode:?} → {m:?}");
+    }
+
+    /// A sincronia vertical pedida (pra repassar a um `FrameProcessor` novo).
+    pub fn vsync(&self) -> VsyncMode {
+        self.vsync
+    }
+
+    /// Estado da sincronia vertical pra interface (`video_vsync_status`).
+    pub fn vsync_status(&self) -> VsyncStatus {
+        let Some(s) = self.surface.as_ref() else {
+            return VsyncStatus::default();
+        };
+        VsyncStatus {
+            surface: true,
+            can_disable: s.present_modes.contains(&wgpu::PresentMode::Immediate),
+            active: Some(present_mode_name(s.config.present_mode).to_string()),
+            forced: s.forced_present.is_some_and(|m| s.present_modes.contains(&m)),
+        }
     }
 
     /// A configuração de HDR pedida (pra repassar a um `FrameProcessor` novo).
@@ -367,11 +396,47 @@ impl FrameProcessor {
         self.surface_redraw_pending = !presented;
     }
 
-    /// Período do monitor medido pelas esperas do `get_current_texture`
-    /// (`VblankEstimator`). `None` até somar refreshes suficientes, ou se o
-    /// acquire nunca bloqueia (VRR, janela escondida).
-    pub fn display_period(&self) -> Option<std::time::Duration> {
+    /// Período do monitor pro casamento de ritmo (tarefa A4). No Windows,
+    /// a taxa que o sistema informa pro monitor da janela (`display_rate`);
+    /// senão (ou se o Windows não responder), a medida pelas esperas do
+    /// `get_current_texture` (`VblankEstimator`), que é `None` até somar
+    /// refreshes suficientes e nunca sai quando o acquire não bloqueia (jogo
+    /// a 30 quadros por segundo, VRR, janela escondida).
+    pub fn display_period(&mut self) -> Option<std::time::Duration> {
+        #[cfg(windows)]
+        if let Some(p) = self.os_display_period() {
+            return Some(p);
+        }
         self.vblank.period()
+    }
+
+    /// Taxa do Windows, relida a cada 2 s (a janela pode mudar de monitor).
+    #[cfg(windows)]
+    fn os_display_period(&mut self) -> Option<std::time::Duration> {
+        let s = self.surface.as_mut()?;
+        let hwnd = s.hwnd?;
+        let stale = s
+            .os_rate
+            .map_or(true, |(t, _)| t.elapsed() >= std::time::Duration::from_secs(2));
+        if stale {
+            let rate = super::display_rate::monitor_rate(hwnd);
+            let prev = s.os_rate.and_then(|(_, r)| r);
+            if rate.map(|r| r.period) != prev.map(|r| r.period) {
+                match rate {
+                    Some(r) => log::info!(
+                        "monitor: {:.3} Hz ({:.3} ms) pelo Windows ({})",
+                        r.hz,
+                        r.period.as_secs_f64() * 1000.0,
+                        if r.from_mode { "modo do alvo" } else { "taxa do alvo" }
+                    ),
+                    None => log::info!(
+                        "monitor: o Windows não informou a taxa — segue a medida pelo acquire"
+                    ),
+                }
+            }
+            s.os_rate = Some((std::time::Instant::now(), rate));
+        }
+        s.os_rate.and_then(|(_, r)| r).map(|r| r.period)
     }
 
     /// `(get_current_texture, submit + present)` do último quadro apresentado,
@@ -614,5 +679,67 @@ impl FrameProcessor {
         };
         buf.unmap();
         Some((w, h, rgba))
+    }
+}
+
+/// `REEMU_PRESENT_MODE` (fifo, mailbox, immediate, fiforelaxed) força um modo
+/// pra teste (tarefa A4 do TASKS), acima da preferência de VSync. Só vale se
+/// a surface suportar: o wgpu entra em pânico com modo não suportado
+/// (docs.rs wgpu 30, `SurfaceConfiguration::present_mode`).
+fn forced_present_mode() -> Option<wgpu::PresentMode> {
+    let v = std::env::var("REEMU_PRESENT_MODE").ok()?;
+    match v.trim().to_ascii_lowercase().as_str() {
+        "fifo" => Some(wgpu::PresentMode::Fifo),
+        "fiforelaxed" | "fifo_relaxed" => Some(wgpu::PresentMode::FifoRelaxed),
+        "mailbox" => Some(wgpu::PresentMode::Mailbox),
+        "immediate" => Some(wgpu::PresentMode::Immediate),
+        _ => None,
+    }
+}
+
+/// O modo de apresentação para a preferência de VSync (issue #112), entre os
+/// que a surface aceita (`SurfaceCapabilities::present_modes`).
+///
+/// Pela documentação do wgpu 30 (`PresentMode`): `Fifo` não rasga ("No
+/// tearing") e existe em todas as plataformas; `Mailbox` também não rasga e
+/// tem a menor espera, mas só existe em "DX12 on Windows 10, NVidia on Vulkan
+/// and Wayland on Vulkan"; `Immediate` entrega na hora e "Tearing can be
+/// observed". Na spec Vulkan (`VkPresentModeKHR`), FIFO é o único modo que
+/// toda implementação tem que oferecer.
+///
+/// - Automática: Mailbox, senão FIFO. Antes da #112 a lista era Mailbox →
+///   Immediate → FIFO, e numa placa sem Mailbox no Vulkan (AMD, Intel) o
+///   jogo saía em Immediate e rasgava em tela cheia.
+/// - Ligada: FIFO.
+/// - Desligada: Immediate, senão o que tiver menos espera.
+pub(super) fn choose_present_mode(
+    pref: VsyncMode,
+    supported: &[wgpu::PresentMode],
+    forced: Option<wgpu::PresentMode>,
+) -> wgpu::PresentMode {
+    use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
+    if let Some(m) = forced.filter(|m| supported.contains(m)) {
+        return m;
+    }
+    let order: &[wgpu::PresentMode] = match pref {
+        VsyncMode::Auto => &[Mailbox, Fifo],
+        VsyncMode::On => &[Fifo],
+        VsyncMode::Off => &[Immediate, Mailbox, Fifo],
+    };
+    order
+        .iter()
+        .copied()
+        .find(|m| supported.contains(m))
+        .unwrap_or(Fifo)
+}
+
+/// Nome estável do modo pra interface (`VsyncStatus::active`).
+fn present_mode_name(m: wgpu::PresentMode) -> &'static str {
+    match m {
+        wgpu::PresentMode::Fifo => "fifo",
+        wgpu::PresentMode::FifoRelaxed => "fifoRelaxed",
+        wgpu::PresentMode::Mailbox => "mailbox",
+        wgpu::PresentMode::Immediate => "immediate",
+        _ => "other",
     }
 }

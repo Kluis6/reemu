@@ -568,6 +568,186 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-05 — Taxa do monitor pelo Windows (ritmo casado em jogo de 30
+  quadros)** (aguarda o teste no app). Queixa do usuário: em Super Mario
+  Sunshine (Dolphin, Vulkan) o movimento oscilava.
+  - **Causa:** o `VblankEstimator` só conta os acquires
+    (`get_current_texture`) que esperam pelo menos 2 ms. Num jogo de 30
+    quadros por segundo a fila da tela nunca enche, e o acquire volta em
+    cerca de 0,11 ms em Mailbox e Fifo, no Vulkan e no D3D12 (medido numa
+    janela Win32 real, RTX 3060). O período nunca sai, o filho não casa e
+    roda o core a 59,94 Hz num monitor de 59,79 Hz: sobra um quadro a cada
+    ~7 s. Os D3D das 12:47 e 12:49 casaram só porque jogos de 60 quadros
+    tinham alimentado o estimador antes.
+  - **Correção:** `gpu/display_rate.rs` pede a taxa ao Windows, sem
+    depender do jogo. A janela vai a `MonitorFromWindow` e
+    `GetMonitorInfoW` (`szDevice`). `QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS)`
+    lista os caminhos, e `DisplayConfigGetDeviceInfo(GET_SOURCE_NAME)` acha
+    o caminho do monitor (`viewGdiDeviceName`). A taxa é o `vSyncFreq` do
+    modo do alvo, ou o `refreshRate` do alvo (Microsoft Learn, páginas de
+    `QueryDisplayConfig`, `DISPLAYCONFIG_PATH_INFO`,
+    `DISPLAYCONFIG_VIDEO_SIGNAL_INFO` e `DISPLAYCONFIG_SOURCE_DEVICE_NAME`).
+    A documentação não diz que `viewGdiDeviceName` e `szDevice` são o
+    mesmo nome: **não verificado** nela, conferido na prática
+    (`\\.\DISPLAY1` nos dois). A taxa é relida a cada 2 s, porque a janela
+    pode trocar de monitor. Se o Windows não responder, vale a medida
+    antiga. Recusado: `DwmGetCompositionTimingInfo`, cuja documentação não
+    diz de qual monitor fala quando há mais de um (e pede `hwnd` nulo a
+    partir do Windows 8.1).
+  - **Teste** (janela real, anel, Sunshine em Vulkan): o Windows dá 59,790
+    Hz (16,725 ms), o mesmo dos 16,726 ms que o estimador media; o filho
+    loga "ritmo: casado com o monitor (16.725 ms; core pede 16.683 ms)"
+    logo depois dos 59,94. Com `REEMU_PERF=1` o laço do filho fica em 16,73
+    ms por volta. No app, alguns segundos ainda mostram quadros chegando com
+    25 ou 41 ms em vez de 33 (p95 ~41 ms). A suspeita, não confirmada, é a
+    variação do `retro_run` (média de 1 a 3 ms, pico de 4 a 29 ms).
+- **2026-12-05 — Sombra nos cards gerais**. Pedido do usuário: a sombra
+  que estava em teste no card "Adicionados recentemente" vai para os outros
+  cards gerais, mas não para os cards de jogo nem para os cards de opção das
+  Configurações.
+  - **Uma constante só:** `CARD_SHADOW` (`styles/elevation.ts`) =
+    `tokens.shadow8`, que o Fluent 2 indica para "raised cards"
+    (<https://fluent2.microsoft.design/elevation>).
+  - **Onde entra:**
+    - todas as fileiras em card da Início (`featured`);
+    - o card geral das telas com painel (`pagePanel.card`): telas internas
+      das Configurações, Conquistas, Radar, Mensagens, Minha Rede e Rankings;
+    - os destaques da Início sem jogos;
+    - o convite da Alvanista no perfil.
+  - **Onde não entra:** cards de jogo, os cards de opção das Configurações
+    (hub e listas) e tudo que já está dentro de um card com sombra. O Fluent
+    não fala de sombra sobre sombra; ficou sem para não embaçar o degrau
+    (decisão nossa, não verificada na documentação).
+  - **Conferido no Vite de teste (1366x768, temas `reemu` e `claro`):** a
+    sombra calculada é a do `shadow8`, inteira e sem corte na borda de baixo
+    do painel. `tsc -b` ok; vitest 680/680.
+- **2026-12-05 — Dolphin em Vulkan/OpenGL corria no dobro da velocidade**.
+  Relato do usuário: o Sunshine em Vulkan ficou acelerado.
+  - **Causa, no código do core:** `retro_run` do `libretro/dolphin`
+    (`Source/Core/DolphinLibretro/Main.cpp`, `master`).
+    - No primeiro quadro o Dolphin manda `SET_SYSTEM_AV_INFO` com o fps
+      do boot, 119,88 Hz em NTSC.
+    - Ao assentar em 59,94 Hz ele manda só `SET_GEOMETRY`. O
+      `SET_SYSTEM_AV_INFO` só volta quando a taxa cruza 50/60 Hz.
+    - Resultado: o app seguia chamando o core a 119,88 Hz. No D3D11 e no
+      D3D12 o core usa `SET_GEOMETRY` também no primeiro quadro, e o app
+      ficava nos 59,94 do load.
+  - **Correção (só no Dolphin):** depois de cada `SET_GEOMETRY`, o app relê
+    o fps em `retro_get_system_av_info`. O `libretro.h` permite chamá-la a
+    qualquer hora depois do `retro_load_game`, e no Dolphin ela devolve a
+    taxa atual. Só o fps é relido; a taxa de áudio fica a última pedida.
+  - **Teste da sessão** (anel, Sunshine em Vulkan): o log mostra `119.880 →
+    59.940` logo depois do "Target refresh rate changed"; 1.200 de 1.200
+    quadros pelo anel, 1.175 com cor.
+  - **Efeito no D3D:** durante o boot o app segue os 119,88 do core até ele
+    assentar, cerca de 2 s.
+  - **No app (13:42, Sunshine em Vulkan):** a mesma troca `119.880 →
+    59.940` aparece logo depois do "Target refresh rate changed". Nessa
+    sessão não apareceu "ritmo: casado com o monitor". O filho casa quando
+    recebe o período do monitor (teste da sessão com
+    `REEMU_TEST_DISPLAY_US=16724`: casou logo depois dos 59,94). A
+    suspeita, não confirmada, é o lado do app: era o primeiro jogo depois
+    de o app reiniciar, e em Mailbox o `VblankEstimator` só soma quando o
+    acquire espera pelo menos 2 ms. Sem o casamento, o filho segue o
+    relógio do core (59,94), na velocidade certa. Às 13:52, no mesmo app,
+    também não casou, então não é o primeiro jogo: no caminho do core
+    Vulkan o app não publica o período (o D3D, no mesmo app, casou às
+    12:47 e 12:49). A causa e a correção estão na nota "Taxa do monitor
+    pelo Windows", acima.
+- **2026-12-04 — Direct3D 12, Fase 4: Dolphin e ParaLLEl PS2 pela opção**
+  (aguarda o teste no app; plano em `docs/ai-context/24-direct3d-por-core.md`).
+  - **Dolphin:** "Direct3D 12" no seletor do app (`reemu_renderer=d3d12`).
+    O filho responde `RETRO_HW_CONTEXT_D3D12` ao `GET_PREFERRED_HW_RENDER`
+    (`libretro.h`).
+  - **PCSX2:** `pcsx2_renderer=D3D12` entra em `D3D12_BY_OPTION`. O core
+    fica na interface v1, que ele aceita (`d12_dev_present_rect`,
+    `GSDevice12.c` do `libretro/parallel-ps2`).
+  - **Flycast** segue sem D3D12 (Fase 0).
+  - **Testes da sessão** (RTX 3060), pelo anel sem cópia e sem `REEMU_HW`:
+    - Dolphin com Sunshine: 900 de 900 quadros, imagem certa e nenhuma
+      mensagem da camada de depuração do D3D12;
+    - PCSX2 com The Bouncer: 1.800 de 1.800, imagem certa e 4 avisos do
+      próprio core ("This is OK");
+    - com a validação e a sincronização do Vulkan: nenhum VUID nem
+      SYNC-HAZARD.
+  - **No app (2026-12-05):** Tenchu: Shadow Assassins (Wii) em D3D12 com
+    a imagem certa, anel sem cópia, ritmo casado com o monitor e fechamento
+    limpo. O PCSX2 em D3D12 também saiu com a imagem certa e fechamento
+    limpo.
+  - **Defeito do core visto no D3D11:** o Dolphin libretro nunca liga o
+    logic op no D3D11 (um `else` dentro do `#ifdef __LIBRETRO__` em
+    `D3DMain.cpp` engole a detecção), daí os avisos de blend state no
+    Skies of Arcadia. Detalhes no doc 24.
+  - **Falta:**
+    - o resto do teste no app (pausa, save state, trocar de jogo, escala
+      interna, GameCube em D3D12);
+    - o Dolphin em AMD ou Intel, pelo RGB10A2 que ele declara numa textura
+      RGBA8.
+- **2026-12-04 — VSync na janela do jogo (issue #112)**. Relato: a imagem
+  rasgava em tela cheia. A causa provável está na escolha do modo de
+  apresentação, que era Mailbox → Immediate → FIFO. Pela documentação do
+  wgpu 30 (`PresentMode`), o Mailbox só existe em "DX12 on Windows 10,
+  NVidia on Vulkan and Wayland on Vulkan". Então, numa placa AMD ou Intel no
+  Vulkan, o jogo saía em Immediate ("Tearing can be observed"). A placa de
+  quem relatou não foi confirmada.
+  - **Automático sem rasgo:** Mailbox, senão FIFO. FIFO não rasga e é o
+    único modo que toda implementação Vulkan tem que oferecer (spec Vulkan,
+    `VkPresentModeKHR`).
+  - **Opção nova** "Sincronia vertical (VSync)" em Configurações › Sistema ›
+    Opções:
+    - Automática;
+    - Ligada (FIFO);
+    - Desligada (Immediate se houver, senão o modo com menor espera).
+  - **Persistência:** migration `0027_video_vsync.sql`, `VideoConfig::vsync`
+    (`VsyncMode`) e o comando `video_vsync_status`.
+  - **Troca ao vivo:** `FrameProcessor::set_vsync` reconfigura a surface.
+    `Surface::configure` pode ser chamado de novo e não pode haver
+    `SurfaceTexture` viva (docs.rs wgpu 30), o que vale sob o mutex
+    `AppState::gpu`, como no `set_hdr`.
+  - **Fora da cópia entre máquinas**, como os nits do HDR: o que a tela
+    aceita depende da placa e do driver.
+  - `REEMU_PRESENT_MODE` continua mandando acima da opção.
+  - **Testes:**
+    - `vsync_preference_picks_present_mode` (pura);
+    - no `hdr_surface_diagnostics` (ignorado, janela Win32 real, RTX 3060),
+      a troca ao vivo deu FIFO, Immediate e Mailbox;
+    - a cópia entre máquinas mantém o valor local.
+  - **Interface:** `SelectBlock`, como os outros seletores da página, em
+    pt-BR, en e es. Ordem "safest to riskiest" do Fluent 2
+    (fluent2.microsoft.design, uso do RadioGroup).
+  - **Não medido:** o atraso a mais da opção Ligada num jogo, e o rasgo numa
+    placa AMD ou Intel.
+- **2026-12-04 — Direct3D 12 no filho: Dolphin, fases 3a e 3b** (plano
+  em `docs/ai-context/24-direct3d-por-core.md`, com os resultados e as
+  fontes). `d3d12_context.rs` responde à interface D3D12 v1 do libretro
+  (`libretro_d3d12.h`).
+  - **3a, leitura pela CPU:** a cópia corre na fila do próprio core, contando
+    com a promoção implícita COMMON → COPY_SOURCE (Microsoft Learn, *Using
+    Resource Barriers*).
+  - **3b, cópia zero até o Vulkan do app:** um anel de texturas
+    compartilhadas e, por slot, dois fences compartilhados, `ready` e
+    `free`. O app importa a memória como `D3D12_RESOURCE` e os fences como
+    semáforos de linha do tempo (`VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT`).
+  - **Resultados** (RTX 3060, testes da sessão; validação do Vulkan com a de
+    sincronização):
+    - Sunshine e Muramasa com imagem certa e todos os quadros pelo anel em
+      1×, 2× e 6×;
+    - sem VUID nem SYNC-HAZARD.
+  - **Defeito do próprio Dolphin:** a textura de saída é RGBA8, mas o
+    `GetFormat()` herdado diz RGB10A2. A camada de depuração do D3D12 acusa a
+    diferença; na NVIDIA a imagem sai certa, em AMD e Intel não foi
+    verificado.
+  - **Ainda não dá para escolher pelo app:** só com `REEMU_HW=d3d12`. O
+    seletor é a Fase 4.
+- **2026-12-04 — Dolphin em Vulkan no filho: superfície oculta e trava da
+  fila** (aguarda o teste no app).
+  - **Superfície oculta:** o Dolphin só cria a cadeia de troca dele se o
+    `create_device` receber uma superfície (`DolphinLibretro/Video.cpp`).
+    Agora ele recebe uma sobre uma janela oculta (`vk_surface.rs`,
+    `VK_KHR_win32_surface`).
+  - **Trava da fila:** `lock_queue`/`unlock_queue` travam a fila de verdade
+    (`libretro_vulkan.h`).
+  - **Seletor:** a opção Vulkan volta a aparecer para o Dolphin.
 - **2026-12-04 — Direct3D 11 v2 e ParaLLEl PS2 em D3D11**. O
   `pcsx2_renderer=D3D11` ficava sem imagem ("GS: no device could be
   created"). Havia dois motivos:

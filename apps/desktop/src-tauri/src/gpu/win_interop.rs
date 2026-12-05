@@ -652,6 +652,24 @@ impl Drop for AcquireCmds {
 /// - O que a spec não diz: o que acontece quando o `pAcquireTimeouts`
 ///   vence. O filho solta a chave antes de mandar o quadro, então a espera
 ///   aqui não deveria acontecer.
+///
+/// Direct3D 12 (Fase 3b do plano 24), mesmo lote, outra sincronização:
+/// - Texturas: `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT`, handle NT
+///   de `ID3D12Device::CreateSharedHandle` de um recurso committed; o
+///   import também é DEDICATED_ONLY ("implementations are required to
+///   report" o bit para esse tipo, `VkExternalMemoryFeatureFlagBits`).
+/// - Duas fences D3D12 por slot importadas como semáforos **timeline**
+///   (`VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT`): "applications
+///   should prefer importing such handle types into semaphores created with
+///   a VkSemaphoreType of VK_SEMAPHORE_TYPE_TIMELINE, and use the
+///   VkTimelineSemaphoreSubmitInfo structure" (`VkD3D12FenceSubmitInfoKHR`).
+///   O lote espera `ready ≥ n` e sinaliza `free = n`, sendo `n` o número de
+///   usos do slot, que o filho conta igual (`d3d12_context::SharedSlot`).
+/// - Antes do lote, a CPU confere `ready` com prazo (`vkWaitSemaphores`):
+///   uma espera na GPU por um sinal que não vem (filho morto, device
+///   removido) travaria a fila do app inteiro. Vencido o prazo, o slot volta
+///   sem cópia e `free = n` é sinalizado pela CPU (`vkSignalSemaphore`;
+///   "value must have a value greater than the current value", que é `n-1`).
 pub(super) struct D3d11Import {
     device: ash::Device,
     queue: vk::Queue,
@@ -659,7 +677,20 @@ pub(super) struct D3d11Import {
     cmds: Vec<vk::CommandBuffer>,
     /// Imagem e memória importadas de cada slot (donos: esta struct).
     images: Vec<(vk::Image, vk::DeviceMemory)>,
+    /// Direct3D 12: semáforos timeline `ready` e `free` de cada slot e os
+    /// usos de cada um. Vazio no D3D11 (keyed mutex).
+    fences: Vec<SlotFences>,
 }
+
+/// Fences D3D12 de um slot, importadas como semáforos timeline.
+struct SlotFences {
+    ready: vk::Semaphore,
+    free: vk::Semaphore,
+    uses: std::sync::atomic::AtomicU64,
+}
+
+/// Prazo (ns) da conferência de `ready` na CPU antes de copiar um slot D3D12.
+const READY_TIMEOUT_NS: u64 = 100_000_000;
 
 /// Tempo máximo (ms) que o lote espera o filho soltar o keyed mutex.
 const KEYED_MUTEX_TIMEOUT_MS: u32 = 1000;
@@ -709,6 +740,8 @@ fn duplicate_from(pid: u32, handle: u64) -> Result<HANDLE, String> {
 impl D3d11Import {
     /// Importa os `handles` (do processo `pid`) e grava, para cada slot `i`,
     /// a cópia para `targets[i]` (imagens do anel do wgpu, `w`×`h` RGBA8).
+    /// `fences`: Direct3D 12, as fences `ready` e `free` de cada slot (vazias
+    /// no D3D11).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         device: &wgpu::Device,
@@ -716,6 +749,7 @@ impl D3d11Import {
         queue: &wgpu::Queue,
         pid: u32,
         handles: &[u64],
+        fences: (&[u64], &[u64]),
         format: u32,
         w: u32,
         h: u32,
@@ -726,6 +760,11 @@ impl D3d11Import {
         if handles.len() != targets.len() {
             return Err("anel do filho e do app com tamanhos diferentes".into());
         }
+        let d3d12 = !fences.0.is_empty();
+        if d3d12 && (fences.0.len() != handles.len() || fences.1.len() != handles.len()) {
+            return Err("anel D3D12 sem uma fence ready e uma free por slot".into());
+        }
+        let api = if d3d12 { "D3D12" } else { "D3D11" };
         let hal_adapter =
             unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }.ok_or("adapter não é Vulkan")?;
         let instance = hal_adapter.shared_instance().raw_instance().clone();
@@ -736,9 +775,10 @@ impl D3d11Import {
             let hd = device
                 .as_hal::<wgpu::hal::api::Vulkan>()
                 .ok_or("device não é Vulkan")?;
-            if !hd
-                .enabled_device_extensions()
-                .contains(&ash::khr::win32_keyed_mutex::NAME)
+            if !d3d12
+                && !hd
+                    .enabled_device_extensions()
+                    .contains(&ash::khr::win32_keyed_mutex::NAME)
             {
                 return Err("device sem VK_KHR_win32_keyed_mutex".into());
             }
@@ -751,9 +791,17 @@ impl D3d11Import {
                 .as_raw();
             (raw, family, q)
         };
-        let handle_type = vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE;
+        let handle_type = if d3d12 {
+            vk::ExternalMemoryHandleTypeFlags::D3D12_RESOURCE
+        } else {
+            vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE
+        };
         let usage = vk::ImageUsageFlags::TRANSFER_SRC;
-        // A GPU importa esse formato como textura D3D11?
+        if d3d12 {
+            // SAFETY: consultas da instância sobre o device físico do wgpu.
+            unsafe { check_d3d12_fence_import(&instance, phys)? };
+        }
+        // A GPU importa esse formato como textura D3D11/D3D12?
         // (`vkGetPhysicalDeviceImageFormatProperties2` + `VkExternalImageFormatProperties`.)
         let importable = unsafe {
             let mut ext_info =
@@ -776,7 +824,7 @@ impl D3d11Import {
         };
         if !importable {
             return Err(format!(
-                "a GPU não importa {vk_format:?} como textura D3D11"
+                "a GPU não importa {vk_format:?} como textura {api}"
             ));
         }
         let win32 = ash::khr::external_memory_win32::Device::new(&instance, &raw);
@@ -786,6 +834,7 @@ impl D3d11Import {
             pool: vk::CommandPool::null(),
             cmds: Vec::new(),
             images: Vec::new(),
+            fences: Vec::new(),
         };
         for (i, &h_child) in handles.iter().enumerate() {
             let handle = duplicate_from(pid, h_child)?;
@@ -795,6 +844,25 @@ impl D3d11Import {
             unsafe { CloseHandle(handle) };
             let pair = imported.map_err(|e| format!("textura {i}: {e}"))?;
             me.images.push(pair);
+        }
+        if d3d12 {
+            let sem_win32 = ash::khr::external_semaphore_win32::Device::new(&instance, &raw);
+            for (i, (&r, &f)) in fences.0.iter().zip(fences.1).enumerate() {
+                // Cada semáforo entra em `me.fences` assim que nasce, para o
+                // `Drop` soltar os já criados se o seguinte falhar.
+                let ready = import_d3d12_fence(&raw, &sem_win32, pid, r)
+                    .map_err(|e| format!("fence ready {i}: {e}"))?;
+                me.fences.push(SlotFences {
+                    ready,
+                    free: vk::Semaphore::null(),
+                    uses: std::sync::atomic::AtomicU64::new(0),
+                });
+                let free = import_d3d12_fence(&raw, &sem_win32, pid, f)
+                    .map_err(|e| format!("fence free {i}: {e}"))?;
+                if let Some(last) = me.fences.last_mut() {
+                    last.free = free;
+                }
+            }
         }
         // SAFETY: device do wgpu; pool e buffers nossos, destruídos no Drop.
         unsafe {
@@ -834,7 +902,7 @@ impl D3d11Import {
                         .flags(vk::CommandBufferUsageFlags::SIMULTANEOUS_USE),
                 )
                 .map_err(|e| format!("vkBeginCommandBuffer: {e}"))?;
-                // Acquire da textura do D3D11; o destino sai da amostragem
+                // Acquire da textura do D3D11/D3D12; o destino sai da amostragem
                 // do quadro anterior (o conteúdo velho é todo sobrescrito).
                 raw.cmd_pipeline_barrier(
                     cmd,
@@ -877,7 +945,7 @@ impl D3d11Import {
                         .dst_offsets(corner)],
                     vk::Filter::NEAREST,
                 );
-                // Release de volta ao D3D11; o destino fica como o wgpu espera
+                // Release de volta ao D3D11/D3D12; o destino fica como o wgpu espera
                 // (`SHADER_READ_ONLY_OPTIMAL` = `TextureUses::RESOURCE`).
                 raw.cmd_pipeline_barrier(
                     cmd,
@@ -978,7 +1046,7 @@ impl D3d11Import {
                 Ok(m) => m,
                 Err(e) => {
                     raw.destroy_image(image, None);
-                    return Err(format!("vkAllocateMemory (import D3D11): {e}"));
+                    return Err(format!("vkAllocateMemory (import Direct3D): {e}"));
                 }
             };
             if let Err(e) = raw.bind_image_memory(image, memory, 0) {
@@ -991,11 +1059,15 @@ impl D3d11Import {
     }
 
     /// Copia o slot para a textura do anel, num lote próprio na fila do
-    /// wgpu (como o `AcquireCmds::submit`), dentro do keyed mutex.
+    /// wgpu (como o `AcquireCmds::submit`), dentro do keyed mutex (D3D11)
+    /// ou entre as fences do slot (D3D12).
     pub(super) fn submit(&self, slot: usize) -> bool {
         let (Some(&cmd), Some(&(_, memory))) = (self.cmds.get(slot), self.images.get(slot)) else {
             return false;
         };
+        if let Some(f) = self.fences.get(slot) {
+            return self.submit_d3d12(slot, cmd, f);
+        }
         let syncs = [memory];
         let acquire_keys = [1u64];
         let release_keys = [0u64];
@@ -1024,11 +1096,154 @@ impl D3d11Import {
     }
 }
 
+impl D3d11Import {
+    /// Direct3D 12: espera `ready ≥ n` (na CPU, com prazo, e no lote), copia
+    /// e sinaliza `free = n`.
+    fn submit_d3d12(&self, slot: usize, cmd: vk::CommandBuffer, f: &SlotFences) -> bool {
+        use std::sync::atomic::Ordering;
+        let n = f.uses.load(Ordering::Relaxed) + 1;
+        f.uses.store(n, Ordering::Relaxed);
+        let sems = [f.ready];
+        let values = [n];
+        // SAFETY: semáforos timeline deste device, vivos enquanto a struct.
+        let ready = unsafe {
+            self.device.wait_semaphores(
+                &vk::SemaphoreWaitInfo::default()
+                    .semaphores(&sems)
+                    .values(&values),
+                READY_TIMEOUT_NS,
+            )
+        };
+        if let Err(e) = ready {
+            log::warn!("D3D12 → app: slot {slot} sem a fence ready {n} ({e}) — quadro sem cópia");
+            // SAFETY: `free` está em `n - 1` (só este lado sinaliza, em ordem).
+            if let Err(e) = unsafe {
+                self.device.signal_semaphore(
+                    &vk::SemaphoreSignalInfo::default()
+                        .semaphore(f.free)
+                        .value(n),
+                )
+            } {
+                log::warn!("D3D12 → app: sinal free do slot {slot}: {e}");
+            }
+            return true;
+        }
+        let waits = [f.ready];
+        let stages = [vk::PipelineStageFlags::TRANSFER];
+        let signals = [f.free];
+        let mut timeline = vk::TimelineSemaphoreSubmitInfo::default()
+            .wait_semaphore_values(&values)
+            .signal_semaphore_values(&values);
+        let cmds = [cmd];
+        let submit = vk::SubmitInfo::default()
+            .wait_semaphores(&waits)
+            .wait_dst_stage_mask(&stages)
+            .command_buffers(&cmds)
+            .signal_semaphores(&signals)
+            .push_next(&mut timeline);
+        // SAFETY: fila do wgpu, sem submit concorrente nesta thread.
+        match unsafe {
+            self.device
+                .queue_submit(self.queue, &[submit], vk::Fence::null())
+        } {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("D3D12 → app: cópia do slot {slot}: {e}");
+                false
+            }
+        }
+    }
+}
+
+/// O device físico importa uma fence D3D12 num semáforo timeline? Pede
+/// Vulkan 1.2 (`vkWaitSemaphores`/`vkSignalSemaphore` no device do wgpu, que
+/// liga `timelineSemaphore` quando a GPU tem) e o bit IMPORTABLE em
+/// `vkGetPhysicalDeviceExternalSemaphoreProperties` com
+/// `VkSemaphoreTypeCreateInfo` TIMELINE no `pNext`
+/// (`VkPhysicalDeviceExternalSemaphoreInfo`).
+///
+/// # Safety
+/// `phys` da `instance`.
+unsafe fn check_d3d12_fence_import(
+    instance: &ash::Instance,
+    phys: vk::PhysicalDevice,
+) -> Result<(), String> {
+    let props = instance.get_physical_device_properties(phys);
+    if props.api_version < vk::API_VERSION_1_2 {
+        return Err("GPU sem Vulkan 1.2 (semáforo timeline)".into());
+    }
+    let mut v12 = vk::PhysicalDeviceVulkan12Features::default();
+    let mut feats = vk::PhysicalDeviceFeatures2::default().push_next(&mut v12);
+    instance.get_physical_device_features2(phys, &mut feats);
+    if v12.timeline_semaphore != vk::TRUE {
+        return Err("GPU sem semáforo timeline".into());
+    }
+    let mut ty = vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+    let info = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D12_FENCE)
+        .push_next(&mut ty);
+    let mut out = vk::ExternalSemaphoreProperties::default();
+    instance.get_physical_device_external_semaphore_properties(phys, &info, &mut out);
+    if !out
+        .external_semaphore_features
+        .contains(vk::ExternalSemaphoreFeatureFlags::IMPORTABLE)
+    {
+        return Err("a GPU não importa fence D3D12 em semáforo timeline".into());
+    }
+    Ok(())
+}
+
+/// Semáforo timeline com o payload da fence D3D12 `handle` (do processo
+/// `pid`), import permanente. O handle duplicado aqui é fechado: o import
+/// "does not transfer ownership" de um handle NT ("the application must
+/// release ownership using the CloseHandle system call",
+/// `vkImportSemaphoreWin32HandleKHR`).
+fn import_d3d12_fence(
+    raw: &ash::Device,
+    win32: &ash::khr::external_semaphore_win32::Device,
+    pid: u32,
+    handle: u64,
+) -> Result<vk::Semaphore, String> {
+    let dup = duplicate_from(pid, handle)?;
+    // SAFETY: device do wgpu; o semáforo é do chamador (ou destruído no erro).
+    let out = unsafe {
+        let mut ty = vk::SemaphoreTypeCreateInfo::default()
+            .semaphore_type(vk::SemaphoreType::TIMELINE)
+            .initial_value(0);
+        match raw.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut ty), None) {
+            Err(e) => Err(format!("vkCreateSemaphore: {e}")),
+            Ok(sem) => {
+                let info = vk::ImportSemaphoreWin32HandleInfoKHR::default()
+                    .semaphore(sem)
+                    .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D12_FENCE)
+                    .handle(dup as vk::HANDLE);
+                match win32.import_semaphore_win32_handle(&info) {
+                    Ok(()) => Ok(sem),
+                    Err(e) => {
+                        raw.destroy_semaphore(sem, None);
+                        Err(format!("vkImportSemaphoreWin32HandleKHR: {e}"))
+                    }
+                }
+            }
+        }
+    };
+    // SAFETY: duplicado daqui; o import não fica com ele.
+    unsafe { CloseHandle(dup) };
+    out
+}
+
 impl Drop for D3d11Import {
     fn drop(&mut self) {
         // SAFETY: espera a fila (os lotes daqui terminam) antes de soltar.
         unsafe {
             let _ = self.device.queue_wait_idle(self.queue);
+            for f in &self.fences {
+                for s in [f.ready, f.free] {
+                    if s != vk::Semaphore::null() {
+                        self.device.destroy_semaphore(s, None);
+                    }
+                }
+            }
             if self.pool != vk::CommandPool::null() {
                 self.device.destroy_command_pool(self.pool, None);
             }

@@ -1075,6 +1075,18 @@ const ptBR = {
     needsPack: '{{desc}} — precisa do pacote de shaders (aba Pacote de shaders).',
     integerScaling: 'Integer scaling',
     integerScalingHint: 'Mantém o vídeo em um múltiplo inteiro da resolução do core, para evitar pixels borrados.',
+    vsync: {
+      label: 'Sincronia vertical (VSync)',
+      auto: 'Automática',
+      on: 'Ligada',
+      off: 'Desligada',
+      autoHint: 'Sem cortes na imagem e com a menor espera que a tela oferecer.',
+      onHint: 'Espera sempre a tela atualizar: sem cortes na imagem, com um pouco mais de atraso.',
+      offHint: 'Mostra o quadro na hora: menos atraso, mas a imagem pode aparecer cortada em faixas.',
+      offUnavailable: 'Esta tela não permite desligar o VSync; Desligada usa o modo com menor espera disponível.',
+      forced: 'O modo de apresentação está fixado pela variável REEMU_PRESENT_MODE.',
+      noSurface: 'Vale para o vídeo nativo da janela do jogo.',
+    },
     hdr: {
       label: 'Saída HDR',
       hintOff: 'Mostra o jogo em HDR quando o monitor e o sistema estão com HDR ligado.',
@@ -1527,6 +1539,14 @@ const ptBR = {
     inheriting: 'padrão: {{value}}',
     inherit: 'Padrão ({{value}})',
     default: '{{value}} (padrão do core)',
+    renderer: {
+      label: 'Renderizador (ReEmu — vale ao abrir o jogo)',
+      default: 'Padrão ({{api}})',
+      opengl: 'OpenGL',
+      vulkan: 'Vulkan',
+      d3d11: 'Direct3D 11',
+      d3d12: 'Direct3D 12',
+    },
   },
   manage: {
     title: 'Gerenciar biblioteca',

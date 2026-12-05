@@ -35,6 +35,14 @@ const hatariBOptionLabels = new Map([
   ])],
 ])
 
+/** Opção do ReEmu (não do core) que escolhe a API gráfica do Flycast e do
+ * Dolphin; o backend a põe no topo da lista (`core_catalog::APP_RENDERER_OPTION`). */
+const APP_RENDERER_OPTION = 'reemu_renderer'
+const RENDERER_VALUES = ['default', 'opengl', 'vulkan', 'd3d11', 'd3d12'] as const
+type RendererValue = (typeof RENDERER_VALUES)[number]
+const isRendererValue = (v: string): v is RendererValue =>
+  (RENDERER_VALUES as readonly string[]).includes(v)
+
 /**
  * Opções de core **geradas do schema** que o próprio core declarou
  * (`retro_core_options*`). O schema só existe depois do core rodar uma vez.
@@ -102,8 +110,18 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
       </div>
       <BlockGroup>
         {opts.data.map((o) => {
-          const choiceLabel = (value: string) =>
-            hatariBOptionLabels.get(o.key)?.get(value) ?? value
+          const isRenderer = o.key === APP_RENDERER_OPTION
+          const choiceLabel = (value: string) => {
+            if (isRenderer && isRendererValue(value))
+              return value === 'default'
+                ? t('coreOptions.renderer.default', {
+                    // A rota de sempre de cada core (`emu-session`).
+                    api: coreId.startsWith('flycast') ? 'Vulkan' : 'OpenGL',
+                  })
+                : t(`coreOptions.renderer.${value}`)
+            return hatariBOptionLabels.get(o.key)?.get(value) ?? value
+          }
+          const label = isRenderer ? t('coreOptions.renderer.label') : o.displayName
           // Só nas opções do core: no jogo também existe o "Padrão", um 3º estado.
           const toggle = romId ? null : toggleValues(o.choices)
           // "rom": mostra o override ("" = herda). "core": o valor por core,
@@ -114,7 +132,7 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
             return (
               <ToggleBlock
                 key={o.key}
-                label={o.displayName}
+                label={label}
                 checked={cur === toggle.on}
                 disabled={change.isPending}
                 onChange={(on) =>
@@ -125,7 +143,7 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
           return (
             <SelectBlock
               key={o.key}
-              label={o.displayName}
+              label={label}
               value={cur}
               disabled={change.isPending}
               options={[
@@ -134,7 +152,7 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
                   : []),
                 ...o.choices.map((c) => ({
                   value: c,
-                  label: c === o.defaultValue
+                  label: c === o.defaultValue && !isRenderer
                     ? t('coreOptions.default', { value: choiceLabel(c) })
                     : choiceLabel(c),
                 })),

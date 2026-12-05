@@ -2039,7 +2039,7 @@ mod tests {
         DevicePortRepository, MappingSource, RawInputEvent, RetroPadButton,
     };
     use domain::shader_chain::{AssignmentScope, ShaderChainStore, ShaderFormat, ShaderPreset};
-    use domain::video::{VideoConfig, VideoConfigRepository};
+    use domain::video::{VideoConfig, VideoConfigRepository, VsyncMode};
     use serde_json::json;
     use std::path::Path;
     use ApplyMode::{Merge, Restore};
@@ -2516,6 +2516,7 @@ mod tests {
                 hdr_paper_white_nits: 100,
                 hdr_highlights: !a,
                 hdr_peak_nits: 400,
+                vsync: VsyncMode::Auto,
             },
         )
         .await;
@@ -3375,6 +3376,7 @@ mod tests {
                 hdr_paper_white_nits: 203,
                 hdr_highlights: false,
                 hdr_peak_nits: 1000,
+                vsync: VsyncMode::Off,
             },
         )
         .await;
@@ -3392,6 +3394,7 @@ mod tests {
                 hdr_paper_white_nits: 80,
                 hdr_highlights: true,
                 hdr_peak_nits: 600,
+                vsync: VsyncMode::On,
             },
         )
         .await;
@@ -3425,12 +3428,14 @@ mod tests {
             without_games(&dst.export(Group::Video).await),
             without_games(&doc)
         );
-        // os nits foram medidos na tela desta máquina
+        // os nits foram medidos na tela desta máquina, e o VSync depende da
+        // placa de vídeo dela
         let now = db::VideoConfigRepo::new(dst.db.clone())
             .get()
             .await
             .unwrap();
         assert_eq!((now.hdr_paper_white_nits, now.hdr_peak_nits), (80, 600));
+        assert_eq!(now.vsync, VsyncMode::On);
         assert!(dump(&dst.db, "aspect_assignments")
             .await
             .contains(&"'rom'|'sumiu'|'fill'".to_string()));
@@ -3517,6 +3522,7 @@ mod tests {
                 hdr_paper_white_nits: 437,
                 hdr_highlights: true,
                 hdr_peak_nits: 1234,
+                vsync: VsyncMode::Off,
             },
         )
         .await;

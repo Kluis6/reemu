@@ -58,20 +58,49 @@ impl CoreHw {
 /// principal (`hw`). Mantida junto com as rotas do app:
 /// `VK_CAPABLE_CORES` (Vulkan) em `emu-session/src/session.rs` e
 /// `D3D11_BY_OPTION` (Direct3D 11) em `core-loader-desktop/src/ffi_state.rs`.
-/// Um core com Direct3D que o ReEmu ainda não roda (Dolphin, `pcsx2`,
-/// Flycast) não entra aqui (docs/ai-context/24).
+/// Flycast e Dolphin escolhem a API pelo que o app responde em
+/// `GET_PREFERRED_HW_RENDER`: a escolha fica na opção do app
+/// [`APP_RENDERER_OPTION`].
 const MORE_RENDERERS: &[(&str, &[&str])] = &[
     ("mednafen_psx_hw_libretro", &["opengl", "vulkan"]),
-    ("flycast_libretro", &["opengl", "vulkan"]),
+    ("flycast_libretro", &["opengl", "vulkan", "directx"]),
+    ("dolphin_libretro", &["opengl", "vulkan", "directx"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
     ("swanstation_libretro", &["opengl", "vulkan", "directx"]),
-    // `pcsx2_renderer`: `Vulkan` ou `paraLLEl-GS`.
-    ("pcsx2_libretro", &["opengl", "vulkan"]),
+    // `pcsx2_renderer`: `Vulkan`, `paraLLEl-GS`, `D3D11` ou `D3D12`.
+    ("pcsx2_libretro", &["opengl", "vulkan", "directx"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("parallel_n64_libretro", &["opengl", "vulkan"]),
 ];
+
+/// Opção do ReEmu (não do core) que escolhe a API gráfica dos cores que
+/// perguntam ao app (`GET_PREFERRED_HW_RENDER`, `libretro.h`) em vez de ter
+/// uma opção própria. Fica guardada com as opções do core, por core e por
+/// jogo, e só vale ao abrir o jogo.
+pub const APP_RENDERER_OPTION: &str = "reemu_renderer";
+
+/// Valores de [`APP_RENDERER_OPTION`] para `core_id`, ou `None` se o core
+/// escolhe a API sozinho. `default` mantém a rota de sempre do core
+/// (Flycast em Vulkan, Dolphin em OpenGL). `d3d11` só no Windows; `d3d12`
+/// só no Windows e só para o Dolphin (Fase 4 do plano 24): o Flycast não
+/// implementa Direct3D 12 (Fase 0).
+pub fn app_renderer_choices(core_id: &str) -> Option<Vec<&'static str>> {
+    let base = core_id.rsplit(['/', '\\']).next().unwrap_or(core_id);
+    let stem = base.split('.').next().unwrap_or(base);
+    if !matches!(stem, "flycast_libretro" | "dolphin_libretro") {
+        return None;
+    }
+    let mut out = vec!["default", "opengl", "vulkan"];
+    if cfg!(windows) {
+        out.push("d3d11");
+        if stem == "dolphin_libretro" {
+            out.push("d3d12");
+        }
+    }
+    Some(out)
+}
 
 pub struct CatalogEntry {
     /// Stem do arquivo, sem extensão (ex: `fceumm_libretro`).
@@ -206,7 +235,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv3",
     ),
     // --- Nintendo GameCube (GL) ---
-    gl("dolphin_libretro", "Dolphin", "Nintendo GameCube", "GPLv2+"),
+    gl("dolphin_libretro", "Dolphin", "Nintendo GameCube / Wii", "GPLv2+"),
     // --- Sega ---
     sw(
         "genesis_plus_gx_libretro",
@@ -750,6 +779,8 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("virtual boy"), "vb");
     add(has("nintendo 64"), "n64");
     add(has("gamecube") || word("ngc"), "gamecube");
+    // "Wii U" é outro sistema.
+    add(word("wii") && !has("wii u"), "wii");
     add(
         has("mega drive") || has("genesis") || word("md"),
         "megadrive",
@@ -1051,9 +1082,10 @@ mod tests {
         assert_eq!(of("ppsspp_libretro"), ["opengl", "vulkan", "directx"]);
         assert_eq!(of("swanstation_libretro"), ["opengl", "vulkan", "directx"]);
         assert_eq!(of("mednafen_psx_hw_libretro"), ["opengl", "vulkan"]);
-        assert_eq!(of("pcsx2_libretro"), ["opengl", "vulkan"]);
+        assert_eq!(of("pcsx2_libretro"), ["opengl", "vulkan", "directx"]);
         assert_eq!(of("parallel_n64_libretro"), ["opengl", "vulkan"]);
-        assert_eq!(of("dolphin_libretro"), ["opengl"]);
+        assert_eq!(of("dolphin_libretro"), ["opengl", "vulkan", "directx"]);
+        assert_eq!(of("flycast_libretro"), ["opengl", "vulkan", "directx"]);
         assert!(of("fceumm_libretro").is_empty());
         // Toda entrada da tabela existe no catálogo.
         for (id, _) in MORE_RENDERERS {
@@ -1062,10 +1094,23 @@ mod tests {
     }
 
     #[test]
-    fn dolphin_maps_to_gamecube_opengl() {
+    fn dolphin_maps_to_gamecube_and_wii_opengl() {
         let entry = find("dolphin_libretro").expect("dolphin no catalogo");
         assert!(matches!(entry.hw, CoreHw::OpenGl));
-        assert_eq!(system_ids("dolphin_libretro"), vec!["gamecube"]);
+        assert_eq!(system_ids("dolphin_libretro"), vec!["gamecube", "wii"]);
+        assert!(!systems_from_text("Nintendo Wii U").contains(&"wii"));
+    }
+
+    #[test]
+    fn app_renderer_option_only_for_cores_that_ask_the_app() {
+        let flycast = app_renderer_choices("flycast_libretro").unwrap();
+        assert_eq!(&flycast[..3], ["default", "opengl", "vulkan"]);
+        assert_eq!(flycast.contains(&"d3d11"), cfg!(windows));
+        assert!(!flycast.contains(&"d3d12"), "o Flycast não tem Direct3D 12");
+        let dolphin = app_renderer_choices("C:/cores/dolphin_libretro.dll").unwrap();
+        assert_eq!(&dolphin[..3], ["default", "opengl", "vulkan"]);
+        assert_eq!(dolphin.contains(&"d3d12"), cfg!(windows));
+        assert!(app_renderer_choices("pcsx2_libretro").is_none());
     }
 
     /// **Teste de fumaça do catálogo** (fora do `cargo test` normal —

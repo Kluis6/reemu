@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use domain::core_loader::VulkanSharedDevice;
+pub use domain::video::VsyncMode;
 use domain::frame_source::to_rgba8_into;
 use domain::frame_source::{Frame, FrameOrigin};
 use shader_slang::{
@@ -534,6 +535,8 @@ pub struct FrameProcessor {
     integer_scaling: bool,
     /// Saída HDR pedida (aplicada quando houver surface nativa).
     hdr: HdrSettings,
+    /// Sincronia vertical pedida (aplicada quando houver surface nativa).
+    vsync: VsyncMode,
     /// Proporção pedida pelo usuário (`set_aspect_mode`).
     aspect_mode: AspectMode,
     /// A imagem está larga demais pra moldura atual: ela não é composta.
@@ -601,6 +604,16 @@ struct SurfaceOut {
     display: wgpu::DisplayHdrInfo,
     /// Branco SDR e pico usados agora, em nits.
     hdr_used: (f32, f32),
+    /// Modos de apresentação que a surface aceita (pra trocar o VSync ao vivo).
+    present_modes: Vec<wgpu::PresentMode>,
+    /// `REEMU_PRESENT_MODE`, que vence a preferência de VSync.
+    forced_present: Option<wgpu::PresentMode>,
+    /// Janela Win32 da surface (pra perguntar ao Windows a taxa do monitor).
+    #[cfg(windows)]
+    hwnd: Option<isize>,
+    /// Última taxa do monitor lida do Windows e quando (`display_rate`).
+    #[cfg(windows)]
+    os_rate: Option<(std::time::Instant, Option<display_rate::MonitorRate>)>,
 }
 
 /// Saída HDR (Configurações › Sistema › Vídeo) — ver
@@ -633,6 +646,22 @@ pub struct HdrStatus {
     /// Valores em uso (automáticos ou escolhidos).
     pub paper_white_used: f32,
     pub peak_used: f32,
+}
+
+/// Estado da sincronia vertical pra interface (issue #112).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "VsyncStatus"))]
+pub struct VsyncStatus {
+    /// Há uma janela de jogo nativa (o VSync vale só nela).
+    pub surface: bool,
+    /// A tela aceita apresentação imediata (`Immediate`), o que dá sentido a
+    /// "Desligada".
+    pub can_disable: bool,
+    /// Modo em uso: `fifo`, `mailbox`, `immediate`, `fifoRelaxed`.
+    pub active: Option<String>,
+    /// `REEMU_PRESENT_MODE` está forçando o modo (a opção não manda).
+    pub forced: bool,
 }
 
 impl FrameProcessor {
@@ -811,6 +840,7 @@ impl FrameProcessor {
             surface: None,
             integer_scaling: false,
             hdr: HdrSettings::default(),
+            vsync: VsyncMode::Auto,
             aspect_mode: AspectMode::Core,
             deco_suppressed: false,
             deco_notified_gen: 0,
@@ -1314,6 +1344,8 @@ impl FrameProcessor {
 
 mod chain;
 mod device_hook;
+#[cfg(windows)]
+mod display_rate;
 mod input;
 mod interop;
 mod known_issues;

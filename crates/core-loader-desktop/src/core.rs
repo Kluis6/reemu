@@ -15,6 +15,9 @@ pub struct DesktopCore {
     av_info: SystemAvInfo,
     render_reqs: CoreRenderRequirements,
     last_realtime_frame: Option<std::time::Instant>,
+    /// Depois de um `SET_GEOMETRY`, relê o fps em `retro_get_system_av_info`
+    /// (ver `refresh_fps_from_av_info`). Só no Dolphin.
+    fps_from_av_info: bool,
     /// `Some` = core de HW render (GL). O frame sai do FBO deste contexto.
     gl: Option<GlContext>,
     /// `Some` = core de HW render Vulkan (etapa 12). Dono do `VkContext` +
@@ -55,6 +58,7 @@ impl DesktopCore {
             av_info,
             render_reqs,
             last_realtime_frame: None,
+            fps_from_av_info: false,
             gl,
             vk,
             vk_readback: None,
@@ -62,6 +66,11 @@ impl DesktopCore {
             _persistent_rom: persistent_rom,
             _guard: guard,
         }
+    }
+
+    /// Liga a releitura do fps depois de `SET_GEOMETRY` (Dolphin).
+    pub(crate) fn set_fps_from_av_info(&mut self, on: bool) {
+        self.fps_from_av_info = on;
     }
 
     /// Frames que o core Vulkan entregou (`set_image` + `set_command_buffers`).
@@ -316,6 +325,41 @@ impl DesktopCore {
         g.base_width = w;
         g.base_height = h;
         g.aspect_ratio = ar;
+        if self.fps_from_av_info {
+            self.refresh_fps_from_av_info();
+        }
+    }
+
+    /// O Dolphin muda o fps sem `SET_SYSTEM_AV_INFO`. No primeiro quadro ele
+    /// manda `SET_SYSTEM_AV_INFO` com o fps do boot (119,88 Hz em NTSC); ao
+    /// assentar em 59,94 Hz manda só `SET_GEOMETRY`, e o
+    /// `SET_SYSTEM_AV_INFO` só volta quando a taxa cruza 50/60 Hz
+    /// (`Source/Core/DolphinLibretro/Main.cpp`, `retro_run`, libretro/dolphin
+    /// `master`). Sem isto o app seguia chamando o core a 119,88 Hz e o jogo
+    /// corria no dobro da velocidade (Vulkan e OpenGL; no D3D o core usa
+    /// `SET_GEOMETRY` no primeiro quadro também e o app fica nos 59,94 do
+    /// load). O `retro_get_system_av_info` dele devolve a taxa atual, e o
+    /// libretro.h permite chamá-lo a qualquer hora depois do
+    /// `retro_load_game`. Só o fps é relido: a taxa de áudio fica a última
+    /// pedida.
+    fn refresh_fps_from_av_info(&mut self) {
+        let mut av: sys::retro_system_av_info = unsafe { std::mem::zeroed() };
+        unsafe { (self.raw.get_system_av_info)(&mut av) };
+        let fps = av.timing.fps;
+        if !(fps.is_finite() && fps > 0.0) {
+            return;
+        }
+        let mut g = ffi_state::lock();
+        let Some(st) = g.as_mut() else { return };
+        let (current, sample_rate) = st
+            .av_update
+            .unwrap_or((self.av_info.timing.fps, self.av_info.timing.sample_rate));
+        if ((fps - current) / current.max(f64::EPSILON)).abs() > 1e-4 {
+            log::info!(
+                "fps em runtime pelo retro_get_system_av_info: {current:.3} → {fps:.3}"
+            );
+            st.av_update = Some((fps, sample_rate));
+        }
     }
 
     fn aspect_ratio(&self, w: u32, h: u32) -> f32 {
@@ -414,8 +458,8 @@ impl DesktopCore {
         if self.vk.is_some() {
             return self.next_vk_frame();
         }
-        if self.is_d3d11() {
-            return self.next_d3d11_frame();
+        if self.is_d3d() {
+            return self.next_d3d_frame();
         }
 
         let mut guard = ffi_state::lock();
@@ -446,14 +490,19 @@ impl DesktopCore {
 }
 
 impl DesktopCore {
-    fn is_d3d11(&self) -> bool {
-        self.render_reqs.render_backend == domain::core_loader::RenderBackend::Direct3D11
+    fn is_d3d(&self) -> bool {
+        matches!(
+            self.render_reqs.render_backend,
+            domain::core_loader::RenderBackend::Direct3D11
+                | domain::core_loader::RenderBackend::Direct3D12
+        )
     }
 
-    /// Quadro D3D11 (Fase 1 do plano 24): a cópia para a staging saiu no
-    /// `video_refresh`; aqui o `Map` lê RGBA8 pela CPU.
+    /// Quadro Direct3D (plano 24): a cópia saiu no `video_refresh`; aqui a
+    /// leitura pela CPU (D3D11: `Map` da staging; D3D12: buffer de leitura)
+    /// ou o slot do anel compartilhado (D3D11).
     #[cfg(windows)]
-    fn next_d3d11_frame(&mut self) -> Option<Frame> {
+    fn next_d3d_frame(&mut self) -> Option<Frame> {
         let rotation_degrees = {
             let mut guard = ffi_state::lock();
             let st = guard.as_mut()?;
@@ -464,7 +513,13 @@ impl DesktopCore {
             st.hw_frame.take()?;
             st.rotation_degrees
         };
-        let (origin, w, h) = match crate::d3d11_context::read_frame()? {
+        let frame =
+            if self.render_reqs.render_backend == domain::core_loader::RenderBackend::Direct3D12 {
+                crate::d3d12_context::read_frame()?
+            } else {
+                crate::d3d11_context::read_frame()?
+            };
+        let (origin, w, h) = match frame {
             crate::d3d11_context::ReadFrame::Rgba(data, w, h) => (
                 FrameOrigin::SoftwareRawBuffer {
                     data,
@@ -495,7 +550,7 @@ impl DesktopCore {
     }
 
     #[cfg(not(windows))]
-    fn next_d3d11_frame(&mut self) -> Option<Frame> {
+    fn next_d3d_frame(&mut self) -> Option<Frame> {
         None
     }
 
@@ -683,7 +738,7 @@ impl Drop for DesktopCore {
             // `--run`; no app, "não saiu em 3s — matando"). Fonte:
             // `core_unload_game` (runloop.c) e `video_driver_free_hw_context`
             // (gfx/video_driver.c) do RetroArch.
-            if self.vk.is_some() || self.is_d3d11() || self.gl.is_some() {
+            if self.vk.is_some() || self.is_d3d() || self.gl.is_some() {
                 crate::stage::set(crate::stage::Stage::ContextDestroy);
                 if let Some(gl) = &self.gl {
                     let _ = gl.make_current();
@@ -708,14 +763,16 @@ impl Drop for DesktopCore {
             crate::stage::set(crate::stage::Stage::Deinit);
             (self.raw.deinit)();
 
-            // Direct3D 11: o device e o compilador caem depois do `deinit`,
-            // com o core já tendo soltado os objetos dele no `context_destroy`.
+            // Direct3D: o device e o compilador caem depois do `deinit`, com
+            // o core já tendo soltado os objetos dele no `context_destroy`
+            // (D3D12: depois de esperar a fila, que é nossa).
             #[cfg(windows)]
-            if self.is_d3d11() {
+            if self.is_d3d() {
                 if let Some(st) = ffi_state::lock().as_mut() {
                     st.d3d_interface_ptr = None;
                 }
                 crate::d3d11_context::destroy();
+                crate::d3d12_context::destroy();
             }
 
             // Core Vulkan no processo filho (C3): o apresentador cai antes do

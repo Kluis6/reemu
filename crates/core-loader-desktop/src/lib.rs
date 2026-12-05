@@ -19,6 +19,8 @@ mod coreopts;
 #[cfg(windows)]
 mod d3d11_context;
 #[cfg(windows)]
+mod d3d12_context;
+#[cfg(windows)]
 mod d3d_sys;
 mod discover;
 // GBM/DRM — interop gráfico zero-cópia Linux-only (padrão; `REEMU_GL_INTEROP=0`
@@ -42,6 +44,7 @@ mod vk_context;
 mod vk_frame;
 mod vk_hook;
 mod vk_present;
+mod vk_surface;
 mod vk_sys;
 mod vk_v2;
 
@@ -127,6 +130,11 @@ pub use crate::d3d11_context::{
     adapter_name as d3d11_adapter_name, ring_accepted as d3d11_ring_accepted,
     take_ring_request as take_d3d11_ring_request, take_stats as take_d3d11_stats, D3d11Stats,
     SharedRingRequest as D3d11RingRequest,
+};
+#[cfg(windows)]
+pub use crate::d3d12_context::{
+    adapter_name as d3d12_adapter_name, ring_accepted as d3d12_ring_accepted,
+    take_ring_request as take_d3d12_ring_request, take_stats as take_d3d12_stats,
 };
 pub use crate::gl_context::readback_stats;
 #[cfg(all(unix, feature = "test-fixtures"))]

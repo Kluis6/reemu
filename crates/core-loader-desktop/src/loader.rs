@@ -151,6 +151,8 @@ fn map_backend(req: &HwRenderRequest) -> Result<CoreRenderRequirements, CoreLoad
         sys::RETRO_HW_CONTEXT_VULKAN => (RenderBackend::Vulkan, None),
         // Só chega aqui se o `SET_HW_RENDER` aceitou (`d3d11_accepted`).
         sys::RETRO_HW_CONTEXT_D3D11 => (RenderBackend::Direct3D11, None),
+        // Idem (`d3d12_accepted`).
+        sys::RETRO_HW_CONTEXT_D3D12 => (RenderBackend::Direct3D12, None),
         other => {
             return Err(CoreLoadError::IncompatiblePlatform(format!(
                 "retro_hw_context_type {other} não suportado no desktop"
@@ -731,15 +733,15 @@ impl DesktopCoreLoader {
             RenderBackend::Software => (None, None),
             RenderBackend::Direct3D11 => {
                 let req = hw.expect("Direct3D11 sem HwRenderRequest");
-                setup_d3d11_context(&core_id.0, &req).inspect_err(|_| teardown(&raw))?;
+                setup_d3d_context(&core_id.0, &req, "Direct3D 11")
+                    .inspect_err(|_| teardown(&raw))?;
                 (None, None)
             }
             RenderBackend::Direct3D12 => {
-                teardown(&raw);
-                return Err(CoreLoadError::HwRenderUnsupported(format!(
-                    "{}: Direct3D 12 ainda não implementado",
-                    core_id.0
-                )));
+                let req = hw.expect("Direct3D12 sem HwRenderRequest");
+                setup_d3d_context(&core_id.0, &req, "Direct3D 12")
+                    .inspect_err(|_| teardown(&raw))?;
+                (None, None)
             }
             RenderBackend::OpenGl => {
                 let req = hw.expect("OpenGl backend sem HwRenderRequest");
@@ -752,6 +754,7 @@ impl DesktopCoreLoader {
                 let bridge = setup_vk_context(
                     &core_id.0,
                     &req,
+                    (av_info.geometry.base_width, av_info.geometry.base_height),
                     self.vk_shared_device,
                     self.vk_negotiator.clone(),
                     self.vulkan_in_child,
@@ -793,21 +796,29 @@ impl DesktopCoreLoader {
         if let Some(rb) = readback {
             core.set_vk_readback(rb);
         }
+        // Ver `DesktopCore::refresh_fps_from_av_info`.
+        core.set_fps_from_av_info(
+            Path::new(&core_id.0)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with("dolphin")),
+        );
         Ok(core)
     }
 }
 
 /// Roda o `context_reset` do core, que lê a `retro_hw_render_interface_d3d11`
-/// com `GET_HW_RENDER_INTERFACE` (`libretro_d3d11.h`). O device já nasceu no
-/// `SET_HW_RENDER` aceito. Plano: docs/ai-context/24-direct3d-por-core.md.
+/// ou `_d3d12` com `GET_HW_RENDER_INTERFACE` (`libretro_d3d11.h`,
+/// `libretro_d3d12.h`). O device já nasceu no `SET_HW_RENDER` aceito. Plano:
+/// docs/ai-context/24-direct3d-por-core.md.
 #[cfg(windows)]
-fn setup_d3d11_context(core_id: &str, req: &HwRenderRequest) -> Result<(), CoreLoadError> {
+fn setup_d3d_context(core_id: &str, req: &HwRenderRequest, api: &str) -> Result<(), CoreLoadError> {
     let ready = ffi_state::lock()
         .as_ref()
         .is_some_and(|st| st.d3d_interface_ptr.is_some());
     if !ready {
         return Err(CoreLoadError::HwRenderUnsupported(format!(
-            "{core_id}: Direct3D 11 sem device"
+            "{core_id}: {api} sem device"
         )));
     }
     if let Some(reset) = req.context_reset {
@@ -817,9 +828,13 @@ fn setup_d3d11_context(core_id: &str, req: &HwRenderRequest) -> Result<(), CoreL
 }
 
 #[cfg(not(windows))]
-fn setup_d3d11_context(core_id: &str, _req: &HwRenderRequest) -> Result<(), CoreLoadError> {
+fn setup_d3d_context(
+    core_id: &str,
+    _req: &HwRenderRequest,
+    api: &str,
+) -> Result<(), CoreLoadError> {
     Err(CoreLoadError::HwRenderUnsupported(format!(
-        "{core_id}: Direct3D 11 só existe no Windows"
+        "{core_id}: {api} só existe no Windows"
     )))
 }
 
@@ -888,6 +903,7 @@ fn setup_gl_context(
 fn setup_vk_context(
     core_id: &str,
     req: &HwRenderRequest,
+    base_size: (u32, u32),
     shared: Option<domain::core_loader::VulkanSharedDevice>,
     negotiator: Option<domain::core_loader::VulkanDeviceNegotiator>,
     in_child: bool,
@@ -939,6 +955,14 @@ fn setup_vk_context(
             unsafe { &*(p as *const vk_sys::retro_hw_render_context_negotiation_interface_vulkan) };
         let mut cfg = VkConfig {
             interop: true,
+            // Sem superfície o Dolphin não cria a cadeia de troca e nunca
+            // entrega quadro (`vk_surface`).
+            // Do tamanho base da geometria: é o tamanho do quadro dele.
+            present_surface: Path::new(core_id)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with("dolphin"))
+                .then_some(base_size),
             ..Default::default()
         };
         if req.version_major >= 0x0040_0000 {

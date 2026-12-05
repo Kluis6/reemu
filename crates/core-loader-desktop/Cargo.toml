@@ -66,6 +66,8 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    # Direct3D 12 do HW render (`d3d12_context`, plano 24, Fase 3).
+    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     # `IDXGIResource1::CreateSharedHandle` (cópia zero) só existe com ela.

@@ -259,6 +259,7 @@ impl VkFrameBridge {
             if fence != vk::Fence::null() && !self.sync.is_submitted(prev) {
                 // SAFETY: fence nossa, sem sinal (resetada no último wait);
                 // fila do device adotado, sem submit concorrente nesta thread.
+                let _q = self.ctx.queue_lock.lock();
                 if unsafe { self.ctx.device.queue_submit(self.ctx.queue, &[], fence) }.is_ok() {
                     self.sync.mark_submitted(prev);
                 }
@@ -442,15 +443,23 @@ unsafe extern "C" fn cb_wait_sync_index(handle: *mut c_void) {
 }
 
 unsafe extern "C" fn cb_lock_queue(handle: *mut c_void) {
-    // Os cores-alvo (`vk_rendering`, Beetle PSX) não submetem — só o
-    // compositor, na thread dele. flycast (fase C) submete sozinho e aí isto
-    // precisa travar de verdade (guard vazado + `cb_unlock_queue` recompõe).
-    let _ = handle;
-    log::debug!("vk lock_queue (no-op: só o compositor submete)");
+    // "If the core submits command buffers itself to any of the queues
+    // provided in this interface, the core must lock and unlock the frontend
+    // from racing on the VkQueue. Queue submission can happen on any thread"
+    // (`libretro_vulkan.h`). O Dolphin submete pelas threads dele
+    // (`DolphinLibretro/Vulkan.cpp`, `vkQueueSubmit` embrulhado); o envio do
+    // ReEmu na mesma fila pega a mesma trava (`VkContext::queue_lock`).
+    if handle.is_null() {
+        return;
+    }
+    bridge(handle).ctx.queue_lock.acquire();
 }
 
 unsafe extern "C" fn cb_unlock_queue(handle: *mut c_void) {
-    let _ = handle;
+    if handle.is_null() {
+        return;
+    }
+    bridge(handle).ctx.queue_lock.release();
 }
 
 unsafe extern "C" fn cb_set_signal_semaphore(handle: *mut c_void, semaphore: vk::Semaphore) {

@@ -1222,6 +1222,7 @@ mod tests {
                 hdr_paper_white_nits: 120,
                 hdr_highlights: false,
                 hdr_peak_nits: 600,
+                vsync: Default::default(),
             })
             .await
             .unwrap();

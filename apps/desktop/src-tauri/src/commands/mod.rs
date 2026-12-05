@@ -13,7 +13,7 @@ use domain::core_loader::InstalledCoreRepository;
 use domain::hotkeys::{HotkeyBinding, SystemAction};
 use domain::library::RomRepository;
 use domain::shader_chain::{AssignmentScope, ShaderChainStore};
-use domain::video::{VideoConfig, VideoConfigRepository};
+use domain::video::{VideoConfig, VideoConfigRepository, VsyncMode};
 use emu_session::{EmuSession, FocusController, SessionConfig, SessionState};
 use input_desktop::ComboHotkeyResolver;
 use serde::{Deserialize, Serialize};

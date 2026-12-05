@@ -636,7 +636,7 @@ impl VkReadback {
             .command_buffers(&cmds);
         {
             // "lock_queue/unlock_queue" em volta de todo `vkQueueSubmit`.
-            let _q = ctx.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _q = ctx.queue_lock.lock();
             if let Err(e) = d.queue_submit(self.queue, &[submit], self.fence) {
                 log::warn!("Vulkan no processo filho: vkQueueSubmit: {e}");
                 return None;
@@ -693,7 +693,12 @@ impl VkReadback {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if let Some(offer) = offer {
-            let _ = self.device.device_wait_idle();
+            // `vkDeviceWaitIdle` também pede acesso exclusivo às filas, e o
+            // core pode estar submetendo de outra thread (Dolphin).
+            {
+                let _q = ctx.queue_lock.lock();
+                let _ = self.device.device_wait_idle();
+            }
             if let Some(old) = self.ring.take() {
                 old.destroy(&self.device);
             }
@@ -843,7 +848,7 @@ impl VkReadback {
             .command_buffers(&cmds)
             .signal_semaphores(&signals);
         {
-            let _q = ctx.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let _q = ctx.queue_lock.lock();
             if let Err(e) = d.queue_submit(self.queue, &[submit], self.fence) {
                 log::warn!("Vulkan no processo filho: vkQueueSubmit (anel): {e}");
                 return None;

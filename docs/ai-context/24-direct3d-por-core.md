@@ -1,6 +1,6 @@
 # 24 — Direct3D 11 e 12 por core no Windows
 
-**Estado** — Fases 0 e 1 feitas em 2026-12-03; Fase 2 em andamento (PPSSPP aguarda o teste no app). Revisado em 2026-12-03 contra os cabeçalhos
+**Estado** — Fases 0 e 1 feitas em 2026-12-03; Fase 2 em andamento (PPSSPP aguarda o teste no app); plano do D3D12 aprovado em 2026-12-04; Fases 3a e 3b feitas no mesmo dia, testadas num worktree e levadas à árvore principal (aguardam o teste no app). Revisado em 2026-12-03 contra os cabeçalhos
 oficiais do libretro, o código libretro de cada core e o Microsoft Learn.
 O ReEmu oferece hoje software, OpenGL e Vulkan aos cores. Pedidos de
 contexto Direct3D caem em `retro_hw_context_type … não suportado no
@@ -466,37 +466,225 @@ entra depois do anterior estar estável.
 - **Teste:** cada core passa nos critérios de liberação comparado à sua
   referência da Fase 0.
 
-### Fase 3 — Base D3D12 no filho
+### Plano do D3D12 (aprovado em 2026-12-04)
 
 Leia antes o [guia do Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide).
 
-- [ ] Device D3D12 no adaptador do LUID, com fila direta (a que vai na
-      interface), command allocator e command list próprios para a cópia,
-      fence própria e evento para a espera no CPU.
-- [ ] Captura de nível 1 pela cópia `CopyTextureRegion` para o heap de
-      readback, com as barreiras partindo e voltando ao `required_state`,
-      na thread do core, antes de `video_refresh` retornar (exigência da v1).
-- [ ] Camada de depuração, validação na GPU nos testes e DRED configurado
-      antes de criar o device, para diagnosticar perda de dispositivo.
+**Como os cores entregam o quadro:**
+
+| Core | Como pede | Interface | Entrega |
+| --- | --- | --- | --- |
+| **Dolphin** | `GET_PREFERRED_HW_RENDER`; no Windows tenta D3D12 antes do D3D11 | **Só v1** (recusa outra versão) | Uma textura `R8G8B8A8_UNORM`: `set_texture` e depois `video_cb` (`DX12SwapChain::Present` em `DolphinLibretro/Video.h`) |
+| **ParaLLEl PS2** | Opção `pcsx2_renderer=D3D12` | Pede a v2 pela negociação; aceita v1 | Na v1: transição para o `required_state`, `ExecuteCommandList` e `set_texture` (`d12_dev_present_rect` em `GSDevice12.c`) |
+
+O backend D3D12 do Dolphin tem `bSupportsLogicOp = true` sem a exclusão
+`__LIBRETRO__` do D3D11 (`VideoBackends/D3D12/VideoBackend.cpp`), então
+não deve ter as cores erradas da rota D3D11. Lido no código; não testado.
+
+**`required_state = D3D12_RESOURCE_STATE_COPY_SOURCE`, cópia sem barreira.**
+
+- O Dolphin passa a textura para `PRESENT`, submete e só depois chama
+  `TransitionToState(required_state)`, que fica na lista de comandos
+  seguinte, ainda não submetida. No `set_texture`, a textura está em
+  `PRESENT`, "Synonymous with `D3D12_RESOURCE_STATE_COMMON`"
+  ([D3D12_RESOURCE_STATES](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)).
+- Textura sem acesso simultâneo em `COMMON` pode ser promovida sozinha a
+  `COPY_SOURCE` no primeiro acesso, e "any resource implicitly promoted to
+  a read-only state" volta a `COMMON` quando o `ExecuteCommandLists`
+  termina ([Using Resource Barriers](https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12),
+  "Common state promotion" e "State decay to common").
+- Assim, a cópia do ReEmu lê sem barreira nos dois cores. No Dolphin a
+  textura é promovida e volta a `COMMON`, e a barreira pendente dele
+  continua valendo. O ParaLLEl PS2 já entrega a textura em
+  `COPY_SOURCE`. O `libretro_d3d12.h` deixa o `required_state` a cargo do
+  frontend.
+- Os dois cores já submeteram o quadro quando chamam `set_texture`. A
+  cópia entra na **mesma fila** logo depois e antes do quadro seguinte do
+  core, o que atende a v1 ("copy it before video_refresh returns") sem
+  espera na CPU.
+
+### Fase 3a — Base D3D12 no filho e entrega pela CPU
+
+- [x] Recurso `Win32_Graphics_Direct3D12` no crate `windows` (mesma versão
+      do `Cargo.lock`), autorizado em 2026-12-04.
+- [x] Device no adaptador do LUID (`EnumAdapterByLuid`), `D3D12CreateDevice`
+      com nível mínimo 11_0, fila `DIRECT` entregue ao core e `D3DCompile`
+      da `d3dcompiler_47.dll`. O device nasce no `SET_HW_RENDER` do
+      contexto 9; se falhar, o core recebe `false`.
+- [x] Interface v1 com `required_state = COPY_SOURCE`. A negociação
+      responde versão 0, então todos ficam na v1. `context_reset` depois
+      de publicar a interface, `context_destroy` antes do
+      `retro_unload_game`, fila esvaziada por fence antes de soltar o
+      device.
+- [x] Entrega pela CPU: `CopyTextureRegion` para um buffer `READBACK`
+      (layout de `GetCopyableFootprints`), fence e leitura por `RowPitch`.
+      Fontes: [Readback](https://learn.microsoft.com/en-us/windows/win32/direct3d12/readback-data-using-heaps) · [Upload e readback de texturas](https://learn.microsoft.com/en-us/windows/win32/direct3d12/upload-and-readback-of-texture-data).
+- [x] `REEMU_D3D_DEBUG=1`: camada de depuração antes do device, mensagens
+      da `ID3D12InfoQueue` no log e DRED.
       Fontes: [Debug layer](https://learn.microsoft.com/en-us/windows/win32/direct3d12/understanding-the-d3d12-debug-layer) · [DRED](https://learn.microsoft.com/en-us/windows/win32/direct3d12/use-dred).
-- **Teste:** o Dolphin roda em D3D12 sem erros da camada de depuração
-  nem perda de dispositivo.
+- **Teste:** `reemu-core-host --run` com o Dolphin e `REEMU_HW=d3d12`,
+  jogo de GameCube e de Wii, imagem conferida, nenhuma mensagem da camada
+  de depuração e registro da thread do `set_texture`.
+- **Resultado (2026-12-04, RTX 3060, `REEMU_D3D_DEBUG=1`):**
+  `crates/core-loader-desktop/src/d3d12_context.rs`.
+  - Teste sem core (`device_copy_and_read_back`, textura em `COMMON`
+    copiada sem barreira): passa com e sem a camada, sem mensagens. Confirma
+    a promoção implícita `COMMON` → `COPY_SOURCE` que o Dolphin precisa.
+  - Super Mario Sunshine: 498 quadros 640×528 pelo D3D12 ("Using GFX
+    backend: D3D12"), imagem certa, 0 mensagens, fence + cópia 0,35 ms em
+    média (pior 3,1 ms).
+  - Muramasa (Wii): 1.503 quadros, imagem certa (tela do Nunchuk), fence +
+    cópia 0,34 ms em média. A camada acusou 846 vezes
+    `DrawIndexedInstanced: The render target format in slot 0 does not
+    match ... (pipeline state = R10G10B10A2_UNORM, render target format =
+    R8G8B8A8_UNORM, ... 'LibretroSwapChainTexture')`. **Defeito do core,
+    não do ReEmu:** o `DX12SwapChain` do Dolphin libretro
+    (`DolphinLibretro/Video.h`) cria a textura em RGBA8, mas herda o
+    `GetFormat()` de `D3DCommon::SwapChain`, que sem HDR devolve
+    `m_texture_format = AbstractTextureFormat::RGB10_A2` (constante em
+    `VideoBackends/D3DCommon/SwapChain.h`, libretro/dolphin `master`), e
+    os pipelines de apresentação saem para esse formato. Na NVIDIA a
+    imagem sai certa; o Direct3D 12 não garante isso em outra GPU. Pesa na
+    Fase 4 (testar AMD/Intel ou corrigir no core antes de liberar).
+  - `set_texture` e `video_refresh` do Dolphin chamados na mesma thread
+    (a do `retro_run`).
+  - DRED: ligado com a camada; o log mostra o motivo da remoção e o
+    endereço do page fault. A leitura das breadcrumbs ficou de fora.
+
+### Fase 3b — Cópia zero D3D12 → Vulkan
+
+- [x] Anel de 3 texturas committed com `D3D12_HEAP_FLAG_SHARED` e
+      `D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS` (voltam a `COMMON`
+      depois de cada `ExecuteCommandLists` e chegam ao Vulkan sem estado do
+      D3D12 pendurado), handles de `ID3D12Device::CreateSharedHandle`.
+- [x] Duas fences `D3D12_FENCE_FLAG_SHARED`: `pronto` (o filho sinaliza
+      depois da cópia) e `livre` (o app sinaliza ao terminar; o filho
+      espera na GPU com `ID3D12CommandQueue::Wait`).
+- [x] Por quadro, na thread do core: `CopyResource` para o slot,
+      `ExecuteCommandLists` na fila do core, `Signal(pronto, n)` e envio
+      do slot e de `n` ao app.
+- [x] App (`win_interop.rs`): import das texturas com
+      `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT` e das fences
+      como **semáforos timeline** ("applications should prefer importing
+      such handle types into semaphores created with
+      `VK_SEMAPHORE_TYPE_TIMELINE`",
+      [VkD3D12FenceSubmitInfoKHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkD3D12FenceSubmitInfoKHR.html)).
+      Espera `pronto ≥ n`, blit para a textura do wgpu, sinaliza `livre`.
+- [x] Anel recriado ao mudar tamanho ou formato. Formatos fora de
+      RGBA8/BGRA8, falha de import, `--run` ou `REEMU_D3D_ZERO_COPY=0`
+      vão pela CPU.
+- **Teste:** o teste do anel generalizado para D3D12, 1.200 quadros pelo
+  anel em 1x e 8x, com a camada do D3D12 no filho e a validação do Vulkan
+  com sincronização no app, sem mensagens.
+- **Resultado (2026-12-04, RTX 3060, worktree de teste):**
+  `d3d12_context.rs` (anel, `SharedSlot`) e `win_interop.rs`
+  (`D3d11Import` com `SlotFences`). Protocolo: as duas pontas contam os
+  usos de cada slot; o filho sinaliza `ready = n` depois da cópia e só
+  reescreve o slot com `free ≥ n` (espera na CPU de até 100 ms, senão
+  descarta o quadro); o app confere `ready ≥ n` na CPU com prazo
+  (`vkWaitSemaphores`, 100 ms) antes de mandar o lote, que espera `ready`
+  e sinaliza `free` por `VkTimelineSemaphoreSubmitInfo`. Nenhuma espera
+  sem prazo na GPU. A mensagem `D3d11InteropRequest` ganhou
+  `ready_fences`/`free_fences` (vazias = D3D11).
+  - Teste `d3d11_zero_copy_frames_flow_through_the_ring` generalizado
+    (`REEMU_TEST_D3D_CORE=dolphin_libretro`, `REEMU_D3D_ROM`).
+  - Sunshine 1x: 900/900 quadros pelo anel, 875 com cor, imagem certa.
+  - Muramasa (Wii) 1x, com `VK_LAYER_KHRONOS_validation` e a validação de
+    sincronização: 900/900 pelo anel, nenhum VUID nem SYNC-HAZARD; só as
+    mensagens já conhecidas do próprio Dolphin na camada do D3D12.
+  - 2x (1280×1056): 600/600, 575 com cor. 6x (3840×3168), com validação:
+    1.200/1.200, 1.175 com cor, nenhum VUID.
+  - 8x (5120×4224): o anel entrega todos, mas o teste não lê nada: sem
+    janela, a chain sai do tamanho da entrada e passa do `MAX_OUT_PIXELS`
+    (20 milhões), que pula o quadro de propósito. No app a saída é do
+    tamanho da tela. Pela CPU, o 8x sai com imagem (`--run`).
+  - Não verificado: o layout em que o conteúdo do D3D12 chega ao Vulkan
+    (`GENERAL`, como no D3D11) e o `allocationSize` no import de recurso
+    D3D12 (usamos o `vkGetImageMemoryRequirements`).
 
 ### Fase 4 — D3D12 nos cores
 
-Ordem: **Dolphin → `pcsx2_libretro`**.
+Ordem: **Dolphin → `pcsx2_libretro`**. O Flycast nunca recebe D3D12 (Fase 0).
 
-- [ ] Mesma matriz da Fase 2 para cada core.
-- **Teste:** critérios de liberação contra a referência da Fase 0 e contra
-  a rota D3D11 do mesmo core.
+- [ ] Dolphin: "Direct3D 12" no seletor do app (`reemu_renderer=d3d12`),
+      nos três idiomas; teste no app (GameCube e Wii, pausa, save state,
+      trocar de jogo, encerrar, escala interna) e comparação com D3D11 e
+      Vulkan.
+- [ ] `pcsx2_libretro`: `pcsx2_renderer=D3D12` numa lista
+      `D3D12_BY_OPTION`, com a mesma matriz.
+- **Teste:** critérios de liberação contra a referência da Fase 0 e
+  contra a rota D3D11 do mesmo core.
+- **Feito em 2026-12-04 (aguarda o teste no app):**
+  - **Código:**
+    - `app_renderer_choices` oferece `d3d12` só ao Dolphin e só no
+      Windows; o Flycast fica sem;
+    - o filho responde `RETRO_HW_CONTEXT_D3D12` ao
+      `GET_PREFERRED_HW_RENDER` quando é essa a escolha;
+    - `D3D12_BY_OPTION` aceita `reemu_renderer=d3d12` e
+      `pcsx2_renderer=D3D12`;
+    - `vk_capable` tira o `d3d12` da rota Vulkan;
+    - rótulo "Direct3D 12" nos três idiomas.
+  - **PCSX2 na v1:** o ParaLLEl PS2 fica na interface v1 porque o filho não
+    responde à negociação do D3D12 (`gs_d3d12_negotiate_hw_interface`). Na
+    v1 ele passa a textura ao `required_state`, executa a lista e chama
+    `set_texture` (`d12_dev_present_rect`, `GSDevice12.c` do
+    `libretro/parallel-ps2`).
+  - **Testes da sessão** (RTX 3060, anel com cópia zero, sem `REEMU_HW`, só
+    pela opção):
 
-### Fase 5 — Sem cópia pela CPU (só se as medições pedirem)
+    | Core e jogo | Quadros pelo anel | Com cor | Imagem e mensagens |
+    | --- | --- | --- | --- |
+    | Dolphin, Sunshine | 900 de 900 | 875 | certa; camada de depuração do D3D12 sem nenhuma mensagem |
+    | PCSX2, The Bouncer | 1.800 de 1.800 | 1.512 | certa; 4 avisos do próprio core ao criar pipelines ("This is OK", RTV sem uso) |
+    | PCSX2, com validação e sincronização do Vulkan | 1.200 de 1.200 | 912 | nenhum VUID nem SYNC-HAZARD |
 
-- [x] D3D11: feito na Fase 2 (2026-12-03), com keyed mutex — ver lá.
-- [ ] D3D12: anel de texturas compartilhadas no filho, import no Vulkan do
-      app e sincronização por fence, com retorno automático ao nível 1.
-- [ ] Avaliar a v2 no PPSSPP (D3D11) e a v2 do D3D12 nos cores que
-      passarem a pedi-la.
+  - **No app (2026-12-05, RTX 3060):** Tenchu: Shadow Assassins (Wii) em
+    D3D12 pela opção do jogo. A imagem saiu certa (conferida pelo dono do
+    projeto). O anel com 6 fences foi importado sem cópia pela CPU, o ritmo
+    casou com o monitor (16,726 ms por quadro; o core pede 16,683 ms) e o
+    fechamento foi limpo. No mesmo dia, o PCSX2 (`pcsx2_renderer=D3D12`
+    pela opção do jogo) também saiu com a imagem certa, anel 512x448 com 6
+    fences, sem cópia pela CPU, NVRAM salva e fechamento limpo.
+  - **Achado no D3D11 do Dolphin (defeito do core, não do ReEmu):**
+    Skies of Arcadia em D3D11 avisa "Approximating logic op with
+    blending" e "Creating D3D blend state failed" (`E_INVALIDARG`), já
+    nos logs de 2026-12-04. No `Source/Core/VideoBackends/D3D/D3DMain.cpp`
+    do `libretro/dolphin` (`master`), o `else` do `#ifdef __LIBRETRO__ if
+    (Common::is_uwp())` pega a linha seguinte e o
+    `bSupportsLogicOp = D3D::SupportsLogicOp(...)` fica de fora: o
+    D3D11 do core nunca liga o logic op, mesmo com
+    `OutputMergerLogicOp` na placa. A causa exata do `E_INVALIDARG` não
+    foi verificada. No D3D12 o backend do Dolphin liga o logic op
+    direto; falta conferir esse jogo em D3D12.
+  - **Falta:**
+    - o resto da matriz no app (pausa, save state, trocar de jogo, escala
+      interna, um jogo de GameCube em D3D12);
+    - a comparação com D3D11 e Vulkan;
+    - conferir o Dolphin em AMD ou Intel. O RGB10A2 declarado numa
+      textura RGBA8 é defeito do core (Fase 3a); na NVIDIA a imagem sai
+      certa.
+
+### Fase 5 — Interface v2 (só se as medições pedirem)
+
+- [x] D3D11 sem cópia pela CPU: feito na Fase 2 (2026-12-03), com keyed mutex.
+- [ ] v2 do D3D12 (`set_texture_fenced`, índices de sincronização), que o
+      ParaLLEl PS2 pede. Ela ajuda frontends que apresentam em outra
+      thread, o que não é o caso do ReEmu; só entra se as medições
+      pedirem.
+- [ ] Avaliar a v2 no PPSSPP (D3D11).
+
+### Não verificado no D3D12
+
+- **Fila de várias threads:** o Microsoft Learn diz que as command lists
+  não são *free-threaded*, mas não diz nada sobre a `ID3D12CommandQueue`.
+  O ReEmu só submete dentro do `video_refresh` do core, na thread dele. No
+  Dolphin, `set_texture` e `video_refresh` vêm da mesma thread (Fase 3a);
+  submissões de outras threads do core seguem sem garantia documentada.
+- **Layout no Vulkan:** a especificação não diz em que layout chega o
+  conteúdo escrito pelo D3D12 (mesma lacuna do D3D11, onde `GENERAL`
+  funcionou).
+- **Ferramentas Gráficas:** a camada de depuração depende delas
+  (`d3d12SDKLayers.dll`).
 
 ## Critérios de liberação de cada combinação core e API
 

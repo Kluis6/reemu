@@ -2651,9 +2651,12 @@ fn win32_interop_frames_flow_through_the_ring() {
 /// O core é o PPSSPP, ou o de `REEMU_TEST_D3D_CORE` (ex.:
 /// `swanstation_libretro`, que liga o D3D11 por `swanstation_GPU_Renderer`).
 /// `REEMU_TEST_D3D_OPTS` acrescenta opções (ex.:
-/// `ppsspp_internal_resolution=1920x1088`). O quadro chega como índice do
-/// anel (`HardwareTexture`), o app copia na GPU dentro do keyed mutex e a
-/// chain lê. Confere que os quadros seguem pelo anel e que a imagem tem cor;
+/// `ppsspp_internal_resolution=1920x1088`). Com `dolphin_libretro` (opção do
+/// app `reemu_renderer=d3d12`) ou `pcsx2_libretro` com
+/// `REEMU_TEST_D3D_OPTS=pcsx2_renderer=D3D12`, e `REEMU_D3D_ROM`, o anel é do
+/// Direct3D 12 (fences no lugar do keyed mutex).
+/// O quadro chega como índice do anel (`HardwareTexture`), o app copia na GPU
+/// e a chain lê. Confere que os quadros seguem pelo anel e que a imagem tem cor;
 /// `REEMU_TEST_DUMP=<arquivo.ppm>` grava o último quadro com cor.
 #[cfg(windows)]
 #[test]
@@ -2662,9 +2665,15 @@ fn d3d11_zero_copy_frames_flow_through_the_ring() {
     let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("defina {k}"));
     let name = std::env::var("REEMU_TEST_D3D_CORE").unwrap_or_else(|_| "ppsspp_libretro".into());
     let core = std::path::Path::new(&var("REEMU_D3D_CORES")).join(format!("{name}.dll"));
-    let rom = std::path::PathBuf::from(var("REEMU_D3D_PSP_ROM"));
+    // `REEMU_D3D_ROM` (qualquer core) ou `REEMU_D3D_PSP_ROM` (o PPSSPP).
+    let rom = std::path::PathBuf::from(
+        std::env::var("REEMU_D3D_ROM").unwrap_or_else(|_| var("REEMU_D3D_PSP_ROM")),
+    );
     let mut opts = match name.as_str() {
         "swanstation_libretro" => "swanstation_GPU_Renderer=D3D11",
+        // Dolphin em Direct3D 12 pela opção do app (Fase 4 do plano 24): o
+        // filho responde D3D12 ao `GET_PREFERRED_HW_RENDER`.
+        "dolphin_libretro" => "reemu_renderer=d3d12",
         _ => "ppsspp_backend=d3d11",
     }
     .to_string();
@@ -2682,7 +2691,7 @@ fn d3d11_zero_copy_frames_flow_through_the_ring() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(900);
-    let mut colored = 0u32;
+    let (mut colored, mut read) = (0u32, 0u32);
     let mut last: Option<(u32, u32, Vec<u8>)> = None;
     let (ring, readback) = drive_interop_session(
         core.to_str().unwrap(),
@@ -2691,12 +2700,18 @@ fn d3d11_zero_copy_frames_flow_through_the_ring() {
         std::time::Duration::from_secs(90),
         |is_ring, px| {
             let Some((w, h, px)) = px else { return };
-            if is_ring
-                && px
-                    .chunks_exact(4)
-                    .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
-            {
+            if !is_ring {
+                return;
+            }
+            read += 1;
+            let lit = px
+                .chunks_exact(4)
+                .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16);
+            if lit {
                 colored += 1;
+            }
+            // O último com cor; sem nenhum, o último lido (diagnóstico).
+            if lit || colored == 0 {
                 last = Some((w, h, px.to_vec()));
             }
         },
@@ -2708,7 +2723,9 @@ fn d3d11_zero_copy_frames_flow_through_the_ring() {
         }
         std::fs::write(path, ppm).unwrap();
     }
-    eprintln!("D3D11: {ring} quadros pelo anel, {readback} pela CPU, {colored} com cor");
+    eprintln!(
+        "Direct3D: {ring} quadros pelo anel, {readback} pela CPU, {read} lidos pela chain,          {colored} com cor"
+    );
     assert!(ring >= frames, "o anel parou de entregar quadros");
     assert!(colored > 0, "nenhum quadro do anel com cor");
 }
@@ -3108,7 +3125,8 @@ fn cas_matches_the_reference_math() {
 /// Diagnóstico de HDR (Windows): numa janela oculta, o que a superfície
 /// oferece (formatos × espaços de cor, `format_capabilities`) e o que o
 /// Windows informa do monitor (`display_hdr_info`: branco SDR e pico, via
-/// `DISPLAYCONFIG_SDR_WHITE_LEVEL` e DXGI). Só imprime.
+/// `DISPLAYCONFIG_SDR_WHITE_LEVEL` e DXGI). Também troca o HDR e o VSync
+/// (issue #112) ao vivo na surface e confere o modo resultante.
 #[cfg(windows)]
 #[test]
 #[ignore = "precisa de GPU e de um monitor"]
@@ -3211,6 +3229,29 @@ fn hdr_surface_diagnostics() {
         !fp.hdr_status().active,
         "desligar o HDR devia voltar pro SDR"
     );
+
+    // VSync ao vivo (issue #112): `set_vsync` reconfigura a surface entre
+    // quadros e o modo segue `choose_present_mode`.
+    let has = |m| caps.present_modes.contains(&m);
+    for (pref, want) in [
+        (VsyncMode::On, "fifo"),
+        (
+            VsyncMode::Off,
+            if has(wgpu::PresentMode::Immediate) { "immediate" } else if has(wgpu::PresentMode::Mailbox) { "mailbox" } else { "fifo" },
+        ),
+        (VsyncMode::Auto, if has(wgpu::PresentMode::Mailbox) { "mailbox" } else { "fifo" }),
+    ] {
+        fp.set_vsync(pref);
+        for _ in 0..5 {
+            fp.render_to_surface(Some(&checker_frame(32, 32)));
+        }
+        let st = fp.vsync_status();
+        eprintln!("VSync {pref:?}: {st:?}");
+        assert!(st.surface);
+        if !st.forced {
+            assert_eq!(st.active.as_deref(), Some(want), "VSync {pref:?}");
+        }
+    }
     drop(fp);
     unsafe { DestroyWindow(hwnd) };
 }
@@ -3479,4 +3520,33 @@ fn field_render_real_presets() {
     for (d, (o, t)) in &by_dir {
         eprintln!("{o:>5}/{t:<5} {d}");
     }
+}
+
+/// Issue #112: a escolha do modo de apresentação pela preferência de VSync.
+#[test]
+fn vsync_preference_picks_present_mode() {
+    use super::surface::choose_present_mode as pick;
+    use wgpu::PresentMode::{Fifo, FifoRelaxed, Immediate, Mailbox};
+    use VsyncMode::{Auto, Off, On};
+    let nvidia = [Fifo, FifoRelaxed, Immediate, Mailbox];
+    // AMD/Intel no Vulkan: sem Mailbox (wgpu 30, `PresentMode::Mailbox`)
+    let no_mailbox = [Fifo, FifoRelaxed, Immediate];
+    let fifo_only = [Fifo];
+
+    // automática: nunca o Immediate, que rasga (a causa da #112)
+    assert_eq!(pick(Auto, &nvidia, None), Mailbox);
+    assert_eq!(pick(Auto, &no_mailbox, None), Fifo);
+    assert_eq!(pick(Auto, &fifo_only, None), Fifo);
+    // ligada: sempre FIFO
+    assert_eq!(pick(On, &nvidia, None), Fifo);
+    assert_eq!(pick(On, &no_mailbox, None), Fifo);
+    // desligada: Immediate se houver, senão o de menor espera
+    assert_eq!(pick(Off, &nvidia, None), Immediate);
+    assert_eq!(pick(Off, &[Fifo, Mailbox], None), Mailbox);
+    assert_eq!(pick(Off, &fifo_only, None), Fifo);
+    // `REEMU_PRESENT_MODE` vence a preferência, se a surface aceitar
+    assert_eq!(pick(On, &nvidia, Some(Immediate)), Immediate);
+    assert_eq!(pick(Auto, &no_mailbox, Some(Mailbox)), Fifo);
+    // lista vazia não deveria vir, mas FIFO é o único modo garantido
+    assert_eq!(pick(Off, &[], None), Fifo);
 }

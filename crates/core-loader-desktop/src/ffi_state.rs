@@ -301,7 +301,7 @@ fn preferred_override() -> Option<c_uint> {
 /// Direct3D 11 só quando a sessão o escolheu (`REEMU_HW=d3d11`, Fase 1 do
 /// plano 24) e no Windows. `RETRO_HW_CONTEXT_D3D11` é também o alias
 /// `RETRO_HW_CONTEXT_DIRECT3D`, que escolhe a versão por `version_major`:
-/// só a 11 tem interface aqui. D3D12 segue recusado até a Fase 3.
+/// só a 11 tem interface aqui.
 fn d3d11_accepted(st: &FrontendState, cb: &sys::retro_hw_render_callback) -> bool {
     cfg!(windows)
         && cb.context_type == sys::RETRO_HW_CONTEXT_D3D11
@@ -323,7 +323,39 @@ const D3D11_BY_OPTION: &[(&str, &str)] = &[
     // `gs_d3d11_negotiate_hw_interface` (`GSDevice11.c`), num device 11_0
     // (`d3d11_context::cap_feature_level_11_0`).
     ("pcsx2_renderer", "D3D11"),
+    // Flycast e Dolphin: a opção do app (`core_catalog::APP_RENDERER_OPTION`),
+    // respondida também em `GET_PREFERRED_HW_RENDER`.
+    (APP_RENDERER_OPTION, "d3d11"),
 ];
+
+/// Direct3D 12 só quando a sessão o escolheu (`REEMU_HW=d3d12`, Fase 3 do
+/// plano 24) e no Windows.
+fn d3d12_accepted(st: &FrontendState, cb: &sys::retro_hw_render_callback) -> bool {
+    cfg!(windows)
+        && cb.context_type == sys::RETRO_HW_CONTEXT_D3D12
+        && (preferred_override() == Some(sys::RETRO_HW_CONTEXT_D3D12)
+            || D3D12_BY_OPTION
+                .iter()
+                .any(|(k, v)| st.option_values.get(*k).is_some_and(|o| o == v)))
+}
+
+/// Cores cuja opção escolhe o D3D12 e que já passaram nos critérios do plano
+/// 24 (Fase 4).
+const D3D12_BY_OPTION: &[(&str, &str)] = &[
+    // Dolphin: a opção do app (`core_catalog::APP_RENDERER_OPTION`),
+    // respondida em `GET_PREFERRED_HW_RENDER`. Interface v1 só
+    // (`DolphinLibretro/Video.cpp`).
+    (APP_RENDERER_OPTION, "d3d12"),
+    // ParaLLEl PS2: na v1 passa a textura ao `required_state`, executa a
+    // lista e chama `set_texture` (`d12_dev_present_rect` em `GSDevice12.c`
+    // do `libretro/parallel-ps2`); sem resposta à negociação do D3D12 ele
+    // fica na v1 (`gs_d3d12_negotiate_hw_interface`).
+    ("pcsx2_renderer", "D3D12"),
+];
+
+/// `core_catalog::APP_RENDERER_OPTION`: a API escolhida no app para os cores
+/// que perguntam (`GET_PREFERRED_HW_RENDER`).
+const APP_RENDERER_OPTION: &str = "reemu_renderer";
 
 fn is_direct3d(context_type: c_uint) -> bool {
     matches!(
@@ -480,7 +512,8 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 return false;
             }
             let cb = &mut *(data as *mut sys::retro_hw_render_callback);
-            let refused = is_direct3d(cb.context_type) && !d3d11_accepted(st, cb);
+            let refused =
+                is_direct3d(cb.context_type) && !d3d11_accepted(st, cb) && !d3d12_accepted(st, cb);
             hw_trace(format!(
                 "set_hw_render\t{}\t{}.{}\t{}",
                 cb.context_type,
@@ -505,6 +538,17 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                     Err(e) => {
                         log::warn!("Direct3D 11 indisponível, recusado ao core: {e}");
                         hw_trace(format!("d3d11_device\tfalhou\t{e}"));
+                        return false;
+                    }
+                }
+            }
+            #[cfg(windows)]
+            if cb.context_type == sys::RETRO_HW_CONTEXT_D3D12 {
+                match crate::d3d12_context::create() {
+                    Ok(ptr) => st.d3d_interface_ptr = Some(ptr),
+                    Err(e) => {
+                        log::warn!("Direct3D 12 indisponível, recusado ao core: {e}");
+                        hw_trace(format!("d3d12_device\tfalhou\t{e}"));
                         return false;
                     }
                 }
@@ -538,8 +582,16 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
         }
         sys::RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER => {
             if !data.is_null() {
+                let app_choice = st
+                    .option_values
+                    .get(APP_RENDERER_OPTION)
+                    .map(String::as_str);
                 let preferred = if let Some(d3d) = preferred_override() {
                     d3d
+                } else if cfg!(windows) && app_choice == Some("d3d11") {
+                    sys::RETRO_HW_CONTEXT_D3D11
+                } else if cfg!(windows) && app_choice == Some("d3d12") {
+                    sys::RETRO_HW_CONTEXT_D3D12
                 } else if st.prefer_vulkan {
                     sys::RETRO_HW_CONTEXT_VULKAN
                 } else {
@@ -940,10 +992,18 @@ pub(crate) unsafe extern "C" fn video_refresh_cb(
         st.hw_frame = Some((width, height));
         st.had_new_frame = true;
         // D3D11 v1: o quadro é o SRV do slot 0 só durante esta chamada
-        // (`libretro_d3d11.h`); a cópia para a staging sai daqui.
+        // (`libretro_d3d11.h`); a cópia para a staging sai daqui. D3D12: a
+        // textura do último `set_texture` (`libretro_d3d12.h`).
         #[cfg(windows)]
         if st.d3d_interface_ptr.is_some() {
-            crate::d3d11_context::capture(width, height);
+            if st
+                .hw_render
+                .is_some_and(|r| r.context_type == sys::RETRO_HW_CONTEXT_D3D12)
+            {
+                crate::d3d12_context::capture(width, height);
+            } else {
+                crate::d3d11_context::capture(width, height);
+            }
         }
         return;
     }

@@ -224,6 +224,7 @@ pub fn run() {
                     let state = app.state::<AppState>();
                     fp.set_integer_scaling(video_config.integer_scaling);
                     fp.set_hdr(commands::hdr_settings(&video_config));
+                    fp.set_vsync(video_config.vsync);
                     // Etapa 12 B3b: publica os handles do `VkDevice` do
                     // compositor na sessão. Com `REEMU_HW=vulkan`, um core que
                     // negocia Vulkan passa a rodar in-process no mesmo device.
@@ -499,6 +500,7 @@ pub fn run() {
             commands::get_video_config,
             commands::update_video_config,
             commands::video_hdr_status,
+            commands::video_vsync_status,
             commands::list_installed_cores,
             commands::get_core_options,
             commands::set_core_option,
@@ -765,6 +767,11 @@ fn spawn_video_pump(app: tauri::AppHandle) {
             // Quadros do jogo novo apresentados com a janela ainda escondida
             // (Windows: ver `SHOW_AFTER_PRESENTS`).
             let mut presents_while_hidden: u32 = 0;
+            // A janela guarda um quadro de jogo (apresentado e ainda não
+            // limpo de preto). O menu (`Opening(0)`) esconde sem limpar; sem
+            // isto, sair pelo menu e abrir outro jogo pulava a limpeza e o
+            // quadro do anterior podia aparecer (2026-12-04).
+            let mut surface_dirty = false;
             let mut diag = perf::enabled()
                 .then(|| perf::PumpDiag::new(app.state::<AppState>().session.frame_seq()));
             // Último envio do período do monitor ao core-host (tarefa A4).
@@ -845,6 +852,9 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                     if let Some(h) = slot.as_ref().map(|f| f.hdr_settings()) {
                         new_fp.set_hdr(h);
                     }
+                    if let Some(v) = slot.as_ref().map(|f| f.vsync()) {
+                        new_fp.set_vsync(v);
+                    }
                     // idem o viewport do modo canvas (o da surface nativa vem
                     // do `attach_surface` do novo FP)
                     if let Some((w, h)) = slot.as_ref().map(|f| f.viewport()) {
@@ -907,7 +917,7 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                             // (biblioteca / "Carregando…") aparecer — sem deixar
                             // o último frame do jogo anterior grudado no
                             // `wl_surface`.
-                            if !hidden {
+                            if !hidden || surface_dirty {
                                 // Limpa de preto ANTES de esconder: no protótipo
                                 // REEMU_WIN_OVERLAY (surface atrás da interface
                                 // transparente) é isso que tira o jogo da tela;
@@ -928,9 +938,16 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                                     if let Some(fp) =
                                         state.gpu.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
                                     {
+                                        // Já escondida (veio do menu): o
+                                        // present numa janela oculta troque o
+                                        // que ela guarda não está garantido
+                                        // pela especificação (vkQueuePresentKHR
+                                        // não diz quando a imagem fica
+                                        // visível) — não verificado.
                                         fp.clear_surface();
                                     }
                                 }
+                                surface_dirty = false;
                                 if let Some(vs) = state
                                     .video
                                     .lock()
@@ -963,6 +980,7 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                             if let Some(fp) = gpu.as_mut() {
                                 let t = std::time::Instant::now();
                                 fp.render_to_surface(Some(f));
+                                surface_dirty = true;
                                 let want_gamelog = gamelog::should_sample_video_frame();
                                 let want_remote = remote_play::should_sample_video_frame();
                                 if want_gamelog || want_remote {

@@ -13,13 +13,15 @@ import { useTranslation } from 'react-i18next'
 import {
   getHdrStatus,
   getVideoConfig,
+  getVsyncStatus,
   updateVideoConfig,
   type HdrStatus,
   type VideoConfig,
+  type VsyncMode,
 } from '../lib/tauri'
 import { errorToast } from '../lib/toast'
 import { useToastStore } from '../stores/useToastStore'
-import { FieldBlock, ToggleBlock } from './SettingBlock'
+import { FieldBlock, SelectBlock, ToggleBlock } from './SettingBlock'
 
 const useStyles = makeStyles({
   // Slider: rótulo e valor atual na mesma linha, a faixa embaixo.
@@ -35,6 +37,10 @@ const useStyles = makeStyles({
   hint: { color: tokens.colorNeutralForeground3 },
   reset: { alignSelf: 'flex-start' },
 })
+
+/** Ordem do Fluent 2 para opções ("safest to riskiest"): a que não rasga
+ *  nunca primeiro, a que pode rasgar por último. */
+const VSYNC_MODES = ['auto', 'on', 'off'] as const satisfies readonly VsyncMode[]
 
 /** Grava 300 ms depois do último movimento do slider (não a cada pixel). */
 const DEBOUNCE_MS = 300
@@ -54,6 +60,13 @@ export function VideoOutputSettings() {
     // o usuário pode ligar o HDR no sistema com a tela aberta
     refetchInterval: 5000,
   })
+  const vsync = useQuery({
+    queryKey: ['video-vsync-status'],
+    queryFn: getVsyncStatus,
+    retry: false,
+    // a janela do jogo pode abrir ou fechar com a tela aberta
+    refetchInterval: 5000,
+  })
   const save = useMutation({
     scope: { id: 'video-config' },
     mutationFn: (patch: Partial<VideoConfig>) => {
@@ -64,6 +77,7 @@ export function VideoOutputSettings() {
     onSuccess: () => Promise.all([
       qc.invalidateQueries({ queryKey: ['video-config'] }),
       qc.invalidateQueries({ queryKey: ['video-hdr-status'] }),
+      qc.invalidateQueries({ queryKey: ['video-vsync-status'] }),
     ]),
     onError: (e) => push(errorToast(e, 'saveVideoConfig')),
   })
@@ -87,8 +101,24 @@ export function VideoOutputSettings() {
               })
             : t('video.hdr.hintOff')
 
+  const mode: VsyncMode = c?.vsync ?? 'auto'
+  const vs = vsync.data
+  const vsyncHint = vs?.forced
+    ? t('video.vsync.forced')
+    : vs?.surface && mode === 'off' && !vs.canDisable
+      ? t('video.vsync.offUnavailable')
+      : t(`video.vsync.${mode}Hint`)
+
   return (
     <>
+      <SelectBlock
+        label={t('video.vsync.label')}
+        description={vsyncHint}
+        value={mode}
+        options={VSYNC_MODES.map((m) => ({ value: m, label: t(`video.vsync.${m}`) }))}
+        disabled={!c || save.isPending}
+        onChange={(v) => save.mutate({ vsync: v as VsyncMode })}
+      />
       <ToggleBlock
         label={t('video.integerScaling')}
         description={t('video.integerScalingHint')}

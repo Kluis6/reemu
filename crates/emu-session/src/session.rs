@@ -1205,6 +1205,12 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
     // `retro_init_vulkan` (`libretro/libretro.c` do `libretro/parallel-n64`).
     // Com outro plugin ele sobe GL no load (`GL_IN_LOAD_CORES`).
     ("parallel_n64", Some(("parallel-n64-gfxplugin", "parallel"))),
+    // Dolphin só com a escolha explícita (`reemu_renderer=vulkan`): ele
+    // submete à fila pelas próprias threads (`lock_queue` trava de verdade,
+    // `QueueGate`) e só cria a cadeia de troca com uma superfície no
+    // `create_device` (`vk_surface`, janela oculta). Testado em 2026-12-04:
+    // 1200 quadros pelo anel em 640×528 (`DolphinLibretro/Vulkan.cpp`).
+    ("dolphin", Some((APP_RENDERER_OPTION, "vulkan"))),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -1229,8 +1235,21 @@ fn gl_in_load(base: &str, options: &HashMap<String, String>) -> bool {
         .any(|(name, k, v)| base.contains(name) && options.get(*k).is_none_or(|o| o != v))
 }
 
-/// O core está na lista E a condição de opção (se houver) bate.
+/// Opção do app que escolhe a API dos cores que perguntam ao frontend
+/// (`core_catalog::APP_RENDERER_OPTION`; o `emu-session` não depende do
+/// catálogo).
+const APP_RENDERER_OPTION: &str = "reemu_renderer";
+
+/// O core está na lista E a condição de opção (se houver) bate. A opção
+/// do app (`core_catalog::APP_RENDERER_OPTION`) em OpenGL ou Direct3D (11
+/// ou 12) tira da rota Vulkan um core que vai para ela por padrão (Flycast).
 fn vk_capable(base: &str, options: &HashMap<String, String>) -> bool {
+    if options
+        .get(APP_RENDERER_OPTION)
+        .is_some_and(|v| v == "opengl" || v == "d3d11" || v == "d3d12")
+    {
+        return false;
+    }
     VK_CAPABLE_CORES.iter().any(|(name, cond)| {
         base.contains(name) && cond.is_none_or(|(k, v)| options.get(k).is_some_and(|o| o == v))
     })
@@ -1679,6 +1698,8 @@ fn handle_event(
             height,
             format,
             handles,
+            ready_fences,
+            free_fences,
         } => answer_d3d11_interop_request(
             shared,
             D3d11Share {
@@ -1686,6 +1707,8 @@ fn handle_event(
                 height,
                 format,
                 handles,
+                ready_fences,
+                free_fences,
             },
         ),
         ToParent::AnalogUsed => PARENT_ANALOG.mark_used(),
@@ -1894,8 +1917,8 @@ fn answer_d3d11_interop_request(shared: &Shared, share: D3d11Share) {
     }
 }
 
-/// Texturas compartilhadas que um core D3D11 oferece ao app: os handles NT
-/// valem no processo do filho (`pid` no provedor).
+/// Texturas compartilhadas que um core D3D11 ou D3D12 oferece ao app: os
+/// handles NT valem no processo do filho (`pid` no provedor).
 #[derive(Debug, Clone)]
 pub struct D3d11Share {
     pub width: u32,
@@ -1903,6 +1926,10 @@ pub struct D3d11Share {
     /// `DXGI_FORMAT`.
     pub format: u32,
     pub handles: Vec<u64>,
+    /// Direct3D 12: fences por slot (`ToParent::D3d11InteropRequest`).
+    /// Vazias = Direct3D 11 (keyed mutex).
+    pub ready_fences: Vec<u64>,
+    pub free_fences: Vec<u64>,
 }
 
 /// Importa o anel D3D11 do filho `pid` — ver
@@ -2512,6 +2539,8 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                                 current_srm = Some(target_srm);
                                 last_srm_flush = Instant::now();
                                 if let Some(s) = sink.as_mut() {
+                                    // Jogo novo: nada do anterior na fila.
+                                    s.clear();
                                     s.resume();
                                 }
                                 let _ = reply.send(Ok(av));
@@ -2640,6 +2669,8 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                                 current_srm = Some(target_srm);
                                 last_srm_flush = Instant::now();
                                 if let Some(s) = sink.as_mut() {
+                                    // Jogo novo: nada do anterior na fila.
+                                    s.clear();
                                     s.resume();
                                 }
                                 proc = Some(p);
@@ -2716,6 +2747,9 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     .unwrap_or_else(|p| p.into_inner()) = None;
                 if let Some(s) = sink.as_mut() {
                     s.pause();
+                    // Sem isto a sobra na fila de saída toca no `resume` do
+                    // próximo jogo (o som do anterior, 2026-12-04).
+                    s.clear();
                 }
                 let _ = reply.send(());
             }
@@ -3131,6 +3165,22 @@ mod vk_route_tests {
         assert!(!vk_capable("ppsspp_libretro", &HashMap::new()));
         let ppsspp_vk = HashMap::from([("ppsspp_backend".to_string(), "vulkan".to_string())]);
         assert!(vk_capable("ppsspp_libretro", &ppsspp_vk));
+    }
+
+    #[test]
+    fn app_renderer_option_routes_flycast_and_dolphin() {
+        let with = |v: &str| HashMap::from([(APP_RENDERER_OPTION.to_string(), v.to_string())]);
+        // Flycast: Vulkan no padrão; OpenGL e D3D11 saem da rota Vulkan.
+        assert!(vk_capable("flycast_libretro", &with("default")));
+        assert!(vk_capable("flycast_libretro", &with("vulkan")));
+        assert!(!vk_capable("flycast_libretro", &with("opengl")));
+        assert!(!vk_capable("flycast_libretro", &with("d3d11")));
+        // Dolphin: Vulkan só quando escolhido; o padrão segue o core.
+        assert!(!vk_capable("dolphin_libretro", &HashMap::new()));
+        assert!(!vk_capable("dolphin_libretro", &with("default")));
+        assert!(vk_capable("dolphin_libretro", &with("vulkan")));
+        assert!(!vk_capable("dolphin_libretro", &with("opengl")));
+        assert!(!vk_capable("dolphin_libretro", &with("d3d12")));
     }
 
     #[test]

@@ -106,6 +106,21 @@ fn print_d3d11_run_stats() {
             s.shared,
         );
     }
+    // Direct3D 12 (Fase 3 do plano 24): `REEMU_D3D12\t<quadros lidos>\t<espera
+    // da fence + cópia média ms>\t<pior ms>\t<erros da camada de
+    // depuração>\t<adaptador>`.
+    #[cfg(windows)]
+    if let Some(s) = core_loader_desktop::take_d3d12_stats() {
+        let k = s.frames.max(1) as f64;
+        println!(
+            "REEMU_D3D12\t{}\t{:.3}\t{:.3}\t{}\t{}",
+            s.frames,
+            (s.map_wait + s.copy).as_secs_f64() * 1000.0 / k,
+            s.worst.as_secs_f64() * 1000.0,
+            s.debug_errors,
+            core_loader_desktop::d3d12_adapter_name().unwrap_or_default(),
+        );
+    }
 }
 
 fn print_hw_probe() {
@@ -577,6 +592,19 @@ impl LoopDiag {
                 d3d.debug_errors,
             );
         }
+        #[cfg(windows)]
+        if let Some(d3d) = core_loader_desktop::take_d3d12_stats() {
+            let k = d3d.frames.max(1) as f32;
+            log::info!(
+                "perf D3D12 1s: {} quadros | espera da fence méd {:.2} ms | \
+                 cópia CPU méd {:.2} ms | pior quadro {:.2} ms | erros de depuração {}",
+                d3d.frames,
+                ms(d3d.map_wait) / k,
+                ms(d3d.copy) / k,
+                ms(d3d.worst),
+                d3d.debug_errors,
+            );
+        }
         let last = self.last_frame_start;
         *self = Self::default();
         self.last_frame_start = last;
@@ -918,9 +946,13 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             }
             ToChild::InteropSlotFree { slot } => core_loader_desktop::interop_slot_freed(slot),
             ToChild::D3d11InteropReady { width, height } => {
-                log::info!("D3D11: o app importou o anel {width}x{height}");
+                log::info!("Direct3D: o app importou o anel {width}x{height}");
+                // Só um dos dois tem anel aberto; o outro ignora.
                 #[cfg(windows)]
-                core_loader_desktop::d3d11_ring_accepted(width, height);
+                {
+                    core_loader_desktop::d3d11_ring_accepted(width, height);
+                    core_loader_desktop::d3d12_ring_accepted(width, height);
+                }
             }
             ToChild::InitAchievements(cfg) => {
                 if let Some(c) = core.as_mut() {
@@ -1072,14 +1104,17 @@ fn run_one_frame(
         let _ = channel.send(&ToParent::AnalogUsed, &[]);
     }
     forward_core_set_options(channel);
-    // Cópia zero do D3D11: o filho criou o anel e pede que o app importe.
+    // Cópia zero do Direct3D: o filho criou o anel e pede que o app importe.
     #[cfg(windows)]
-    if let Some(req) = core_loader_desktop::take_d3d11_ring_request() {
+    if let Some(req) = core_loader_desktop::take_d3d11_ring_request()
+        .or_else(core_loader_desktop::take_d3d12_ring_request)
+    {
         log::info!(
-            "D3D11: pedindo ao app que importe o anel ({}x{}, {} texturas)",
+            "Direct3D: pedindo ao app que importe o anel ({}x{}, {} texturas, {} fences)",
             req.width,
             req.height,
-            req.handles.len()
+            req.handles.len(),
+            req.ready_fences.len() + req.free_fences.len(),
         );
         let _ = channel.send(
             &ToParent::D3d11InteropRequest {
@@ -1087,6 +1122,8 @@ fn run_one_frame(
                 height: req.height,
                 format: req.format,
                 handles: req.handles,
+                ready_fences: req.ready_fences,
+                free_fences: req.free_fences,
             },
             &[],
         );

@@ -108,7 +108,7 @@ pub enum ToChild {
     },
     /// Resposta ao `ToParent::D3d11InteropRequest`: o app importou o anel
     /// `width`×`height` e copia de lá na GPU. Os slots voltam pelo mesmo
-    /// `InteropSlotFree`.
+    /// `InteropSlotFree`. Vale para o anel do D3D11 e do D3D12.
     D3d11InteropReady {
         width: u32,
         height: u32,
@@ -194,16 +194,24 @@ pub enum ToParent {
         #[serde(default)]
         vulkan: bool,
     },
-    /// Cópia zero do Direct3D 11 (Windows): o filho criou `handles.len()`
-    /// texturas compartilhadas (handle NT + keyed mutex, valores no processo
-    /// do filho — o app duplica) e pede que o app as importe no Vulkan. Sem
-    /// resposta, o filho segue lendo pela CPU.
+    /// Cópia zero do Direct3D 11 ou 12 (Windows): o filho criou
+    /// `handles.len()` texturas compartilhadas (handles NT, valores no
+    /// processo do filho — o app duplica) e pede que o app as importe no
+    /// Vulkan. Sem resposta, o filho segue lendo pela CPU.
     D3d11InteropRequest {
         width: u32,
         height: u32,
         /// `DXGI_FORMAT`.
         format: u32,
         handles: Vec<u64>,
+        /// Direct3D 12: uma fence compartilhada por slot que o filho sinaliza
+        /// depois de copiar o quadro (`ready_fences`) e uma que o app
+        /// sinaliza depois de ler (`free_fences`), com o número de usos do
+        /// slot como valor. Vazias = Direct3D 11 (keyed mutex).
+        #[serde(default)]
+        ready_fences: Vec<u64>,
+        #[serde(default)]
+        free_fences: Vec<u64>,
     },
     /// O core leu o analógico pela 1ª vez (`RETRO_DEVICE_ANALOG`). Mandado
     /// uma vez: a partir daí o pai para de dobrar o stick esquerdo como

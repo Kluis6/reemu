@@ -141,9 +141,33 @@ pub async fn get_core_options(
         (Vec::new(), Default::default(), Default::default())
     };
 
-    Ok(defs
+    // Opção do ReEmu (não do core) para os cores que escolhem a API gráfica
+    // pelo que o app responde (`GET_PREFERRED_HW_RENDER`): vem primeiro, e o
+    // frontend traduz o nome e os valores.
+    let app_renderer = (!defs.is_empty())
+        .then(|| core_catalog::app_renderer_choices(&core_id))
+        .flatten()
+        .map(|choices| {
+            let key = core_catalog::APP_RENDERER_OPTION;
+            let core_value = core_values.get(key).cloned();
+            let rom_value = rom_values.get(key).cloned();
+            CoreOptionDto {
+                key: key.to_string(),
+                display_name: "Renderer".to_string(),
+                choices: choices.iter().map(|c| c.to_string()).collect(),
+                default_value: "default".to_string(),
+                value: rom_value
+                    .clone()
+                    .or_else(|| core_value.clone())
+                    .unwrap_or_else(|| "default".to_string()),
+                core_value,
+                rom_value,
+            }
+        });
+
+    Ok(app_renderer
         .into_iter()
-        .map(|d| {
+        .chain(defs.into_iter().map(|d| {
             let choices = match d.option_type {
                 CoreOptionType::Combo { choices } => choices,
                 CoreOptionType::Bool => vec!["disabled".into(), "enabled".into()],
@@ -164,7 +188,7 @@ pub async fn get_core_options(
                 core_value,
                 rom_value,
             }
-        })
+        }))
         .collect())
 }
 
@@ -188,7 +212,9 @@ pub async fn set_core_option(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone();
-    let live = state.session.loaded_core().as_deref() == Some(core_id.as_str())
+    // A opção do app (renderizador) não é do core: só vale ao abrir o jogo.
+    let live = key != core_catalog::APP_RENDERER_OPTION
+        && state.session.loaded_core().as_deref() == Some(core_id.as_str())
         && match (&rom_id, &live_rom) {
             (None, _) => true,
             (Some(rid), Some(lr)) => rid == lr,

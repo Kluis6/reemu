@@ -86,6 +86,40 @@ pub struct VideoConfigDto {
     pub hdr_highlights: bool,
     /// 0 = automático (brilho do monitor em tela cheia).
     pub hdr_peak_nits: u32,
+    /// Sincronia vertical da janela do jogo (issue #112).
+    #[serde(default)]
+    pub vsync: VsyncModeDto,
+}
+
+/// `domain::video::VsyncMode` na interface: `auto`, `on` ou `off`.
+#[derive(Serialize, Deserialize, Clone, Copy, Default)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "VsyncMode"))]
+pub enum VsyncModeDto {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl From<VsyncMode> for VsyncModeDto {
+    fn from(m: VsyncMode) -> Self {
+        match m {
+            VsyncMode::Auto => Self::Auto,
+            VsyncMode::On => Self::On,
+            VsyncMode::Off => Self::Off,
+        }
+    }
+}
+
+impl From<VsyncModeDto> for VsyncMode {
+    fn from(m: VsyncModeDto) -> Self {
+        match m {
+            VsyncModeDto::Auto => Self::Auto,
+            VsyncModeDto::On => Self::On,
+            VsyncModeDto::Off => Self::Off,
+        }
+    }
 }
 
 impl From<VideoConfig> for VideoConfigDto {
@@ -96,6 +130,7 @@ impl From<VideoConfig> for VideoConfigDto {
             hdr_paper_white_nits: c.hdr_paper_white_nits,
             hdr_highlights: c.hdr_highlights,
             hdr_peak_nits: c.hdr_peak_nits,
+            vsync: c.vsync.into(),
         }
     }
 }
@@ -108,6 +143,7 @@ impl From<VideoConfigDto> for VideoConfig {
             hdr_paper_white_nits: c.hdr_paper_white_nits,
             hdr_highlights: c.hdr_highlights,
             hdr_peak_nits: c.hdr_peak_nits,
+            vsync: c.vsync.into(),
         }
     }
 }
@@ -134,6 +170,19 @@ pub fn video_hdr_status(state: State<'_, AppState>) -> crate::gpu::HdrStatus {
         .unwrap_or_default()
 }
 
+/// Estado da sincronia vertical na janela do jogo (Configurações › Sistema ›
+/// Vídeo, issue #112).
+#[tauri::command]
+pub fn video_vsync_status(state: State<'_, AppState>) -> crate::gpu::VsyncStatus {
+    state
+        .gpu
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|fp| fp.vsync_status())
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 pub async fn get_video_config(state: State<'_, AppState>) -> Result<VideoConfigDto, AppError> {
     let repo = db::VideoConfigRepo::new(pool(&state)?);
@@ -157,6 +206,7 @@ pub(crate) fn apply_video_live(state: &AppState, cfg: &VideoConfig) {
     if let Some(fp) = state.gpu.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
         fp.set_integer_scaling(cfg.integer_scaling);
         fp.set_hdr(hdr_settings(cfg));
+        fp.set_vsync(cfg.vsync);
     }
 }
 

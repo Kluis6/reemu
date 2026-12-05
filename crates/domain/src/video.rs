@@ -41,6 +41,46 @@ pub struct VideoConfig {
     /// sustenta em tela inteira).
     #[serde(default)]
     pub hdr_peak_nits: u32,
+    /// Sincronia vertical da janela do jogo (issue #112). Não entra na cópia
+    /// de configurações entre máquinas: o que a tela aceita depende da placa
+    /// de vídeo e do driver de cada uma.
+    #[serde(default)]
+    pub vsync: VsyncMode,
+}
+
+/// Sincronia vertical: como a janela do jogo entrega o quadro à tela.
+///
+/// - `Auto`: sem rasgo, com a menor espera que a tela oferecer (Mailbox,
+///   senão FIFO).
+/// - `On`: espera sempre o retorno vertical (FIFO).
+/// - `Off`: entrega na hora, aceitando rasgo (Immediate, se houver).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VsyncMode {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl VsyncMode {
+    /// O valor gravado no banco (`video_config.vsync`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// Lê o valor do banco; o que não reconhece volta ao automático.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "on" => Self::On,
+            "off" => Self::Off,
+            _ => Self::Auto,
+        }
+    }
 }
 
 fn yes() -> bool {
@@ -55,6 +95,7 @@ impl Default for VideoConfig {
             hdr_paper_white_nits: 0,
             hdr_highlights: true,
             hdr_peak_nits: 0,
+            vsync: VsyncMode::Auto,
         }
     }
 }

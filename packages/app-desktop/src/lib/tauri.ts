@@ -43,6 +43,8 @@ import type { SyncMachine } from './bindings/SyncMachine'
 import type { SyncStatus } from './bindings/SyncStatus'
 import type { SyncVersion } from './bindings/SyncVersion'
 import type { HdrStatus } from './bindings/HdrStatus'
+import type { VsyncStatus } from './bindings/VsyncStatus'
+import type { VsyncMode } from './bindings/VsyncMode'
 import type { KeyboardBinding } from './bindings/KeyboardBinding'
 import type { MetadataConfig } from './bindings/MetadataConfig'
 import type { PendingMatch } from './bindings/PendingMatch'
@@ -237,6 +239,9 @@ export const getVideoConfig = () => invoke<VideoConfig>('get_video_config')
 /** Estado do HDR na janela do jogo (`video_hdr_status`). */
 export type { HdrStatus }
 export const getHdrStatus = () => invoke<HdrStatus>('video_hdr_status')
+/** Sincronia vertical da janela do jogo (`video_vsync_status`, issue #112). */
+export type { VsyncStatus, VsyncMode }
+export const getVsyncStatus = () => invoke<VsyncStatus>('video_vsync_status')
 export const updateVideoConfig = (config: VideoConfig) =>
   invoke<void>('update_video_config', { config })
 

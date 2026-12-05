@@ -72,14 +72,14 @@ use windows::Win32::Graphics::Dxgi::{
 
 /// Ordem dos canais do quadro do core, para virar RGBA8.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Channels {
+pub(crate) enum Channels {
     Rgba,
     Bgra,
     /// BGRX: o quarto byte não é alfa.
     Bgrx,
 }
 
-fn channels(format: DXGI_FORMAT) -> Option<Channels> {
+pub(crate) fn channels(format: DXGI_FORMAT) -> Option<Channels> {
     match format {
         DXGI_FORMAT_R8G8B8A8_TYPELESS
         | DXGI_FORMAT_R8G8B8A8_UNORM
@@ -110,7 +110,7 @@ struct Slot {
 /// `REEMU_D3D_READBACK=sync`: lê o quadro que acabou de ser copiado,
 /// esperando a GPU (a Fase 1). O padrão lê o anterior, com um quadro de
 /// atraso e sem espera.
-fn sync_readback() -> bool {
+pub(crate) fn sync_readback() -> bool {
     std::env::var("REEMU_D3D_READBACK").is_ok_and(|v| v.eq_ignore_ascii_case("sync"))
 }
 
@@ -136,11 +136,15 @@ pub struct SharedRingRequest {
     /// `DXGI_FORMAT` das texturas.
     pub format: u32,
     pub handles: Vec<u64>,
+    /// Direct3D 12: fences compartilhadas por slot (`d3d12_context`). Vazias
+    /// no D3D11, que sincroniza pelo keyed mutex.
+    pub ready_fences: Vec<u64>,
+    pub free_fences: Vec<u64>,
 }
 
 /// Texturas no anel compartilhado: o core desenha num quadro enquanto o app
 /// mostra outro e um terceiro espera.
-const RING: usize = 3;
+pub(crate) const RING: usize = 3;
 /// Espera máxima do `AcquireSync` (o app solta a chave 0 ao terminar a cópia
 /// dele, bem antes do slot voltar).
 const ACQUIRE_TIMEOUT_MS: u32 = 100;
@@ -166,7 +170,7 @@ pub fn ring_accepted(width: u32, height: u32) {
 /// interop) força a leitura pela CPU.
 /// Só dentro do app: sem o `VkInteropId` dele no `Load` (o `--run`, os
 /// testes da sessão sem GPU), não há quem importe o anel.
-fn zero_copy_wanted() -> bool {
+pub(crate) fn zero_copy_wanted() -> bool {
     crate::gl_interop_wanted()
         && std::env::var("REEMU_D3D_ZERO_COPY").map_or(true, |v| v != "0")
         && crate::gl_context::VK_INTEROP
@@ -203,17 +207,35 @@ struct SharedRing {
 
 /// Formatos que o app importa no Vulkan com a mesma memória (o `_SRGB` e
 /// os sem alfa ficam na leitura pela CPU).
-fn shareable(format: DXGI_FORMAT) -> bool {
-    format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM
+/// Formato do anel para a textura do core, ou `None` se não há um que o
+/// app importe. O anel é sempre `R8G8B8A8_UNORM` ou `B8G8R8A8_UNORM`; a
+/// textura do core pode ser de outro formato do mesmo grupo (`_TYPELESS`,
+/// `_UNORM_SRGB`), que o `CopySubresourceRegion` aceita: "formats must be
+/// identical or at least from the same type group" (Microsoft Learn). O
+/// Dolphin entrega `R8G8B8A8_TYPELESS`. Os bytes vão sem conversão.
+pub(crate) fn ring_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+    match format {
+        DXGI_FORMAT_R8G8B8A8_UNORM
+        | DXGI_FORMAT_R8G8B8A8_TYPELESS
+        | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => Some(DXGI_FORMAT_R8G8B8A8_UNORM),
+        DXGI_FORMAT_B8G8R8A8_UNORM
+        | DXGI_FORMAT_B8G8R8A8_TYPELESS
+        | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => Some(DXGI_FORMAT_B8G8R8A8_UNORM),
+        _ => None,
+    }
 }
 
-fn create_ring(device: &ID3D11Device, desc: &D3D11_TEXTURE2D_DESC) -> Result<SharedRing, String> {
+fn create_ring(
+    device: &ID3D11Device,
+    desc: &D3D11_TEXTURE2D_DESC,
+    format: DXGI_FORMAT,
+) -> Result<SharedRing, String> {
     let shared_desc = D3D11_TEXTURE2D_DESC {
         Width: desc.Width,
         Height: desc.Height,
         MipLevels: 1,
         ArraySize: 1,
-        Format: desc.Format,
+        Format: format,
         SampleDesc: DXGI_SAMPLE_DESC {
             Count: 1,
             Quality: 0,
@@ -255,7 +277,7 @@ fn create_ring(device: &ID3D11Device, desc: &D3D11_TEXTURE2D_DESC) -> Result<Sha
     Ok(SharedRing {
         width: desc.Width,
         height: desc.Height,
-        format: desc.Format,
+        format,
         slots,
         accepted: false,
         write: 0,
@@ -323,18 +345,25 @@ impl D3d11Context {
         w: u32,
         h: u32,
     ) -> Option<u32> {
-        if self.ring_failed || !shareable(desc.Format) || !zero_copy_wanted() {
+        if self.ring_failed || !zero_copy_wanted() {
             return None;
         }
+        let Some(format) = ring_format(desc.Format) else {
+            let format = desc.Format.0;
+            self.warn_once("ring_format", || {
+                format!("formato DXGI {format} fora do anel compartilhado — segue pela CPU")
+            });
+            return None;
+        };
         let same_shape = self.ring.as_ref().is_some_and(|r| {
-            r.width == desc.Width && r.height == desc.Height && r.format == desc.Format
+            r.width == desc.Width && r.height == desc.Height && r.format == format
         });
         if !same_shape {
             // Anel novo do tamanho da textura do core; o app responde com
             // `ring_accepted` e até lá o quadro segue pela CPU.
             self.ring = None;
             *RING_ACCEPTED.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            match create_ring(&self.device, desc) {
+            match create_ring(&self.device, desc, format) {
                 Ok(ring) => {
                     log::info!(
                         "D3D11: anel compartilhado {}x{} (formato {}) pedido ao app",
@@ -348,6 +377,8 @@ impl D3d11Context {
                             height: ring.height,
                             format: ring.format.0 as u32,
                             handles: ring.slots.iter().map(|s| s.handle.0 as u64).collect(),
+                            ready_fences: Vec::new(),
+                            free_fences: Vec::new(),
                         });
                     self.ring = Some(ring);
                 }
@@ -560,7 +591,7 @@ fn drain_debug_messages(queue: Option<&ID3D11InfoQueue>) {
 /// LUID object", então é a mesma memória lida como `LUID`.
 /// `REEMU_D3D_LUID` (hexadecimal de 64 bits, `HighPart` nos 32 de cima)
 /// tem precedência, para testes fora do app.
-fn adapter_luid() -> Option<LUID> {
+pub(crate) fn adapter_luid() -> Option<LUID> {
     if let Some(luid) = luid_from_env() {
         return Some(luid);
     }
@@ -588,14 +619,14 @@ fn luid_from_env() -> Option<LUID> {
     })
 }
 
-fn debug_wanted() -> bool {
+pub(crate) fn debug_wanted() -> bool {
     matches!(
         std::env::var("REEMU_D3D_DEBUG").as_deref(),
         Ok("1") | Ok("true")
     )
 }
 
-fn load_compiler() -> Result<(HMODULE, *const c_void), String> {
+pub(crate) fn load_compiler() -> Result<(HMODULE, *const c_void), String> {
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
     };

@@ -1074,6 +1074,18 @@ const en: Messages = {
     needsPack: '{{desc}} — needs the shader pack (Shader pack tab).',
     integerScaling: 'Integer scaling',
     integerScalingHint: "Keeps the video at a whole multiple of the core's resolution to avoid blurry pixels.",
+    vsync: {
+      label: 'Vertical sync (VSync)',
+      auto: 'Automatic',
+      on: 'On',
+      off: 'Off',
+      autoHint: 'No tearing, with the shortest wait the display offers.',
+      onHint: 'Always waits for the display to refresh: no tearing, slightly more lag.',
+      offHint: 'Shows each frame right away: less lag, but the picture may tear into bands.',
+      offUnavailable: "This display doesn't allow turning VSync off; Off uses the lowest-wait mode available.",
+      forced: 'The presentation mode is fixed by the REEMU_PRESENT_MODE variable.',
+      noSurface: "Applies to the game window's native video.",
+    },
     hdr: {
       label: 'HDR output',
       hintOff: 'Shows the game in HDR when the display and the system have HDR on.',
@@ -1526,6 +1538,14 @@ const en: Messages = {
     inheriting: 'default: {{value}}',
     inherit: 'Default ({{value}})',
     default: '{{value}} (core default)',
+    renderer: {
+      label: 'Renderer (ReEmu — applies when the game opens)',
+      default: 'Default ({{api}})',
+      opengl: 'OpenGL',
+      vulkan: 'Vulkan',
+      d3d11: 'Direct3D 11',
+      d3d12: 'Direct3D 12',
+    },
   },
   manage: {
     title: 'Manage library',

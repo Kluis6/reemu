@@ -1074,6 +1074,18 @@ const es: Messages = {
     needsPack: '{{desc}} — necesita el paquete de shaders (pestaña Paquete de shaders).',
     integerScaling: 'Escalado entero',
     integerScalingHint: 'Mantiene el vídeo en un múltiplo entero de la resolución del core para evitar píxeles borrosos.',
+    vsync: {
+      label: 'Sincronización vertical (VSync)',
+      auto: 'Automática',
+      on: 'Activada',
+      off: 'Desactivada',
+      autoHint: 'Sin cortes en la imagen y con la menor espera que ofrezca la pantalla.',
+      onHint: 'Espera siempre a que la pantalla se actualice: sin cortes en la imagen, con un poco más de retraso.',
+      offHint: 'Muestra el cuadro al instante: menos retraso, pero la imagen puede verse cortada en franjas.',
+      offUnavailable: 'Esta pantalla no permite desactivar el VSync; Desactivada usa el modo con menor espera disponible.',
+      forced: 'El modo de presentación está fijado por la variable REEMU_PRESENT_MODE.',
+      noSurface: 'Se aplica al vídeo nativo de la ventana del juego.',
+    },
     hdr: {
       label: 'Salida HDR',
       hintOff: 'Muestra el juego en HDR cuando el monitor y el sistema tienen el HDR activado.',
@@ -1526,6 +1538,14 @@ const es: Messages = {
     inheriting: 'predeterminado: {{value}}',
     inherit: 'Predeterminado ({{value}})',
     default: '{{value}} (predeterminado del core)',
+    renderer: {
+      label: 'Renderizador (ReEmu — se aplica al abrir el juego)',
+      default: 'Predeterminado ({{api}})',
+      opengl: 'OpenGL',
+      vulkan: 'Vulkan',
+      d3d11: 'Direct3D 11',
+      d3d12: 'Direct3D 12',
+    },
   },
   manage: {
     title: 'Gestionar biblioteca',

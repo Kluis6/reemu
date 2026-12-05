@@ -180,6 +180,7 @@ impl FrameProcessor {
             &self.queue,
             pid,
             &share.handles,
+            (&share.ready_fences, &share.free_fences),
             share.format,
             w,
             h,

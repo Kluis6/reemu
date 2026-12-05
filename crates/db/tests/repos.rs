@@ -641,6 +641,7 @@ async fn video_config_hdr_roundtrip_and_defaults() {
         hdr_paper_white_nits: 260,
         hdr_highlights: false,
         hdr_peak_nits: 1000,
+        vsync: domain::video::VsyncMode::Off,
     };
     repo.update(&cfg).await.unwrap();
     assert_eq!(repo.get().await.unwrap(), cfg);

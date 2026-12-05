@@ -288,7 +288,16 @@ o card atual fica.
       validada. SwanStation liberado com `swanstation_GPU_Renderer=D3D11`
       e testado no app (2026-12-04). `pcsx2_libretro` em D3D11 com a
       interface v2 (`set_texture`), testado no app (2026-12-04). Dolphin e
-      Flycast dependem do seletor de renderizador (abaixo). [Plano](docs/ai-context/24-direct3d-por-core.md) ·
+      Flycast dependem do seletor de renderizador (abaixo). D3D12 fases 3a
+      (leitura pela CPU) e 3b (anel compartilhado com fences D3D12 →
+      semáforos de linha do tempo no Vulkan) feitas para o Dolphin
+      (2026-12-04, testes da sessão). Fase 4 feita no mesmo dia: "Direct3D
+      12" no seletor do Dolphin (`reemu_renderer=d3d12`) e
+      `pcsx2_renderer=D3D12` liberado, os dois passando no teste da sessão
+      pelo anel sem cópia. No app: Wii (Tenchu) e PCSX2 em D3D12 com
+      imagem certa e fechamento limpo (2026-12-05). Falta pausa, save
+      state, trocar de jogo, escala interna e um GameCube em D3D12. O Dolphin declara RGB10A2
+      numa textura RGBA8 (defeito do core): conferir em AMD/Intel. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
 - [ ] `todo` — **Seletor de renderizador do app (Flycast e Dolphin).**
@@ -299,6 +308,23 @@ o card atual fica.
       de hoje (Flycast em Vulkan, Dolphin em OpenGL). Sem o app, os dois já
       rodam em D3D11 (2026-12-04). O Dolphin aceita a negociação Vulkan v1 e
       v2 (`DolphinLibretro/Video.cpp`).
+- [ ] `review` — **Dolphin em Vulkan no filho.** Antes não entregava
+      quadro nenhum: sem superfície no `create_device` ele não cria a cadeia
+      de troca (`DolphinLibretro/Video.cpp`). Agora recebe uma superfície
+      sobre uma janela oculta (`vk_surface.rs`) e `lock_queue` trava a fila
+      de verdade; a opção "Vulkan" voltou ao seletor do Dolphin (2026-12-04).
+      Falta o teste no app: imagem, janela oculta fora da barra de tarefas e
+      do Alt+Tab, fechar e trocar de jogo. A validação acusa só erros do
+      próprio core (`VK_EXT_full_screen_exclusive` sem as dependências;
+      layout de imagem amostrada).
+
+- [ ] `review` — **VSync na janela do jogo (issue #112, 2026-12-04).**
+      Rasgo em tela cheia em placa sem Mailbox no Vulkan (AMD/Intel caíam em
+      Immediate). Automático agora é Mailbox → FIFO; opção "Sincronia
+      vertical (VSync)" (Automática, Ligada, Desligada) em Configurações ›
+      Sistema › Opções, aplicada ao vivo. Falta o teste no app e, se
+      possível, numa placa AMD ou Intel; medir o atraso da opção Ligada.
+      Responder na issue só com aprovação. Detalhes em `docs/historico.md`.
 
 - [ ] `review` — **PSP: save "corrompido" com outro PPSSPP aberto
       (2026-12-03).** Com uma 2ª instância do PPSSPP na mesma sessão do
@@ -752,9 +778,16 @@ no `emu-session`, ver `docs/historico.md`).
 - [ ] `backlog` — **Cabo Link e subsistemas.** Testar Link local em TGB Dual,
       DoubleCherryGB e SameBoy. Implementar seleção de dois cartuchos no
       SameBoy e Slot-2 no melonDS DS. [Plano](docs/ai-context/28-recursos-extras-libretro.md#2-cabo-link-local-e-múltiplas-mídias).
-- [ ] `backlog` — **Netplay por controles sincronizados.** Começar com
-      Snes9x em LAN, expandir para FCEUmm, Genesis Plus GX e FinalBurn Neo e
-      depois validar partidas pela internet. [Plano](docs/ai-context/28-recursos-extras-libretro.md#3-netplay-por-controles-sincronizados).
+- [ ] `backlog` — **Netplay por controles sincronizados.** Decidido em
+      2026-12-04 (issue #113, RFC da TellurianCorp): começa **pela
+      internet**, não pela LAN; as dependências do RFC podem entrar
+      (`twox-hash`, `quinn`, `rustls`, `rcgen`, `socket2`, e `turn` se o PR 4
+      a escolher). Expandir depois para FCEUmm, Genesis Plus GX e FinalBurn
+      Neo. [Plano](docs/ai-context/28-recursos-extras-libretro.md#3-netplay-por-controles-sincronizados).
+- [ ] `backlog` — **Oferta de ROM no netplay: decidir depois.** O RFC da
+      issue #113 propõe mandar a ROM de um ReEmu para o outro (desligado por
+      padrão, teto de 64 MB, sem BIOS). Fica fora do upstream até a decisão
+      do dono do projeto (2026-12-04); pesar o risco legal de distribuir ROM.
 - [ ] `backlog` — **Multiplayer via Netpacket.** Implementar a interface
       Libretro e validar trocas no DoubleCherryGB, Wireless Adapter no gpSP,
       rede no DOSBox Pure e LAN no melonDS DS. [Plano](docs/ai-context/28-recursos-extras-libretro.md#4-redes-emuladas-via-netpacket).

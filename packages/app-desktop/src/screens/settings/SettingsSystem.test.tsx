@@ -38,6 +38,7 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     }),
     getVideoConfig: vi.fn().mockResolvedValue({ integerScaling: false, hdr: 'off' }),
     getHdrStatus: vi.fn().mockResolvedValue({ supported: false, active: false }),
+    getVsyncStatus: vi.fn().mockResolvedValue({ surface: false, canDisable: false, active: null, forced: false }),
     getRewindSettings: vi.fn().mockResolvedValue({ enabled: false, budgetMb: 128 }),
     raStatus: vi.fn().mockResolvedValue({
       connected: false,

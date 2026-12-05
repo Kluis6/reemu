@@ -20,7 +20,7 @@
 #![allow(dead_code)]
 
 use std::ffi::{c_char, CStr, CString};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use ash::vk;
 
@@ -42,6 +42,11 @@ pub(crate) struct VkConfig {
     /// `set_vk_interop`) e liga as extensões do anel compartilhado
     /// (`interop_device_extensions`) quando a GPU tem.
     pub interop: bool,
+    /// Processo filho: passa ao `create_device` do core uma superfície de
+    /// verdade (janela oculta deste tamanho, `vk_surface`) em vez de
+    /// `VK_NULL_HANDLE`. Só pro core que não cria a cadeia de troca sem ela
+    /// (Dolphin).
+    pub present_surface: Option<(u32, u32)>,
 }
 
 /// Layer de validação da Khronos (pacote `vulkan-validationlayers` no Debian/
@@ -61,6 +66,7 @@ impl Default for VkConfig {
                 Ok("1") | Ok("true") | Ok("on") | Ok("yes")
             ),
             interop: false,
+            present_surface: None,
         }
     }
 }
@@ -143,7 +149,7 @@ pub(crate) struct VkContext {
     /// A spec do `retro_hw_render_interface_vulkan` exige `lock_queue`/
     /// `unlock_queue` em volta de QUALQUER `vkQueueSubmit` — o core submete os
     /// command buffers dele direto nesta queue.
-    pub queue_lock: Mutex<()>,
+    pub queue_lock: QueueGate,
     get_instance_proc_addr: vk::PFN_vkGetInstanceProcAddr,
     debug: Option<DebugMessenger>,
     pub instance: ash::Instance,
@@ -160,12 +166,70 @@ pub(crate) struct VkContext {
     /// C3b: o device tem as extensões do anel (`interop_device_extensions`)
     /// e está na GPU do app — o apresentador do filho pode importar o anel.
     pub interop_ready: bool,
+    /// A superfície oculta passada ao core (`VkConfig::present_surface`);
+    /// cai antes da instância.
+    present_surface: Option<crate::vk_surface::HiddenSurface>,
 }
 
 // SAFETY: `ash::Device`/`Instance` são `Send + Sync` (só handles + tabelas de
 // função imutáveis). A `VkQueue` só é submetida atrás do `queue_lock`.
 unsafe impl Send for VkContext {}
 unsafe impl Sync for VkContext {}
+
+/// Trava da `VkQueue`. O acesso à fila no `vkQueueSubmit` "must be externally
+/// synchronized" (spec Vulkan, Host Synchronization), e o core que submete
+/// sozinho "must lock and unlock the frontend from racing on the VkQueue",
+/// de qualquer thread (`libretro_vulkan.h`, `lock_queue`). O core trava e
+/// destrava em duas chamadas separadas, então um guard de `Mutex` não serve:
+/// isto é um semáforo binário que `acquire`/`release` atravessam.
+pub struct QueueGate {
+    busy: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Default for QueueGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl QueueGate {
+    pub fn new() -> Self {
+        QueueGate {
+            busy: Mutex::new(false),
+            cv: Condvar::new(),
+        }
+    }
+
+    /// Espera a fila ficar livre e a toma (`lock_queue` do core).
+    pub fn acquire(&self) {
+        let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        while *busy {
+            busy = self.cv.wait(busy).unwrap_or_else(PoisonError::into_inner);
+        }
+        *busy = true;
+    }
+
+    /// Devolve a fila (`unlock_queue` do core).
+    pub fn release(&self) {
+        *self.busy.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.cv.notify_one();
+    }
+
+    /// Toma a fila até o guard cair (os envios do próprio ReEmu).
+    pub fn lock(&self) -> QueueGuard<'_> {
+        self.acquire();
+        QueueGuard(self)
+    }
+}
+
+pub struct QueueGuard<'a>(&'a QueueGate);
+
+impl Drop for QueueGuard<'_> {
+    fn drop(&mut self) {
+        self.0.release();
+    }
+}
 
 impl VkContext {
     pub fn create(cfg: &VkConfig) -> Result<Self, String> {
@@ -266,13 +330,14 @@ impl VkContext {
             physical_device,
             queue,
             queue_family_index,
-            queue_lock: Mutex::new(()),
+            queue_lock: QueueGate::new(),
             debug,
             instance,
             _entry: Some(entry),
             owns: true,
             core_destroy_device: None,
             interop_ready: !interop_exts.is_empty(),
+            present_surface: None,
         })
     }
 
@@ -332,13 +397,31 @@ impl VkContext {
         // "All required device extensions for each extension ... must also
         // be present" (VUID de `vkCreateDevice`; o swapchain depende do
         // surface).
-        let has_surface = entry
+        let available = entry
             .enumerate_instance_extension_properties(None)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let has_surface = available
             .iter()
             .any(|e| e.extension_name_as_c_str() == Ok(ash::khr::surface::NAME));
         if has_surface {
             instance_exts.push(ash::khr::surface::NAME.as_ptr());
+        }
+        // Superfície pro core (`vk_surface`): "the instance from frontend will
+        // have been created with support for VK_KHR_surface"
+        // (`libretro_vulkan.h`), mais a da plataforma.
+        let surface_exts = if cfg.present_surface.is_some() {
+            let exts = crate::vk_surface::instance_extensions(&available);
+            if exts.is_none() {
+                log::warn!("superfície pro core pedida, mas o loader não tem VK_KHR_surface/win32");
+            }
+            exts
+        } else {
+            None
+        };
+        for e in surface_exts.iter().flatten() {
+            if !instance_exts.contains(&e.as_ptr()) {
+                instance_exts.push(e.as_ptr());
+            }
         }
         let gipa = entry.static_fn().get_instance_proc_addr;
         // `opaque` dos wrappers da v2; vive até o fim desta função.
@@ -353,6 +436,8 @@ impl VkContext {
             enabled: None,
         });
         let opaque = std::ptr::addr_of_mut!(*wrap).cast::<std::ffi::c_void>();
+        // `false` se o core criou a instância por fora (sem as nossas extensões).
+        let mut instance_has_our_exts = true;
         let instance = if let Some(create_instance) = core_create_instance {
             // "If app is non-NULL, apiVersion controls the minimum core
             // version": o do core; o wrapper sobe o piso para 1.1.
@@ -365,6 +450,7 @@ impl VkContext {
                 // "it may call vkCreateInstance directly": sem as nossas
                 // camadas e extensões, mas ainda é nossa.
                 log::warn!("negociação Vulkan v2: o core criou a instância por fora do wrapper");
+                instance_has_our_exts = false;
             }
             ash::Instance::load(entry.static_fn(), handle)
         } else {
@@ -386,11 +472,16 @@ impl VkContext {
         // v2: "Auxiliary instance resources created during create_instance
         // can also be freed here" (`destroy_device`), então ele roda antes da
         // instância sumir quando a negociação falha.
-        let cleanup = |instance: &ash::Instance, debug: &Option<DebugMessenger>| {
+        let cleanup = |instance: &ash::Instance,
+                       debug: &Option<DebugMessenger>,
+                       present: Option<crate::vk_surface::HiddenSurface>| {
             if version == 2 {
                 if let Some(destroy) = neg.destroy_device {
                     destroy();
                 }
+            }
+            if let Some(s) = present {
+                s.destroy();
             }
             if let Some(d) = debug {
                 d.loader.destroy_debug_utils_messenger(d.handle, None);
@@ -400,7 +491,7 @@ impl VkContext {
         let gpu = match Self::pick_physical_device(&instance, cfg.interop) {
             Ok(g) => g,
             Err(e) => {
-                cleanup(&instance, &debug);
+                cleanup(&instance, &debug, None);
                 return Err(e);
             }
         };
@@ -409,6 +500,29 @@ impl VkContext {
         } else {
             Vec::new()
         };
+        // Só na instância que tem as extensões (não na que o core criou por
+        // fora do wrapper da v2).
+        let present = match cfg.present_surface {
+            Some(size) if surface_exts.is_some() && instance_has_our_exts => {
+                match crate::vk_surface::HiddenSurface::create(&entry, &instance, size) {
+                    Ok(s) => Some(s),
+                    Err(e) => {
+                        log::warn!("superfície pro core: {e}; segue sem (VK_NULL_HANDLE)");
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+        let surface = present
+            .as_ref()
+            .map_or(vk::SurfaceKHR::null(), |s| s.surface());
+        if present.is_some() {
+            log::info!(
+                "create_device do core recebe uma superfície (janela oculta {:?})",
+                cfg.present_surface
+            );
+        }
         let mut rctx: crate::vk_sys::retro_vulkan_context = std::mem::zeroed();
         let (ok, enabled) = if let Some(create_device2) = create_device2 {
             wrap.create_device = Some(instance.fp_v1_0().create_device);
@@ -417,7 +531,7 @@ impl VkContext {
                 &mut rctx,
                 instance.handle(),
                 gpu,
-                vk::SurfaceKHR::null(),
+                surface,
                 gipa,
                 Some(crate::vk_v2::create_device),
                 opaque,
@@ -431,7 +545,7 @@ impl VkContext {
                     &mut rctx,
                     instance.handle(),
                     vk::PhysicalDevice::null(),
-                    vk::SurfaceKHR::null(),
+                    surface,
                     gipa,
                     Some(crate::vk_v2::create_device),
                     opaque,
@@ -460,7 +574,7 @@ impl VkContext {
                 &mut rctx,
                 instance.handle(),
                 gpu,
-                vk::SurfaceKHR::null(),
+                surface,
                 core_gipa,
                 ext_ptrs.as_ptr(),
                 ext_ptrs.len() as _,
@@ -476,7 +590,7 @@ impl VkContext {
             (ok, enabled)
         };
         if !ok || rctx.device == vk::Device::null() {
-            cleanup(&instance, &debug);
+            cleanup(&instance, &debug, present);
             return Err(format!(
                 "o create_device do core devolveu false (negociação v{version})"
             ));
@@ -523,13 +637,14 @@ impl VkContext {
             physical_device,
             queue: rctx.queue,
             queue_family_index: rctx.queue_family_index,
-            queue_lock: Mutex::new(()),
+            queue_lock: QueueGate::new(),
             debug,
             instance,
             _entry: Some(entry),
             owns: true,
             core_destroy_device: neg.destroy_device,
             interop_ready,
+            present_surface: present,
         })
     }
 
@@ -579,13 +694,14 @@ impl VkContext {
             physical_device,
             queue,
             queue_family_index: shared.queue_family_index,
-            queue_lock: Mutex::new(()),
+            queue_lock: QueueGate::new(),
             debug: None, // o messenger é do compositor
             instance,
             _entry: None,
             owns: false,
             core_destroy_device: None,
             interop_ready: false,
+            present_surface: None,
         };
         log::info!(
             "contexto Vulkan ADOTADO do compositor ({}, queue family {})",
@@ -694,6 +810,11 @@ impl Drop for VkContext {
         // SAFETY: somos donos; o messenger tem que cair antes da instância.
         unsafe {
             self.device.destroy_device(None);
+            // "destroy_device will always be called before the VkInstance"
+            // (`libretro_vulkan.h`): o core já soltou o que era dele.
+            if let Some(s) = self.present_surface.take() {
+                s.destroy();
+            }
             if let Some(d) = &self.debug {
                 d.loader.destroy_debug_utils_messenger(d.handle, None);
             }
