@@ -9,6 +9,7 @@ achievements = { path = "../achievements" }
 domain = { path = "../domain" }
 core-loader-desktop = { path = "../core-loader-desktop" }
 core-ipc = { path = "../core-ipc" }
+netplay = { path = "../netplay" }
 input-desktop = { path = "../input-desktop" }
 thiserror.workspace = true
 log = "0.4"

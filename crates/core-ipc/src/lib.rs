@@ -21,7 +21,8 @@ mod shm_ring_win;
 mod transport_win;
 
 pub use message::{
-    FrameKind, HwPlaneMeta, InteropImage, NetplayEvent, PortInput, ToChild, ToParent,
+    FrameKind, HwPlaneMeta, InteropImage, NetplayEvent, PathKind, PortInput, RelayCredentials,
+    ToChild, ToParent, TransferWhat,
 };
 
 #[cfg(unix)]
