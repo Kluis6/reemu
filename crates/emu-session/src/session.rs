@@ -919,8 +919,10 @@ impl EmuSession {
     }
 
     /// Pausa (`true`) ou retoma a partida, nos dois lados; sem resposta do
-    /// filho. Antes do `Connected` o filho só avisa: aí quem pausa o jogo é o
-    /// `set_paused`.
+    /// filho. Com a partida conectada, a sessão fica `Paused` ou `Running` (e
+    /// o áudio pausa ou volta) como no `set_paused`, e a do outro lado faz o
+    /// mesmo ao receber o `PeerPaused`. Antes do `Connected` o filho só avisa:
+    /// aí quem pausa o jogo é o `set_paused`.
     pub fn netplay_pause(&self, on: bool) -> Result<(), SessionError> {
         self.netplay_send(ToChild::NetplayPause(on))
     }
@@ -1968,7 +1970,7 @@ fn handle_event(
         ToParent::NetplayLocal { .. } => {
             log::warn!("netplay: NetplayLocal sem um netplay_prepare esperando; descartado");
         }
-        ToParent::NetplayEvent(event) => on_netplay_event(shared, event),
+        ToParent::NetplayEvent(event) => on_netplay_event(shared, sink, event),
         other => log::debug!("evento do core-host fora de um round-trip: {other:?}"),
     }
 }
@@ -2042,7 +2044,7 @@ pub type NetplaySink = Arc<dyn Fn(NetplayEvent) + Send + Sync>;
 pub struct NetplayPrepareArgs {
     /// Identificador da sessão de netplay.
     pub session_id: String,
-    /// Host (porta 1) ou convidado (porta 2).
+    /// Host (porta 0) ou convidado (porta 1).
     pub role: netplay::Role,
     /// `system_id` do catálogo: o manifesto e a tabela de BIOS.
     pub system: String,
@@ -2082,12 +2084,46 @@ struct NetplayState {
     rewind: Option<(bool, usize, u32)>,
 }
 
+/// A pausa (`true`) ou a retomada vista do pai, depois que o filho a aplicou:
+/// o rewind em curso para, o `AudioSink` pausa ou volta e o estado da sessão
+/// vira `Paused` ou `Running`. É o fim do `SetPaused`, depois do ack do filho;
+/// na partida, também o do `PeerPaused` e o do `netplay_pause` local, que o
+/// filho aplica sem resposta.
+fn apply_pause(shared: &Shared, audio: &mut Option<Box<dyn AudioSink>>, paused: bool) {
+    if paused {
+        shared.rewinding.store(false, Ordering::Release);
+    }
+    if let Some(s) = audio.as_mut() {
+        if paused {
+            s.pause();
+        } else {
+            s.resume();
+        }
+    }
+    shared.set_state(if paused {
+        SessionState::Paused
+    } else {
+        SessionState::Running
+    });
+}
+
 /// Evento de netplay do filho: atualiza a partida do lado do pai e repassa
 /// ao sink, já com o `netplay_active` novo. `Connected` e `Running` ligam,
 /// `Ended` e `Error` desligam; no `Ended`, o papel é esquecido e os cheats e o
-/// rewind voltam ao filho.
-fn on_netplay_event(shared: &Shared, event: NetplayEvent) {
+/// rewind voltam ao filho. O `PeerPaused` é também a pausa ou a retomada do
+/// pai ([`apply_pause`]), antes do sink: a pausa da partida é uma só para os
+/// dois jogadores, e o filho já parou ou voltou a rodar o jogo. Sem jogo
+/// aberto (`Idle`: o `Unload` põe o estado aí antes de pedir a SRAM, e o
+/// [`end_netplay_with_child`] vem depois do `Load` ou do `Unload`), um
+/// `PeerPaused` atrasado não mexe no estado.
+fn on_netplay_event(shared: &Shared, audio: &mut Option<Box<dyn AudioSink>>, event: NetplayEvent) {
     match &event {
+        NetplayEvent::PeerPaused(on) => {
+            log::info!("netplay: {event:?}");
+            if shared.state() != SessionState::Idle {
+                apply_pause(shared, audio, *on);
+            }
+        }
         NetplayEvent::Connected | NetplayEvent::Running { .. } => {
             shared.netplay_active.store(true, Ordering::Release);
             log::info!("netplay: {event:?}");
@@ -2231,7 +2267,7 @@ fn prepare_netplay(
                     "netplay: o processo do jogo está sem o jogo aberto".into(),
                 ),
             };
-            on_netplay_event(shared, event);
+            on_netplay_event(shared, sink, event);
             Err(err)
         }
         // `wait_for_reply` só desiste antes do prazo quando o canal fecha.
@@ -2247,8 +2283,13 @@ fn prepare_netplay(
 /// fechou) ainda vai ao sink; se a partida seguia sem `Ended` (o filho morto à
 /// força), o pai manda um `Ended { LocalLeft }`. Os cheats e o rewind
 /// guardados saem antes, para não voltarem a um filho que acabou: o jogo
-/// seguinte recebe os dele do app.
-fn end_netplay_with_child(shared: &Shared, events: Option<Receiver<InboundEvent>>) {
+/// seguinte recebe os dele do app. O estado já é `Idle`: um `PeerPaused` que
+/// sobrou na fila não o muda.
+fn end_netplay_with_child(
+    shared: &Shared,
+    audio: &mut Option<Box<dyn AudioSink>>,
+    events: Option<Receiver<InboundEvent>>,
+) {
     {
         let mut np = shared.netplay.lock().unwrap_or_else(|p| p.into_inner());
         np.cheats = None;
@@ -2257,13 +2298,14 @@ fn end_netplay_with_child(shared: &Shared, events: Option<Receiver<InboundEvent>
     if let Some(erx) = events {
         for ev in erx.try_iter() {
             if let ToParent::NetplayEvent(event) = ev.msg {
-                on_netplay_event(shared, event);
+                on_netplay_event(shared, audio, event);
             }
         }
     }
     if shared.netplay_active.load(Ordering::Acquire) {
         on_netplay_event(
             shared,
+            audio,
             NetplayEvent::Ended {
                 reason: EndReason::LocalLeft,
             },
@@ -2880,7 +2922,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 if let Some(p) = proc.take() {
                     p.kill();
                 }
-                end_netplay_with_child(&shared, events.take());
+                end_netplay_with_child(&shared, &mut sink, events.take());
                 ring = None;
                 current_srm = None;
                 *shared.child_pid.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -3198,7 +3240,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 if let Some(p) = proc.take() {
                     p.kill();
                 }
-                end_netplay_with_child(&shared, events.take());
+                end_netplay_with_child(&shared, &mut sink, events.take());
                 ring = None;
                 current_srm = None;
                 *shared.loaded_core.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -3268,22 +3310,10 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     }
                 }
                 if pause_outcome.is_ok() {
-                    if want_paused {
-                        shared.rewinding.store(false, Ordering::Release);
-                    }
                     if have_core {
-                        if let Some(s) = sink.as_mut() {
-                            if want_paused {
-                                s.pause();
-                            } else {
-                                s.resume();
-                            }
-                        }
-                        shared.set_state(if want_paused {
-                            SessionState::Paused
-                        } else {
-                            SessionState::Running
-                        });
+                        apply_pause(&shared, &mut sink, want_paused);
+                    } else if want_paused {
+                        shared.rewinding.store(false, Ordering::Release);
                     }
                 }
                 let _ = reply.send(pause_outcome);
@@ -3553,6 +3583,14 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     }),
                     None => Err(SessionError::NoGame),
                 };
+                // A pausa local da partida: o filho a aplica sem resposta, e o
+                // pai a segue como a do `SetPaused`. Antes do `Connected` o
+                // filho só avisa, e o pai fica como está.
+                if let (Ok(()), ToChild::NetplayPause(on)) = (&sent, &*msg) {
+                    if shared.netplay_active.load(Ordering::Acquire) {
+                        apply_pause(&shared, &mut sink, *on);
+                    }
+                }
                 let _ = reply.send(sent);
             }
             Command::KillChildForTest(reply) => {

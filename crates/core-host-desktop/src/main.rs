@@ -1467,8 +1467,9 @@ fn run_netplay_frame(
         match event {
             NetplayEvent::Running { .. } => entered = true,
             // A pausa do motor é uma só para os dois jogadores: quando o outro
-            // pausa ou retoma, o `paused` guardado segue, e o laço sai da
-            // partida no estado que o pai viu por último.
+            // pausa ou retoma, o `paused` guardado segue, o pai faz o mesmo
+            // com a sessão e o áudio ao receber o `PeerPaused`, e o laço sai
+            // da partida no estado que o pai viu por último.
             NetplayEvent::PeerPaused(on) => *paused = on,
             _ => {}
         }

@@ -276,9 +276,10 @@ pub async fn netplay_dev_join(
             log::info!("netplay-dev: host ligado ao convidado");
             Ok(None)
         }
-        Some((Role::Guest, _)) => {
-            Err("este lado já colou o código do host: chame netplay_dev_start".into())
-        }
+        Some((Role::Guest, _)) => Err(
+            "este lado já colou o código do host: chame netplay_dev_start (ou netplay_dev_leave)"
+                .into(),
+        ),
     }
 }
 
@@ -314,8 +315,9 @@ pub async fn netplay_dev_leave(
     dev: State<'_, NetplayDevState>,
 ) -> Result<(), String> {
     dev.ensure_enabled()?;
-    blocking(&state.session, |s| s.netplay_stop()).await?;
+    // O papel sai antes: um filho morto não deixa o modo dev preso a ele.
     *lock(&dev.role) = None;
+    blocking(&state.session, |s| s.netplay_stop()).await?;
     log::info!("netplay-dev: partida encerrada");
     Ok(())
 }
@@ -372,7 +374,8 @@ mod tests {
 
     #[test]
     fn huge_declared_length_is_an_error_not_an_allocation() {
-        // 0xff 0xff... é um varint de comprimento gigante no formato padrão
+        // 0xfd e u64::MAX em little-endian: o marcador de varint u64 do
+        // bincode no formato padrão, declarando um comprimento gigante
         let mut bytes = vec![0xfd];
         bytes.extend_from_slice(&u64::MAX.to_le_bytes());
         let text = format!("{CODE_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes));

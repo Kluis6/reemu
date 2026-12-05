@@ -6,8 +6,10 @@
 //! garantia (podem perder, duplicar ou chegar fora de ordem) e dois de controle
 //! confiáveis e ordenados, com cada mensagem entregue inteira e uma vez só.
 //! Quem alimenta os canais é o transporte: aqui o [`LoopbackLink`] (um
-//! `UdpSocket` e um ARQ parar-e-esperar, para os testes e a LAN), depois o link
-//! QUIC do `netplay-transport`, que devolve um [`Link`] com a mesma forma.
+//! `UdpSocket` e um ARQ parar-e-esperar, para os testes de dois filhos e para
+//! o modo de desenvolvimento no loopback de um PC); os links de rede local e
+//! de internet chegam no PR 4, com o link QUIC do `netplay-transport`, que
+//! devolve um [`Link`] com a mesma forma.
 //!
 //! Erros do transporte chegam por [`Link::errors`], um `Receiver<LinkError>`,
 //! escolhido em vez de um `last_error()`: o filho já drena os canais a cada
@@ -15,14 +17,11 @@
 //! ter sido sobrescrito pelo seguinte. Mensagem de controle acima de
 //! [`MAX_CONTROL_BYTES`] não sai e vira [`LinkError::Oversize`].
 //!
-//! O [`code`] monta e lê o código de conexão do modo manual.
-//!
-//! Esta crate não depende de `tokio` nem do motor.
+//! Esta crate é só transporte (o código de conexão do modo manual fica no
+//! app) e não depende de `tokio` nem do motor.
 
-pub mod code;
 pub mod loopback;
 
-pub use code::{decode_code, encode_code, CodeError, CODE_PREFIX};
 pub use loopback::{BoundLoopback, LoopbackLink, ARQ_RESEND};
 
 use std::sync::mpsc::{Receiver, Sender};

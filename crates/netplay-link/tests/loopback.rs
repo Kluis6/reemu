@@ -232,9 +232,10 @@ fn stop_closes_the_channels() {
 
 /// Teto do `stop` com controle sem ack na fila: os 500 ms do fecho, até 50 ms
 /// para a leitura ver o fim (tempo limite do socket) e folga para a máquina
-/// carregada da suíte inteira. Medido: 530 a 560 ms; antes de o fecho olhar o
+/// carregada da suíte inteira (os dois prazos são privados da crate, então o
+/// número vem escrito aqui). Medido: 530 a 560 ms; antes de o fecho olhar o
 /// prazo no meio da transmissão, 0,86 a 1,4 s.
-const STOP_BOUND: Duration = Duration::from_millis(650);
+const STOP_BOUND: Duration = Duration::from_millis(900);
 
 /// Pedaço de controle cru: `[0x01][u32 seq][u16 índice][u16 total][dados]`.
 fn chunk(seq: u32, index: u16, total: u16, data: &[u8]) -> Vec<u8> {

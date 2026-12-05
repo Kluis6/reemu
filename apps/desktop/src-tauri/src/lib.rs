@@ -52,7 +52,7 @@ use domain::video::VideoConfigRepository as _;
 use tauri::{Emitter, Manager};
 
 /// Flag por env var com um default: ligada, salvo `KEY=0|false|off|no`.
-pub(crate) fn env_flag(key: &str, default: bool) -> bool {
+fn env_flag(key: &str, default: bool) -> bool {
     match std::env::var(key) {
         Ok(v) => !matches!(
             v.trim().to_ascii_lowercase().as_str(),

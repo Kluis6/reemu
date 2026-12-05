@@ -211,7 +211,8 @@ enum Failure {
     #[error("porta local {asked} pedida, mas o papel joga na porta {fixed}")]
     Port { asked: u8, fixed: usize },
     #[error(
-        "o host mandou mais de {MAX_HELD} controles, ou mais de 64 MiB, antes do início da partida"
+        "o host mandou mais de {MAX_HELD} controles, ou mais de {} MiB, antes do início da partida",
+        MAX_HELD_BYTES >> 20
     )]
     HeldOverflow,
 }
@@ -1452,13 +1453,7 @@ mod tests {
     #[test]
     fn drop_after_reads_a_frame_number_or_nothing() {
         assert_eq!(parse_drop_after("300"), Some(300));
-        assert_eq!(
-            parse_drop_after(
-                " 42
-"
-            ),
-            Some(42)
-        );
+        assert_eq!(parse_drop_after(" 42\n"), Some(42));
         assert_eq!(parse_drop_after("0"), Some(0));
         for bad in ["", "x", "-1", "1.5", "99999999999"] {
             assert_eq!(parse_drop_after(bad), None, "{bad:?}");

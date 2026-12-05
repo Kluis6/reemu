@@ -4,8 +4,9 @@
 //! rollback errado vira `Desync`). Os eventos chegam pelo sink e ficam
 //! guardados com a hora de chegada ([`Events`]). A suíte prova que:
 //!
-//! - a partida entra, anda com input dos dois lados sem divergir e termina
-//!   limpa dos dois lados quando o host sai;
+//! - a partida entra, anda com input dos dois lados sem divergir, pausa e
+//!   retoma nos dois lados (o pai de cada um segue a pausa) e termina limpa
+//!   dos dois lados quando o host sai;
 //! - o `.srm` do convidado não é gravado na partida, nem com a SRAM do host
 //!   depois dela (D214);
 //! - um par que some (processo morto, sem `Bye`), no meio da partida ou ainda
@@ -31,7 +32,9 @@ mod common;
 
 use common::{load, lock, rom, session};
 use core_ipc::{NetplayEvent, PortInput};
-use emu_session::{srm_path, EmuSession, NetplayPrepareArgs, SessionConfig, SessionError};
+use emu_session::{
+    srm_path, EmuSession, NetplayPrepareArgs, SessionConfig, SessionError, SessionState,
+};
 use netplay::{EndReason, Role, Stats, UNSTABLE_AFTER_US};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -511,9 +514,12 @@ fn netplay_commands_fail_cleanly_without_a_game() {
 /// do frame 200 em até 8 s do `Running`, sem `Desync` nem `Error`, com o save
 /// state trancado. O frame 200 roda ~3,3 s depois do `Running` (60 fps), mas o
 /// pai só o vê no `Stats` seguinte, que sai a cada 1 s: ~4 s. O prazo de 8 s é
-/// o dobro disso, para uma máquina carregada. Depois o host sai e, em até 5 s,
-/// ele vê `Ended { LocalLeft }` e o convidado `Ended { PeerLeft }`, uma vez
-/// cada; a partida deixa de estar ativa e o save state do host volta.
+/// o dobro disso, para uma máquina carregada. Então o convidado pausa e
+/// retoma (`netplay_pause`): o host vê cada `PeerPaused` em até 2 s, e as
+/// duas sessões seguem a pausa (`Paused`, depois `Running`). Depois o host sai
+/// e, em até 5 s, ele vê `Ended { LocalLeft }` e o convidado
+/// `Ended { PeerLeft }`, uma vez cada; a partida deixa de estar ativa e o save
+/// state do host volta.
 #[test]
 fn two_children_play_a_match_over_loopback() {
     let _g = lock();
@@ -552,6 +558,33 @@ fn two_children_play_a_match_over_loopback() {
     guest.events.assert_clean("convidado");
     println!("host: {:?}", host.events.last_stats());
     println!("convidado: {:?}", guest.events.last_stats());
+
+    // A pausa vale nos dois lados, e o pai de cada lado a segue: o convidado
+    // pausa e retoma, o host vê o `PeerPaused` em até 2 s, e as duas sessões
+    // ficam pausadas e depois rodando.
+    for on in [true, false] {
+        let want = if on {
+            SessionState::Paused
+        } else {
+            SessionState::Running
+        };
+        let from = host.events.len();
+        let asked = Instant::now();
+        guest.s.netplay_pause(on).unwrap();
+        let (_, seen) = host.events.wait_for(
+            from,
+            asked + Duration::from_secs(2),
+            &format!("PeerPaused({on}) do host"),
+            |e| matches!(e, NetplayEvent::PeerPaused(p) if *p == on),
+        );
+        println!("PeerPaused({on}) {:?} depois do pedido", seen - asked);
+        assert_eq!(host.s.state(), want, "host depois do PeerPaused({on})");
+        assert_eq!(
+            guest.s.state(),
+            want,
+            "convidado depois do netplay_pause({on})"
+        );
+    }
 
     let stopped = Instant::now();
     host.s.netplay_stop().unwrap();
@@ -602,10 +635,13 @@ fn two_children_play_a_match_over_loopback() {
 /// (`SRM_FLUSH_INTERVAL`), então uma rodada de flush cai na janela: o `.srm`
 /// do host é regravado (prova que a rodada houve) e o do convidado fica com os
 /// mesmos bytes e a mesma hora. Depois do fim (o host sai), o save state do
-/// convidado volta e, por mais 2 s, o arquivo segue com os bytes de antes: uma
-/// rodada de flush que caia aí grava a SRAM própria dele, igual ao arquivo.
-/// No `unload` o arquivo é regravado (hora nova) com os mesmos bytes: a SRAM
-/// própria voltou ao core, não a do host (byte 0 diferente).
+/// convidado volta e, por mais 2 s, o arquivo segue com os bytes de antes.
+/// Essa janela só pega uma gravação disparada pelo próprio fim: a rodada de
+/// flush do convidado nos 10 s caiu na partida e foi pulada, o relógio
+/// recomeçou, e a seguinte vem uns 20 s depois do `load`, fora dela. A guarda
+/// de verdade é o `unload`: ele regrava o arquivo (hora nova) com os mesmos
+/// bytes, então a SRAM própria voltou ao core, não a do host (byte 0
+/// diferente).
 #[test]
 fn guest_save_file_is_never_written() {
     const HOLD: Duration = Duration::from_secs(12);
