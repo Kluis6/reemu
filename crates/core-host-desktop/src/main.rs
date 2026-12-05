@@ -9,6 +9,8 @@
 //! mudança de comportamento — só o "escrever em `Shared`" de
 //! `emu_session::core_loop` vira "mandar mensagem `ToParent`".
 
+mod netplay;
+
 #[cfg(unix)]
 use core_ipc::HwPlaneMeta;
 use core_ipc::{Channel, FrameKind, PortInput, ToChild, ToParent};

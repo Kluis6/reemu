@@ -1196,8 +1196,13 @@ dependencies = [
  "core-loader-desktop",
  "domain",
  "env_logger",
+ "flate2",
+ "library-scan",
  "log",
+ "netplay",
+ "netplay-link",
  "rustix 1.1.6",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
 

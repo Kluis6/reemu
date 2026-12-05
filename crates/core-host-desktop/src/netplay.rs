@@ -1,0 +1,1018 @@
+//! Anfitrião do motor de netplay no filho (`reemu-core-host`). O
+//! [`NetplayHost`] é dono da [`Session`] do motor e do [`Link`] com o outro
+//! jogador; a cada período de frame, [`NetplayHost::frame`] drena o link, chama
+//! o `tick` e transforma cada [`Action`] numa chamada ao [`DesktopCore`]. O
+//! motor não faz I/O e o core não sabe que há rede: este módulo é a ponte.
+//!
+//! Mapa ação → core (a doc de [`Action`] na crate `netplay` é a fonte):
+//! - `SaveState { frame }`: `serialize_rewind_into` (contexto RUNAHEAD) no buffer
+//!   de `Session::ring_slot(frame)`, dimensionado por `rewind_serialize_size` a
+//!   cada vez (um core `CORE_VARIABLE_SIZE` muda de tamanho).
+//! - `LoadState { frame }`: `restore_rewind_state(Session::state_bytes(frame))`;
+//!   estado fora do anel é falha (`RingMiss`).
+//! - `RunFrame { inputs, live }`: `retropad().set_mask` nas portas 0 e 1, com os
+//!   botões fora de `buttons` zerados de novo (R1: o input remoto também é
+//!   mascarado ao chegar; os bits 16 a 31 são reservados, D203); depois
+//!   `next_frame` (ao vivo: imagem e som saem em [`FrameOutcome::Live`]) ou
+//!   `run_headless_frame`. Os dois rodam com o `reference` do core.
+//! - `Checksum { frame }`: xxh32 da RAM do sistema ou, sem ela, do estado
+//!   serializado em contexto normal (`checksum_source`) → `report_checksum`.
+//! - `ServeInitialState` (host): `serialize_state` e `save_ram` → [`pack_initial`]
+//!   → `provide_initial_state(0, ..)` com as opções da config (D204: o frame 0
+//!   leva a SRAM).
+//! - `ServeResync { frame }` (host): o mesmo pacote, já no estado do frame
+//!   servido → `provide_resync_state`. O convidado recebe os dois pelo mesmo
+//!   `LoadExternalState`, então o formato é um só.
+//! - `LoadExternalState` (convidado): [`unpack_initial`]; na primeira vez, guarda a
+//!   SRAM própria; `restore_state` (contexto normal) e `restore_save_ram` com a
+//!   do host.
+//! - `LookUpContent(m)` (convidado): `provide_content(Some(manifesto local))` se
+//!   `md5` e `rom_size` batem com [`manifest_for`], senão `None`.
+//! - `ApplyOptions` (convidado): `set_core_option` por par; chave que o core não
+//!   aceita vai ao log e a partida segue (D219: a ressinc é a rede de segurança).
+//! - `Send` → `dgram_tx`; `SendControl` → `encode_control` → `ctrl_tx`.
+//! - `Slowdown(f)` → `FrameOutcome::Live.slowdown`; `Stall` → [`FrameOutcome::Stalled`].
+//! - `Notify(n)` → o `NetplayEvent` correspondente ([`event_for`]); `Ended(r)` →
+//!   a SRAM do convidado volta ao core e sai [`FrameOutcome::Ended`].
+//!
+//! As ações que `report_checksum` e os `provide_*` devolvem rodam antes das que
+//! restavam no lote (contrato do motor). Toda falha (o core recusou um estado,
+//! o link caiu, mensagem de controle ilegível) vira `NetplayEvent::Error` e
+//! `Session::leave`, que manda o `Bye` ao par; o resto do lote é descartado.
+//! Depois do fim, falha do link é esperada e só vai ao log.
+//!
+//! Um período ([`NetplayHost::frame`]): o que ficou das chamadas sem core
+//! (`leave`, `set_paused`, `set_input_delay`, `start`), o controle, os
+//! datagramas, os erros do link, o `tick` com o input local, o evento `Running`
+//! na entrada da partida e os `Stats` a cada 1 s. O relógio do motor é
+//! `started.elapsed()` em microssegundos.
+//!
+//! Save do convidado (D214): o convidado guarda a própria SRAM no primeiro
+//! `LoadExternalState`, joga com a do host e, no fim (qualquer motivo,
+//! inclusive `leave`), devolve a própria ao core antes de entregar o
+//! `FrameOutcome::Ended`. Quem não grava o `.srm` durante a partida é o pai.
+//!
+//! Trancas que o laço do filho aplica com a partida ativa (Tarefa 4):
+//! `SaveState` responde `None` e `RestoreState` responde `false`; `SetCheats`,
+//! `ConfigureRewind`, `SetRewinding`, `ClearRewind` e `SetCoreOption` respondem
+//! `Warn` (e `SetCoreOptionResult(false)`); o rewind é desligado e limpo ao
+//! começar; o `RateMatch` fica desligado (D216) e o período do `Pacer` é o do
+//! core, esticado pelo `slowdown`; o `Input` do pai vira [`NetplayHost::set_local_input`]
+//! no lugar de `apply_input`.
+
+// Nada chama o módulo até a Tarefa 4, que remove esta linha.
+#![allow(dead_code)]
+
+use core_ipc::NetplayEvent;
+use core_loader_desktop::DesktopCore;
+use domain::frame_source::{Frame as CoreFrame, FrameSource};
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+use flate2::Compression;
+use library_scan::FileRomHasher;
+use netplay::checksum::{checksum_source, xxh32, ChecksumSource};
+use netplay::handshake::{Hello, Manifest};
+use netplay::proto::{decode_control, encode_control, ProtoError};
+use netplay::{
+    Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, MAX_PORTS, MAX_ROLLBACK,
+    PROTOCOL_VERSION,
+};
+use netplay_link::{Link, LinkError, MAX_CONTROL_BYTES};
+use std::collections::VecDeque;
+use std::io::{self, Read, Write};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
+use std::time::{Duration, Instant};
+
+/// Intervalo dos `Stats` para o pai.
+const STATS_EVERY: Duration = Duration::from_secs(1);
+
+/// Mensagens lidas de cada canal por período: um par que inunda o link não
+/// prende o laço, e o resto fica no canal para o período seguinte.
+const MAX_DRAIN: usize = 64;
+
+/// Candidatos aceitos do outro jogador.
+const MAX_CANDIDATES: usize = 16;
+
+/// Período de frame usado quando o fps da config não serve (60 fps).
+const FALLBACK_FRAME_US: u32 = 16_667;
+
+/// O que o filho sabe do jogo aberto e da partida pedida.
+pub struct NetplayConfig {
+    pub role: Role,
+    pub session_id: String,
+    /// `system_id` do catálogo: o manifesto e a tabela de BIOS.
+    pub system: String,
+    /// Botões verificados do core (`NetplayVerified::buttons`, R1).
+    pub buttons: u16,
+    pub core_id: String,
+    pub library_version: String,
+    pub rom_path: String,
+    pub system_dir: PathBuf,
+    pub fps: f64,
+    pub sample_rate: f64,
+    /// `serialization_quirks()` do core carregado.
+    pub quirks: u64,
+    /// Opções do core: o host as manda no handshake.
+    pub options: Vec<(String, String)>,
+}
+
+/// O que um período de frame produziu.
+pub enum FrameOutcome {
+    /// Rodou o frame ao vivo: imagem (se o core produziu), som e a fração a
+    /// somar ao período do `Pacer` (0,0 a 0,02).
+    Live {
+        frame: Option<CoreFrame>,
+        audio: Vec<i16>,
+        slowdown: f32,
+    },
+    /// Nenhum frame ao vivo neste período: handshake, pausa, stall ou ressinc.
+    Stalled,
+    /// A partida acabou; a SRAM do convidado já voltou ao core.
+    Ended(EndReason),
+}
+
+/// Motivo de uma falha do anfitrião; o texto vai ao pai em `NetplayEvent::Error`.
+#[derive(Debug, thiserror::Error)]
+enum Failure {
+    #[error("core com render por hardware não joga online: o rollback re-simula sem saída")]
+    HardwareRender,
+    #[error("o core não serializa o estado: sem savestate não há rollback")]
+    NoSavestate,
+    #[error("não deu para ler a ROM ou a BIOS: {0}")]
+    Content(io::Error),
+    #[error("o core não salvou o estado do frame {0}")]
+    SaveState(Frame),
+    #[error("o estado do frame {0} não está no anel (RingMiss)")]
+    RingMiss(Frame),
+    #[error("o core recusou o estado do frame {0}")]
+    LoadState(Frame),
+    #[error("o core não rodou o frame {0} sem saída")]
+    Headless(Frame),
+    #[error("o core não expõe mais a RAM do sistema (checksum do frame {0})")]
+    NoSystemRam(Frame),
+    #[error("o core não serializou o estado")]
+    Serialize,
+    #[error("estado recebido ilegível: {0}")]
+    Unpack(String),
+    #[error("o core recusou o estado recebido do frame {0}")]
+    Restore(Frame),
+    #[error("a SRAM do host não coube no core")]
+    HostSram,
+    #[error("a SRAM do convidado não voltou ao core")]
+    OwnSram,
+    #[error("o link com o outro jogador caiu")]
+    LinkClosed,
+    #[error("link: {0}")]
+    Link(LinkError),
+    #[error("mensagem de controle ilegível: {0}")]
+    Decode(ProtoError),
+    #[error("porta local {asked} pedida, mas o papel joga na porta {fixed}")]
+    Port { asked: u8, fixed: usize },
+}
+
+/// O que um período produziu até aqui.
+#[derive(Default)]
+struct Progress {
+    /// O frame ao vivo e o som dele.
+    live: Option<(Option<CoreFrame>, Vec<i16>)>,
+    slowdown: f32,
+}
+
+/// A sessão de netplay deste lado, ligada ao core e ao link.
+pub struct NetplayHost {
+    session: Session,
+    link: Link,
+    cfg: NetplayConfig,
+    /// Manifesto do conteúdo aberto: o do host no handshake, o que o convidado
+    /// compara no `LookUpContent`.
+    manifest: Manifest,
+    /// Porta do controle local no motor (D203).
+    local_port: usize,
+    has_system_ram: bool,
+    /// Input local do próximo `tick`, já mascarado por `buttons`.
+    local_mask: Input,
+    /// Atraso pedido no `start`, à espera de valer (o convidado só pede já na partida).
+    wanted_delay: Option<u8>,
+    /// Convidado: a SRAM própria, guardada no primeiro `LoadExternalState`.
+    guest_sram: Option<Vec<u8>>,
+    guest_sram_saved: bool,
+    running_sent: bool,
+    finished: bool,
+    /// Ações das chamadas sem core, para o próximo período.
+    pending: Vec<Action>,
+    /// Falhas das chamadas sem `emit`, para o próximo período.
+    pending_failures: Vec<Failure>,
+    started: Instant,
+    last_stats: Instant,
+}
+
+impl NetplayHost {
+    /// Monta a sessão do motor (D203: o host na porta 0, o convidado na 1), o
+    /// `Hello` por [`hello_for`] e o manifesto por [`manifest_for`], e começa o
+    /// handshake (`Session::begin`, que manda o `Hello`).
+    pub fn new(cfg: NetplayConfig, link: Link, core: &mut DesktopCore) -> Result<Self, String> {
+        // `set_headless` recusa core de render por hardware, que não tem o
+        // frame sem saída da re-simulação.
+        if !core.set_headless(false) {
+            return Err(Failure::HardwareRender.to_string());
+        }
+        let state_size = core.rewind_serialize_size();
+        let hello_size = u32::try_from(state_size)
+            .ok()
+            .filter(|&size| size > 0)
+            .ok_or_else(|| Failure::NoSavestate.to_string())?;
+        let manifest = manifest_for(&cfg).map_err(|e| Failure::Content(e).to_string())?;
+        let has_system_ram = core.system_ram().is_some();
+        let local_port = port_for(cfg.role);
+        let session = Session::new(Config {
+            role: cfg.role,
+            local_port,
+            ports: MAX_PORTS,
+            input_delay: None,
+            frame_us: frame_us(cfg.fps),
+            state_size_hint: state_size,
+            has_system_ram,
+            max_rollback: MAX_ROLLBACK,
+            manifest: manifest.clone(),
+            options: cfg.options.clone(),
+        });
+        let hello = hello_for(&cfg, hello_size);
+        log::info!(
+            "netplay: sessão {} como {:?}, estado de {state_size} B",
+            cfg.session_id,
+            cfg.role
+        );
+        let now = Instant::now();
+        let mut host = Self {
+            session,
+            link,
+            cfg,
+            manifest,
+            local_port,
+            has_system_ram,
+            local_mask: 0,
+            wanted_delay: None,
+            guest_sram: None,
+            guest_sram_saved: false,
+            running_sent: false,
+            finished: false,
+            pending: Vec::new(),
+            pending_failures: Vec::new(),
+            started: now,
+            last_stats: now,
+        };
+        let mut out = Vec::new();
+        host.session.begin(hello, host.now_us(), &mut out);
+        host.run_detached(out);
+        Ok(host)
+    }
+
+    /// `NetplayStart`. O motor fixa a porta local no `new`, antes do `Hello`
+    /// (D203), então uma porta diferente da do papel encerra a partida com
+    /// erro em vez de trocar os controles em silêncio. O atraso pedido vale no
+    /// host já no período seguinte; no convidado vira pedido ao host quando a
+    /// partida começa (o motor só aceita o pedido dele na partida).
+    pub fn start(&mut self, input_delay: Option<u8>, local_port: u8) {
+        if usize::from(local_port) != self.local_port {
+            self.pending_failures.push(Failure::Port {
+                asked: local_port,
+                fixed: self.local_port,
+            });
+            return;
+        }
+        self.wanted_delay = input_delay;
+    }
+
+    /// Input local dos próximos frames (o primeiro controle do jogador). Chega
+    /// já mascarado por `buttons`; mascara de novo, que é de graça.
+    pub fn set_local_input(&mut self, mask: u16) {
+        self.local_mask = mask_input(mask, self.cfg.buttons);
+    }
+
+    /// `NetplaySetInputDelay`: no host vale na hora; no convidado é pedido ao host.
+    pub fn set_input_delay(&mut self, frames: u8) {
+        let mut out = Vec::new();
+        self.session.set_input_delay(frames, &mut out);
+        self.run_detached(out);
+    }
+
+    /// `NetplayPause`: pausa ou retoma a partida dos dois lados.
+    pub fn set_paused(&mut self, on: bool) {
+        let mut out = Vec::new();
+        self.session.set_paused(on, &mut out);
+        self.run_detached(out);
+    }
+
+    /// Sai da partida: o `Bye` sai já; o `FrameOutcome::Ended` sai no próximo
+    /// [`NetplayHost::frame`], que devolve a SRAM do convidado ao core antes.
+    pub fn leave(&mut self) {
+        let mut out = Vec::new();
+        self.session.leave(&mut out);
+        self.run_detached(out);
+    }
+
+    pub fn state(&self) -> &State {
+        self.session.state()
+    }
+
+    /// Um período de frame: drena o link, `tick`, executa as ações. Emite
+    /// eventos ao pai por `emit`.
+    pub fn frame(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+    ) -> FrameOutcome {
+        let now = self.now_us();
+        let mut progress = Progress::default();
+        for why in std::mem::take(&mut self.pending_failures) {
+            self.fail(core, emit, why, &mut progress);
+        }
+        let pending = std::mem::take(&mut self.pending);
+        self.run(core, emit, pending, &mut progress);
+        self.apply_wanted_delay(core, emit, &mut progress);
+        self.drain_control(core, emit, now, &mut progress);
+        self.drain_datagrams(core, emit, now, &mut progress);
+        self.drain_errors(core, emit, &mut progress);
+        if !self.ended() {
+            let mut out = Vec::new();
+            self.session.tick(self.local_mask, now, &mut out);
+            self.run(core, emit, out, &mut progress);
+        }
+
+        if let State::Ended(reason) = self.session.state() {
+            let reason = reason.clone();
+            self.finish(core, emit, &reason);
+            return FrameOutcome::Ended(reason);
+        }
+        if in_match(self.session.state()) {
+            if !self.running_sent {
+                self.running_sent = true;
+                emit(NetplayEvent::Running {
+                    input_delay: self.session.stats().input_delay,
+                });
+            }
+            if self.last_stats.elapsed() >= STATS_EVERY {
+                self.last_stats = Instant::now();
+                emit(NetplayEvent::Stats(self.session.stats()));
+            }
+        }
+        match progress.live {
+            Some((frame, audio)) => FrameOutcome::Live {
+                frame,
+                audio,
+                slowdown: progress.slowdown,
+            },
+            None => FrameOutcome::Stalled,
+        }
+    }
+
+    fn now_us(&self) -> u64 {
+        self.started.elapsed().as_micros() as u64
+    }
+
+    fn ended(&self) -> bool {
+        matches!(self.session.state(), State::Ended(_))
+    }
+
+    /// O atraso do `start`: o host aplica em qualquer fase; o convidado, na partida.
+    fn apply_wanted_delay(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        progress: &mut Progress,
+    ) {
+        let ready = self.cfg.role == Role::Host || in_match(self.session.state());
+        let Some(frames) = self.wanted_delay.filter(|_| ready) else {
+            return;
+        };
+        self.wanted_delay = None;
+        let mut out = Vec::new();
+        self.session.set_input_delay(frames, &mut out);
+        self.run(core, emit, out, progress);
+    }
+
+    fn drain_control(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        now: u64,
+        progress: &mut Progress,
+    ) {
+        for _ in 0..MAX_DRAIN {
+            if self.ended() {
+                return;
+            }
+            let bytes = match self.link.ctrl_rx.try_recv() {
+                Ok(bytes) => bytes,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    return self.fail(core, emit, Failure::LinkClosed, progress);
+                }
+            };
+            match decode_control(&bytes) {
+                Ok(msg) => {
+                    let mut out = Vec::new();
+                    self.session.receive_control(msg, now, &mut out);
+                    self.run(core, emit, out, progress);
+                }
+                Err(e) => return self.fail(core, emit, Failure::Decode(e), progress),
+            }
+        }
+    }
+
+    fn drain_datagrams(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        now: u64,
+        progress: &mut Progress,
+    ) {
+        for _ in 0..MAX_DRAIN {
+            if self.ended() {
+                return;
+            }
+            match self.link.dgram_rx.try_recv() {
+                Ok(bytes) => {
+                    let mut out = Vec::new();
+                    self.session.receive(&bytes, now, &mut out);
+                    self.run(core, emit, out, progress);
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    return self.fail(core, emit, Failure::LinkClosed, progress);
+                }
+            }
+        }
+    }
+
+    fn drain_errors(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        progress: &mut Progress,
+    ) {
+        while let Ok(err) = self.link.errors.try_recv() {
+            self.fail(core, emit, Failure::Link(err), progress);
+        }
+    }
+
+    /// Executa um lote em ordem. As ações que uma ação devolve (os `provide_*`
+    /// e o `report_checksum`) entram na frente do que restava; uma falha
+    /// descarta o resto do lote e sai da partida.
+    fn run(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        actions: Vec<Action>,
+        progress: &mut Progress,
+    ) {
+        let mut queue = VecDeque::from(actions);
+        while let Some(action) = queue.pop_front() {
+            let mut follow = Vec::new();
+            match self.apply(core, emit, action, &mut follow, progress) {
+                Ok(()) => {
+                    for next in follow.into_iter().rev() {
+                        queue.push_front(next);
+                    }
+                }
+                Err(why) => {
+                    queue.clear();
+                    self.fail(core, emit, why, progress);
+                }
+            }
+        }
+    }
+
+    /// Avisa o pai e sai da partida. Depois do fim, só registra: o `Bye` que
+    /// não saiu porque o link caiu não é notícia.
+    fn fail(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        why: Failure,
+        progress: &mut Progress,
+    ) {
+        if self.ended() {
+            log::debug!("netplay: depois do fim: {why}");
+            return;
+        }
+        log::warn!("netplay: {why}");
+        emit(NetplayEvent::Error(why.to_string()));
+        let mut out = Vec::new();
+        self.session.leave(&mut out);
+        self.run(core, emit, out, progress);
+    }
+
+    /// Lote de uma chamada sem core (`new`, `leave`, `set_paused`,
+    /// `set_input_delay`): o que vai ao link sai já, para o `Bye` não esperar
+    /// o próximo período; o resto (avisos, o `Ended`) fica para o `frame`.
+    fn run_detached(&mut self, actions: Vec<Action>) {
+        for action in actions {
+            let sent = match action {
+                Action::Send(bytes) => self.link.dgram_tx.send(bytes).is_ok(),
+                Action::SendControl(msg) => self.link.ctrl_tx.send(encode_control(&msg)).is_ok(),
+                other => {
+                    self.pending.push(other);
+                    true
+                }
+            };
+            if !sent {
+                self.pending_failures.push(Failure::LinkClosed);
+            }
+        }
+    }
+
+    /// Uma ação do motor vira chamadas ao core ou ao link.
+    fn apply(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        action: Action,
+        follow: &mut Vec<Action>,
+        progress: &mut Progress,
+    ) -> Result<(), Failure> {
+        match action {
+            Action::SaveState { frame } => self.save_state(core, frame),
+            Action::LoadState { frame } => {
+                let bytes = self
+                    .session
+                    .state_bytes(frame)
+                    .ok_or(Failure::RingMiss(frame))?;
+                if core.restore_rewind_state(bytes) {
+                    Ok(())
+                } else {
+                    Err(Failure::LoadState(frame))
+                }
+            }
+            Action::RunFrame {
+                frame,
+                inputs,
+                live,
+            } => self.run_frame(core, frame, inputs, live, progress),
+            Action::Checksum { frame } => {
+                let checksum = self.checksum(core, frame)?;
+                self.session.report_checksum(frame, checksum, follow);
+                Ok(())
+            }
+            Action::ServeInitialState => {
+                let bytes = pack_current(core)?;
+                let options = self.cfg.options.clone();
+                self.session
+                    .provide_initial_state(0, bytes, options, follow);
+                Ok(())
+            }
+            Action::ServeResync { frame } => {
+                let bytes = pack_current(core)?;
+                self.session.provide_resync_state(frame, bytes, follow);
+                Ok(())
+            }
+            Action::LoadExternalState { frame, bytes } => self.load_external(core, frame, &bytes),
+            Action::LookUpContent(remote) => {
+                let local = &self.manifest;
+                let found = (remote.md5 == local.md5 && remote.rom_size == local.rom_size)
+                    .then(|| local.clone());
+                self.session.provide_content(found, follow);
+                Ok(())
+            }
+            Action::ApplyOptions(options) => {
+                for (key, value) in &options {
+                    if !core_loader_desktop::set_core_option(key, value) {
+                        log::warn!("netplay: o core recusou a opção do host {key}={value}");
+                    }
+                }
+                Ok(())
+            }
+            Action::Send(bytes) => self
+                .link
+                .dgram_tx
+                .send(bytes)
+                .map_err(|_| Failure::LinkClosed),
+            Action::SendControl(msg) => self
+                .link
+                .ctrl_tx
+                .send(encode_control(&msg))
+                .map_err(|_| Failure::LinkClosed),
+            Action::Slowdown(fraction) => {
+                progress.slowdown = fraction;
+                Ok(())
+            }
+            Action::Notify(notice) => {
+                if let Some(event) = event_for(notice) {
+                    emit(event);
+                }
+                Ok(())
+            }
+            // O `Stall` é a ausência do frame ao vivo; o fim é lido do estado da
+            // sessão no fecho do período, mesmo que um `Ended` se perca num lote
+            // descartado.
+            Action::Stall | Action::Ended(_) => Ok(()),
+        }
+    }
+
+    fn save_state(&mut self, core: &mut DesktopCore, frame: Frame) -> Result<(), Failure> {
+        let size = core.rewind_serialize_size();
+        let slot = self.session.ring_slot(frame);
+        slot.resize(size, 0);
+        if core.serialize_rewind_into(slot) {
+            Ok(())
+        } else {
+            // Slot vazio conta como ausente no anel: nunca restaurar lixo.
+            slot.clear();
+            Err(Failure::SaveState(frame))
+        }
+    }
+
+    fn run_frame(
+        &mut self,
+        core: &mut DesktopCore,
+        frame: Frame,
+        inputs: [Input; MAX_PORTS],
+        live: bool,
+        progress: &mut Progress,
+    ) -> Result<(), Failure> {
+        let pad = core_loader_desktop::retropad();
+        for (port, input) in inputs.into_iter().enumerate() {
+            // `as u16` solta os bits 16 a 31, reservados (D203).
+            pad.set_mask(port, mask_input(input as u16, self.cfg.buttons) as u16);
+        }
+        if live {
+            let produced = core.next_frame();
+            progress.live = Some((produced, core.drain_audio()));
+            Ok(())
+        } else if core.run_headless_frame() {
+            Ok(())
+        } else {
+            Err(Failure::Headless(frame))
+        }
+    }
+
+    fn checksum(&self, core: &mut DesktopCore, frame: Frame) -> Result<u32, Failure> {
+        let bytes = match checksum_source(self.has_system_ram) {
+            ChecksumSource::SystemRam => core.system_ram().ok_or(Failure::NoSystemRam(frame))?,
+            ChecksumSource::SerializedState => core.serialize_state().ok_or(Failure::Serialize)?,
+        };
+        Ok(xxh32(&bytes))
+    }
+
+    /// Convidado: o estado do host (frame 0 ou ressinc), com a SRAM dele.
+    fn load_external(
+        &mut self,
+        core: &mut DesktopCore,
+        frame: Frame,
+        bytes: &[u8],
+    ) -> Result<(), Failure> {
+        let (state, sram) = unpack_initial(bytes).map_err(Failure::Unpack)?;
+        if !self.guest_sram_saved {
+            self.guest_sram = core.save_ram();
+            self.guest_sram_saved = true;
+        }
+        if !core.restore_state(&state) {
+            return Err(Failure::Restore(frame));
+        }
+        match sram {
+            Some(sram) if !core.restore_save_ram(&sram) => Err(Failure::HostSram),
+            _ => Ok(()),
+        }
+    }
+
+    /// Fecho da partida, uma vez: a SRAM própria volta ao core (D214) e o
+    /// `PeerLeft` sai antes do `Ended` que o laço manda.
+    fn finish(
+        &mut self,
+        core: &mut DesktopCore,
+        emit: &mut dyn FnMut(NetplayEvent),
+        reason: &EndReason,
+    ) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        if let Some(own) = self.guest_sram.take() {
+            if !core.restore_save_ram(&own) {
+                log::warn!("netplay: {}", Failure::OwnSram);
+                emit(NetplayEvent::Error(Failure::OwnSram.to_string()));
+            }
+        }
+        if *reason == EndReason::PeerLeft {
+            emit(NetplayEvent::PeerLeft);
+        }
+    }
+}
+
+impl Drop for NetplayHost {
+    /// Encerra o transporte esperando as threads: o controle já na fila (o
+    /// `Bye`) ainda sai, por até 500 ms (contrato do `Link`).
+    fn drop(&mut self) {
+        let stop = std::mem::replace(&mut self.link.stop, Box::new(|| {}));
+        stop();
+    }
+}
+
+/// Já passou do handshake e ainda não acabou.
+fn in_match(state: &State) -> bool {
+    matches!(
+        state,
+        State::Running | State::Stalled | State::Paused | State::Resyncing
+    )
+}
+
+/// D203: o host na porta 0 (a porta 1 do jogo), o convidado na 1.
+fn port_for(role: Role) -> usize {
+    match role {
+        Role::Host => 0,
+        Role::Guest => 1,
+    }
+}
+
+/// Período nominal do frame, em microssegundos.
+fn frame_us(fps: f64) -> u32 {
+    if fps.is_finite() && fps > 0.0 {
+        (1_000_000.0 / fps).round() as u32
+    } else {
+        FALLBACK_FRAME_US
+    }
+}
+
+/// Estado e SRAM do core agora, empacotados para cruzar o fio.
+fn pack_current(core: &mut DesktopCore) -> Result<Vec<u8>, Failure> {
+    let state = core.serialize_state().ok_or(Failure::Serialize)?;
+    Ok(pack_initial(&state, core.save_ram().as_deref()))
+}
+
+/// Aviso do motor → evento ao pai. `Unstable` e `Stable` não têm evento: o pai
+/// lê `silent_us` nos `Stats`. `InputDelay` também não: o atraso vai nos
+/// `Stats`. `VersionWarning` vai ao log (o lobby compara as versões antes).
+fn event_for(notice: Notice) -> Option<NetplayEvent> {
+    match notice {
+        Notice::Stalled => Some(NetplayEvent::Stalled(true)),
+        Notice::Resumed => Some(NetplayEvent::Stalled(false)),
+        Notice::Desync { frame } => Some(NetplayEvent::Desync { frame }),
+        Notice::Resynced { .. } => Some(NetplayEvent::Resynced),
+        Notice::PeerPaused { .. } => Some(NetplayEvent::PeerPaused(true)),
+        Notice::PeerResumed => Some(NetplayEvent::PeerPaused(false)),
+        Notice::Unstable { silent_us } => {
+            log::info!("netplay: {silent_us} µs sem pacote do outro jogador");
+            None
+        }
+        Notice::Stable => None,
+        Notice::InputDelay(frames) => {
+            log::info!("netplay: atraso de input em {frames} frames");
+            None
+        }
+        Notice::VersionWarning { local, remote } => {
+            log::warn!("netplay: versões do core diferentes (local {local}, outro {remote})");
+            None
+        }
+    }
+}
+
+/// O `Hello` deste lado: identidade do core e do app, timing e papel.
+pub fn hello_for(cfg: &NetplayConfig, state_size: u32) -> Hello {
+    Hello {
+        protocol_version: PROTOCOL_VERSION,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        core_id: cfg.core_id.clone(),
+        library_version: cfg.library_version.clone(),
+        serialization_quirks: cfg.quirks,
+        state_size,
+        fps: cfg.fps,
+        sample_rate: cfg.sample_rate,
+        role: cfg.role,
+    }
+}
+
+/// Manifesto do conteúdo aberto: hashes da ROM e as BIOS obrigatórias do
+/// sistema (`bios_files_for_system`, só `required`) presentes em `system_dir`,
+/// como (`[subpasta/]nome`, md5 do arquivo). BIOS obrigatória ausente fica de
+/// fora: se o outro lado tiver, o handshake recusa pelo nome dela. Entrada
+/// "qualquer um destes" vale pelo primeiro arquivo presente. Sem oferta de
+/// ROM (D221, plano 4).
+pub fn manifest_for(cfg: &NetplayConfig) -> io::Result<Manifest> {
+    let rom = FileRomHasher::hash_file(&cfg.rom_path)?;
+    let crc32 = u32::from_str_radix(&rom.crc32, 16)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut bios = Vec::new();
+    for file in domain::bios::bios_files_for_system(&cfg.system) {
+        if !file.required {
+            continue;
+        }
+        let dir = file
+            .subfolder
+            .map_or_else(|| cfg.system_dir.clone(), |sub| cfg.system_dir.join(sub));
+        let candidates: Vec<&str> = if file.any_of.is_empty() {
+            vec![file.filename]
+        } else {
+            file.any_of.iter().map(|(name, _)| *name).collect()
+        };
+        let Some(name) = candidates.into_iter().find(|name| dir.join(name).is_file()) else {
+            continue;
+        };
+        let label = file
+            .subfolder
+            .map_or_else(|| name.to_string(), |sub| format!("{sub}/{name}"));
+        bios.push((label, md5_of(&dir.join(name))?));
+    }
+    Ok(Manifest {
+        system: cfg.system.clone(),
+        rom_size: rom.size,
+        crc32,
+        md5: rom.md5,
+        sha1: Some(rom.sha1),
+        bios,
+        rom_offer: false,
+    })
+}
+
+fn md5_of(path: &Path) -> io::Result<String> {
+    let path = path.to_str().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "caminho da BIOS não é UTF-8")
+    })?;
+    Ok(FileRomHasher::hash_file(path)?.md5)
+}
+
+/// `[u32 LE tamanho do estado][estado][SRAM]`, comprimido com Deflate (nível
+/// padrão). Sem SRAM, o pacote termina no estado.
+pub fn pack_initial(state: &[u8], sram: Option<&[u8]>) -> Vec<u8> {
+    let sram = sram.unwrap_or_default();
+    // Estado acima de 4 GiB não existe (o teto do controle é 64 MiB); se
+    // existisse, o tamanho errado faria o outro lado recusar o pacote.
+    let len = u32::try_from(state.len()).unwrap_or(u32::MAX);
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+    let packed = enc
+        .write_all(&len.to_le_bytes())
+        .and_then(|()| enc.write_all(state))
+        .and_then(|()| enc.write_all(sram))
+        .and_then(|()| enc.finish());
+    match packed {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            // Escrever num `Vec` não falha; se falhasse, o pacote vazio seria
+            // recusado do outro lado com erro, nunca carregado.
+            log::error!("netplay: Deflate do estado falhou: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// Desfaz [`pack_initial`]. Recusa o que infla além de [`MAX_CONTROL_BYTES`],
+/// o Deflate corrompido ou cortado e o tamanho declarado maior que o que veio.
+pub fn unpack_initial(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
+    unpack_capped(bytes, MAX_CONTROL_BYTES)
+}
+
+fn unpack_capped(bytes: &[u8], cap: usize) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
+    let mut raw = Vec::new();
+    let limit = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
+    DeflateDecoder::new(bytes)
+        .take(limit)
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("Deflate inválido: {e}"))?;
+    if raw.len() > cap {
+        return Err(format!("o estado inflado passa de {cap} bytes"));
+    }
+    let Some(&[a, b, c, d]) = raw.get(..4) else {
+        return Err("o estado não traz o tamanho".into());
+    };
+    let len = u32::from_le_bytes([a, b, c, d]) as usize;
+    let end = 4usize
+        .checked_add(len)
+        .filter(|&end| end <= raw.len())
+        .ok_or_else(|| format!("o estado declara {len} bytes e traz {}", raw.len() - 4))?;
+    let sram = raw.split_off(end);
+    raw.drain(..4);
+    Ok((raw, (!sram.is_empty()).then_some(sram)))
+}
+
+/// Input local para o motor: só os botões verificados do core (R1), com os
+/// bits 16 a 31 zerados (D203).
+pub fn mask_input(mask: u16, buttons: u16) -> u32 {
+    u32::from(mask & buttons)
+}
+
+/// Candidatos do outro jogador, na ordem: ignora o que não parseia como
+/// `SocketAddr`, endereço multicast, não especificado e porta 0, e fica com
+/// no máximo 16.
+pub fn parse_candidates(raw: &[String]) -> Vec<SocketAddr> {
+    raw.iter()
+        .filter_map(|s| s.parse::<SocketAddr>().ok())
+        .filter(|addr| addr.port() != 0 && !addr.ip().is_unspecified() && !addr.ip().is_multicast())
+        .take(MAX_CANDIDATES)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> NetplayConfig {
+        NetplayConfig {
+            role: Role::Guest,
+            session_id: "s1".into(),
+            system: "snes".into(),
+            buttons: 0x0fff,
+            core_id: "snes9x".into(),
+            library_version: "1.62.3".into(),
+            rom_path: String::new(),
+            system_dir: PathBuf::new(),
+            fps: 60.098_8,
+            sample_rate: 32_040.5,
+            quirks: netplay::handshake::CORE_VARIABLE_SIZE,
+            options: vec![("snes9x_region".into(), "auto".into())],
+        }
+    }
+
+    /// Deflate de bytes crus, para montar pacotes que o `pack_initial` não monta.
+    fn deflate(raw: &[u8]) -> Vec<u8> {
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(raw).unwrap();
+        enc.finish().unwrap()
+    }
+
+    #[test]
+    fn initial_state_packs_and_unpacks_with_and_without_sram() {
+        let state: Vec<u8> = (0..1_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let sram: Vec<u8> = (0..32u8).map(|i| i ^ 0x5a).collect();
+
+        let packed = pack_initial(&state, Some(&sram));
+        assert_eq!(
+            unpack_initial(&packed).unwrap(),
+            (state.clone(), Some(sram.clone()))
+        );
+        let packed = pack_initial(&state, None);
+        assert_eq!(unpack_initial(&packed).unwrap(), (state.clone(), None));
+
+        // Corrompidos: lixo que não é Deflate, stream sem o último byte (a
+        // SRAM sairia curta sem a checagem do fim do Deflate), tamanho
+        // declarado maior que o que veio e menos de 4 bytes.
+        assert!(unpack_initial(&[0xff; 32]).is_err());
+        let packed = pack_initial(&state, Some(&sram));
+        assert!(unpack_initial(&packed[..packed.len() - 1]).is_err());
+        let mut lying = 5_000u32.to_le_bytes().to_vec();
+        lying.extend_from_slice(&[1; 10]);
+        assert!(unpack_initial(&deflate(&lying)).is_err());
+        assert!(unpack_initial(&deflate(&[1, 2])).is_err());
+        // Passa do teto ao inflar: recusado sem ler o resto.
+        assert!(unpack_capped(&deflate(&[0; 4_096]), 1_024).is_err());
+        assert!(unpack_capped(&deflate(&[0; 1_024]), 1_024).is_ok());
+    }
+
+    #[test]
+    fn mask_input_drops_buttons_outside_the_verified_mask() {
+        assert_eq!(mask_input(0xffff, 0x0dfd), 0x0dfd);
+        assert_eq!(mask_input(0x0202, 0x0dfd), 0);
+        assert_eq!(mask_input(0x0101, 0x0dfd), 0x0101);
+    }
+
+    #[test]
+    fn hello_carries_the_core_identity_and_timing() {
+        let cfg = cfg();
+        let hello = hello_for(&cfg, 13_776);
+        assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
+        assert_eq!(hello.core_id, "snes9x");
+        assert_eq!(hello.library_version, "1.62.3");
+        assert_eq!(hello.state_size, 13_776);
+        assert_eq!(hello.fps, 60.098_8);
+        assert_eq!(hello.sample_rate, 32_040.5);
+        assert_eq!(
+            hello.serialization_quirks,
+            netplay::handshake::CORE_VARIABLE_SIZE
+        );
+        assert_eq!(hello.role, Role::Guest);
+        assert_eq!(hello.app_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(hello.os, std::env::consts::OS);
+        assert_eq!(hello.arch, std::env::consts::ARCH);
+    }
+
+    #[test]
+    fn candidates_parse_ignores_garbage_and_caps_at_16() {
+        let valid: Vec<String> = (0..30)
+            .map(|i| {
+                if i % 2 == 0 {
+                    format!("192.0.2.{}:{}", i + 1, 40_000 + i)
+                } else {
+                    format!("[2001:db8::{:x}]:{}", i + 1, 40_000 + i)
+                }
+            })
+            .collect();
+        let bad = ["x", "224.0.0.1:5", "0.0.0.0:7", "10.0.0.1:0"];
+        // Os ruins antes e no meio dos válidos, para o teto não escondê-los.
+        let mut raw: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
+        raw.extend(valid[..5].iter().cloned());
+        raw.extend(bad.iter().map(|s| s.to_string()));
+        raw.extend(valid[5..].iter().cloned());
+
+        let parsed = parse_candidates(&raw);
+        assert_eq!(parsed.len(), 16);
+        let expected: Vec<SocketAddr> = valid[..16].iter().map(|s| s.parse().unwrap()).collect();
+        assert_eq!(parsed, expected);
+        for addr in &parsed {
+            assert_ne!(addr.port(), 0);
+            assert!(!addr.ip().is_multicast());
+            assert!(!addr.ip().is_unspecified());
+        }
+    }
+}

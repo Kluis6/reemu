@@ -20,7 +20,9 @@ mod shm_ring_win;
 #[cfg(windows)]
 mod transport_win;
 
-pub use message::{FrameKind, HwPlaneMeta, InteropImage, PortInput, ToChild, ToParent};
+pub use message::{
+    FrameKind, HwPlaneMeta, InteropImage, NetplayEvent, PortInput, ToChild, ToParent,
+};
 
 #[cfg(unix)]
 pub use shm_ring::{FrameRing, SLOTS};
