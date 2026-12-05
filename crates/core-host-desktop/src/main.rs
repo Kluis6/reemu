@@ -682,7 +682,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         frame_slot: &mut frame_slot,
                         sample_rate: &mut core_sample_rate,
                     };
-                    run_netplay_frame(&mut netplay, c, &mut out, &mut pacer, &mut rate);
+                    run_netplay_frame(&mut netplay, c, &mut out, &mut pacer, &mut rate, paused);
                 }
                 continue;
             }
@@ -1025,7 +1025,8 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 body,
             } => {
                 if let (Some(rt), Some(c)) = (ra.as_mut(), core.as_mut()) {
-                    let drain = rt.on_http_response(request_id, status_code, &body);
+                    let mut drain = rt.on_http_response(request_id, status_code, &body);
+                    skip_ra_reset_in_match(&mut drain, netplay.is_some());
                     flush_ra_drain(&channel, c, &mut rewind, drain);
                 }
             }
@@ -1279,9 +1280,11 @@ fn netplay_start(
 /// Mensagens do pai que mudam com a partida ativa (do `NetplayPeer` ao fim).
 /// O `Input` vira o input local do motor, sem `apply_input` (o
 /// `set_local_input` deixa só os botões verificados do core, R1). O `SetPaused`
-/// vira a pausa do motor, que vale nos dois lados, e fica guardado para o
-/// laço depois do fim. O `GetSaveRam` do convidado devolve a SRAM própria
-/// (D214). As trancas recusam o que mudaria o jogo de um lado só, e o
+/// vira a pausa do motor, que vale nos dois lados, e fica guardado: antes do
+/// início o motor não pausa, e o [`run_netplay_frame`] a aplica na entrada; o
+/// laço o honra depois do fim. O `GetSaveRam` do convidado devolve a SRAM
+/// própria (D214). As trancas recusam o que mudaria o jogo de um lado só (o
+/// `InitAchievements` também: o RA se arma antes ou depois da partida), e o
 /// `DisplayPeriod` é ignorado (D216). `true` se a mensagem acabou aqui.
 fn handle_during_match(
     host: &mut NetplayHost,
@@ -1313,7 +1316,8 @@ fn handle_during_match(
         ToChild::SetCheats(_)
         | ToChild::ConfigureRewind { .. }
         | ToChild::SetRewinding(_)
-        | ToChild::ClearRewind => ToParent::Warn(MATCH_LOCK.into()),
+        | ToChild::ClearRewind
+        | ToChild::InitAchievements(_) => ToParent::Warn(MATCH_LOCK.into()),
         ToChild::DisplayPeriod { .. } => return true,
         _ => return false,
     };
@@ -1332,6 +1336,7 @@ fn run_netplay_frame(
     out: &mut FrameOut<'_>,
     pacer: &mut Pacer,
     rate: &mut RateMatch,
+    paused: bool,
 ) {
     let Some(host) = netplay.as_mut() else { return };
     if let Some(t) = core.take_av_update() {
@@ -1347,7 +1352,16 @@ fn run_netplay_frame(
     }
     core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::RunFrame);
     let channel = out.channel;
-    let outcome = host.frame(core, &mut |event| send_netplay_event(channel, event));
+    let mut entered = false;
+    let outcome = host.frame(core, &mut |event| {
+        entered |= matches!(event, NetplayEvent::Running { .. });
+        send_netplay_event(channel, event);
+    });
+    // O motor ignora a pausa antes da partida; a que o pai pediu entre o
+    // `Connected` e o início vale aqui, na entrada.
+    if entered && paused {
+        host.set_paused(true);
+    }
     match outcome {
         FrameOutcome::Live {
             frame,
@@ -1733,6 +1747,16 @@ fn memory_descriptors_for_ra(core: &DesktopCore) -> Vec<achievements::MemoryDesc
         .collect()
 }
 
+/// Na partida, o RetroAchievements não reseta o core: um reset de um lado só
+/// é desync, e no host arrastaria o convidado ao reset pela ressinc. O resto
+/// do drain segue (a resposta HTTP que chega é de um pedido já feito).
+fn skip_ra_reset_in_match(drain: &mut achievements::RuntimeDrain, in_match: bool) {
+    if in_match && drain.reset_core {
+        log::warn!("RetroAchievements pediu reset do core durante a partida; ignorado");
+        drain.reset_core = false;
+    }
+}
+
 fn flush_ra_drain(
     channel: &Channel,
     core: &mut DesktopCore,
@@ -1796,6 +1820,20 @@ mod tests {
         // A deriva só desacelera: negativo e NaN ficam no período do core.
         assert_eq!(netplay_period(budget, -0.3), budget);
         assert_eq!(netplay_period(budget, f32::NAN), budget);
+    }
+
+    #[test]
+    fn ra_reset_is_skipped_only_during_a_match() {
+        let mut drain = achievements::RuntimeDrain {
+            reset_core: true,
+            warnings: vec!["aviso".into()],
+            ..Default::default()
+        };
+        skip_ra_reset_in_match(&mut drain, false);
+        assert!(drain.reset_core, "fora da partida o reset segue");
+        skip_ra_reset_in_match(&mut drain, true);
+        assert!(!drain.reset_core, "na partida o reset não acontece");
+        assert_eq!(drain.warnings, ["aviso"], "o resto do drain segue");
     }
 
     #[test]
