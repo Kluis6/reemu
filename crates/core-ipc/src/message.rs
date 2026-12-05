@@ -277,7 +277,12 @@ pub enum ToParent {
 }
 
 /// Credenciais TURN do relay, entregues pelo pai em `ToChild::NetplayPrepare`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// O `Debug` mostra só as `urls`: `username` e `credential` saem como
+/// `<redigido>`, para um `{:?}` do preparo ou de um comando nunca levar a
+/// senha (nem o usuário, que no TURN costuma carregar quem é o jogador) a um
+/// log.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct RelayCredentials {
     /// URLs do servidor TURN (`turn:host:porta`), na ordem de tentativa.
     pub urls: Vec<String>,
@@ -285,6 +290,16 @@ pub struct RelayCredentials {
     pub username: String,
     /// Senha temporária que acompanha o `username`.
     pub credential: String,
+}
+
+impl std::fmt::Debug for RelayCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayCredentials")
+            .field("urls", &self.urls)
+            .field("username", &"<redigido>")
+            .field("credential", &"<redigido>")
+            .finish()
+    }
 }
 
 /// Caminho de rede escolhido para a partida.
@@ -415,6 +430,37 @@ mod tests {
         let (back, read): (T, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
         assert_eq!(read, bytes.len());
         back
+    }
+
+    #[test]
+    fn relay_debug_hides_the_username_and_the_credential() {
+        let relay = RelayCredentials {
+            urls: vec!["turn:relay.exemplo:3478".into()],
+            username: "1700000000:jogador-secreto".into(),
+            credential: "senha-secreta".into(),
+        };
+        let msg = ToChild::NetplayPrepare {
+            session_id: "s1".into(),
+            role: netplay::Role::Host,
+            system: "snes".into(),
+            buttons: 0x0fff,
+            stun_servers: Vec::new(),
+            relay: Some(relay.clone()),
+            rom_offer: false,
+            relay_only: true,
+        };
+        for shown in [
+            format!("{relay:?}"),
+            format!("{msg:?}"),
+            format!("{msg:#?}"),
+        ] {
+            assert!(shown.contains("turn:relay.exemplo:3478"), "{shown}");
+            assert!(shown.contains("<redigido>"), "{shown}");
+            assert!(!shown.contains("secret"), "{shown}");
+        }
+        let back = round_trip(&relay);
+        assert_eq!(back.username, relay.username, "o fio leva o usuário");
+        assert_eq!(back.credential, relay.credential, "e a senha");
     }
 
     #[test]

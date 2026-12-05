@@ -73,7 +73,10 @@ pub enum SessionError {
     #[error("nenhum jogo aberto")]
     NoGame,
     /// O filho não mandou o `NetplayLocal` no prazo do `netplay_prepare`.
-    #[error("o filho não respondeu ao preparo em 30 s")]
+    #[error(
+        "o filho não respondeu ao preparo em {secs} s",
+        secs = NETPLAY_PREPARE_TIMEOUT.as_secs()
+    )]
     NetplayPrepareTimeout,
     /// O netplay recusou o pedido; o texto diz por quê (o do filho, quando é
     /// dele).
@@ -108,6 +111,8 @@ enum Command {
     ),
     /// Os outros comandos de netplay: o filho não responde, o laço só repassa.
     NetplaySend(Box<ToChild>, Sender<Result<(), SessionError>>),
+    /// `kill_child_for_test`: mata o filho sem `Shutdown`.
+    KillChildForTest(Sender<()>),
     Shutdown,
 }
 
@@ -243,6 +248,10 @@ struct Shared {
     netplay_active: AtomicBool,
     /// O papel do último preparo e o que volta ao filho no fim da partida.
     netplay: Mutex<NetplayState>,
+    /// Input só de teste (`push_test_input`), por porta, mesclado ao snapshot
+    /// desta sessão. Fica na sessão, e não num estático como os pads: um teste
+    /// roda duas sessões no mesmo processo, uma por jogador.
+    test_input: Mutex<[PortInput; 4]>,
 }
 
 type VkJob = Box<dyn FnOnce() + Send>;
@@ -407,6 +416,7 @@ impl EmuSession {
             netplay_sink: Mutex::new(None),
             netplay_active: AtomicBool::new(false),
             netplay: Mutex::new(NetplayState::default()),
+            test_input: Mutex::new([PortInput::default(); 4]),
         });
 
         let gamepad_thread = cfg.enable_gamepad.then(|| {
@@ -616,7 +626,7 @@ impl EmuSession {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let lc = guard.as_mut()?;
-        lc.apply_input(&snapshot_input());
+        lc.apply_input(&session_input(&self.shared));
         let tick = lc.run_frame();
         if let Some(drain) = tick.ra_drain {
             let gen = self.shared.ra_gen.load(Ordering::Acquire);
@@ -864,9 +874,10 @@ impl EmuSession {
 
     /// Prepara a partida no jogo aberto e devolve `(impressão digital,
     /// candidatos)` do filho, para o outro jogador. Espera o `NetplayLocal`
-    /// por até 30 s (`NetplayPrepareTimeout`). Sem jogo aberto falha na hora
-    /// (`NoGame`); com uma partida já conectada, ou com um `Error` do filho no
-    /// preparo (que também vai ao sink), devolve `Netplay`.
+    /// por até 30 s (`NETPLAY_PREPARE_TIMEOUT`, e então
+    /// `NetplayPrepareTimeout`). Sem jogo aberto falha na hora (`NoGame`); com
+    /// uma partida já conectada, com um `Error` do filho no preparo (que
+    /// também vai ao sink) ou com o filho fechando no meio, devolve `Netplay`.
     pub fn netplay_prepare(
         &self,
         args: NetplayPrepareArgs,
@@ -938,6 +949,37 @@ impl EmuSession {
     /// sem filho.
     fn netplay_send(&self, msg: ToChild) -> Result<(), SessionError> {
         self.call(|reply| Command::NetplaySend(Box::new(msg), reply))?
+    }
+
+    /// Só para testes. Troca o input de teste da `port` (0 a 3; fora disso,
+    /// nada) pelo `input` dado, até a próxima chamada: soltar é mandar
+    /// `PortInput::default()`. A sessão mescla esse input ao dos controles
+    /// reais (botões por OR, stick de teste fora do centro vence, gatilhos
+    /// pelo maior) em cada `Input` que manda ao filho. Na partida o filho usa
+    /// a porta 0 como o input local, em qualquer papel.
+    #[doc(hidden)]
+    pub fn push_test_input(&self, port: usize, input: PortInput) {
+        if let Some(slot) = self
+            .shared
+            .test_input
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(port)
+        {
+            *slot = input;
+        }
+    }
+
+    /// Só para testes. Mata o processo do filho sem `Shutdown` (logo sem
+    /// `Bye` na partida), como se ele tivesse caído, e volta depois que o
+    /// processo acabou. A sessão segue como segue com um filho que caiu: o
+    /// canal fechado não derruba o laço, uma partida em curso continua ativa
+    /// deste lado (`netplay_active`), e o próximo `load` ou `unload` limpa a
+    /// sessão e, se havia partida, entrega o `Ended { LocalLeft }` ao sink.
+    /// Sem filho, nada.
+    #[doc(hidden)]
+    pub fn kill_child_for_test(&self) {
+        let _ = self.call(Command::KillChildForTest);
     }
 
     pub fn state(&self) -> SessionState {
@@ -1252,6 +1294,33 @@ fn note_core_set_option(shared: &Shared, key: String, value: String) {
 fn collect_local_core_set_options(shared: &Shared) {
     for (key, value) in core_loader_desktop::take_core_set_options() {
         note_core_set_option(shared, key, value);
+    }
+}
+
+/// O snapshot dos pads do processo com o input de teste desta sessão por
+/// cima (`merge_test_input`).
+fn session_input(shared: &Shared) -> [PortInput; 4] {
+    let mut ports = snapshot_input();
+    let test = *shared.test_input.lock().unwrap_or_else(|p| p.into_inner());
+    merge_test_input(&mut ports, &test);
+    ports
+}
+
+/// Mescla o input de teste como o `snapshot_input` mescla os controles
+/// remotos: botões por OR, um stick de teste fora do centro vence, gatilhos
+/// pelo maior.
+fn merge_test_input(ports: &mut [PortInput; 4], test: &[PortInput; 4]) {
+    for (port, t) in ports.iter_mut().zip(test) {
+        port.joypad_mask |= t.joypad_mask;
+        for (stick, ts) in port.sticks.iter_mut().zip(t.sticks) {
+            if ts != (0, 0) {
+                *stick = ts;
+            }
+        }
+        port.triggers = (
+            port.triggers.0.max(t.triggers.0),
+            port.triggers.1.max(t.triggers.1),
+        );
     }
 }
 
@@ -1840,7 +1909,9 @@ fn handle_event(
             if shared.netplay_active.load(Ordering::Acquire) {
                 // Na partida o core roda com as opções do host (o convidado as
                 // recebe no handshake e volta às suas no fim): nada disto é
-                // escolha do jogador, e o app não guarda.
+                // escolha do jogador, e o app não guarda. Vale também no host,
+                // de propósito: o portão não olha o papel, e assim a partida
+                // não muda as opções guardadas de nenhum dos dois lados.
                 log::info!("core trocou a opção '{key}' para '{value}' na partida; não guardada");
             } else {
                 log::info!("core trocou a opção '{key}' para '{value}'");
@@ -1993,11 +2064,14 @@ const NETPLAY_PREPARE_TIMEOUT: Duration = Duration::from_secs(30);
 /// A partida de netplay do lado do pai, além do `netplay_active`.
 #[derive(Default)]
 struct NetplayState {
-    /// Papel do último `netplay_prepare` que chegou ao filho. Só vale com o
-    /// `netplay_active` ligado: um `Connected` sempre vem de um preparo, e o
-    /// último é o dele. Esquecido no `Ended` e quando o filho acaba; um
-    /// `Error` não o apaga, porque depois de "nenhum candidato serve" o filho
-    /// guarda o preparo para outro `NetplayPeer`.
+    /// Papel do último `netplay_prepare` que o filho aceitou (respondeu com o
+    /// `NetplayLocal`). Gravado só aí, depois da espera: um `Ended` de partida
+    /// anterior ainda na fila, tratado durante a espera, não o apaga. Só vale
+    /// com o `netplay_active` ligado: um `Connected` sempre vem de um preparo,
+    /// e o último é o dele. Esquecido no `Ended` e quando o filho acaba; um
+    /// `Error` não o apaga, porque depois de "nenhum candidato serve" (que
+    /// vem depois do `NetplayLocal`) o filho guarda o preparo para outro
+    /// `NetplayPeer`.
     role: Option<Role>,
     /// Última lista de `set_cheats` dada ao filho atual. O filho zera os
     /// cheats no início da partida e não os devolve: o pai reenvia no `Ended`.
@@ -2123,11 +2197,7 @@ fn prepare_netplay(
             "netplay: o preparo não chegou ao processo do jogo: {e}"
         ))
     })?;
-    shared
-        .netplay
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .role = Some(role);
+    let asked = Instant::now();
     let outcome = wait_for_reply(
         erx,
         NETPLAY_PREPARE_TIMEOUT,
@@ -2146,7 +2216,14 @@ fn prepare_netplay(
         },
     );
     match outcome {
-        Some(Ok(local)) => Ok(local),
+        Some(Ok(local)) => {
+            shared
+                .netplay
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .role = Some(role);
+            Ok(local)
+        }
         Some(Err(event)) => {
             let err = match &event {
                 NetplayEvent::Error(why) => SessionError::Netplay(why.clone()),
@@ -2157,6 +2234,10 @@ fn prepare_netplay(
             on_netplay_event(shared, event);
             Err(err)
         }
+        // `wait_for_reply` só desiste antes do prazo quando o canal fecha.
+        None if asked.elapsed() < NETPLAY_PREPARE_TIMEOUT => Err(SessionError::Netplay(
+            "netplay: o processo do jogo fechou durante o preparo".into(),
+        )),
         None => Err(SessionError::NetplayPrepareTimeout),
     }
 }
@@ -2740,7 +2821,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
             if let Some(p) = proc.as_ref() {
                 let _ = p.channel.send(
                     &ToChild::Input {
-                        ports: snapshot_input(),
+                        ports: session_input(&shared),
                     },
                     &[],
                 );
@@ -3370,6 +3451,12 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 }
                 let _ = reply.send(());
             }
+            Command::SetRewinding(true, reply) if shared.netplay_active.load(Ordering::Acquire) => {
+                // Na partida o filho tranca o rewind; ligar o `rewinding` aqui
+                // calaria o áudio de uma partida que segue andando.
+                log::info!("rewind ignorado: indisponível durante a partida online");
+                let _ = reply.send(());
+            }
             Command::SetRewinding(active, reply) => {
                 let prev = shared.rewinding.swap(active, Ordering::AcqRel);
                 if prev != active {
@@ -3467,6 +3554,15 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     None => Err(SessionError::NoGame),
                 };
                 let _ = reply.send(sent);
+            }
+            Command::KillChildForTest(reply) => {
+                // O `proc` fica: o filho morto é tratado como o que caiu
+                // sozinho, e o próximo `Load`/`Unload` faz a limpeza.
+                if let Some(p) = proc.as_mut() {
+                    let _ = p.child.kill();
+                    let _ = p.child.wait();
+                }
+                let _ = reply.send(());
             }
             Command::Shutdown => {
                 *shared
@@ -3639,6 +3735,56 @@ mod input_merge_tests {
         );
         KEYBOARD_PAD.clear();
         PARENT_PAD.clear();
+    }
+
+    #[test]
+    fn test_input_merges_like_a_remote_pad() {
+        let real = PortInput {
+            joypad_mask: 0b0001,
+            sticks: [(100, 0), (0, 0)],
+            triggers: (10, 500),
+        };
+        let mut ports = [real; 4];
+        let mut test = [PortInput::default(); 4];
+        test[1] = PortInput {
+            joypad_mask: 0b0100,
+            sticks: [(0, 0), (-200, 300)],
+            triggers: (300, 20),
+        };
+        merge_test_input(&mut ports, &test);
+        assert_eq!(ports[1].joypad_mask, 0b0101, "botões por OR");
+        assert_eq!(
+            ports[1].sticks,
+            [(100, 0), (-200, 300)],
+            "stick de teste no centro não apaga o real; fora do centro vence"
+        );
+        assert_eq!(ports[1].triggers, (300, 500), "gatilhos pelo maior");
+        for p in [0, 2, 3] {
+            assert_eq!(ports[p].joypad_mask, real.joypad_mask, "porta {p}");
+            assert_eq!(ports[p].sticks, real.sticks, "porta {p}");
+            assert_eq!(ports[p].triggers, real.triggers, "porta {p}");
+        }
+    }
+
+    #[test]
+    fn pushed_test_input_reaches_only_its_session_snapshot() {
+        // porta 2: os outros testes deste módulo usam a 3
+        let cfg = || SessionConfig::new(PathBuf::new(), PathBuf::new(), PathBuf::new());
+        let a = EmuSession::spawn(cfg());
+        let b = EmuSession::spawn(cfg());
+        let bit = 1u16 << 15;
+        a.push_test_input(
+            2,
+            PortInput {
+                joypad_mask: bit,
+                ..PortInput::default()
+            },
+        );
+        a.push_test_input(9, PortInput::default()); // porta inexistente: nada
+        assert_ne!(session_input(&a.shared)[2].joypad_mask & bit, 0);
+        assert_eq!(session_input(&b.shared)[2].joypad_mask & bit, 0);
+        a.push_test_input(2, PortInput::default());
+        assert_eq!(session_input(&a.shared)[2].joypad_mask & bit, 0);
     }
 
     #[test]

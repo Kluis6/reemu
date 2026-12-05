@@ -680,3 +680,42 @@ fn d3d_core_lifecycle_through_the_session() {
     drop(s);
     let _ = std::fs::remove_dir_all(&save);
 }
+
+/// `kill_child_for_test` mata o filho sem `Shutdown`, como uma queda. O
+/// preparo de netplay depois disso falha logo com `Netplay` (hoje o próprio
+/// envio já vê o canal fechado), sem esperar o prazo do `NetplayLocal`, e o
+/// `unload` ainda limpa a sessão.
+#[test]
+fn killed_child_fails_the_netplay_prepare_at_once() {
+    let _g = lock();
+    let s = session();
+    load(&s, &rom()).expect("load");
+    s.kill_child_for_test();
+
+    let t0 = std::time::Instant::now();
+    let err = s
+        .netplay_prepare(emu_session::NetplayPrepareArgs {
+            session_id: "sessao-de-teste".into(),
+            role: netplay::Role::Guest,
+            system: "nes".into(),
+            buttons: 0x0fff,
+            stun_servers: Vec::new(),
+            relay: None,
+            rom_offer: false,
+            relay_only: false,
+        })
+        .expect_err("com o filho morto, o preparo falha");
+    assert!(
+        matches!(err, emu_session::SessionError::Netplay(_)),
+        "{err:?}"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "o preparo devia falhar na hora, levou {:?}",
+        t0.elapsed()
+    );
+    assert!(!s.netplay_active());
+
+    s.unload().unwrap();
+    assert_eq!(s.state(), SessionState::Idle);
+}
