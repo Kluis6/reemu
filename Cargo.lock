@@ -3893,6 +3893,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "netplay-link"
+version = "0.1.20"
+dependencies = [
+ "base64 0.22.1",
+ "bincode",
+ "log",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
