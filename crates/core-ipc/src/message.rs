@@ -279,25 +279,35 @@ pub enum ToParent {
 /// Credenciais TURN do relay, entregues pelo pai em `ToChild::NetplayPrepare`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RelayCredentials {
+    /// URLs do servidor TURN (`turn:host:porta`), na ordem de tentativa.
     pub urls: Vec<String>,
+    /// Usuário da autenticação de longo prazo do TURN.
     pub username: String,
+    /// Senha temporária que acompanha o `username`.
     pub credential: String,
 }
 
 /// Caminho de rede escolhido para a partida.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PathKind {
+    /// Direto entre os dois, por IPv6.
     Direct6,
+    /// Direto entre os dois, por IPv4.
     Direct4,
+    /// Pelo relay TURN.
     Relay,
+    /// Link de loopback dos testes e do modo de desenvolvimento, sem cifra.
     Loopback,
 }
 
 /// O que está sendo transferido entre os jogadores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransferWhat {
+    /// Estado do frame 0 do host, com a SRAM.
     InitialState,
+    /// ROM oferecida pelo host.
     Rom,
+    /// Estado da ressincronização depois de um desync.
     ResyncState,
 }
 
@@ -399,40 +409,109 @@ pub struct InteropImage {
 mod tests {
     use super::*;
 
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(value, cfg).unwrap();
+        let (back, read): (T, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
+        assert_eq!(read, bytes.len());
+        back
+    }
+
     #[test]
     fn netplay_messages_round_trip_through_bincode() {
-        let cfg = bincode::config::standard();
         let to_child = ToChild::NetplayPrepare {
             session_id: "s1".into(),
-            role: netplay::Role::Host,
+            role: netplay::Role::Guest,
             system: "snes".into(),
             buttons: 0x0fff,
-            stun_servers: vec!["stun.cloudflare.com:3478".into()],
+            stun_servers: vec![
+                "stun.cloudflare.com:3478".into(),
+                "stun.l.google.com:19302".into(),
+            ],
             relay: None,
             rom_offer: false,
             relay_only: false,
         };
-        let bytes = bincode::serde::encode_to_vec(&to_child, cfg).unwrap();
-        let (back, _): (ToChild, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
-        assert!(matches!(
-            back,
-            ToChild::NetplayPrepare {
-                buttons: 0x0fff,
-                ..
-            }
-        ));
+        let ToChild::NetplayPrepare {
+            session_id,
+            role,
+            system,
+            buttons,
+            stun_servers,
+            relay,
+            rom_offer,
+            relay_only,
+        } = round_trip(&to_child)
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(session_id, "s1");
+        assert_eq!(role, netplay::Role::Guest);
+        assert_eq!(system, "snes");
+        assert_eq!(buttons, 0x0fff);
+        assert_eq!(
+            stun_servers,
+            ["stun.cloudflare.com:3478", "stun.l.google.com:19302"]
+        );
+        assert!(relay.is_none());
+        assert!(!rom_offer && !relay_only);
+
         let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
             kind: PathKind::Direct6,
             rtt_ms: 23,
         });
-        let bytes = bincode::serde::encode_to_vec(&ev, cfg).unwrap();
-        let (back, _): (ToParent, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
         assert!(matches!(
-            back,
+            round_trip(&ev),
             ToParent::NetplayEvent(NetplayEvent::PathSelected {
                 kind: PathKind::Direct6,
                 rtt_ms: 23
             })
         ));
+
+        // `NeedsLoad` leva o manifesto numa `Box`.
+        let manifest = netplay::handshake::Manifest {
+            system: "snes".into(),
+            rom_size: 1_048_576,
+            crc32: 0xdead_beef,
+            md5: "0123456789abcdef0123456789abcdef".into(),
+            sha1: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            bios: vec![("bios.bin".into(), "fedcba9876543210fedcba9876543210".into())],
+            rom_offer: true,
+        };
+        let ev = ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
+            options: vec![("snes9x_region".into(), "auto".into())],
+            manifest: Box::new(manifest.clone()),
+            rom_bytes: Some(vec![1, 2, 3]),
+        });
+        let ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
+            options,
+            manifest: back,
+            rom_bytes,
+        }) = round_trip(&ev)
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(options, [("snes9x_region".to_string(), "auto".to_string())]);
+        assert_eq!(*back, manifest);
+        assert_eq!(rom_bytes, Some(vec![1, 2, 3]));
+
+        let stats = netplay::Stats {
+            frame: 1_234,
+            rtt_us: 41_000,
+            rollback_frames_avg: 1.5,
+            rollback_max: 7,
+            stalls: 2,
+            resyncs: 1,
+            input_delay: 2,
+            drift_frames: -0.25,
+            silent_us: 16_667,
+            dropped_packets: 3,
+        };
+        let ToParent::NetplayEvent(NetplayEvent::Stats(back)) =
+            round_trip(&ToParent::NetplayEvent(NetplayEvent::Stats(stats)))
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(back, stats);
     }
 }
