@@ -42,6 +42,23 @@ Arquitetura, protocolos e plano completo em [`docs/ai-context/30-streaming-cast-
 - [ ] `todo` — **Fase 3: Validação em Chromecast / Google TV real** — publicar Custom Web Receiver HTTPS com App ID oficial e adicionar transporte WebRTC ICE/DTLS 1080p60 sobre `/ws/signal`.
 - [ ] `todo` — **Fase 4: Multi-jogador remoto e QR Code** — mapeamento dinâmico de portas 1–4 entre controles PC + TV + Wi-Fi e QR Code nativo em Configurações › TV e Transmissão.
 
+### Netplay (rollback entre dois ReEmus)
+
+Dois ReEmus jogam um jogo de 8 ou 16 bits pela internet como se estivessem no
+mesmo sofá: o ReEmu prevê o input do outro e, se errar, volta ao estado salvo e
+re-simula sem vídeo nem áudio. O convite sai pelo Alvanista (API de parceiro) e a
+partida vira um cartão "jogando com @fulano". Sete fases, cada uma um PR.
+RFC: issue #113, aberta em 2026-12-04.
+
+- [x] `done` — **Fase 1: harness de determinismo, frame headless e lista de cores verificados** (2026-12-04). O loader responde `GET_AUDIO_VIDEO_ENABLE` e roda frame sem vídeo nem áudio (só core de software; GL, Vulkan e Direct3D 11 recusam; o filtro fica no frontend, então segura também core que ignora o ambiente 47); `crates/core-loader-desktop/tests/netplay_harness.rs` prova, por core e com as duas portas apertadas, que um gêmeo que faz rollbacks (salva, joga com input previsto, restaura e re-simula em headless) termina igual a um gêmeo que não faz (B parte do estado de A depois do primeiro frame, como o convidado parte do estado do host), que a RAM volta igual em 50 pontos de salvar, avançar e restaurar, e que um rollback de 4 frames cabe em um tempo de frame; `core_catalog::netplay::NETPLAY_VERIFIED` lista o que passou: fceumm, mesen, snes9x, sameboy e vbam (este só com os botões que o GBA tem, 0x0dfd). Fora: gambatte, mgba e picodrive divergem nos gêmeos com rollback depois de um único restore; blastem passa com uma ROM e diverge com outra; genesis_plus_gx falha cedo em toda variação (estado do gamepad fora do savestate, `gamepad.c` sem save/load). Mega Drive segue sem core de netplay até um patch upstream.
+- [ ] `todo` — **Fase 1b: rodada de relógio do harness.** Gêmeos e fidelidade com cartucho de relógio (MBC3+TIMER no Game Boy, RTC no GBA), agora que SameBoy e VBA-M passaram; o lobby avisa quando o cartucho tem relógio e o ressinc cobre o resto.
+- [ ] `in-progress` — **Fase 2: crate `netplay`**, o motor de rollback sem I/O (anel de 16 estados, rollback de até 8 frames, atraso de input de 0 a 4, checksum xxHash32, controle de deriva, ressinc), testada com dois pares simulados e um link com perda, atraso e reordenação. Código pronto no fork (TellurianCorp/reemu#3); entra depois da fase 1.
+- [ ] `todo` — **Fase 3: integração no filho**, mensagens IPC e sinalização manual (colar um código), atrás de variável de ambiente; RetroAchievements em softcore durante a partida. O filho entrega ao core só os botões de `NetplayVerified::buttons`. O harness passa a dirigir o rollback do gêmeo B com a própria crate `netplay` (rollbacks sobrepostos, cadeia de até 8 frames headless, restore de estado salvo depois de frame headless), hoje feito por um laço próprio que só aproxima o motor.
+- [ ] `todo` — **Fase 4: transporte**: QUIC (`quinn`), STUN, TURN, sondas de caminho e certificado pinado.
+- [ ] `todo` — **Fase 5: processo pai**: máquina de estados, comandos Tauri, interface (lobby, convite, HUD, configurações) e i18n pt-BR, en, es.
+- [ ] `todo` — **Fase 6: docs** em `docs/ai-context/` (arquivo novo; o doc 28 passa a apontar para ele), `TASKS.md` e teste de campo.
+- [ ] `todo` — **Fase 7: oferta de ROM**, PR próprio, desligada por padrão; depende da resposta à RFC.
+
 ### Depende do dono do projeto
 
 - [x] `decidido` — **Sem versão de teste** (dono do projeto, 2026-11-05): só a versão

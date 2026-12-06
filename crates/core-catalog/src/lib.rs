@@ -4,6 +4,7 @@
 
 mod catalog;
 mod error;
+pub mod netplay;
 #[cfg(test)]
 mod smoke_roms;
 pub mod updates;
