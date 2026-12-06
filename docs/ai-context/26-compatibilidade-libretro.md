@@ -14,8 +14,8 @@ continuam na fila.
 
 O [inventário por core](inventario-libretro.md) cruza o catálogo do ReEmu,
 os metadados oficiais e os índices do buildbot. No recorte de 2026-12-03 são
-**263 IDs publicados para Windows ou Linux x64**, com **170 no catálogo** e
-**93 faltando**. Há mais **94 IDs
+**263 IDs publicados para Windows ou Linux x64**, com **193 no catálogo** e
+**70 faltando** (contagem atualizada em 2026-12-06). Há mais **94 IDs
 oficiais** sem pacote nesses dois índices. Cada ID faltante tem uma
 tarefa inicial e a situação do pacote. A disponibilidade de um binário
 e a compatibilidade comprovada no ReEmu são verificações distintas.
@@ -70,20 +70,37 @@ exigem aviso prévio de mudança em core ou GPU.
    - Computadores japoneses, feito em 2026-12-03: `np2kai`, `nekop2`,
      `quasi88`, `x1` e `geartowns` entraram no catálogo com fumaça de disco
      D88 e ZIP; o loader extrai o disco de ZIP e 7z para os quatro primeiros.
-   - Outros computadores: `minivmac`, `theodore`, `virtualxt`, `x16emu`,
-     `galaksija`, `m2000`, `oberon`.
-   - Consoles: `freechaf`, `emuscv`, `pd777`, `hyperscanemu`, `playdiaemu`,
-     `flashem`.
-   - Portáteis e dispositivos: `retro8`, `numero`, `mu`, `pokket`,
-     `tamalibretro`, `dingooemu`, `piece`, `spmp8000emu`, `wqxemu`,
-     `mcsoftserve`, `native32emu`, `squirreljme`, `mojozork`.
+   - Outros computadores, feito em 2026-12-05: `minivmac`, `theodore`,
+     `virtualxt`, `x16emu`, `galaksija` e `m2000` entraram no catálogo com
+     fumaça de mídia sintética; o loader extrai o disco de ZIP no Mini vMac e
+     no VirtualXT. Bloqueado: `oberon`, que exige o callback de teclado do
+     libretro e só se usa com teclado e mouse.
+   - Consoles, feito em 2026-12-06: `freechaf`, `emuscv`, `pd777`,
+     `hyperscanemu`, `playdiaemu` e `flashem` entraram no catálogo. A fumaça
+     usa cartucho, `.cart`, código BIN777 e disco XA sintéticos; HyperScanEmu
+     e FlashEm só recusam sem firmware, porque o boot depende de firmware e
+     disco reais. O loader extrai o ZIP no FreeChaF, no PD777 (com o
+     `.ptn777` ao lado do `.bin777`) e no FlashEm. O PD777 só entrega áudio
+     por `SET_AUDIO_CALLBACK`, que o ReEmu passou a oferecer.
+   - Portáteis e dispositivos, feito em 2026-12-06: `retro8`, `numero`,
+     `mu`, `pokket`, `tamalibretro`, `dingooemu`, `piece`, `spmp8000emu`,
+     `native32emu`, `squirreljme` e `mojozork` entraram no catálogo. A
+     fumaça roda cartucho PICO-8, programa do Tamagotchi e história
+     Z-machine sintéticos, e o launcher do Palm OS com a ROM do usuário; os
+     demais recusam conteúdo inválido ou sem firmware, porque o boot depende
+     de jogos ou firmware reais. O loader passou a pôr um `\0` depois do
+     conteúdo em memória (o Retro8 lê o cartucho como string C), recusa o
+     Numero sem ROM da TI-83 e ROM do Tamagotchi maior que 12 KiB.
+     `wqxemu` e `mcsoftserve` só abrem sem conteúdo e passam para a etapa 4.
    - Extensões compartilhadas com cores já integrados: `gam4980` (`.gam`, como
      o BBKEmu) e `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
    - Alternativa só para Linux: `fsuae`. Bloqueado: `pcem`, que ignora o
      conteúdo em `retro_load_game`.
 3. **Etapa 4, engines, aplicativos e utilitários sem GPU.**
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,
-     `gong`, `xrick`, `anarch`, `craft`.
+     `gong`, `xrick`, `anarch`, `craft`, e os dispositivos `wqxemu`
+     (Wenquxing, firmware em `system/WQXEmu/<modelo>/`) e `mcsoftserve`
+     (C713).
    - Com dados do jogo: `tyrquake`, `vitaquake2` e as variantes `rogue`,
      `xatrix` e `zaero`, `ecwolf`, `easyrpg`, `reminiscence`, `jumpnbump`,
      `superbroswar`, `bennugd`.

@@ -15,6 +15,8 @@ pub struct DesktopCore {
     av_info: SystemAvInfo,
     render_reqs: CoreRenderRequirements,
     last_realtime_frame: Option<std::time::Instant>,
+    /// O core registrou `SET_AUDIO_CALLBACK` e já recebeu `set_state(true)`.
+    audio_callback_enabled: bool,
     /// Depois de um `SET_GEOMETRY`, relê o fps em `retro_get_system_av_info`
     /// (ver `refresh_fps_from_av_info`). Só no Dolphin.
     fps_from_av_info: bool,
@@ -58,6 +60,7 @@ impl DesktopCore {
             av_info,
             render_reqs,
             last_realtime_frame: None,
+            audio_callback_enabled: false,
             fps_from_av_info: false,
             gl,
             vk,
@@ -411,6 +414,32 @@ impl DesktopCore {
         self.run_frame(true)
     }
 
+    /// `SET_AUDIO_CALLBACK` (libretro.h): o callback "notifica que o
+    /// frontend aceita áudio" e o core escreve pelos callbacks normais de
+    /// dentro dele; pode ser chamado de qualquer thread. O RetroArch o chama
+    /// em laço na thread de áudio; aqui é uma vez por quadro, depois do
+    /// `retro_run`, na thread do core. O estado começa desligado: liga com
+    /// `set_state(true)` antes da primeira chamada. O PD777 escreve 1/60 s
+    /// de amostras por chamada (`CatAudio::present`).
+    fn run_audio_callback(&mut self) {
+        let registration = ffi_state::lock().as_ref().and_then(|st| st.audio_callback);
+        let Some(sys::retro_audio_callback {
+            callback: Some(callback),
+            set_state,
+        }) = registration
+        else {
+            return;
+        };
+        // O core volta a chamar o frontend daqui. O lock já foi liberado.
+        if !self.audio_callback_enabled {
+            self.audio_callback_enabled = true;
+            if let Some(set_state) = set_state {
+                unsafe { set_state(true) };
+            }
+        }
+        unsafe { callback() };
+    }
+
     /// A pausa não faz parte do tempo que transcorreu dentro do core.
     pub fn reset_frame_time(&mut self) {
         self.last_realtime_frame = None;
@@ -448,6 +477,7 @@ impl DesktopCore {
             self.reset_frame_time();
         }
         unsafe { (self.raw.run)() };
+        self.run_audio_callback();
         self.apply_geometry_update();
 
         if self.gl.is_some() {

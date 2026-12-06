@@ -975,6 +975,242 @@ const FM_TOWNS: &[BiosFile] = &[
     },
 ];
 
+// Mini vMac (Mac II): sem a ROM o core roda sem imagem nenhuma. MD5 do
+// `notes` do Core Info (libretro-core-info eac3a2784d42).
+const MAC68K: &[BiosFile] = &[BiosFile {
+    filename: "MacII.ROM",
+    subfolder: None,
+    md5: &["66223be1497460f1e60885eeb35e03cc"],
+    required: true,
+    note: "ROM do Macintosh II, obrigatória para o Mini vMac",
+    any_of: &[],
+}];
+
+// x16emu: a ROM do KERNAL vem de uma versão do x16emu
+// (github.com/X16Community/x16-emulator/releases) e muda a cada versão,
+// por isso sem MD5.
+const COMMANDER_X16: &[BiosFile] = &[BiosFile {
+    filename: "rom.bin",
+    subfolder: Some("x16"),
+    md5: &[],
+    required: true,
+    note: "ROM do KERNAL do Commander X16, de uma versão do x16emu",
+    any_of: &[],
+}];
+
+// Galaksija: as três são opcionais; sem elas o core usa as ROMs embutidas.
+const GALAKSIJA: &[BiosFile] = &[
+    BiosFile {
+        filename: "CHRGEN.BIN",
+        subfolder: Some("galaksija"),
+        md5: &[],
+        required: false,
+        note: "ROM de caracteres; sem ela o core usa a embutida",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "ROM1.BIN",
+        subfolder: Some("galaksija"),
+        md5: &[],
+        required: false,
+        note: "ROM básica; sem ela o core usa a embutida",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "ROM2.BIN",
+        subfolder: Some("galaksija"),
+        md5: &[],
+        required: false,
+        note: "ROM de extensões; sem ela o core usa a embutida",
+        any_of: &[],
+    },
+];
+
+// FreeChaF (libretro/FreeChaF `src/libretro.c`): tenta a sl90025 (Channel F
+// II) e depois a sl31253 para a primeira ROM, e a sl31254 para a segunda.
+// Faltando uma delas, liga a BIOS experimental (HLE); a fumaça do ReEmu roda
+// o cartucho de teste nos dois modos. MD5 do `notes` do Core Info.
+const CHANNELF: &[BiosFile] = &[
+    BiosFile {
+        filename: "sl31253.bin",
+        subfolder: None,
+        md5: &["ac9804d4c0e9d07e33472e3726ed15c3"],
+        required: false,
+        note: "Primeira ROM da BIOS do Channel F; sem ela (e sem a sl90025) o FreeChaF usa uma BIOS experimental",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "sl31254.bin",
+        subfolder: None,
+        md5: &["da98f4bb3242ab80d76629021bb27585"],
+        required: false,
+        note: "Segunda ROM da BIOS do Channel F; sem ela o FreeChaF usa uma BIOS experimental",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "sl90025.bin",
+        subfolder: None,
+        md5: &["95d339631d867c8f1d15a5f2ec26069d"],
+        required: false,
+        note: "Primeira ROM do Channel F System II; se existir, o FreeChaF a usa no lugar da sl31253",
+        any_of: &[],
+    },
+];
+
+// EmuSCV: sem a BIOS o core abre e mostra só uma tela cinza (testado com o
+// 0.15). MD5 do `notes` do Core Info.
+const SCV: &[BiosFile] = &[BiosFile {
+    filename: "upd7801g.s01",
+    subfolder: None,
+    md5: &["635a978fd40db9a18ee44eff449fc126"],
+    required: true,
+    note: "BIOS do Super Cassette Vision, obrigatória para o EmuSCV",
+    any_of: &[],
+}];
+
+// HyperScanEmu (AloysHF/HyperScanEmu, `docs/Game-File-Formats.md`): os dois
+// arquivos em `hyperscanemu/`, nomes exatos, conferidos só pelo tamanho. O
+// core recusa o conteúdo sem eles.
+const HYPERSCAN: &[BiosFile] = &[
+    BiosFile {
+        filename: "spg290.bin",
+        subfolder: Some("hyperscanemu"),
+        md5: &[],
+        required: true,
+        note: "ROM interna do SPG290 (32 KiB), obrigatória para o HyperScanEmu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "hyperscan.bin",
+        subfolder: Some("hyperscanemu"),
+        md5: &[],
+        required: true,
+        note: "BIOS do HyperScan (1 MiB), obrigatória para o HyperScanEmu",
+        any_of: &[],
+    },
+];
+
+// FlashEm (WizzardSK/flashem-libretro, README e `flashem_libretro.info`):
+// basta uma das duas boot ROMs, em `flashem/` ou na raiz. O core recusa o
+// conteúdo sem nenhuma.
+const VFLASH: &[BiosFile] = &[BiosFile {
+    filename: "*",
+    subfolder: Some("flashem"),
+    md5: &[],
+    required: true,
+    note: "Boot ROM do V.Flash (alemã ou americana), obrigatória para o FlashEm",
+    any_of: &[
+        ("70004.bin", "f19e090723accb3353a7c4bef342af71"),
+        ("vflash_us.bin", "60b1ef08a7f3a795d66f2cf41140901b"),
+    ],
+}];
+
+// Numero (nbarkhina/numero, `libretronew.cpp`): procura `ti83se.rom`,
+// `ti83plus.rom` e `ti83.rom`, nessa ordem. O Core Info marca as três como
+// opcionais, mas sem nenhuma o core só mostra um aviso e o save state
+// derruba o processo; o loader recusa o conteúdo nesse caso. MD5 do `notes`.
+const TI83: &[BiosFile] = &[
+    BiosFile {
+        filename: "ti83se.rom",
+        subfolder: None,
+        md5: &["c6ff8204c5c81b7be34614dbbd690c8b"],
+        required: false,
+        note: "ROM da TI-83 Silver Edition (a recomendada); o Numero precisa de uma das três ROMs",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "ti83plus.rom",
+        subfolder: None,
+        md5: &["8011181f810b5ec4e9d6a03f0e14257a"],
+        required: false,
+        note: "ROM da TI-83 Plus; o Numero precisa de uma das três ROMs",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "ti83.rom",
+        subfolder: None,
+        md5: &["d4448d09bbfde687c04f9e3310e023ab"],
+        required: false,
+        note: "ROM da TI-83; o Numero precisa de uma das três ROMs",
+        any_of: &[],
+    },
+];
+
+// Mu (libretro/Mu, `libretroBuildSystem/libretro.c`): abre
+// `<sistema>/<versão do Palm OS>.rom` do modelo escolhido nas opções e
+// recusa o conteúdo sem ela. O padrão é o Palm m515 com o Palm OS 4.1, a
+// única obrigatória no Core Info. Sem MD5 no Core Info.
+const PALM_OS: &[BiosFile] = &[
+    BiosFile {
+        filename: "palmos41-en-m515.rom",
+        subfolder: None,
+        md5: &[],
+        required: true,
+        note: "ROM do Palm m515 (Palm OS 4.1), obrigatória para o Mu no modelo padrão",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "palmos40-en-m500.rom",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "ROM do Palm m500 (Palm OS 4.0), para esse modelo nas opções do Mu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "palmos52-en-t3.rom",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "ROM do Tungsten T3 (Palm OS 5.2.1), para esse modelo nas opções do Mu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "palmos60-en-t3.rom",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "ROM do Tungsten T3 com Palm OS 6.0, para esse modelo nas opções do Mu",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "bootloader-dbvz.rom",
+        subfolder: None,
+        md5: &[],
+        required: false,
+        note: "Bootloader UART do MC68VZ328; o Mu roda sem ele",
+        any_of: &[],
+    },
+];
+
+// Pokket (mentalfoundry/Pokket, `docs/libretro_readme.md`): só abre
+// `pocketstation.bin`, com esse nome; sem ela o conteúdo não carrega (o Core
+// Info marca como opcional). MD5 do `notes`.
+const POCKETSTATION: &[BiosFile] = &[BiosFile {
+    filename: "pocketstation.bin",
+    subfolder: None,
+    md5: &["987d643809d84631677c7b897858c892"],
+    required: true,
+    note: "BIOS da PocketStation, obrigatória para o Pokket",
+    any_of: &[],
+}];
+
+// SquirrelJME (`nanocoat/src/boot.c`): procura a biblioteca de classes na
+// pasta de sistema, primeiro com a versão do core no nome
+// (`squirreljme-<versão>-fast.jar`...) e depois sem versão
+// (`squirreljme-fast.jar`, `squirreljme.jar`...). O Core Info lista os nomes
+// da 0.3.0, mas o build instalado é o 0.3.1; o nome sem versão vale para
+// qualquer build. Sem checksum, como no Core Info. Não verificado: sem a
+// biblioteca não deu para conferir se o core recusa o jogo.
+const J2ME: &[BiosFile] = &[BiosFile {
+    filename: "squirreljme-fast.jar",
+    subfolder: None,
+    md5: &[],
+    required: false,
+    note: "Biblioteca de classes do SquirrelJME (otimizada); serve também squirreljme.jar ou o nome com a versão do core",
+    any_of: &[],
+}];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1038,6 +1274,17 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "pc88" => PC88,
         "sharp_x1" => SHARP_X1,
         "fm_towns" => FM_TOWNS,
+        "mac68k" => MAC68K,
+        "commander_x16" => COMMANDER_X16,
+        "galaksija" => GALAKSIJA,
+        "channelf" => CHANNELF,
+        "scv" => SCV,
+        "hyperscan" => HYPERSCAN,
+        "vflash" => VFLASH,
+        "ti83" => TI83,
+        "palm_os" => PALM_OS,
+        "pocketstation" => POCKETSTATION,
+        "j2me" => J2ME,
         _ => &[],
     }
 }
@@ -1050,6 +1297,17 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "pc88",
     "sharp_x1",
     "fm_towns",
+    "mac68k",
+    "commander_x16",
+    "galaksija",
+    "channelf",
+    "scv",
+    "hyperscan",
+    "vflash",
+    "ti83",
+    "palm_os",
+    "pocketstation",
+    "j2me",
     "psx",
     "saturn",
     "dreamcast",

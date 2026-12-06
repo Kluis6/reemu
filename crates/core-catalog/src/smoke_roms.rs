@@ -211,6 +211,349 @@ pub fn x1_boot() -> Vec<u8> {
     disk
 }
 
+/// Disquete de 800 KiB do Mac para o Mini vMac (Mac II). Os blocos de boot
+/// têm a assinatura `LK`, o salto para 8Ah e a versão 4418h; a ROM do Mac II
+/// executa o código deles. Com `paint`, o código 68020 enche 300 KiB a partir
+/// de `ScrnBase` (824h) com 1, a tela toda preta em 8 bits por pixel; sem,
+/// só fica parado. Conferido no Mini vMac b36 em 2026-12-05.
+pub fn mac_boot_disk(paint: bool) -> Vec<u8> {
+    let code: &[u8] = if paint {
+        &[
+            0x20, 0x79, 0x00, 0x00, 0x08, 0x24, // movea.l ($824).l, a0
+            0x20, 0x3c, 0x00, 0x01, 0x2c, 0x00, // move.l #76800, d0
+            0x20, 0xfc, 0xff, 0xff, 0xff, 0xff, // move.l #-1, (a0)+
+            0x53, 0x80, // subq.l #1, d0
+            0x66, 0xf6, // bne do move.l
+            0x60, 0xfe, // bra *
+        ]
+    } else {
+        &[0x60, 0xfe]
+    };
+    let mut disk = vec![0; 800 * 1024];
+    put(&mut disk, 0, b"LK");
+    put(&mut disk, 2, &[0x60, 0x00, 0x00, 0x86]); // bra 8Ah
+    put(&mut disk, 6, &[0x44, 0x18]);
+    put(&mut disk, 0x8a, code);
+    disk
+}
+
+/// Disquete de 360 KiB do PC/XT com setor de boot x86. Com `paint`, enche a
+/// tela de texto do CGA (B800h) com blocos cheios amarelos (atributo 4Eh);
+/// sem, só fica parado.
+pub fn pcxt_boot_floppy(paint: bool) -> Vec<u8> {
+    let code: &[u8] = if paint {
+        &[
+            0xb8, 0x00, 0xb8, 0x8e, 0xc0, 0x31, 0xff, // es = B800h, di = 0
+            0xb8, 0xdb, 0x4e, 0xb9, 0xd0, 0x07, // ax = 4EDBh, cx = 2000
+            0xfc, 0xf3, 0xab, // cld; rep stosw
+            0xeb, 0xfe, // jmp $
+        ]
+    } else {
+        &[0xeb, 0xfe]
+    };
+    let mut disk = vec![0; 360 * 1024];
+    put(&mut disk, 0, code);
+    put(&mut disk, 510, &[0x55, 0xaa]);
+    disk
+}
+
+/// Estado `.gal` do Galaksija no formato que o core lê quando o arquivo não
+/// tem o tamanho do formato DOS: registradores de 16 bits (AF, BC, DE, HL,
+/// IX, IY, PC, SP e os alternativos), IFF/IM, I, R, 25 bytes que o core
+/// pula e a RAM de 2000h a 3FFFh (`galaxy_load_state` em
+/// libretro/galaxy-libretro 1857582). O core só desenha com interrupções
+/// ligadas; o IM 2 aponta para um `ei; reti` na RAM, para a ROM não
+/// reiniciar a máquina. Com `paint`, o programa em 3000h enche a tela
+/// (2800h a 29FFh) com o caractere BFh; sem, só fica parado.
+pub fn galaksija_snapshot(paint: bool) -> Vec<u8> {
+    let code: &[u8] = if paint {
+        &[
+            0xfb, // ei
+            0x21, 0x00, 0x28, // ld hl, $2800
+            0x01, 0x00, 0x02, // ld bc, $0200
+            0x36, 0xbf, // ld (hl), $bf
+            0x23, 0x0b, 0x78, 0xb1, // inc hl; dec bc; ld a, b; or c
+            0x20, 0xf8, // jr nz, ld (hl)
+            0x18, 0xfe, // jr $
+        ]
+    } else {
+        &[0xfb, 0x18, 0xfe]
+    };
+    let mut registers = [0u16; 12];
+    registers[6] = 0x3000; // PC
+    registers[7] = 0x3f00; // SP
+    let mut snapshot: Vec<u8> = registers.iter().flat_map(|r| r.to_le_bytes()).collect();
+    snapshot.extend([0x05, 0x3e]); // IFF1 e IM 2; I = 3Eh
+    snapshot.resize(52, 0);
+    let mut ram = vec![0; 0x2000];
+    put(&mut ram, 0, &[0xff; 0x800]); // teclado solto
+    put(&mut ram, 0x800, &[b' '; 0x200]); // tela vazia
+    put(&mut ram, 0x1000, code);
+    put(&mut ram, 0x1100, &[0xfb, 0xed, 0x4d]); // ei; reti
+    put(&mut ram, 0x1e00, &0x3100u16.to_le_bytes()); // vetor do IM 2
+    snapshot.extend(ram);
+    snapshot
+}
+
+/// Fita `.cas` do P2000T com um bloco: 256 bytes de cabeçalho, com os 32 do
+/// P2000T a partir do 48º (`HEADER_OFFSET` em p2000t/M2000 `src/P2000.c`),
+/// e 1 KiB de dados. O BASIC carrega e executa a fita ao ligar. Com
+/// `paint`, o programa repete `PRINT` de 40 blocos (7Fh) e cobre a tela;
+/// sem, só repete `GOTO`. Tokens da tabela do Philips Cassette BASIC 1.1
+/// (`PRINT` A5h, `GOTO` 88h); o BASIC refaz os ponteiros de linha.
+pub fn p2000t_cassette(paint: bool) -> Vec<u8> {
+    let mut body = Vec::new();
+    if paint {
+        body.push(0xa5);
+        body.push(b'"');
+        body.extend([0x7f; 40]);
+        body.extend(b"\";:");
+    }
+    body.push(0x88);
+    body.extend(b"10");
+    let mut program = vec![0x01, 0x01];
+    program.extend(10u16.to_le_bytes());
+    program.extend(body);
+    program.extend([0, 0, 0]);
+    let length = (program.len() as u16).to_le_bytes();
+    let mut tape = vec![0; 256 + 1024];
+    put(&mut tape, 48, &0x6547u16.to_le_bytes()); // endereço de transferência
+    put(&mut tape, 50, &length); // tamanho do arquivo
+    put(&mut tape, 52, &length); // tamanho do registro
+    put(&mut tape, 54, b"TESTE   BAS");
+    tape[65] = b'B';
+    put(&mut tape, 256, &program);
+    tape
+}
+
+/// Cartucho de 2 KiB do Channel F, visto em 0800h: 55h no primeiro byte e
+/// o código a partir de 0802h. Com `paint`, o F8 percorre os 128×64 pixels
+/// pelas portas de vídeo do FreeChaF (`video.c`: porta 1 é a cor, invertida
+/// nos bits 7-6; portas 4 e 5, coluna e linha invertidas; porta 0 grava o
+/// pixel com 60h e depois 40h) e pinta tudo com a cor 1. Sem `paint`, só
+/// para. Desvios do F8 contam a partir do byte de deslocamento.
+pub fn channelf_cart(paint: bool) -> Vec<u8> {
+    let mut code = vec![0x1a]; // di
+    if paint {
+        code.extend([
+            0x20, 0x80, 0xb1, // li 80h; outs 1 (cor 1)
+            0x20, 0x40, 0x51, // li 40h; lr 1,a (64 linhas)
+            0x20, 0x80, 0x50, // linha: li 80h; lr 0,a (128 colunas)
+            0x40, 0x18, 0xb4, // coluna: lr a,0; com; outs 4
+            0x41, 0x18, 0xb5, // lr a,1; com; outs 5
+            0x20, 0x60, 0xb0, 0x20, 0x40, 0xb0, // grava o pixel
+            0x30, 0x94, 0xf2, // ds 0; bnz coluna
+            0x31, 0x94, 0xec, // ds 1; bnz linha
+        ]);
+    }
+    code.extend([0x90, 0xff]); // br para si mesmo
+    let mut cart = vec![0; 0x800];
+    cart[0] = 0x55;
+    put(&mut cart, 2, &code);
+    cart
+}
+
+/// CRC-32 (IEEE 802.3, refletido), o mesmo do zlib e do `get_crc32` do
+/// EmuSCV.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// Cartucho `.cart` do EmuSCV (`src/vm/scv/memory.h` e `memory.cpp`):
+/// cabeçalho de 32 bytes ("EmuSCV" 19 84 07 17, "CART", versão 1, um bloco
+/// de 32 KiB de ROM em 8000h em todos os bancos e o CRC-32 dos 4 bancos de
+/// 32 KiB) e os dados. A BIOS (upd7801g.s01, 0706h) só salta para 8001h se
+/// 8000h valer 48h. Com `paint`, o uPD7801 põe o VDP no modo de blocos
+/// (3400h = 03h) e enche a tela de texto (3000h–31FFh) com FFh, a cor 15;
+/// sem, só para. Opcodes do disassembler do próprio core (`upd7801.cpp`).
+pub fn scv_cart(paint: bool) -> Vec<u8> {
+    let mut code = vec![0x48, 0x48, 0x24]; // marca; di
+    if paint {
+        code.extend([
+            0x69, 0x03, 0x34, 0x00, 0x34, 0x3d, // mvi a,03h; lxi h,3400h; stax h+
+            0x69, 0x00, 0x3d, 0x3d, 0x3d, // mvi a,0; stax h+ (3×)
+            0x69, 0xff, 0x34, 0x00, 0x30, // mvi a,FFh; lxi h,3000h
+            0x6a, 0x01, // mvi b,1 (2 × 256 bytes)
+            0x6b, 0xff, 0x3d, 0x53, 0xfd, // mvi c,FFh; stax h+; dcr c; jr -3
+            0x52, 0xf9, // dcr b; jr -7
+        ]);
+    }
+    code.push(0xff); // jr para si mesmo
+    let mut data = vec![0xff; 0x8000];
+    put(&mut data, 0, &code);
+    let crc = crc32(&data.repeat(4));
+    let mut cart = b"EmuSCV\x19\x84\x07\x17CART\x01\x01".to_vec();
+    cart.extend(0xf161u16.to_le_bytes()); // 32 KiB | ROM | bancos 0-3 | 8000h
+    cart.extend([0; 10]);
+    cart.extend(crc.to_le_bytes());
+    cart.extend(data);
+    cart
+}
+
+/// Código `.bin777` do PD777 no formato "raw order" (`romSetup.cpp`): 0F00h
+/// bytes, palavras de 12 bits big-endian na ordem dos endereços. O PC do
+/// uPD777 é um contador polinomial de 7 bits (`Registers.h`,
+/// `nextPCAddress`: 0, 1, 3, 7...), então as instruções vão nesses
+/// endereços. Com `tone`: `$20 => A1` (600h | K), `A1 => FLS` (308h) e
+/// `JP $007` (800h | K), um tom de 15734/31 Hz no canal esquerdo
+/// (`Sound.h`); sem, só NOPs. Codificações do `Decoder.h`.
+pub fn pd777_code(tone: bool) -> Vec<u8> {
+    let mut words = [0u16; 0x780];
+    if tone {
+        words[1] = 0x620;
+        words[3] = 0x308;
+        words[7] = 0x807;
+    }
+    words.iter().flat_map(|word| word.to_be_bytes()).collect()
+}
+
+/// Disco raw MODE2/2352 de uma faixa para o PlaydiaEmu: 200 setores de áudio
+/// XA (submode 24h, Form 2 com áudio; coding 0, mono a 37800 Hz). Com
+/// `tone`, os 18 grupos de cada setor têm filtro 0, range 0 e uma onda
+/// quadrada de nibbles 7 e -7; sem, ficam em silêncio. Layout do
+/// `docs/Game-File-Formats.md` e do `audio.rs` do PlaydiaEmu.
+pub fn playdia_xa_disc(tone: bool) -> Vec<u8> {
+    let bcd = |n: u32| (((n / 10) << 4) | (n % 10)) as u8;
+    let mut disc = Vec::with_capacity(200 * 2352);
+    for lba in 0..200u32 {
+        let mut sector = vec![0u8; 2352];
+        put(&mut sector, 1, &[0xff; 10]); // sync
+        let address = lba + 150;
+        put(
+            &mut sector,
+            12,
+            &[
+                bcd(address / 4500),
+                bcd(address / 75 % 60),
+                bcd(address % 75),
+            ],
+        );
+        sector[15] = 2; // modo 2
+        let subheader = [1, 0, 0x24, 0];
+        put(&mut sector, 16, &subheader);
+        put(&mut sector, 20, &subheader);
+        if tone {
+            for group in 0..18 {
+                let base = 24 + group * 128;
+                for row in 0..28 {
+                    let level = if row < 14 { 0x77 } else { 0x99 };
+                    put(&mut sector, base + 16 + row * 4, &[level; 4]);
+                }
+            }
+        }
+        disc.extend(sector);
+    }
+    disc
+}
+
+/// Cartucho PICO-8 em texto (`.p8`) cujo `_draw` limpa a tela com a cor
+/// `color` da paleta (8 = vermelho, 0 = preto).
+pub fn pico8_cart(color: u8) -> String {
+    format!(
+        "pico-8 cartridge // http://www.pico-8.com\nversion 16\n__lua__\nfunction _draw()\n cls({color})\nend\n"
+    )
+}
+
+/// ROM do Tamagotchi P1 no formato do TamaLIBretro: 6144 palavras de 12
+/// bits, dois bytes big-endian por palavra (`retro_load_game` em `main.c`).
+/// No reset (banco 0, página 1, passo 0) o programa do E0C6S46 põe `XP` em
+/// 0xE e grava `fill` em todas as posições das duas memórias de display
+/// (0xE00 e 0xE80, 0x50 nibbles cada) com `LDPX MX`. Depois vêm zeros, que
+/// são `JP 0x00` e voltam ao início. Codificações da tabela `ops` do
+/// `cpu.c` do TamaLIB.
+pub fn tamagotchi_rom(fill: u16) -> Vec<u8> {
+    let mut words = vec![0u16; 6144];
+    let mut program = vec![0xe0e, 0xe80, 0xb00]; // LD A,0xE; LD XP,A; LD X,0x00
+    program.extend([0xe60 | fill; 0x50]); // LDPX MX,fill
+    program.push(0xb80); // LD X,0x80
+    program.extend([0xe60 | fill; 0x50]);
+    words[0x100..0x100 + program.len()].copy_from_slice(&program);
+    words.into_iter().flat_map(u16::to_be_bytes).collect()
+}
+
+/// História Z-machine versão 3 de 2 KiB: `lines` linhas de 60 letras "w"
+/// (`print` + `new_line`) e `quit`. Tem a tabela de objetos com o objeto 1
+/// ("sala") e a global 0 apontando para ele: a barra de status do
+/// MojoZork lê esse objeto ao restaurar um save state, e um objeto 0 faz o
+/// core chamar `die()` fora do `setjmp` e derrubar o processo.
+pub fn z3_story(lines: usize) -> Vec<u8> {
+    fn zstring(text: &str) -> Vec<u8> {
+        // Alfabeto A0: a=6..z=31; 5 completa a última palavra.
+        let mut codes: Vec<u16> = text.bytes().map(|c| u16::from(c - b'a') + 6).collect();
+        while !codes.len().is_multiple_of(3) {
+            codes.push(5);
+        }
+        let mut words: Vec<u16> = codes
+            .chunks(3)
+            .map(|c| (c[0] << 10) | (c[1] << 5) | c[2])
+            .collect();
+        *words.last_mut().unwrap() |= 0x8000;
+        words.into_iter().flat_map(u16::to_be_bytes).collect()
+    }
+    let mut story = vec![0u8; 2048];
+    let mut code = Vec::new();
+    for _ in 0..lines {
+        code.push(0xb2); // print
+        code.extend(zstring(&"w".repeat(60)));
+        code.push(0xbb); // new_line
+    }
+    code.push(0xba); // quit
+    put(&mut story, 0x40, &code);
+    put(&mut story, 0x500, &[0, 1]); // global 0 = objeto 1
+                                     // Objeto 1 depois dos 31 padrões de propriedade: atributos, pai, irmão,
+                                     // filho e o endereço da tabela de propriedades.
+    put(&mut story, 0x600 + 62 + 7, &[0x06, 0x60]);
+    let name = zstring("sala");
+    story[0x660] = (name.len() / 2) as u8;
+    put(&mut story, 0x661, &name);
+    // Cabeçalho: versão, flags, release, high memory, PC inicial,
+    // dicionário, objetos, globais, memória estática.
+    for (offset, word) in [
+        (2, 1u16),
+        (4, 0x40),
+        (6, 0x40),
+        (8, 0x700),
+        (10, 0x600),
+        (12, 0x500),
+        (14, 0x40),
+        (0x18, 0x780),
+        (0x1a, 1024),
+    ] {
+        put(&mut story, offset, &word.to_be_bytes());
+    }
+    story[0] = 3;
+    put(&mut story, 0x12, b"261206");
+    let checksum = story[0x40..]
+        .iter()
+        .fold(0u16, |sum, &b| sum.wrapping_add(u16::from(b)));
+    put(&mut story, 0x1c, &checksum.to_be_bytes());
+    story
+}
+
+/// Banco de dados Palm (PDB) vazio: cabeçalho de 78 bytes, tipo `DATA`,
+/// criador `REEM` e lista de registros sem nenhum. O Mu instala, não
+/// encontra aplicativo para abrir e fica no launcher do Palm OS.
+pub fn palm_pdb() -> Vec<u8> {
+    let mut pdb = vec![0u8; 80];
+    put(&mut pdb, 0, b"ReEmuTeste");
+    put(&mut pdb, 34, &[0, 1]); // versão
+    put(&mut pdb, 36, &0xc000_0000u32.to_be_bytes()); // criação
+    put(&mut pdb, 40, &0xc000_0000u32.to_be_bytes()); // modificação
+    put(&mut pdb, 60, b"DATAREEM");
+    pdb
+}
+
 /// CBE sintético. O programa Thumb pinta o pixel central e encerra via semihosting.
 pub fn coolbar_program() -> Vec<u8> {
     let marker = [0xfe; 8];
@@ -880,5 +1223,59 @@ mod tests {
         assert_eq!(&pce[0x1FFE..], &[0x00, 0xE0]);
         let a26 = RomKind::Atari2600.build();
         assert_eq!(a26.len(), 4096);
+    }
+
+    #[test]
+    fn console_media_match_the_files_the_cores_ran() {
+        // CRC que o EmuSCV 0.15 calculou e gravou no cartucho de teste.
+        let scv = scv_cart(true);
+        assert_eq!(scv.len(), 32 + 0x8000);
+        assert_eq!(&scv[28..32], &0x78d6_22a1u32.to_le_bytes());
+        assert_eq!(&scv[32..34], &[0x48, 0x48]);
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+
+        let chf = channelf_cart(true);
+        assert_eq!(chf.len(), 0x800);
+        assert_eq!(
+            &chf[..0x20],
+            &[
+                0x55, 0x00, 0x1a, 0x20, 0x80, 0xb1, 0x20, 0x40, 0x51, 0x20, 0x80, 0x50, 0x40, 0x18,
+                0xb4, 0x41, 0x18, 0xb5, 0x20, 0x60, 0xb0, 0x20, 0x40, 0xb0, 0x30, 0x94, 0xf2, 0x31,
+                0x94, 0xec, 0x90, 0xff,
+            ]
+        );
+
+        let pd777 = pd777_code(true);
+        assert_eq!(pd777.len(), 0xf00);
+        assert_eq!(&pd777[2..4], &[0x06, 0x20]);
+        assert_eq!(&pd777[6..8], &[0x03, 0x08]);
+        assert_eq!(&pd777[14..16], &[0x08, 0x07]);
+
+        let disc = playdia_xa_disc(true);
+        assert_eq!(disc.len(), 200 * 2352);
+        assert_eq!(&disc[12..19], &[0x00, 0x02, 0x00, 0x02, 0x01, 0x00, 0x24]);
+    }
+
+    #[test]
+    fn handheld_media_match_the_files_the_cores_ran() {
+        let tama = tamagotchi_rom(0xf);
+        assert_eq!(tama.len(), 12288);
+        assert_eq!(
+            &tama[0x200..0x208],
+            &[0x0e, 0x0e, 0x0e, 0x80, 0x0b, 0x00, 0x0e, 0x6f]
+        );
+        assert_eq!(&tama[0x200 + 2 * 0x53..0x200 + 2 * 0x54], &[0x0b, 0x80]);
+
+        // Checksums das histórias que o MojoZork 0.3 rodou (12 linhas e 0).
+        let story = z3_story(12);
+        assert_eq!(story.len(), 2048);
+        assert_eq!(&story[0x1c..0x1e], &[0x18, 0xbd]);
+        assert_eq!(&z3_story(0)[0x1c..0x1e], &[0x03, 0x91]);
+        assert_eq!(&story[0x40..0x43], &[0xb2, 0x73, 0x9c]);
+
+        let pdb = palm_pdb();
+        assert_eq!(pdb.len(), 80);
+        assert_eq!(&pdb[60..68], b"DATAREEM");
+        assert!(pico8_cart(8).contains("cls(8)"));
     }
 }

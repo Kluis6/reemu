@@ -5,7 +5,7 @@ amstrad_pcw|Amstrad PCW|pcw;amstrad - pcw||dsk;m3u
 bbk|BBK Electronic Dictionary|bbk electronic dictionary;bbkemu||gam
 bennugd|Bennu Game Development|bgdi||dcb;dat;exe
 bk|Elektronika BK|bk-0010;bk-0011;bk-0011m;bk-0011(m);bk-0010/bk-0011(m);elektronika - bk;elektronika - bk-0010;elektronika - bk-0011m||bin;img;dsk;bkd
-cassettevision|Epoch Cassette Vision|cassette vision;epoch - cassette vision;epochcv|bin777;ptn777|bin;zip
+cassettevision|Epoch Cassette Vision|cassette vision;epoch - cassette vision;epochcv|bin777|bin
 cbm2|Commodore CBM-II|cbm-ii;commodore_cbm2;commodore - cbm-ii||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 cbm5x0|Commodore CBM-5x0|cbm-5x0;commodore_cbm5x0;commodore - cbm-5x0||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 c64dtv|Commodore 64 DTV|commodore_c64dtv;commodore - c64dtv||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
@@ -27,7 +27,7 @@ hyperscan|Mattel HyperScan|mattel - hyperscan||bin;cue;zip
 j2me|Java ME|java;java me;java-me;jme|kjx;sqc|jar;jam;jad
 lowresnx|LowRes NX|lowres nx|nx|
 lutro|Lutro||lutro;love|lua
-mac68k|Macintosh 68k|macintosh;macintosh 68k;apple - macintosh||dsk;img;zip;hvf;cmd
+mac68k|Macintosh 68k|macintosh;macintosh 68k;apple - macintosh||dsk;img;hvf;cmd
 model1|Sega Model 1|model 1;sega - model 1||zip
 model2|Sega Model 2|model 2;sega - model 2||zip;7z
 model3|Sega Model 3|model 3;sega - model 3||zip;7z
@@ -46,7 +46,7 @@ p2000t|Philips P2000T|philips - p2000t||cas
 palm_os|Palm OS|palm;palmos|pqa|prc;img;pdb;zip
 pc88|NEC PC-88|pc_88;pc-88;pc8801;nec - pc-88;nec - pc-8801|u88|d88;m3u
 pc98|NEC PC-98|pc_98;pc-98;pc9801;nec - pc-98;nec - pc-9801|d98;98d;hdi;thd;nhd|fdi;fdd;2hd;tfd;d88;88d;hdm;xdf;dup;cmd;hdd
-pcxt|IBM PC/XT|pc-xt;ibm pc xt;ibm - pcxt||img;zip
+pcxt|IBM PC/XT|pc-xt;ibm pc xt;ibm - pcxt||img
 pet|Commodore PET|commodore_pet;commodore - pet||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 pico8|PICO-8|pico-8;lexaloffle - pico-8|p8|png
 piece|Aquaplus P/ECE|p-ece;aquaplus - p-ece|pfi|
@@ -73,6 +73,7 @@ thomson_moto|Thomson MO/TO|thomson;thomson - mo-to|k7;m7;m5|fd;sap;rom
 ti83|Texas Instruments TI-83|ti_83;ti-83;texas instruments - ti-83|8xp;8xk;8xg|
 uxn|Uxn / Varvara|varvara||rom
 uw8|MicroW8|microw8|uw8|wasm
+vflash|VTech V.Flash|v.flash;v.smile pro;vtech - v.flash||cue;iso
 vic20|Commodore VIC-20|vic-20;commodore_vic20;commodore - vic-20||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m;rom;20;40;60;a0;b0
 vircon32|Vircon32||v32|
 vmu|Dreamcast VMU|sega visual memory unit||vms;dci;bin

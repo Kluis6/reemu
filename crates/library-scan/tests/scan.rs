@@ -797,6 +797,102 @@ async fn japanese_computer_disks_need_their_folder_in_d88_zip_and_7z() {
 }
 
 #[tokio::test]
+async fn pc_xt_and_mac_disks_inside_zip_use_the_inner_disk() {
+    let dir = scratch_dir();
+    let disk = b"disk image";
+    // O Mini vMac e o VirtualXT não abrem ZIP: o loader extrai o disco e a
+    // biblioteca usa o hash dele.
+    let folders = [
+        ("pc-xt", "pcxt", "img"),
+        ("Apple - Macintosh", "mac68k", "dsk"),
+    ];
+    for (folder, _, ext) in folders {
+        write(&dir, &format!("{folder}/jogo.{ext}"), disk);
+        let mut zip = zip::ZipWriter::new(
+            std::fs::File::create(dir.join(folder).join("pacote.zip")).unwrap(),
+        );
+        zip.start_file(
+            format!("disco.{ext}"),
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(disk).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!((report.added, report.errors), (4, 0), "{report:?}");
+    for (folder, system, ext) in folders {
+        let roms = repo.list_by_system(system).await.unwrap();
+        assert_eq!(roms.len(), 2, "{folder}: {roms:?}");
+        for rom in &roms {
+            assert_eq!(rom.crc32, crc_of(disk), "{folder}: {rom:?}");
+        }
+        let zipped = roms
+            .iter()
+            .find(|rom| rom.file_path.ends_with("pacote.zip"))
+            .unwrap_or_else(|| panic!("{folder}/pacote.zip"));
+        let inner = format!("disco.{ext}");
+        assert_eq!(zipped.ident_name.as_deref(), Some(inner.as_str()));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn console_folders_of_stage_three() {
+    let dir = scratch_dir();
+    let code = b"pd777 code";
+    // Channel F: o FreeChaF não abre ZIP; o loader extrai o cartucho.
+    write(&dir, "channelf/cartucho.bin", b"chf cart");
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(dir.join("channelf/pacote.zip")).unwrap());
+    zip.start_file("cartucho.bin", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"chf cart").unwrap();
+    zip.finish().unwrap();
+    // Cassette Vision: o padrão (.ptn777) acompanha o código e não é jogo;
+    // o PD777 não abre ZIP e o loader extrai os dois.
+    write(&dir, "cassettevision/jogo.bin777", code);
+    write(&dir, "cassettevision/jogo.ptn777", b"pattern");
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(dir.join("cassettevision/pacote.zip")).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("jogo.ptn777", options).unwrap();
+    zip.write_all(b"pattern").unwrap();
+    zip.start_file("jogo.bin777", options).unwrap();
+    zip.write_all(code).unwrap();
+    zip.finish().unwrap();
+    // V.Flash: CUE com a trilha ao lado; a trilha avulsa não vira jogo.
+    write(
+        &dir,
+        "vflash/disco.cue",
+        b"FILE \"disco.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+    );
+    write(&dir, "vflash/disco.bin", &[0; 2352]);
+
+    let db = db::connect_in_memory().await.unwrap();
+    let repo = db::RomsRepo::new(db);
+    let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
+    assert_eq!(report.errors, 0, "{report:?}");
+    let chf = repo.list_by_system("channelf").await.unwrap();
+    assert_eq!(chf.len(), 2, "{chf:?}");
+    for rom in &chf {
+        assert_eq!(rom.crc32, crc_of(b"chf cart"), "{rom:?}");
+    }
+    let cv = repo.list_by_system("cassettevision").await.unwrap();
+    assert_eq!(cv.len(), 2, "{cv:?}");
+    for rom in &cv {
+        assert_eq!(rom.crc32, crc_of(code), "{rom:?}");
+    }
+    let vflash = repo.list_by_system("vflash").await.unwrap();
+    assert_eq!(vflash.len(), 1, "{vflash:?}");
+    assert!(vflash[0].file_path.ends_with("disco.cue"), "{vflash:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn rom_inside_zip_is_catalogued_by_inner_extension_and_hash() {
     let dir = scratch_dir();
     let rom_bytes = b"n64-rom-payload-inside-zip";

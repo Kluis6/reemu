@@ -130,6 +130,10 @@ pub(crate) fn resolve_core_file(cores_dir: &Path, core_id: &str) -> Option<PathB
 /// Portas de controle que o ReEmu alimenta (RetroPad 0..3).
 const MAX_PORTS: u32 = 4;
 
+/// Maior ROM que o TamaLIBretro aceita: o buffer `rom[12288 / 2]` de
+/// palavras de 12 bits, dois bytes por palavra no arquivo.
+const TAMAGOTCHI_ROM_BYTES: u64 = 12288;
+
 fn dylib_suffix() -> &'static str {
     if cfg!(target_os = "windows") {
         ".dll"
@@ -332,6 +336,20 @@ impl DesktopCoreLoader {
         if core_id.0 == "dirksimple_libretro" {
             validate_dirksimple_content(Path::new(rom_path), &self.system_dir)?;
         }
+        // O Numero abre sem ROM da calculadora e só mostra um aviso, mas o
+        // `retro_serialize` e o `retro_deinit` dele derrubam o processo
+        // nesse estado (build c0b07a3), por isso a recusa vem antes de
+        // carregar a DLL. Ele procura as três nessa ordem (`retro_reset` em
+        // `libretronew.cpp`).
+        if core_id.0 == "numero_libretro"
+            && !["ti83se.rom", "ti83plus.rom", "ti83.rom"]
+                .iter()
+                .any(|name| self.system_dir.join(name).is_file())
+        {
+            return Err(CoreLoadError::LoadFailed(
+                "O Numero precisa de ti83se.rom, ti83plus.rom ou ti83.rom. Importe a ROM em Configurações → BIOS.".into(),
+            ));
+        }
         if core_id.0 == "openmsx_libretro"
             && Path::new(rom_path)
                 .extension()
@@ -448,15 +466,23 @@ impl DesktopCoreLoader {
             // O Hatari 2014 anuncia ZIP, mas o build 1.8 abriu o TOS sem
             // executar o setor de boot do disquete. O caminho extraído funcionou.
             // X1 e nekop2 anunciam ZIP, mas abrem a primeira entrada do arquivo
-            // mesmo quando ela não é um disco. O ReEmu extrai a mídia (`disk_exts`).
+            // mesmo quando ela não é um disco. O Mini vMac b36 anuncia ZIP e
+            // não abre o disco de dentro. O ReEmu extrai a mídia (`disk_exts`).
             let keep_archive =
                 accepts_archive && core_id.0 != "hatari2014_libretro" && disk_exts.is_none();
             // O AppleWin abre ZIP, mas seu block_extract também acaba
             // preservando 7z. O ReEmu extrai o disquete nesses arquivos.
             let extract_applewin_7z = applewin && ext == "7z";
+            // O VirtualXT 3.1.0 pede `block_extract`, mas não abre ZIP: recebe
+            // o arquivo inteiro e liga o FreeDOS padrão. Com `disk_exts`, o
+            // ReEmu extrai o disco mesmo assim. O FlashEm 0.7 também pede e
+            // também não abre ZIP ("Extract ZIP archives before loading
+            // content", README do core): o ReEmu extrai o CUE e as trilhas.
+            let block_extract =
+                info.block_extract && disk_exts.is_none() && core_id.0 != "flashem_libretro";
             (
                 info.need_fullpath,
-                (info.block_extract || keep_archive) && !extract_applewin_7z,
+                (block_extract || keep_archive) && !extract_applewin_7z,
             )
         };
 
@@ -498,6 +524,19 @@ impl DesktopCoreLoader {
                 // O core usa o nome original para aplicar os modos BASIC e FOCAL.
                 crate::archive::extract_rom(archive, &temp, Some(&["bin", "img", "dsk", "bkd"]))
                     .and_then(|media| media.keep_entry_filename(&temp))
+            } else if core_id.0 == "pd777_libretro" {
+                // O PD777 1.01 não abre ZIP. Abre o código (`.bin777`) e
+                // procura o padrão trocando "bin777" por "ptn777" no caminho.
+                crate::archive::extract_rom(archive, &temp, Some(&["bin777"]))
+                    .and_then(|code| code.keep_entry_filename(&temp))
+                    .and_then(|code| {
+                        match crate::archive::extract_rom(archive, &temp, Some(&["ptn777"])) {
+                            Ok(pattern) => pattern.move_beside(code.path())?,
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(e) => return Err(e),
+                        }
+                        Ok(code)
+                    })
             } else if let Some(exts) = disk_exts {
                 crate::archive::extract_rom(archive, &temp, Some(exts))
                     .and_then(|media| media.keep_entry_filename(&temp))
@@ -527,6 +566,7 @@ impl DesktopCoreLoader {
                                 | "bbkemu_libretro"
                                 | "coolbaremu_libretro"
                                 | "bk_libretro"
+                                | "pd777_libretro"
                         )
                         && disk_exts.is_none() =>
                 {
@@ -573,6 +613,18 @@ impl DesktopCoreLoader {
                 ));
             }
         }
+        // O TamaLIBretro copia o conteúdo inteiro num buffer de 6144
+        // palavras de 12 bits (12 KiB de arquivo) sem conferir o tamanho
+        // (`retro_load_game` em `main.c`): um arquivo maior escreveria além
+        // dele.
+        if core_id.0 == "tamalibretro_libretro"
+            && std::fs::metadata(rom_path).is_ok_and(|m| m.len() > TAMAGOTCHI_ROM_BYTES)
+        {
+            unsafe { (raw.deinit)() };
+            return Err(CoreLoadError::LoadFailed(format!(
+                "Este arquivo não é uma ROM do Tamagotchi P1: o TamaLIBretro aceita até {TAMAGOTCHI_ROM_BYTES} bytes."
+            )));
+        }
         let content_override = ffi_state::lock().as_ref().and_then(|st| {
             st.content_overrides
                 .iter()
@@ -604,19 +656,21 @@ impl DesktopCoreLoader {
             };
             let c_path = CString::new(core_path)
                 .map_err(|_| CoreLoadError::LoadFailed("rom_path contém NUL".into()))?;
-            let rom_bytes =
-                if need_fullpath {
-                    None
-                } else {
-                    Some(std::fs::read(rom_path).map_err(|e| {
-                        CoreLoadError::LoadFailed(format!("ler ROM {rom_path}: {e}"))
-                    })?)
-                };
+            // Como o `filestream_read_file` do libretro-common, que o
+            // RetroArch usa: um ` ` depois do último byte, fora do `size`.
+            // O Retro8 lê o cartucho `.p8` como string C.
+            let rom_bytes = if need_fullpath {
+                None
+            } else {
+                let mut bytes = std::fs::read(rom_path)
+                    .map_err(|e| CoreLoadError::LoadFailed(format!("ler ROM {rom_path}: {e}")))?;
+                bytes.push(0);
+                Some(bytes)
+            };
+            let content = rom_bytes.as_deref().map(|bytes| &bytes[..bytes.len() - 1]);
             // O VaporSpec lê o contador de instruções antes de conferir o tamanho.
             if core_id.0 == "vaporspec_libretro"
-                && rom_bytes
-                    .as_deref()
-                    .is_some_and(|bytes| bytes.len() < 4 || bytes.starts_with(&[0, 0]))
+                && content.is_some_and(|bytes| bytes.len() < 4 || bytes.starts_with(&[0, 0]))
             {
                 unsafe { (raw.deinit)() };
                 return Err(CoreLoadError::LoadFailed(
@@ -625,10 +679,8 @@ impl DesktopCoreLoader {
             }
             let game = sys::retro_game_info {
                 path: c_path.as_ptr(),
-                data: rom_bytes
-                    .as_ref()
-                    .map_or(std::ptr::null(), |b| b.as_ptr().cast()),
-                size: rom_bytes.as_ref().map_or(0, |b| b.len()),
+                data: content.map_or(std::ptr::null(), |b| b.as_ptr().cast()),
+                size: content.map_or(0, <[u8]>::len),
                 meta: std::ptr::null(),
             };
             // `GET_GAME_INFO_EXT` só responde durante o `retro_load_game`.
@@ -640,7 +692,7 @@ impl DesktopCoreLoader {
                     Path::new(original_path),
                     Path::new(rom_path),
                     extracted.as_ref().map(|e| e.entry()),
-                    rom_bytes.as_deref(),
+                    content,
                     persistent_data,
                 ));
             }
@@ -1109,9 +1161,12 @@ fn read_av_info(raw: &RawCore) -> SystemAvInfo {
     }
 }
 
-/// Mídias de disco que o ReEmu extrai de ZIP e 7z para os computadores
-/// japoneses. Os formatos seguem o que cada binário anuncia em
-/// `retro_get_system_info`, sem ZIP e sem listas de comando.
+/// Mídias que o ReEmu extrai de ZIP e 7z para os computadores japoneses, o
+/// Mac 68k, o PC/XT e o Channel F. Os formatos seguem o que cada binário
+/// anuncia em `retro_get_system_info`, sem ZIP, sem listas de comando e,
+/// no VirtualXT, sem os programas de DOS avulsos (`exe`, `com`). O
+/// FreeChaF não anuncia ZIP, e `bin`/`chf` não estão entre as extensões
+/// que a extração reconhece sozinha.
 fn archive_disk_exts(core_id: &str) -> Option<&'static [&'static str]> {
     match core_id {
         "np2kai_libretro" | "nekop2_libretro" => Some(&[
@@ -1120,6 +1175,9 @@ fn archive_disk_exts(core_id: &str) -> Option<&'static [&'static str]> {
         ]),
         "quasi88_libretro" => Some(&["d88", "t88", "cmt"]),
         "x1_libretro" => Some(&["dx1", "2d", "2hd", "tfd", "d88", "88d", "hdm", "xdf", "dup"]),
+        "minivmac_libretro" => Some(&["dsk", "img", "hvf"]),
+        "virtualxt_libretro" => Some(&["img"]),
+        "freechaf_libretro" => Some(&["chf", "bin", "rom"]),
         _ => None,
     }
 }

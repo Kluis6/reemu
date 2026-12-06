@@ -37,6 +37,7 @@ pub const RETRO_ENVIRONMENT_SET_VARIABLE: c_uint = 70;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: c_uint = 18;
 pub const RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK: c_uint = 21;
+pub const RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: c_uint = 22;
 pub const RETRO_ENVIRONMENT_GET_LOG_INTERFACE: c_uint = 27;
 pub const RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
 pub const RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: c_uint = 31;
@@ -71,6 +72,16 @@ pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: c_uint = 68;
 pub struct retro_message {
     pub msg: *const c_char,
     pub frames: c_uint,
+}
+
+/// `struct retro_audio_callback` (libretro.h): o frontend chama `callback`
+/// quando aceita áudio, e o core escreve pelos callbacks de áudio normais
+/// de dentro dele; `set_state` liga e desliga (começa desligado).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct retro_audio_callback {
+    pub callback: Option<unsafe extern "C" fn()>,
+    pub set_state: Option<unsafe extern "C" fn(bool)>,
 }
 
 #[repr(C)]

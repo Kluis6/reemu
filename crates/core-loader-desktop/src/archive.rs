@@ -67,13 +67,25 @@ impl ExtractedRom {
         self.cleanup_dir = Some(dir);
         Ok(self)
     }
+
+    /// Põe o arquivo ao lado de `primary`, com o nome dele e a própria
+    /// extensão (o PD777 procura o `.ptn777` assim). `primary` precisa estar
+    /// numa pasta própria (`keep_entry_filename`), que leva este junto no
+    /// `Drop`.
+    pub fn move_beside(mut self, primary: &Path) -> std::io::Result<()> {
+        let ext = self.path.extension().unwrap_or_default().to_owned();
+        let destination = primary.with_extension(ext);
+        std::fs::rename(&self.path, &destination)?;
+        self.path = PathBuf::new();
+        Ok(())
+    }
 }
 
 impl Drop for ExtractedRom {
     fn drop(&mut self) {
         if let Some(dir) = &self.cleanup_dir {
             let _ = std::fs::remove_dir_all(dir);
-        } else {
+        } else if !self.path.as_os_str().is_empty() {
             let _ = std::fs::remove_file(&self.path);
         }
     }
@@ -488,6 +500,37 @@ mod tests {
             b"snes-rom-payload"
         );
 
+        let _ = std::fs::remove_file(&zip_path);
+    }
+
+    #[test]
+    fn pattern_moves_beside_the_code_and_leaves_with_it() {
+        let zip_path = scratch_path("zip");
+        {
+            let f = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("Jogo.ptn777", opts).unwrap();
+            zw.write_all(b"padrao").unwrap();
+            zw.start_file("Jogo.bin777", opts).unwrap();
+            zw.write_all(b"codigo").unwrap();
+            zw.finish().unwrap();
+        }
+        let temp = std::env::temp_dir();
+        let dir = {
+            let code = extract_rom(&zip_path, &temp, Some(&["bin777"]))
+                .and_then(|code| code.keep_entry_filename(&temp))
+                .unwrap();
+            let pattern = extract_rom(&zip_path, &temp, Some(&["ptn777"])).unwrap();
+            let loose = pattern.path().to_path_buf();
+            pattern.move_beside(code.path()).unwrap();
+            assert!(!loose.exists());
+            assert_eq!(code.path().file_name().unwrap(), "Jogo.bin777");
+            let beside = code.path().with_extension("ptn777");
+            assert_eq!(std::fs::read(beside).unwrap(), b"padrao");
+            code.path().parent().unwrap().to_path_buf()
+        };
+        assert!(!dir.exists(), "a pasta do código leva o padrão junto");
         let _ = std::fs::remove_file(&zip_path);
     }
 

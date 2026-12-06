@@ -568,6 +568,122 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-05 — Outros computadores no Windows x64**. Mini vMac (Mac
+  68k), Theodore (Thomson MO/TO), VirtualXT (PC/XT), x16emu (Commander X16),
+  Galaksija e M2000 (P2000T) adicionados ao catálogo, com a `MacII.ROM`, a
+  `x16/rom.bin` e as ROMs opcionais do Galaksija na tela de BIOS. O Mini vMac
+  anuncia ZIP e não abre o disco de dentro, e o VirtualXT pede
+  `block_extract` sem abrir ZIP: nos dois o loader extrai o disco. A
+  descoberta de cores tira o ponto de extensões como o `.gal` do Galaksija.
+  A fumaça gera mídia própria para cada um (blocos de boot do Mac, setor de
+  boot x86, PRG em BASIC, estado `.gal`, fita `.cas` com BASIC do P2000T);
+  Galaksija e M2000 são medidos pela fração de pixels claros, porque o pixel
+  central cai entre dois caracteres. O Theodore só abriu o menu do TO8: o
+  cartucho de MO5 sintético não executou. O `oberon` ficou bloqueado: o core
+  recusa o conteúdo sem `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK` e o ReEmu
+  ainda não repassa teclado nem mouse aos cores. Fontes: libretro-core-info
+  eac3a2784d42, `libretro.h` (`retro_game_info_ext`, `block_extract`) de
+  libretro-common, índices do Buildbot de 2026-12-05 e o código upstream de
+  cada core (galaxy-libretro 1857582, p2000t/M2000 `develop`, Zlika/theodore
+  4d469ce, pdewacht/oberon-risc-emu).
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-12-06 — Portáteis e dispositivos da etapa 3 no Windows x64**.
+  Retro8 (PICO-8), Numero (TI-83), Mu (Palm OS), Pokket (PocketStation),
+  TamaLIBretro (Tamagotchi P1), DingooEmu (Dingoo A320 / Gemei A330),
+  piece-emu (P/ECE), SPMP8000Emu, Native32Emu, SquirrelJME (Java ME) e
+  MojoZork (Z-Machine) adicionados ao catálogo. A biblioteca já reconhecia
+  as pastas. A tela de BIOS ganhou as ROMs da TI-83 (uma das três), do Palm
+  OS (a do m515 obrigatória), a `pocketstation.bin` e a biblioteca de
+  classes do SquirrelJME. `wqxemu` e `mcsoftserve` só abrem sem conteúdo
+  (README do WQXEmu: firmware por **Start Core**) e foram para a etapa 4;
+  `pokketstation` é o nome antigo do Pokket (README do projeto).
+  - **`\0` no conteúdo em memória:** o Retro8 lê o `.p8` como string C e,
+    sem terminador, desenhava nada. O `filestream_read_file` do
+    libretro-common, que o RetroArch usa para o conteúdo em memória, aloca
+    `size + 1` e põe `\0` no fim; o loader do ReEmu passou a fazer o mesmo,
+    fora do `size` informado. snes9x, fceumm, mgba, genesis_plus_gx,
+    vaporspec e sameduck continuam com imagem, áudio e save state.
+  - **Recusas no loader:** o Numero abre sem ROM da TI-83 e mostra um
+    aviso, mas o `retro_serialize` e o `retro_deinit` dele derrubam o
+    processo nesse estado (backtrace no gdb: a mesma função interna, chamada
+    pelos dois). O loader recusa o conteúdo antes de carregar a DLL se não
+    houver `ti83se.rom`, `ti83plus.rom` nem `ti83.rom` (ordem do
+    `retro_reset` em `libretronew.cpp`). O TamaLIBretro copia o arquivo
+    num buffer de 6144 palavras sem conferir o tamanho (`retro_load_game`
+    em `main.c`); o loader recusa mais de 12 KiB.
+  - **MojoZork:** com uma história sem objetos, o core caía com
+    `STATUS_BAD_STACK`. Um build local com rastreio mostrou o `die("Object
+    id #0 referenced")`: o `retro_unserialize` chama a barra de status fora
+    do `setjmp` do `step_zmachine` e o `longjmp` volta para um `jmp_buf`
+    velho. Histórias válidas não passam por isso; a sintética ganhou a
+    tabela de objetos e a global 0.
+  - **Fumaça:** `.p8` com `cls(8)` contra `cls(0)`; programa do E0C6S46
+    que grava 0xF nas duas memórias de display (opcodes da tabela `ops` do
+    `cpu.c` do TamaLIB) contra o mesmo com 0; história Z-machine v3 com 12
+    linhas contra a vazia (conferida antes no MojoZork de linha de comando);
+    PDB vazio no Mu com a ROM do usuário, até o launcher do Palm OS.
+    Numero, Mu e Pokket recusam sem firmware; DingooEmu, piece-emu,
+    SPMP8000Emu, Native32Emu e SquirrelJME recusam conteúdo inválido sem
+    derrubar o processo. O SquirrelJME 0.3.1 procura a biblioteca com a
+    versão dele no nome ou sem versão; o Core Info lista os nomes da 0.3.0.
+  - **Fontes:** libretro-core-info eac3a2784d42; `file_stream.c`
+    (`filestream_read_file`) do libretro-common; código upstream de cada
+    core (libretro/retro8; nbarkhina/numero c0b07a3
+    `libnumero/libretro/libretronew.cpp`; libretro/Mu
+    `libretroBuildSystem/libretro.c` e `src/fileLauncher/launcher.c`;
+    mentalfoundry/Pokket `docs/libretro_readme.md`; celerizer/tamalibretro
+    `main.c` e celerizer/tamalib `cpu.c`/`cpu.h`; AloysHF/DingooEmu,
+    SPMP8000Emu, Native32Emu e WQXEmu, README; autch/piece-emu
+    `src/libretro/README.md`; SquirrelJME `nanocoat/src/boot.c` e
+    `nanocoat/frontend/libretro/boot.c`; icculus/mojozork `mojozork.c` e
+    `mojozork-libretro.c`).
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
+- **2026-12-06 — Consoles da etapa 3 no Windows x64**. FreeChaF (Channel
+  F), EmuSCV (Super Cassette Vision), PD777 (Cassette Vision), HyperScanEmu
+  (HyperScan), PlaydiaEmu (Playdia) e FlashEm (V.Flash) adicionados ao
+  catálogo. A tela de BIOS ganhou as ROMs do Channel F (opcionais), a
+  `upd7801g.s01`, o firmware do HyperScan e as boot ROMs do V.Flash (basta
+  uma). A biblioteca ganhou a pasta `vflash`.
+  - **ZIP:** FreeChaF, PD777 e FlashEm não abrem ZIP. O loader extrai o
+    cartucho, o `.bin777` com o `.ptn777` de mesmo nome ao lado (o PD777
+    acha o padrão trocando "bin777" por "ptn777" no caminho) e o CUE com as
+    trilhas. O FlashEm pede `block_extract`, como o VirtualXT, e o ReEmu o
+    ignora para ele. EmuSCV, HyperScanEmu e PlaydiaEmu abrem o ZIP sozinhos.
+  - **Fumaça:** cartucho F8 que pinta a tela pelas portas de vídeo
+    (FreeChaF, com BIOS HLE e real); `.cart` com cabeçalho e CRC-32 do
+    formato do EmuSCV, que enche a tela de blocos (opcodes do uPD7801
+    conferidos no disassembler do core; o CRC bate com o que o core grava);
+    BIN777 de NOPs que tira o jogo embutido do PD777 e PTN777 zerado que
+    apaga os caracteres; disco MODE2 só com áudio XA para o PlaydiaEmu,
+    medido como audível contra um disco em silêncio. HyperScanEmu e FlashEm
+    só foram conferidos recusando o conteúdo sem firmware.
+  - **Áudio do PD777:** o core só entrega áudio por
+    `RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK` (o `CatAudio::present` chama o
+    `audio_cb` com 1/60 s de amostras). Com o aviso aprovado pelo usuário,
+    o ReEmu passou a aceitar o registro (`data` NULL só pergunta; os dois
+    campos NULL desregistram, libretro.h), liga o `set_state(true)` antes
+    da primeira chamada e chama o callback uma vez depois de cada
+    `retro_run`, na thread do core; o RetroArch o chama em laço na thread de
+    áudio e o desliga no netplay. Antes, nenhum core do catálogo o
+    registrava (busca de código na organização libretro). A fumaça toca um
+    tom com um código BIN777 de três instruções (`$20 => A1`,
+    `A1 => FLS`, `JP`), nos endereços do PC polinomial do uPD777
+    (`Registers.h`), e confere o silêncio com NOPs; snes9x, fceumm, mgba,
+    genesis_plus_gx, applewin, b2, sameduck e PlaydiaEmu continuam com áudio.
+  - **Pendente:** Playdia e HyperScan com CUE e BIN na mesma pasta aparecem
+    duas vezes na biblioteca.
+  - **Fontes:** libretro-core-info eac3a2784d42, `libretro.h` de
+    libretro-common (`SET_AUDIO_CALLBACK`, `retro_audio_callback`),
+    `runloop.c` do RetroArch, código upstream de cada core (libretro/FreeChaF
+    76c7a84 `src/libretro.c`; EmuSCV `src/vm/scv/memory.cpp`, `memory.h`,
+    `vdp.cpp` e `src/vm/upd7801.cpp`; W88DodPECuThLOl/PD777 `libretro.cpp` e
+    `romSetup.cpp`; AloysHF/HyperScanEmu e AloysHF/PlaydiaEmu, `docs/` e
+    `crates/`; WizzardSK/flashem-libretro c1926fa, README e
+    `flashem_libretro.info`).
+  [Evidência e pendências](ai-context/inventario-libretro.md#cores-já-no-catálogo)
+
 - **2026-12-06 — Espaço entre os botões do menu de pausa**. Relato do
   usuário: o anel de foco e o de hover de dois botões vizinhos se
   sobrepunham no drawer.

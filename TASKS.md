@@ -245,6 +245,17 @@ o card atual fica.
         `REEMU_SMOKE_ONLY` com os cinco IDs e validar discos reais (D88, HDI,
         CD do FM Towns) com firmware real, teclado, mouse, áudio e troca de
         disco.
+        Nos minivmac, theodore, virtualxt, x16emu, galaksija e m2000,
+        executar `REEMU_SMOKE_ONLY` com os seis IDs (o Mini vMac precisa de
+        `REEMU_MACII_ROM`) e validar mídias reais.
+        Nos freechaf, emuscv, pd777, hyperscanemu, playdiaemu e flashem,
+        executar `REEMU_SMOKE_ONLY` com os seis IDs (`REEMU_SCV_BIOS` para o
+        boot do EmuSCV; `REEMU_CHANNELF_BIOS_DIR` para a BIOS real do
+        Channel F) e validar mídias reais.
+        Nos retro8, numero, mu, pokket, tamalibretro, dingooemu, piece,
+        spmp8000emu, native32emu, squirreljme e mojozork, executar
+        `REEMU_SMOKE_ONLY` com os onze IDs (`REEMU_PALM_ROM_DIR` para o boot
+        do Mu) e validar jogos e firmware reais.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
@@ -295,8 +306,8 @@ o card atual fica.
       12" no seletor do Dolphin (`reemu_renderer=d3d12`) e
       `pcsx2_renderer=D3D12` liberado, os dois passando no teste da sessão
       pelo anel sem cópia. No app: Wii (Tenchu) e PCSX2 em D3D12 com
-      imagem certa e fechamento limpo (2026-12-05). Falta pausa, save
-      state, trocar de jogo, escala interna e um GameCube em D3D12. Interface
+      imagem certa e fechamento limpo (2026-12-05). Os testes restantes no
+      app foram para o backlog (item abaixo, 2026-12-06). Interface
       v2 do D3D11 no PPSSPP aguarda uma versão estável do PPSSPP (o
       ReEmu já está pronto; detalhes no plano). Interface
       v2 do D3D12 (`set_texture_fenced`) feita em 2026-12-05 para o
@@ -305,9 +316,23 @@ o card atual fica.
       (2026-12-05, `d3d_core_lifecycle_through_the_session`): Dolphin D3D12
       e D3D11, PCSX2 D3D12 e D3D11, SwanStation e Flycast D3D11, com pausa,
       save state, escala interna, trocar de jogo (GameCube → Wii no D3D12) e
-      encerrar; 6 de 6. No app falta a parte visual. O Dolphin declara RGB10A2
+      encerrar; 6 de 6. O Dolphin declara RGB10A2
       numa textura RGBA8 (defeito do core): conferir em AMD/Intel. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
+
+- [ ] `backlog` — **Testes no app dos cores Direct3D no Windows**
+      (separado do item acima em 2026-12-06, a pedido do dono do projeto).
+      Pela sessão os seis casos já passam
+      (`d3d_core_lifecycle_through_the_session`); falta conferir no app,
+      olhando a imagem:
+      - PPSSPP em D3D11 (interface v1), com escala interna, encerrar,
+        trocar de jogo, molduras e shaders. Só quando não houver jogo de
+        PSP aberto.
+      - Pausa, save state e trocar de jogo num core D3D11 (SwanStation,
+        Flycast ou PCSX2) e num D3D12 (Dolphin ou PCSX2), incluindo um
+        GameCube em D3D12.
+      - Mudar a escala interna no Dolphin ou no PCSX2 e reabrir o jogo.
+      [Plano](docs/ai-context/24-direct3d-por-core.md).
 
 - [x] `done` — **Seletor de renderizador do app (Flycast e Dolphin).**
       Feito em 2026-12-04: a opção do ReEmu "Renderizador"
@@ -758,8 +783,8 @@ no `emu-session`, ver `docs/historico.md`).
       [Plano em etapas](docs/ai-context/26-compatibilidade-libretro.md) ·
       [Inventário com uma tarefa por core](docs/ai-context/inventario-libretro.md).
       - Recorte de 2026-12-03: 103 IDs com pacote fora do catálogo, com
-        `flashem` e `bennugd` novos, e 94 sem pacote. Com a família VICE
-        e os computadores japoneses, faltam 93. Ordem de integração no
+        `flashem` e `bennugd` novos, e 94 sem pacote. Com a família VICE,
+        os computadores, os consoles e os portáteis, faltam 70. Ordem de integração no
         [plano](docs/ai-context/26-compatibilidade-libretro.md#ordem-de-integração).
       - Etapa 1 feita (2026-12-03): `scripts/gen_core_catalog.py relatorio`
         gera o relatório de diferenças; `gerar` monta as entradas candidatas.
@@ -767,8 +792,29 @@ no `emu-session`, ver `docs/historico.md`).
         e CBM-5x0.
       - Computadores japoneses integrados (2026-12-03): PC-98 (np2kai e
         nekop2), PC-88 (quasi88), Sharp X1 (x1) e FM Towns (geartowns).
-      - **Próximo:** etapa 3, outros computadores (`minivmac`, `theodore`,
-        `virtualxt`, `x16emu`, `galaksija`, `m2000`, `oberon`).
+      - Outros computadores integrados (2026-12-05): Mac 68k (minivmac),
+        Thomson MO/TO (theodore), PC/XT (virtualxt), Commander X16
+        (x16emu), Galaksija (galaksija) e P2000T (m2000). O `oberon` ficou
+        bloqueado: exige `SET_KEYBOARD_CALLBACK` e só se usa com teclado e
+        mouse, que o ReEmu ainda não repassa aos cores.
+      - Consoles integrados (2026-12-06): Channel F (freechaf), Super
+        Cassette Vision (emuscv), Cassette Vision (pd777), HyperScan
+        (hyperscanemu), Playdia (playdiaemu) e V.Flash (flashem). O PD777
+        só entrega áudio por `SET_AUDIO_CALLBACK`, que o ReEmu passou a
+        oferecer (uma chamada por quadro, depois do `retro_run`). Playdia e HyperScan com CUE e BIN na mesma pasta aparecem
+        duas vezes na biblioteca.
+      - Portáteis e dispositivos integrados (2026-12-06): PICO-8 (retro8),
+        TI-83 (numero), Palm OS (mu), PocketStation (pokket), Tamagotchi P1
+        (tamalibretro), Dingoo A320 (dingooemu), P/ECE (piece), SPMP8000
+        (spmp8000emu), Native32 (native32emu), Java ME (squirreljme) e
+        Z-Machine (mojozork). O loader passou a pôr um `\0` depois do
+        conteúdo em memória (o Retro8 lê o cartucho como string C, como no
+        RetroArch), recusa o Numero sem ROM da TI-83 (sem ela o core cai no
+        save state e ao fechar) e ROM do Tamagotchi maior que 12 KiB.
+        `wqxemu` e `mcsoftserve` só abrem sem conteúdo e foram para a etapa 4.
+      - **Próximo:** etapa 3, extensões compartilhadas com cores já
+        integrados (`gam4980` com `.gam`, como o BBKEmu; `nicaiemu` com
+        `.cbe`, como o CoolbarEmu), escolhidos pela pasta.
 
 - [ ] `backlog` — **Suporte ao Dolphin libretro (GameCube e Wii)** (2026-11-18).
       Integrar catálogo, formatos e arquivos `Sys`. Validar GameCube com

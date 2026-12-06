@@ -36,6 +36,8 @@ const UPSTREAM: &[(&str, &str)] = &[
     ("np2kai_libretro", "libretro/NP2kai"),
     ("opera_libretro", "libretro/opera-libretro"),
     ("quasi88_libretro", "libretro/quasi88-libretro"),
+    ("theodore_libretro", "Zlika/theodore"),
+    ("freechaf_libretro", "libretro/FreeChaF"),
     ("tia_libretro", "warmenhoven/tia"),
     ("a5200_libretro", "libretro/a5200"),
     ("81_libretro", "libretro/81-libretro"),

@@ -162,6 +162,8 @@ fn peek(path: &Path) -> Option<DiscoveredCore> {
     let core_id = core_id_of(path)?;
     let mut valid_extensions: Vec<_> = cstr(info.valid_extensions)
         .split('|')
+        // O Galaksija 0.1 anuncia ".gal", com o ponto.
+        .map(|s| s.trim_start_matches('.'))
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();

@@ -546,6 +546,65 @@ pub const CATALOG: &[CatalogEntry] = &[
     ),
     sw("x1_libretro", "X Millennium", "Sharp X1", "BSD"),
     sw("geartowns_libretro", "Geartowns", "Fujitsu FM Towns", "GPLv3"),
+    sw("minivmac_libretro", "Mini vMac", "Apple Macintosh (68k)", "GPLv2"),
+    sw("theodore_libretro", "Theodore", "Thomson MO/TO", "GPLv3"),
+    sw(
+        "virtualxt_libretro",
+        "VirtualXT",
+        "IBM PC/XT",
+        "zlib-acknowledgement",
+    ),
+    sw("x16emu_libretro", "x16emu", "Commander X16", "BSD 2-Clause"),
+    sw("galaksija_libretro", "Galaksija", "Galaksija", "Public Domain"),
+    sw("m2000_libretro", "M2000", "Philips P2000T", "GPLv3"),
+    sw("freechaf_libretro", "FreeChaF", "Fairchild Channel F", "GPLv3"),
+    sw(
+        "emuscv_libretro",
+        "EmuSCV",
+        "Epoch Super Cassette Vision",
+        "GPLv3+",
+    ),
+    sw("pd777_libretro", "PD777", "Epoch Cassette Vision", "MIT"),
+    sw(
+        "hyperscanemu_libretro",
+        "HyperScanEmu",
+        "Mattel HyperScan",
+        "BSD-3-Clause",
+    ),
+    sw("playdiaemu_libretro", "PlaydiaEmu", "Bandai Playdia", "BSD-3-Clause"),
+    sw("flashem_libretro", "FlashEm", "VTech V.Flash", "MIT"),
+    sw("retro8_libretro", "Retro8", "PICO-8", "GPLv3"),
+    sw("numero_libretro", "Numero", "Texas Instruments TI-83", "GPLv2"),
+    // Mu: CC BY-NC 3.0 US (Core Info).
+    sw("mu_libretro", "Mu", "Palm OS", "Non-commercial"),
+    sw("pokket_libretro", "Pokket", "Sony PocketStation", "GPLv3"),
+    sw(
+        "tamalibretro_libretro",
+        "TamaLIBretro",
+        "Bandai Tamagotchi P1",
+        "GPLv2",
+    ),
+    sw(
+        "dingooemu_libretro",
+        "DingooEmu",
+        "Dingoo A320 / Gemei A330",
+        "BSD-3-Clause",
+    ),
+    sw("piece_libretro", "piece-emu", "Aquaplus P/ECE", "MIT"),
+    sw(
+        "spmp8000emu_libretro",
+        "SPMP8000Emu",
+        "Sunplus SPMP8000",
+        "BSD-3-Clause",
+    ),
+    sw(
+        "native32emu_libretro",
+        "Native32Emu",
+        "Sunplus Native32",
+        "BSD-3-Clause",
+    ),
+    sw("squirreljme_libretro", "SquirrelJME", "Java ME", "MPL-2.0"),
+    sw("mojozork_libretro", "MojoZork", "Infocom Z-Machine", "zlib"),
     sw("vice_xvic_libretro", "VICE xvic", "Commodore VIC-20", "GPLv2"),
     sw("vice_xplus4_libretro", "VICE xplus4", "Commodore Plus/4", "GPLv2"),
     sw("vice_xpet_libretro", "VICE xpet", "Commodore PET", "GPLv2"),
@@ -848,6 +907,32 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("pc-88"), "pc88");
     add(has("sharp x1"), "sharp_x1");
     add(has("fm towns"), "fm_towns");
+    add(has("macintosh"), "mac68k");
+    add(has("thomson mo/to"), "thomson_moto");
+    add(has("pc/xt"), "pcxt");
+    add(has("commander x16"), "commander_x16");
+    add(word("galaksija"), "galaksija");
+    add(has("p2000t"), "p2000t");
+    add(has("channel f"), "channelf");
+    add(has("super cassette vision"), "scv");
+    add(
+        has("cassette vision") && !has("super cassette vision"),
+        "cassettevision",
+    );
+    add(has("hyperscan"), "hyperscan");
+    add(has("playdia"), "playdia");
+    add(has("v.flash"), "vflash");
+    add(word("pico-8"), "pico8");
+    add(has("ti-83"), "ti83");
+    add(has("palm os"), "palm_os");
+    add(has("pocketstation"), "pocketstation");
+    add(has("tamagotchi"), "tamagotchi");
+    add(has("dingoo"), "dingoo");
+    add(has("p/ece"), "piece");
+    add(word("spmp8000"), "spmp8000");
+    add(word("native32"), "native32");
+    add(has("java me"), "j2me");
+    add(has("z-machine"), "zmachine");
     add(has("enterprise"), "enterprise");
     add(has("apple ii"), "apple_ii");
     add(has("bbc micro"), "bbcmicro");
@@ -1246,6 +1331,29 @@ mod tests {
         assert_eq!(system_ids("quasi88_libretro"), vec!["pc88"]);
         assert_eq!(system_ids("x1_libretro"), vec!["sharp_x1"]);
         assert_eq!(system_ids("geartowns_libretro"), vec!["fm_towns"]);
+        assert_eq!(system_ids("minivmac_libretro"), vec!["mac68k"]);
+        assert_eq!(system_ids("theodore_libretro"), vec!["thomson_moto"]);
+        assert_eq!(system_ids("virtualxt_libretro"), vec!["pcxt"]);
+        assert_eq!(system_ids("x16emu_libretro"), vec!["commander_x16"]);
+        assert_eq!(system_ids("galaksija_libretro"), vec!["galaksija"]);
+        assert_eq!(system_ids("m2000_libretro"), vec!["p2000t"]);
+        assert_eq!(system_ids("freechaf_libretro"), vec!["channelf"]);
+        assert_eq!(system_ids("emuscv_libretro"), vec!["scv"]);
+        assert_eq!(system_ids("pd777_libretro"), vec!["cassettevision"]);
+        assert_eq!(system_ids("hyperscanemu_libretro"), vec!["hyperscan"]);
+        assert_eq!(system_ids("playdiaemu_libretro"), vec!["playdia"]);
+        assert_eq!(system_ids("flashem_libretro"), vec!["vflash"]);
+        assert_eq!(system_ids("retro8_libretro"), vec!["pico8"]);
+        assert_eq!(system_ids("numero_libretro"), vec!["ti83"]);
+        assert_eq!(system_ids("mu_libretro"), vec!["palm_os"]);
+        assert_eq!(system_ids("pokket_libretro"), vec!["pocketstation"]);
+        assert_eq!(system_ids("tamalibretro_libretro"), vec!["tamagotchi"]);
+        assert_eq!(system_ids("dingooemu_libretro"), vec!["dingoo"]);
+        assert_eq!(system_ids("piece_libretro"), vec!["piece"]);
+        assert_eq!(system_ids("spmp8000emu_libretro"), vec!["spmp8000"]);
+        assert_eq!(system_ids("native32emu_libretro"), vec!["native32"]);
+        assert_eq!(system_ids("squirreljme_libretro"), vec!["j2me"]);
+        assert_eq!(system_ids("mojozork_libretro"), vec!["zmachine"]);
         assert_eq!(system_ids("ep128emu_core_libretro"), vec!["enterprise"]);
         let sem: Vec<_> = CATALOG
             .iter()
@@ -1301,9 +1409,22 @@ mod tests {
         args: &[&std::ffi::OsStr],
         out_path: &std::path::Path,
     ) -> (Option<std::process::ExitStatus>, String, String) {
+        run_host_env(host, core, args, out_path, &[])
+    }
+
+    /// `run_host` com variáveis de ambiente para o processo (ex.:
+    /// `REEMU_RUN_DUMP`).
+    fn run_host_env(
+        host: &std::path::Path,
+        core: &std::path::Path,
+        args: &[&std::ffi::OsStr],
+        out_path: &std::path::Path,
+        envs: &[(&str, &std::ffi::OsStr)],
+    ) -> (Option<std::process::ExitStatus>, String, String) {
         use std::process::{Command, Stdio};
         use std::time::{Duration, Instant};
         let mut cmd = Command::new(host);
+        cmd.envs(envs.iter().copied());
         // mesmo tratamento do app pra core que pede pilha executável
         if let Some((k, v)) = core_loader_desktop::exec_stack_env(core) {
             cmd.env(k, v);
@@ -2168,6 +2289,872 @@ mod tests {
         }
     }
 
+    /// Quadros com cor do `REEMU_RUN_OK` (`None` se o host não terminou).
+    fn colored_frames(log: &str) -> Option<u32> {
+        log.lines().find_map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["REEMU_RUN_OK", _, colored, _, _] => colored.parse().ok(),
+                _ => None,
+            }
+        })
+    }
+
+    /// Fração de pixels claros (soma RGB acima de 600) no último quadro com
+    /// cor e o resultado do save state. Serve para telas de texto, em que o
+    /// pixel central pode cair no vão entre dois caracteres.
+    fn bright_share(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        content: &Path,
+        frames: u32,
+        system: &Path,
+    ) -> Result<(f64, String), String> {
+        let (pixels, state) = last_frame(host, core, cores_dir, core_id, content, frames, system)?;
+        let total = pixels.len() / 3;
+        let bright = pixels
+            .chunks_exact(3)
+            .filter(|p| p.iter().map(|&c| u32::from(c)).sum::<u32>() > 600)
+            .count();
+        Ok((bright as f64 / total.max(1) as f64, state))
+    }
+
+    /// Pixels RGB do último quadro com cor, pelo `REEMU_RUN_DUMP` do host, e
+    /// o resultado do save state.
+    fn last_frame(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        content: &Path,
+        frames: u32,
+        system: &Path,
+    ) -> Result<(Vec<u8>, String), String> {
+        let dump = system.join("quadro.ppm");
+        let _ = std::fs::remove_file(&dump);
+        let frames = frames.to_string();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                core_id.as_ref(),
+                content.as_os_str(),
+                frames.as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[("REEMU_RUN_DUMP", dump.as_os_str())],
+        );
+        let name = content.file_name().unwrap_or_default().to_string_lossy();
+        let state = output.lines().find_map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            match fields.as_slice() {
+                ["REEMU_RUN_OK", _, _, _, state] => Some(state.to_string()),
+                _ => None,
+            }
+        });
+        let (Some(state), true) = (state, status.is_some_and(|s| s.success())) else {
+            return Err(format!("FALHA: boot {core_id} ({name}): {output}{detail}"));
+        };
+        let ppm = std::fs::read(&dump)
+            .map_err(|_| format!("FALHA: {core_id} ({name}) sem quadro com cor: {output}"))?;
+        // P6\n<largura> <altura>\n255\n<RGB>
+        let pixels = ppm.splitn(4, |&b| b == b'\n').nth(3).unwrap_or_default();
+        Ok((pixels.to_vec(), state))
+    }
+
+    /// Roda o conteúdo de controle e cada mídia: cada mídia precisa clarear
+    /// mais de um quarto da tela, e o controle, menos de 5%. Devolve os
+    /// resultados de save state ou a falha.
+    #[allow(clippy::too_many_arguments)]
+    fn bright_against_control(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        system: &Path,
+        frames: u32,
+        control: &Path,
+        media: &[PathBuf],
+    ) -> Result<Vec<String>, String> {
+        let (base, _) = bright_share(host, core, cores_dir, core_id, control, frames, system)?;
+        if base >= 0.05 {
+            return Err(format!(
+                "FALHA: {core_id}: o controle já clareia {:.0}% da tela",
+                base * 100.0
+            ));
+        }
+        let mut states = Vec::new();
+        for content in media {
+            let (share, state) =
+                bright_share(host, core, cores_dir, core_id, content, frames, system)?;
+            if share <= 0.25 {
+                let name = content.file_name().unwrap_or_default().to_string_lossy();
+                return Err(format!(
+                    "FALHA: {core_id} não executou {name}: {:.0}% da tela clara",
+                    share * 100.0
+                ));
+            }
+            states.push(state);
+        }
+        Ok(states)
+    }
+
+    /// Mini vMac (Mac II): sem a MacII.ROM o core abre e roda sem imagem. Com
+    /// a ROM de `REEMU_MACII_ROM`, os blocos de boot do disquete pintam a
+    /// tela, em DSK e em ZIP (o loader extrai o disco).
+    fn minivmac_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "minivmac_libretro";
+        let system = cores_dir.join("minivmac-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disk = cores_dir.join("minivmac-smoke.dsk");
+        let zip = write_with_zip(&disk, "TESTE.DSK", &crate::smoke_roms::mac_boot_disk(true));
+        let control = cores_dir.join("minivmac-controle.dsk");
+        std::fs::write(&control, crate::smoke_roms::mac_boot_disk(false)).unwrap();
+        let blank = run_frames(host, core, cores_dir, core_id, &control, 120, &system);
+        if !blank.ok || colored_frames(&blank.log) != Some(0) {
+            return format!("FALHA: Mini vMac sem a MacII.ROM: {}", blank.log);
+        }
+        let Some(rom) = std::env::var_os("REEMU_MACII_ROM") else {
+            return "sem a MacII.ROM, 120 quadros sem imagem; boot pendente (REEMU_MACII_ROM)"
+                .into();
+        };
+        std::fs::copy(rom, system.join("MacII.ROM")).expect("copiar a MacII.ROM");
+        let media = [disk, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 900, &control, &media,
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => format!(
+                "sem a MacII.ROM, sem imagem; com ela, 900 quadros em DSK e ZIP pelos blocos de boot, {state}"
+            ),
+            Err(failure) => failure,
+        }
+    }
+
+    /// Theodore: as ROMs dos Thomson vêm no core. Com um disquete FD vazio,
+    /// o TO8 mostra o menu inicial. Programa sintético não verificado: o
+    /// cartucho de MO5 gerado à mão não executou.
+    fn theodore_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "theodore_libretro";
+        let system = cores_dir.join("theodore-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disk = cores_dir.join("theodore-smoke.fd");
+        std::fs::write(&disk, vec![0; 80 * 16 * 256]).unwrap();
+        let run = run_frames(host, core, cores_dir, core_id, &disk, 600, &system);
+        match (run.ok, run.center, run.state) {
+            (true, Some(_), Some(state)) if colored_frames(&run.log).is_some_and(|n| n > 0) => {
+                format!("600 quadros com FD vazio no menu do TO8, save state {state}")
+            }
+            _ => format!("FALHA: Theodore com FD vazio: {}", run.log),
+        }
+    }
+
+    /// VirtualXT: o setor de boot do disquete pinta a tela de texto do CGA,
+    /// em IMG e em ZIP (o loader extrai o disco). O core não serializa.
+    fn virtualxt_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "virtualxt_libretro";
+        let system = cores_dir.join("virtualxt-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disk = cores_dir.join("virtualxt-smoke.img");
+        let zip = write_with_zip(
+            &disk,
+            "TESTE.IMG",
+            &crate::smoke_roms::pcxt_boot_floppy(true),
+        );
+        let control = cores_dir.join("virtualxt-controle.img");
+        std::fs::write(&control, crate::smoke_roms::pcxt_boot_floppy(false)).unwrap();
+        let media = [disk, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 900, &control, &media,
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => format!("900 quadros em IMG e ZIP pelo setor de boot, {state}"),
+            Err(failure) => failure,
+        }
+    }
+
+    /// x16emu: recusa o conteúdo sem `x16/rom.bin`. Com a ROM, o programa
+    /// BASIC cobre a tela em PRG e em ZIP (o core abre o ZIP).
+    fn x16emu_smoke(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        rom: Result<PathBuf, String>,
+    ) -> String {
+        let core_id = "x16emu_libretro";
+        let system = cores_dir.join("x16emu-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let prg = cores_dir.join("x16emu-smoke.prg");
+        let zip = write_with_zip(
+            &prg,
+            "TESTE.PRG",
+            &crate::smoke_roms::commodore_basic(0x0801, true),
+        );
+        let control = cores_dir.join("x16emu-controle.prg");
+        std::fs::write(&control, crate::smoke_roms::commodore_basic(0x0801, false)).unwrap();
+        let refused = run_frames(host, core, cores_dir, core_id, &control, 60, &system);
+        if refused.ok || !refused.log.contains("REEMU_RUN_ERR\t") {
+            return format!("FALHA: x16emu sem a ROM: {}", refused.log);
+        }
+        let rom = match rom {
+            Ok(rom) => rom,
+            Err(why) => return format!("recusa sem a ROM; boot pendente ({why})"),
+        };
+        std::fs::create_dir_all(system.join("x16")).unwrap();
+        std::fs::copy(rom, system.join("x16").join("rom.bin")).expect("copiar a ROM do X16");
+        let media = [prg, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 900, &control, &media,
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => {
+                format!("recusa sem a ROM; com ela, 900 quadros em PRG e ZIP pelo BASIC, {state}")
+            }
+            Err(failure) => failure,
+        }
+    }
+
+    /// ROM do KERNAL do X16: `REEMU_X16_ROM` ou a `rom.bin` do pacote r49 do
+    /// x16emu (X16Community/x16-emulator), a versão estável de 2025-11-19.
+    async fn x16_rom(cores_dir: &Path) -> Result<PathBuf, String> {
+        use std::io::Read;
+
+        if let Some(rom) = std::env::var_os("REEMU_X16_ROM") {
+            return Ok(PathBuf::from(rom));
+        }
+        const URL: &str = "https://github.com/X16Community/x16-emulator/releases/download/r49/x16emu_linux-x86_64-r49.zip";
+        let bytes = async {
+            net::http::client()
+                .get(URL)
+                .send()
+                .await?
+                .error_for_status()?
+                .bytes()
+                .await
+        }
+        .await
+        .map_err(|e| format!("REEMU_X16_ROM; download da r49: {e}"))?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+            .map_err(|e| format!("REEMU_X16_ROM; pacote r49: {e}"))?;
+        let mut rom = Vec::new();
+        zip.by_name("rom.bin")
+            .and_then(|mut entry| Ok(entry.read_to_end(&mut rom)?))
+            .map_err(|e| format!("REEMU_X16_ROM; rom.bin da r49: {e}"))?;
+        let path = cores_dir.join("x16-r49-rom.bin");
+        std::fs::write(&path, rom).map_err(|e| format!("REEMU_X16_ROM: {e}"))?;
+        Ok(path)
+    }
+
+    /// Galaksija: o estado `.gal` gerado põe um programa na RAM que enche a
+    /// tela de caracteres; o de controle a deixa vazia. As ROMs vêm no core.
+    fn galaksija_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "galaksija_libretro";
+        let system = cores_dir.join("galaksija-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let snapshot = cores_dir.join("galaksija-smoke.gal");
+        std::fs::write(&snapshot, crate::smoke_roms::galaksija_snapshot(true)).unwrap();
+        let control = cores_dir.join("galaksija-controle.gal");
+        std::fs::write(&control, crate::smoke_roms::galaksija_snapshot(false)).unwrap();
+        let result = bright_against_control(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &system,
+            300,
+            &control,
+            &[snapshot],
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => format!("300 quadros pelo estado GAL, tela cheia contra a vazia, {state}"),
+            Err(failure) => failure,
+        }
+    }
+
+    /// M2000: o BASIC carrega e executa a fita ao ligar. O programa da fita
+    /// gerada cobre a tela com `PRINT`; o de controle só repete `GOTO`.
+    fn m2000_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "m2000_libretro";
+        let system = cores_dir.join("m2000-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let tape = cores_dir.join("m2000-smoke.cas");
+        std::fs::write(&tape, crate::smoke_roms::p2000t_cassette(true)).unwrap();
+        let control = cores_dir.join("m2000-controle.cas");
+        std::fs::write(&control, crate::smoke_roms::p2000t_cassette(false)).unwrap();
+        let result = bright_against_control(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &system,
+            1500,
+            &control,
+            &[tape],
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => format!("1500 quadros pela fita CAS com programa BASIC, {state}"),
+            Err(failure) => failure,
+        }
+    }
+
+    /// FreeChaF: o cartucho gerado pinta a tela pelas portas de vídeo do F8;
+    /// o de controle só para. Sem as ROMs, o core usa a BIOS experimental
+    /// (HLE). Com `REEMU_CHANNELF_BIOS_DIR`, roda de novo com sl31253 e
+    /// sl31254. BIN e ZIP (o loader extrai o cartucho).
+    fn freechaf_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "freechaf_libretro";
+        let system = cores_dir.join("freechaf-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let cart = cores_dir.join("freechaf-smoke.bin");
+        let zip = write_with_zip(&cart, "TESTE.BIN", &crate::smoke_roms::channelf_cart(true));
+        let control = cores_dir.join("freechaf-controle.bin");
+        std::fs::write(&control, crate::smoke_roms::channelf_cart(false)).unwrap();
+        let media = [cart, zip];
+        let run = |system: &Path| {
+            boot_against_control(
+                host, core, cores_dir, core_id, system, 300, &control, &media,
+            )
+            .and_then(|states| state_summary(core_id, &states))
+        };
+        let hle = match run(&system) {
+            Ok(state) => state,
+            Err(failure) => return failure,
+        };
+        let Some(bios) = std::env::var_os("REEMU_CHANNELF_BIOS_DIR").map(PathBuf::from) else {
+            return format!(
+                "300 quadros em BIN e ZIP com a BIOS HLE, {hle}; BIOS real pendente (REEMU_CHANNELF_BIOS_DIR)"
+            );
+        };
+        let real = cores_dir.join("freechaf-bios");
+        std::fs::create_dir_all(&real).unwrap();
+        for name in ["sl31253.bin", "sl31254.bin"] {
+            std::fs::copy(bios.join(name), real.join(name))
+                .unwrap_or_else(|e| panic!("copiar {name} para a fumaça do FreeChaF: {e}"));
+        }
+        match run(&real) {
+            Ok(state) => {
+                format!("300 quadros em BIN e ZIP com a BIOS HLE e com a real, {state}")
+            }
+            Err(failure) => failure,
+        }
+    }
+
+    /// EmuSCV: sem a BIOS upd7801g.s01 o core abre e mostra só uma tela
+    /// cinza. Com a de `REEMU_SCV_BIOS`, o `.cart` gerado enche a tela de
+    /// blocos brancos e o de controle só para, em CART e em ZIP (o core abre
+    /// o ZIP e procura a entrada com o nome do próprio ZIP).
+    fn emuscv_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "emuscv_libretro";
+        let system = cores_dir.join("emuscv-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let cart = cores_dir.join("emuscv-smoke.cart");
+        let zip = write_with_zip(
+            &cart,
+            "emuscv-smoke.cart",
+            &crate::smoke_roms::scv_cart(true),
+        );
+        let control = cores_dir.join("emuscv-controle.cart");
+        std::fs::write(&control, crate::smoke_roms::scv_cart(false)).unwrap();
+        let without = run_frames(host, core, cores_dir, core_id, &cart, 60, &system);
+        if !without.ok {
+            return format!("FALHA: EmuSCV sem a BIOS: {}", without.log);
+        }
+        let Some(bios) = std::env::var_os("REEMU_SCV_BIOS") else {
+            return "abre sem a BIOS (tela cinza); boot pendente (REEMU_SCV_BIOS)".into();
+        };
+        std::fs::copy(bios, system.join("upd7801g.s01")).expect("copiar a BIOS do SCV");
+        let media = [cart, zip];
+        let result = boot_against_control(
+            host, core, cores_dir, core_id, &system, 300, &control, &media,
+        )
+        .and_then(|states| state_summary(core_id, &states));
+        match result {
+            Ok(state) => {
+                format!(
+                    "300 quadros em CART e ZIP com a BIOS, tela de blocos contra a parada, {state}"
+                )
+            }
+            Err(failure) => failure,
+        }
+    }
+
+    /// PD777: sem código válido, o core roda o jogo embutido no `rom.cpp`. O
+    /// BIN777 de 0F00h bytes zerados (NOPs no formato "raw order" do
+    /// `romSetup.cpp`) toma o lugar dele e a tela fica preta. No ZIP, o
+    /// loader extrai o BIN777 e o PTN777 de mesmo nome; o padrão zerado
+    /// (0x4D0 bytes, "raw bit stream") deixa o jogo embutido sem caracteres,
+    /// com uma cor só na tela. O código de tom escreve no FLS e precisa
+    /// soar (o core só entrega áudio pelo `SET_AUDIO_CALLBACK`); o de NOPs,
+    /// não.
+    fn pd777_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let core_id = "pd777_libretro";
+        let system = cores_dir.join("pd777-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let embedded = cores_dir.join("pd777-embutido.bin777");
+        std::fs::write(&embedded, [0; 100]).unwrap();
+        let nop = cores_dir.join("pd777-nop.bin777");
+        std::fs::write(&nop, crate::smoke_roms::pd777_code(false)).unwrap();
+        let tone = cores_dir.join("pd777-tom.bin777");
+        std::fs::write(&tone, crate::smoke_roms::pd777_code(true)).unwrap();
+        let zip_path = cores_dir.join("pd777-padrao.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("jogo.bin777", options).unwrap();
+        zip.write_all(&[0; 100]).unwrap();
+        zip.start_file("jogo.ptn777", options).unwrap();
+        zip.write_all(&[0; 0x4d0]).unwrap();
+        zip.finish().unwrap();
+
+        let colors = |content: &Path| {
+            last_frame(host, core, cores_dir, core_id, content, 300, &system).map(|(pixels, _)| {
+                pixels
+                    .chunks_exact(3)
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+            })
+        };
+        let base = match colors(&embedded) {
+            Ok(n) if n > 1 => n,
+            Ok(n) => return format!("FALHA: PD777 sem o jogo embutido ({n} cor)"),
+            Err(failure) => return failure,
+        };
+        let audible = |run: &HostRun| run.log.lines().any(|line| line == "REEMU_RUN_AUDIBLE	true");
+        let blank = run_frames(host, core, cores_dir, core_id, &nop, 300, &system);
+        if !blank.ok || colored_frames(&blank.log) != Some(0) || audible(&blank) {
+            return format!("FALHA: PD777 não trocou o programa embutido: {}", blank.log);
+        }
+        // O áudio só sai pelo `SET_AUDIO_CALLBACK`.
+        let sound = run_frames(host, core, cores_dir, core_id, &tone, 120, &system);
+        if !sound.ok || !audible(&sound) {
+            return format!("FALHA: PD777 sem o tom do FLS: {}", sound.log);
+        }
+        match colors(&zip_path) {
+            Ok(1) => format!(
+                "300 quadros: BIN777 de NOPs apaga o jogo embutido ({base} cores) e fica mudo; o de tom toca pelo SET_AUDIO_CALLBACK; ZIP com PTN777 zerado deixa 1 cor; sem save state"
+            ),
+            Ok(n) => format!("FALHA: PD777 não aplicou o PTN777 do ZIP ({n} cores)"),
+            Err(failure) => failure,
+        }
+    }
+
+    /// O core recusa `content` sem o firmware, com `REEMU_RUN_ERR`.
+    fn refuses_without_firmware(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        content: &Path,
+    ) -> Result<(), String> {
+        let system = cores_dir.join(format!("{core_id}-vazio"));
+        std::fs::create_dir_all(&system).unwrap();
+        let refused = run_frames(host, core, cores_dir, core_id, content, 60, &system);
+        if refused.ok || !refused.log.contains("REEMU_RUN_ERR\t") {
+            return Err(format!("FALHA: {core_id} sem o firmware: {}", refused.log));
+        }
+        Ok(())
+    }
+
+    /// Boot com firmware e disco do usuário: `firmware_var` aponta para
+    /// os arquivos de `firmware` (nome, subpasta da pasta de sistema), que
+    /// vão para uma pasta de teste; `disc_var` é o disco. Precisa de quadros
+    /// com cor.
+    fn boot_with_user_firmware(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        firmware: &[(&str, &str)],
+        firmware_var: &str,
+        disc_var: &str,
+    ) -> String {
+        let (Some(source), Some(disc)) =
+            (std::env::var_os(firmware_var), std::env::var_os(disc_var))
+        else {
+            return format!("recusa sem o firmware; boot pendente ({firmware_var} e {disc_var})");
+        };
+        let run = run_with_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            firmware,
+            Path::new(&source),
+            Path::new(&disc),
+            900,
+        );
+        match (run.ok, colored_frames(&run.log), run.state) {
+            (true, Some(n), Some(state)) if n > 0 => {
+                format!(
+                    "recusa sem o firmware; com ele, 900 quadros com imagem, save state {state}"
+                )
+            }
+            _ => format!("FALHA: boot {core_id} com firmware: {}", run.log),
+        }
+    }
+
+    /// HyperScanEmu: recusa o conteúdo sem `hyperscanemu/spg290.bin` e
+    /// `hyperscanemu/hyperscan.bin`. O boot precisa do firmware e de um disco
+    /// de verdade (o core confere ISO 9660 e UDF).
+    fn hyperscanemu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "hyperscanemu_libretro";
+        let disc = cores_dir.join("hyperscan-smoke.bin");
+        std::fs::write(&disc, vec![0; 20 * 2352]).unwrap();
+        if let Err(failure) = refuses_without_firmware(host, core, cores_dir, core_id, &disc) {
+            return failure;
+        }
+        boot_with_user_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &[
+                ("spg290.bin", "hyperscanemu"),
+                ("hyperscan.bin", "hyperscanemu"),
+            ],
+            "REEMU_HYPERSCAN_FIRMWARE_DIR",
+            "REEMU_HYPERSCAN_DISC",
+        )
+    }
+
+    /// PlaydiaEmu (HLE, sem BIOS): o disco gerado só tem áudio XA. O de
+    /// teste toca uma onda quadrada e o de controle fica em silêncio, em BIN,
+    /// CUE e ZIP (o core abre o ZIP).
+    fn playdiaemu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let core_id = "playdiaemu_libretro";
+        let system = cores_dir.join("playdia-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let disc = crate::smoke_roms::playdia_xa_disc(true);
+        let bin = cores_dir.join("playdia-smoke.bin");
+        std::fs::write(&bin, &disc).unwrap();
+        let cue_text =
+            "FILE \"playdia-smoke.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+        let cue = cores_dir.join("playdia-smoke.cue");
+        std::fs::write(&cue, cue_text).unwrap();
+        let zip_path = cores_dir.join("playdia-smoke.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("playdia-smoke.cue", options).unwrap();
+        zip.write_all(cue_text.as_bytes()).unwrap();
+        zip.start_file("playdia-smoke.bin", options).unwrap();
+        zip.write_all(&disc).unwrap();
+        zip.finish().unwrap();
+        let control = cores_dir.join("playdia-controle.bin");
+        std::fs::write(&control, crate::smoke_roms::playdia_xa_disc(false)).unwrap();
+
+        let audible = |run: &HostRun| {
+            run.log
+                .lines()
+                .any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+        };
+        let silent = run_frames(host, core, cores_dir, core_id, &control, 120, &system);
+        if !silent.ok || audible(&silent) {
+            return format!("FALHA: PlaydiaEmu com o disco em silêncio: {}", silent.log);
+        }
+        let mut states = Vec::new();
+        for content in [&bin, &cue, &zip_path] {
+            let run = run_frames(host, core, cores_dir, core_id, content, 120, &system);
+            match run.state.clone() {
+                Some(state) if run.ok && audible(&run) => states.push(state),
+                _ => return format!("FALHA: PlaydiaEmu sem o áudio XA: {}", run.log),
+            }
+        }
+        match state_summary(core_id, &states) {
+            Ok(state) => {
+                format!("120 quadros em BIN, CUE e ZIP com áudio XA contra o silêncio, {state}")
+            }
+            Err(failure) => failure,
+        }
+    }
+
+    /// FlashEm: recusa o conteúdo sem a boot ROM (70004.bin ou
+    /// vflash_us.bin). O boot precisa dela e de um disco de verdade; a
+    /// fumaça usa a 70004.bin de `REEMU_VFLASH_BIOS_DIR`.
+    fn flashem_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "flashem_libretro";
+        let bin = cores_dir.join("flashem-smoke.bin");
+        std::fs::write(&bin, vec![0; 20 * 2352]).unwrap();
+        let cue = cores_dir.join("flashem-smoke.cue");
+        std::fs::write(
+            &cue,
+            "FILE \"flashem-smoke.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        if let Err(failure) = refuses_without_firmware(host, core, cores_dir, core_id, &cue) {
+            return failure;
+        }
+        boot_with_user_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &[("70004.bin", "flashem")],
+            "REEMU_VFLASH_BIOS_DIR",
+            "REEMU_VFLASH_DISC",
+        )
+    }
+
+    /// Copia `firmware` (nome, subpasta da pasta de sistema) de `source` para
+    /// uma pasta de sistema de teste e roda `content` nela.
+    #[allow(clippy::too_many_arguments)]
+    fn run_with_firmware(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        firmware: &[(&str, &str)],
+        source: &Path,
+        content: &Path,
+        frames: u32,
+    ) -> HostRun {
+        let system = cores_dir.join(format!("{core_id}-system"));
+        for (name, folder) in firmware {
+            let dir = system.join(folder);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::copy(source.join(name), dir.join(name))
+                .unwrap_or_else(|e| panic!("copiar {name} para a fumaça do {core_id}: {e}"));
+        }
+        run_frames(host, core, cores_dir, core_id, content, frames, &system)
+    }
+
+    /// O core recusa `invalid` (confere o formato do conteúdo) sem derrubar
+    /// o processo. Com o jogo do usuário em `content_var`, precisa de
+    /// quadros com imagem.
+    fn refuses_invalid_then_user_content(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        core_id: &str,
+        invalid: &Path,
+        content_var: &str,
+    ) -> String {
+        let system = cores_dir.join(format!("{core_id}-system"));
+        std::fs::create_dir_all(&system).unwrap();
+        let refused = run_frames(host, core, cores_dir, core_id, invalid, 60, &system);
+        if refused.ok || !refused.log.contains("REEMU_RUN_ERR\t") {
+            return format!("FALHA: {core_id} com conteúdo inválido: {}", refused.log);
+        }
+        let Some(content) = std::env::var_os(content_var) else {
+            return format!("recusa conteúdo inválido; boot pendente ({content_var})");
+        };
+        let run = run_frames(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            Path::new(&content),
+            900,
+            &system,
+        );
+        match (run.ok, colored_frames(&run.log), run.state) {
+            (true, Some(n), Some(state)) if n > 0 => {
+                format!("recusa conteúdo inválido; o jogo roda 900 quadros com imagem, save state {state}")
+            }
+            _ => format!("FALHA: boot {core_id}: {}", run.log),
+        }
+    }
+
+    /// Retro8: o `.p8` em texto com `cls(8)` deixa a tela vermelha contra o
+    /// de `cls(0)`. O core lê o cartucho como string C; sem o `\0` depois do
+    /// último byte (que o loader põe, como o `filestream_read_file` do
+    /// RetroArch) a tela fica preta.
+    fn retro8_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "retro8_libretro";
+        let system = cores_dir.join("retro8-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let control = cores_dir.join("retro8-preto.p8");
+        std::fs::write(&control, crate::smoke_roms::pico8_cart(0)).unwrap();
+        let red = cores_dir.join("retro8-vermelho.p8");
+        std::fs::write(&red, crate::smoke_roms::pico8_cart(8)).unwrap();
+        match boot_against_control(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &system,
+            60,
+            &control,
+            &[red],
+        ) {
+            Ok(states) => match state_summary(core_id, &states) {
+                Ok(state) => format!("60 quadros: cls(8) contra cls(0), {state}"),
+                Err(failure) => failure,
+            },
+            Err(failure) => failure,
+        }
+    }
+
+    /// TamaLIBretro: o programa sintético do E0C6S46 acende o LCD inteiro e
+    /// o de controle o deixa apagado (branco). Um arquivo maior que o buffer
+    /// de ROM do core é recusado pelo loader antes do `retro_load_game`.
+    fn tamalibretro_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "tamalibretro_libretro";
+        let system = cores_dir.join("tamalibretro-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let full = cores_dir.join("tamagotchi-cheio.b");
+        std::fs::write(&full, crate::smoke_roms::tamagotchi_rom(0xf)).unwrap();
+        let empty = cores_dir.join("tamagotchi-vazio.b");
+        std::fs::write(&empty, crate::smoke_roms::tamagotchi_rom(0)).unwrap();
+        let dark = |content: &Path| {
+            last_frame(host, core, cores_dir, core_id, content, 60, &system).map(
+                |(pixels, state)| {
+                    let dark = pixels
+                        .chunks_exact(3)
+                        .filter(|p| p.iter().map(|&c| u32::from(c)).sum::<u32>() < 300)
+                        .count();
+                    (dark as f64 / (pixels.len() / 3).max(1) as f64, state)
+                },
+            )
+        };
+        let (lit, state) = match (dark(&full), dark(&empty)) {
+            (Ok((lit, state)), Ok((off, _))) if lit > 0.3 && off == 0.0 => (lit, state),
+            (Ok((lit, _)), Ok((off, _))) => {
+                return format!(
+                    "FALHA: TamaLIBretro não acendeu o LCD ({:.0}% contra {:.0}%)",
+                    lit * 100.0,
+                    off * 100.0
+                )
+            }
+            (Err(failure), _) | (_, Err(failure)) => return failure,
+        };
+        let big = cores_dir.join("tamagotchi-grande.bin");
+        std::fs::write(&big, vec![0; 12288 + 2]).unwrap();
+        let refused = run_frames(host, core, cores_dir, core_id, &big, 10, &system);
+        if refused.ok || !refused.log.contains("REEMU_RUN_ERR\t") {
+            return format!(
+                "FALHA: TamaLIBretro aceitou ROM maior que o buffer: {}",
+                refused.log
+            );
+        }
+        format!(
+            "60 quadros: o programa sintético escurece {:.0}% da tela contra 0% do vazio, save state {state}; recusa ROM maior que 12 KiB",
+            lit * 100.0
+        )
+    }
+
+    /// MojoZork: a história v3 com 12 linhas de texto acende mais pixels
+    /// que a vazia (que só tem a barra de status e o fim do jogo).
+    fn mojozork_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "mojozork_libretro";
+        let system = cores_dir.join("mojozork-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let text = cores_dir.join("zmachine-texto.z3");
+        std::fs::write(&text, crate::smoke_roms::z3_story(12)).unwrap();
+        let empty = cores_dir.join("zmachine-vazia.z3");
+        std::fs::write(&empty, crate::smoke_roms::z3_story(0)).unwrap();
+        match (
+            bright_share(host, core, cores_dir, core_id, &text, 60, &system),
+            bright_share(host, core, cores_dir, core_id, &empty, 60, &system),
+        ) {
+            (Ok((lit, state)), Ok((base, _))) if lit > base * 1.5 => format!(
+                "60 quadros: o texto acende {:.1}% da tela contra {:.1}% da história vazia, save state {state}",
+                lit * 100.0,
+                base * 100.0
+            ),
+            (Ok((lit, _)), Ok((base, _))) => format!(
+                "FALHA: MojoZork não escreveu o texto ({:.1}% contra {:.1}%)",
+                lit * 100.0,
+                base * 100.0
+            ),
+            (Err(failure), _) | (_, Err(failure)) => failure,
+        }
+    }
+
+    /// Mu: recusa o conteúdo sem `palmos41-en-m515.rom`. Com a ROM de
+    /// `REEMU_PALM_ROM_DIR`, instala o PDB vazio e chega ao launcher do Palm
+    /// OS (o boot acontece dentro do `retro_load_game`).
+    fn mu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "mu_libretro";
+        let pdb = cores_dir.join("palm-teste.pdb");
+        std::fs::write(&pdb, crate::smoke_roms::palm_pdb()).unwrap();
+        if let Err(failure) = refuses_without_firmware(host, core, cores_dir, core_id, &pdb) {
+            return failure;
+        }
+        let Some(source) = std::env::var_os("REEMU_PALM_ROM_DIR") else {
+            return "recusa sem a ROM; boot pendente (REEMU_PALM_ROM_DIR)".into();
+        };
+        let run = run_with_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &[("palmos41-en-m515.rom", "")],
+            Path::new(&source),
+            &pdb,
+            60,
+        );
+        match (run.ok, colored_frames(&run.log), run.state) {
+            (true, Some(60), Some(state)) => {
+                format!("recusa sem a ROM; com ela, o launcher do Palm OS em 60 quadros, save state {state}")
+            }
+            _ => format!("FALHA: boot Mu com a ROM: {}", run.log),
+        }
+    }
+
+    /// Numero: sem ROM da TI-83 o loader recusa o conteúdo (o core abriria
+    /// só com um aviso e cairia no save state). O boot precisa da ROM do
+    /// usuário e de um programa.
+    fn numero_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "numero_libretro";
+        let program = cores_dir.join("ti83-vazio.8xp");
+        std::fs::write(&program, [0; 64]).unwrap();
+        if let Err(failure) = refuses_without_firmware(host, core, cores_dir, core_id, &program) {
+            return failure;
+        }
+        boot_with_user_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &[("ti83se.rom", "")],
+            "REEMU_TI83_ROM_DIR",
+            "REEMU_TI83_PROGRAM",
+        )
+    }
+
+    /// Pokket: recusa o cartão de memória (128 KiB, o tamanho exato do
+    /// flash) sem `pocketstation.bin`. O boot passa pela BIOS do usuário.
+    fn pokket_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let core_id = "pokket_libretro";
+        let card = cores_dir.join("pocketstation-vazio.mcd");
+        std::fs::write(&card, vec![0; 128 * 1024]).unwrap();
+        if let Err(failure) = refuses_without_firmware(host, core, cores_dir, core_id, &card) {
+            return failure;
+        }
+        let Some(source) = std::env::var_os("REEMU_POCKETSTATION_BIOS_DIR") else {
+            return "recusa sem a BIOS; boot pendente (REEMU_POCKETSTATION_BIOS_DIR)".into();
+        };
+        let run = run_with_firmware(
+            host,
+            core,
+            cores_dir,
+            core_id,
+            &[("pocketstation.bin", "")],
+            Path::new(&source),
+            &card,
+            900,
+        );
+        match (run.ok, colored_frames(&run.log), run.state) {
+            (true, Some(n), Some(state)) if n > 0 => {
+                format!("recusa sem a BIOS; com ela, 900 quadros com imagem, save state {state}")
+            }
+            _ => format!("FALHA: boot Pokket com a BIOS: {}", run.log),
+        }
+    }
+
     fn coolbaremu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -2950,6 +3937,87 @@ mod tests {
                 }
                 ("quasi88_libretro", "ok") => quasi88_smoke(&host, &path, &cores_dir),
                 ("geartowns_libretro", "ok") => geartowns_smoke(&host, &path, &cores_dir),
+                ("minivmac_libretro", "ok") => minivmac_smoke(&host, &path, &cores_dir),
+                ("theodore_libretro", "ok") => theodore_smoke(&host, &path, &cores_dir),
+                ("virtualxt_libretro", "ok") => virtualxt_smoke(&host, &path, &cores_dir),
+                ("x16emu_libretro", "ok") => {
+                    let rom = x16_rom(&cores_dir).await;
+                    x16emu_smoke(&host, &path, &cores_dir, rom)
+                }
+                ("galaksija_libretro", "ok") => galaksija_smoke(&host, &path, &cores_dir),
+                ("m2000_libretro", "ok") => m2000_smoke(&host, &path, &cores_dir),
+                ("freechaf_libretro", "ok") => freechaf_smoke(&host, &path, &cores_dir),
+                ("emuscv_libretro", "ok") => emuscv_smoke(&host, &path, &cores_dir),
+                ("pd777_libretro", "ok") => pd777_smoke(&host, &path, &cores_dir),
+                ("hyperscanemu_libretro", "ok") => hyperscanemu_smoke(&host, &path, &cores_dir),
+                ("playdiaemu_libretro", "ok") => playdiaemu_smoke(&host, &path, &cores_dir),
+                ("flashem_libretro", "ok") => flashem_smoke(&host, &path, &cores_dir),
+                ("retro8_libretro", "ok") => retro8_smoke(&host, &path, &cores_dir),
+                ("tamalibretro_libretro", "ok") => tamalibretro_smoke(&host, &path, &cores_dir),
+                ("mojozork_libretro", "ok") => mojozork_smoke(&host, &path, &cores_dir),
+                ("mu_libretro", "ok") => mu_smoke(&host, &path, &cores_dir),
+                ("numero_libretro", "ok") => numero_smoke(&host, &path, &cores_dir),
+                ("pokket_libretro", "ok") => pokket_smoke(&host, &path, &cores_dir),
+                ("dingooemu_libretro", "ok") => {
+                    let invalid = cores_dir.join("dingoo-invalido.app");
+                    std::fs::write(&invalid, [0; 4096]).unwrap();
+                    refuses_invalid_then_user_content(
+                        &host,
+                        &path,
+                        &cores_dir,
+                        c.id,
+                        &invalid,
+                        "REEMU_DINGOO_GAME",
+                    )
+                }
+                ("piece_libretro", "ok") => {
+                    let invalid = cores_dir.join("piece-invalido.pfi");
+                    std::fs::write(&invalid, [0; 4096]).unwrap();
+                    refuses_invalid_then_user_content(
+                        &host,
+                        &path,
+                        &cores_dir,
+                        c.id,
+                        &invalid,
+                        "REEMU_PIECE_PFI",
+                    )
+                }
+                ("spmp8000emu_libretro", "ok") => {
+                    let invalid = cores_dir.join("spmp8000-invalido.bin");
+                    std::fs::write(&invalid, [0; 4096]).unwrap();
+                    refuses_invalid_then_user_content(
+                        &host,
+                        &path,
+                        &cores_dir,
+                        c.id,
+                        &invalid,
+                        "REEMU_SPMP8000_GAME",
+                    )
+                }
+                ("native32emu_libretro", "ok") => {
+                    let invalid = cores_dir.join("native32-invalido.smf");
+                    std::fs::write(&invalid, [0; 4096]).unwrap();
+                    refuses_invalid_then_user_content(
+                        &host,
+                        &path,
+                        &cores_dir,
+                        c.id,
+                        &invalid,
+                        "REEMU_NATIVE32_GAME",
+                    )
+                }
+                ("squirreljme_libretro", "ok") => {
+                    let invalid = cores_dir.join("j2me-invalido.jar");
+                    std::fs::write(&invalid, [0; 4096]).unwrap();
+                    refuses_invalid_then_user_content(
+                        &host,
+                        &path,
+                        &cores_dir,
+                        c.id,
+                        &invalid,
+                        "REEMU_J2ME_JAR",
+                    )
+                }
                 _ => game,
             };
             let game = match known_broken(c.id) {

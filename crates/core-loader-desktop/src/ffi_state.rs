@@ -113,6 +113,9 @@ pub(crate) struct FrontendState {
     /// indicado pra mudar a proporção sem reiniciar o vídeo).
     pub geometry_update: Option<(u32, u32, f32)>,
     pub frame_time: Option<sys::retro_frame_time_callback>,
+    /// `SET_AUDIO_CALLBACK`: o `DesktopCore` liga o estado e chama o
+    /// callback uma vez depois de cada `retro_run`.
+    pub audio_callback: Option<sys::retro_audio_callback>,
     /// Captura opt-in de mensagens emitidas em `retro_load_game`.
     pub load_message: Option<String>,
     /// Portas declaradas pelo core em `SET_CONTROLLER_INFO` (0 = não
@@ -181,6 +184,7 @@ impl FrontendState {
             av_update: None,
             geometry_update: None,
             frame_time: None,
+            audio_callback: None,
             load_message: None,
             controller_ports: 0,
             last_frame: None,
@@ -491,6 +495,15 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             }
             let registration = *(data as *const sys::retro_frame_time_callback);
             st.frame_time = registration.callback.map(|_| registration);
+            true
+        }
+        sys::RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK => {
+            // libretro.h: `data` NULL só pergunta se a chamada existe; os
+            // dois campos NULL desregistram.
+            if !data.is_null() {
+                let registration = *(data as *const sys::retro_audio_callback);
+                st.audio_callback = registration.callback.map(|_| registration);
+            }
             true
         }
         sys::RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY => {
