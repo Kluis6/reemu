@@ -35,6 +35,40 @@
   --ease-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
+/* Moldura do topo (cabeçalho + cartão do hero), nas proporções da
+   referência de design, medidas em relação à largura do cartão (≈ 100vw):
+   moldura 1,7%, raio 3,4%, aba descendo ~3,3% abaixo do topo do cartão (mais
+   baixa que a referência, a pedido),
+   laterais da aba 3,9%, base da aba 35%, links e logo centrados ~1,45% abaixo
+   do topo do cartão, logo e "Baixar" a 2,7% da borda, texto da navegação
+   1,25% e logo 1,35%. Abaixo de 1024 px a aba some e vale a versão compacta. */
+:root {
+  --frame: 12px;
+  --card-r: 24px;
+  --nav-row: 36px; /* centro da linha da logo, a partir do topo da tela */
+  --nav-pad: 24px;
+  --tab-h: 72px;
+}
+@media (min-width: 40rem) {
+  :root {
+    --frame: 16px;
+    --nav-pad: 32px;
+  }
+}
+@media (min-width: 64rem) {
+  :root {
+    --frame: clamp(18px, 1.65vw, 36px);
+    --card-r: clamp(28px, 3.3vw, 64px);
+    --nav-row: calc(var(--frame) + 1.45vw);
+    --nav-pad: calc(var(--frame) + 2.6vw);
+    --tab-h: max(calc(var(--frame) + 3.3vw), calc(var(--nav-row) + 26px));
+    --tab-shoulder: clamp(40px, 3.8vw, 80px);
+    --tab-base: 33.8vw;
+    --nav-font: clamp(15px, 1.2vw, 24px);
+    --logo-font: clamp(18px, 1.3vw, 25px);
+  }
+}
+
 /* `js:` = só com JS ativo (o <head> põe a classe `js` no <html>). Usado
    para esconder os blocos que entram ao rolar — sem JS, tudo visível. */
 @custom-variant js (&:where(.js *));

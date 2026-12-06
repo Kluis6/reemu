@@ -40,6 +40,20 @@ const ICONS = {
   coffee: "drink_coffee",
   payment: "payment",
   "hand-wave": "hand_wave",
+  "arrow-up-right": "arrow_up_right",
+  "cloud-sync": "cloud_sync",
+  "image-multiple": "image_multiple",
+  people: "people",
+  chat: "chat_multiple",
+  live: "live",
+  trophy: "trophy",
+  "chevron-right": "chevron_right",
+  "chevron-left": "chevron_left",
+  "chevron-down": "chevron_down",
+  pause: "pause",
+  play: "play",
+  code: "code",
+  "shield-checkmark": "shield_checkmark",
 };
 
 // Ícones desenhados pro ReEmu no mesmo estilo do Fluent (grade 24×24, traço

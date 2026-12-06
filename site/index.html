@@ -1,7 +1,7 @@
 <!doctype html>
 <html 
   lang="pt-BR"
-  class="scroll-smooth scroll-pt-18 scheme-dark motion-reduce:scroll-auto"
+  class="scroll-smooth scroll-pt-6 scheme-dark motion-reduce:scroll-auto"
 >
   <head>
     <meta charset="UTF-8" />
@@ -55,1535 +55,565 @@
       >Pular para o conteúdo</a
     >
 
-    <!-- topo: transparente no hero, com fundo desfocado depois de rolar (`data-scrolled`, ui.js) -->
+    <!-- topo: logo, aba central com as seções e "Baixar" à direita, como
+         num painel com moldura. A aba tem a cor do fundo (= a moldura) e
+         desce do topo com as laterais em curva; o hero é o cartão logo
+         abaixo, então ela parece recortada nele. Rola junto com a página
+         (fica sobre o hero). Medidas em src/input.css (--frame, --tab-h…). -->
     <header
-      class="top sticky top-0 z-40 border-b border-transparent transition-[background-color,border-color] duration-300 data-scrolled:border-line data-scrolled:bg-bg/80 data-scrolled:backdrop-blur-[10px]"
+      class="top absolute inset-x-0 top-0 z-40 h-[calc(var(--nav-row)*2)]"
     >
-      <div
-        class="mx-auto max-w-[1080px] px-4 flex min-h-16 items-center justify-between gap-4"
-      >
+      <div class="relative flex h-full items-center justify-between gap-4 px-[var(--nav-pad)]">
         <a
           data-i18n-attr="aria-label=nav.home"
-          class="flex items-center gap-2 text-[1.45rem] font-extrabold tracking-[0.01em] text-white no-underline max-sm:gap-1.5 max-sm:text-[1.2rem]"
+          class="relative z-10 flex items-center gap-2 rounded-md text-[1.2rem] font-extrabold tracking-[0.06em] text-white no-underline outline-offset-4 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] focus-visible:outline-2 focus-visible:outline-green lg:text-[length:var(--logo-font)]"
           href="./"
           aria-label="ReEmu — início"
         >
-          <span>Re<span class="text-green">Emu</span></span>
+          <span>ReEmu</span>
         </a>
-        <nav
-          data-i18n-attr="aria-label=nav.aria"
-          class="flex items-center space-x-4"
-          aria-label="Seções"
-        >
-          <fluent-anchor-button
-            data-i18n="nav.features"
-            class="max-sm:hidden"
-            appearance="subtle"
-            href="#recursos"
-            >Recursos</fluent-anchor-button
+
+        <!-- aba (a partir de 1024 px): o meio é um bloco da cor da moldura;
+             as laterais são SVG com a curva no topo, a diagonal e a curva que
+             fecha embaixo. Os links e o seletor de idioma ficam na altura da
+             logo; a aba desce além deles, para dentro do cartão do hero. -->
+        <div class="pointer-events-none absolute inset-x-0 top-0 flex justify-center max-lg:hidden">
+          <svg class="h-[var(--tab-h)] w-[var(--tab-shoulder)] shrink-0 fill-bg" viewBox="0 0 78 76" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 0C15 0 23 5 31 16L55 59C62 70 67 76 78 76V0Z" />
+          </svg>
+          <nav
+            data-i18n-attr="aria-label=nav.aria"
+            class="pointer-events-auto flex h-[var(--tab-h)] min-w-[var(--tab-base)] justify-center bg-bg px-3 pt-[calc(var(--nav-row)-20px)]"
+            aria-label="Seções"
           >
-          <fluent-anchor-button
-            data-i18n="nav.systems"
-            class="max-sm:hidden"
-            appearance="subtle"
-            href="#sistemas"
-            >Sistemas</fluent-anchor-button
-          >
-          <fluent-anchor-button
-            data-i18n="nav.support"
-            class="max-sm:hidden"
-            appearance="subtle"
-            href="#apoie"
-            >Apoie</fluent-anchor-button
-          >
-          <fluent-anchor-button
-            data-i18n="nav.download"
-            class="max-sm:hidden"
-            appearance="primary"
-            href="#download"
-            >Baixar</fluent-anchor-button
-          >
-          <!-- Seletor de idioma (i18n.js): visível também no celular -->
-          <div
-            class="ml-2 flex gap-0.5 *:min-w-9"
-            role="group"
-            aria-label="Idioma / Language / Idioma"
-          >
-            <fluent-button
-              size="small"
-              appearance="subtle"
-              data-lang="pt-BR"
-              lang="pt-BR"
-              >PT</fluent-button
-            >
-            <fluent-button
-              size="small"
-              appearance="subtle"
-              data-lang="en"
-              lang="en"
-              >EN</fluent-button
-            >
-            <fluent-button
-              size="small"
-              appearance="subtle"
-              data-lang="es"
-              lang="es"
-              >ES</fluent-button
-            >
-          </div>
-        </nav>
+            <div class="flex h-10 items-center gap-0.5 xl:gap-2 [&>a]:rounded-[var(--borderRadiusMedium,4px)] [&>a]:px-2.5 [&>a]:py-1.5 [&>a]:text-[length:var(--nav-font)] [&>a]:whitespace-nowrap [&>a]:text-white/85 [&>a]:no-underline [&>a]:transition-colors [&>a:hover]:bg-white/8 [&>a:hover]:text-white [&>a]:focus-visible:outline-2 [&>a]:focus-visible:outline-offset-2 [&>a]:focus-visible:outline-green xl:[&>a]:px-3">
+              <a data-i18n="nav.features" href="#recursos">Recursos</a>
+              <a href="#alvanista">Alvanista</a>
+              <a data-i18n="nav.systems" href="#sistemas">Sistemas</a>
+              <a data-i18n="nav.support" href="#apoie">Apoie</a>
+              <span class="mx-1 h-5 w-px bg-white/15" aria-hidden="true"></span>
+              <div data-langsel class="relative"></div>
+            </div>
+          </nav>
+          <svg class="h-[var(--tab-h)] w-[var(--tab-shoulder)] shrink-0 -scale-x-100 fill-bg" viewBox="0 0 78 76" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 0C15 0 23 5 31 16L55 59C62 70 67 76 78 76V0Z" />
+          </svg>
+        </div>
+
+        <div class="relative z-10 flex items-center gap-2 sm:gap-3">
+          <!-- no celular e no tablet a aba some: o seletor de idioma vem pra cá -->
+          <div data-langsel class="relative lg:hidden"></div>
+          <fluent-anchor-button data-i18n="nav.download" data-press appearance="primary" href="#download">Baixar</fluent-anchor-button>
+        </div>
       </div>
     </header>
 
     <main id="conteudo">
-      <!-- ─────────────── Hero ─────────────── -->
-      <section class="relative isolate overflow-hidden pt-6 pb-18 text-center">
+      <!-- ─────────────── Hero: mosaico de capturas + título ─────────────── -->
+      <!-- Cartão com moldura (a margem da cor do fundo em volta) que sobe
+           para trás do cabeçalho: a aba do menu desce da moldura e parece
+           recortada nele. Ao fundo, colunas desencontradas de capturas de
+           jogos (do catálogo do Alvanista, em screens/hero/, 640 px; a pixel
+           art amplia com `pixelated`), escurecendo para baixo, onde fica o
+           texto. A entrada e a paralaxe das colunas são do ui.js (Motion). -->
+      <section class="relative isolate" aria-labelledby="hero-titulo">
         <div
-          class="pointer-events-none absolute inset-0 -z-10"
-          aria-hidden="true"
+          data-hero
+          class="relative isolate mx-[var(--frame)] mt-[var(--frame)] flex h-[calc(100svh-var(--frame))] min-h-[520px] flex-col justify-end overflow-hidden rounded-[var(--card-r)] bg-bg-alt"
         >
-          <!-- brilho por gradiente radial (sem `filter: blur`, caro e com borda reta); o movimento é do ui.js -->
-          <span
-            data-orb="a"
-            class="absolute -top-[200px] -left-[200px] size-[760px] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.24),transparent)]"
-          ></span>
-          <span
-            data-orb="b"
-            class="absolute top-0 -right-[220px] size-[760px] rounded-full bg-[radial-gradient(closest-side,rgba(30,139,255,0.22),transparent)]"
-          ></span>
-          <!-- Placa de circuito dos lados, como na arte da logo: trilhas
-               sólidas que vêm da borda e dobram a 45° rumo ao centro, com
-               terminais vazados e blocos de "chips". Verde à esquerda, azul à
-               direita (espelho). O efeito é um pulso de sinal correndo em cada
-               trilha (`data-pulses`, animado pelo ui.js): núcleo fino + halo
-               largo translúcido. A máscara some com as pontas: na borda da
-               tela e perto do texto do centro. As trilhas cobrem o hero de
-               cima a baixo, a cada 41 unidades (gerado por
-               site/scripts/hero-circuit.py). -->
-          <svg
-            class="absolute inset-y-0 left-0 h-full w-[40%] fill-none text-green mask-[linear-gradient(90deg,transparent_2%,#000_38%,#000_60%,transparent_90%)] max-[760px]:hidden"
-            viewBox="0 0 600 1240"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            <g
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linejoin="round"
-              class="*:opacity-40"
-            >
-              <path d="M59 46.0 H294 L494.0 246.0 H492" />
-              <path d="M94 87.0 H294 L494.0 287.0 H506" />
-              <path d="M115 128.0 H294 L494.0 328.0 H520" />
-              <path d="M80 169.0 H294 L494.0 369.0 H534" />
-              <path d="M87 210.0 H294 L494.0 410.0 H548" />
-              <path d="M24 251.0 H294 L494.0 451.0 H492" />
-              <path d="M24 292.0 H294 L494.0 492.0 H506" />
-              <path d="M66 333.0 H294 L494.0 533.0 H520" />
-              <path d="M31 374.0 H294 L466.2 546.2 H534" />
-              <path d="M45 415.0 H294 L437.5 558.5 H548" />
-              <path d="M66 456.0 H294 L408.8 570.8 H492" />
-              <path d="M24 497.0 H278 L364.1 583.1 H506" />
-              <path d="M115 538.0 H262 L319.4 595.4 H520" />
-              <path d="M45 579.0 H246 L274.7 607.7 H534" />
-              <path d="M87 620.0 H230 L230.0 620.0 H548" />
-              <path d="M24 661.0 H246 L274.7 632.3 H492" />
-              <path d="M66 702.0 H262 L319.4 644.6 H506" />
-              <path d="M24 743.0 H278 L364.1 656.9 H520" />
-              <path d="M80 784.0 H294 L408.8 669.2 H534" />
-              <path d="M52 825.0 H294 L437.5 681.5 H548" />
-              <path d="M66 866.0 H294 L466.2 693.8 H492" />
-              <path d="M38 907.0 H294 L494.0 707.0 H506" />
-              <path d="M87 948.0 H294 L494.0 748.0 H520" />
-              <path d="M52 989.0 H294 L494.0 789.0 H534" />
-              <path d="M80 1030.0 H294 L494.0 830.0 H548" />
-              <path d="M38 1071.0 H294 L494.0 871.0 H492" />
-              <path d="M87 1112.0 H294 L494.0 912.0 H506" />
-              <path d="M94 1153.0 H294 L494.0 953.0 H520" />
-              <path d="M31 1194.0 H294 L494.0 994.0 H534" />
-              <path d="M140 87.0 V107.5 H110" />
-              <path d="M220 251.0 V230.5 H190" />
-              <path d="M150 415.0 V435.5 H100" />
-              <path d="M190 579.0 V558.5 H140" />
-              <path d="M170 743.0 V763.5 H140" />
-              <path d="M220 907.0 V886.5 H190" />
-              <path d="M150 1071.0 V1091.5 H100" />
-            </g>
-            <g
-              stroke="currentColor"
-              stroke-width="1.6"
-              class="fill-bg *:opacity-65"
-            >
-              <circle cx="59.0" cy="46.0" r="4.5" />
-              <circle cx="492.0" cy="246.0" r="4.5" />
-              <circle cx="94.0" cy="87.0" r="4.5" />
-              <circle cx="506.0" cy="287.0" r="4.5" />
-              <circle cx="110.0" cy="107.5" r="4.5" />
-              <circle cx="115.0" cy="128.0" r="4.5" />
-              <circle cx="520.0" cy="328.0" r="4.5" />
-              <circle cx="80.0" cy="169.0" r="4.5" />
-              <circle cx="534.0" cy="369.0" r="4.5" />
-              <circle cx="87.0" cy="210.0" r="4.5" />
-              <circle cx="548.0" cy="410.0" r="4.5" />
-              <circle cx="24.0" cy="251.0" r="4.5" />
-              <circle cx="492.0" cy="451.0" r="4.5" />
-              <circle cx="190.0" cy="230.5" r="4.5" />
-              <circle cx="24.0" cy="292.0" r="4.5" />
-              <circle cx="506.0" cy="492.0" r="4.5" />
-              <circle cx="66.0" cy="333.0" r="4.5" />
-              <circle cx="520.0" cy="533.0" r="4.5" />
-              <circle cx="31.0" cy="374.0" r="4.5" />
-              <circle cx="534.0" cy="546.2" r="4.5" />
-              <circle cx="45.0" cy="415.0" r="4.5" />
-              <circle cx="548.0" cy="558.5" r="4.5" />
-              <circle cx="100.0" cy="435.5" r="4.5" />
-              <circle cx="66.0" cy="456.0" r="4.5" />
-              <circle cx="492.0" cy="570.8" r="4.5" />
-              <circle cx="24.0" cy="497.0" r="4.5" />
-              <circle cx="506.0" cy="583.1" r="4.5" />
-              <circle cx="115.0" cy="538.0" r="4.5" />
-              <circle cx="520.0" cy="595.4" r="4.5" />
-              <circle cx="45.0" cy="579.0" r="4.5" />
-              <circle cx="534.0" cy="607.7" r="4.5" />
-              <circle cx="140.0" cy="558.5" r="4.5" />
-              <circle cx="87.0" cy="620.0" r="4.5" />
-              <circle cx="548.0" cy="620.0" r="4.5" />
-              <circle cx="24.0" cy="661.0" r="4.5" />
-              <circle cx="492.0" cy="632.3" r="4.5" />
-              <circle cx="66.0" cy="702.0" r="4.5" />
-              <circle cx="506.0" cy="644.6" r="4.5" />
-              <circle cx="24.0" cy="743.0" r="4.5" />
-              <circle cx="520.0" cy="656.9" r="4.5" />
-              <circle cx="140.0" cy="763.5" r="4.5" />
-              <circle cx="80.0" cy="784.0" r="4.5" />
-              <circle cx="534.0" cy="669.2" r="4.5" />
-              <circle cx="52.0" cy="825.0" r="4.5" />
-              <circle cx="548.0" cy="681.5" r="4.5" />
-              <circle cx="66.0" cy="866.0" r="4.5" />
-              <circle cx="492.0" cy="693.8" r="4.5" />
-              <circle cx="38.0" cy="907.0" r="4.5" />
-              <circle cx="506.0" cy="707.0" r="4.5" />
-              <circle cx="190.0" cy="886.5" r="4.5" />
-              <circle cx="87.0" cy="948.0" r="4.5" />
-              <circle cx="520.0" cy="748.0" r="4.5" />
-              <circle cx="52.0" cy="989.0" r="4.5" />
-              <circle cx="534.0" cy="789.0" r="4.5" />
-              <circle cx="80.0" cy="1030.0" r="4.5" />
-              <circle cx="548.0" cy="830.0" r="4.5" />
-              <circle cx="38.0" cy="1071.0" r="4.5" />
-              <circle cx="492.0" cy="871.0" r="4.5" />
-              <circle cx="100.0" cy="1091.5" r="4.5" />
-              <circle cx="87.0" cy="1112.0" r="4.5" />
-              <circle cx="506.0" cy="912.0" r="4.5" />
-              <circle cx="94.0" cy="1153.0" r="4.5" />
-              <circle cx="520.0" cy="953.0" r="4.5" />
-              <circle cx="31.0" cy="1194.0" r="4.5" />
-              <circle cx="534.0" cy="994.0" r="4.5" />
-            </g>
-            <g class="fill-current *:opacity-32">
-              <rect x="163" y="62.5" width="8" height="8" rx="1" />
-              <rect x="176" y="62.5" width="8" height="8" rx="1" />
-              <rect x="189" y="62.5" width="8" height="8" rx="1" />
-              <rect x="150" y="185.5" width="8" height="8" rx="1" />
-              <rect x="163" y="185.5" width="8" height="8" rx="1" />
-              <rect x="176" y="185.5" width="8" height="8" rx="1" />
-              <rect x="150" y="308.5" width="8" height="8" rx="1" />
-              <rect x="163" y="308.5" width="8" height="8" rx="1" />
-              <rect x="176" y="308.5" width="8" height="8" rx="1" />
-              <rect x="202" y="554.5" width="8" height="8" rx="1" />
-              <rect x="215" y="554.5" width="8" height="8" rx="1" />
-              <rect x="202" y="677.5" width="8" height="8" rx="1" />
-              <rect x="215" y="677.5" width="8" height="8" rx="1" />
-              <rect x="228" y="677.5" width="8" height="8" rx="1" />
-              <rect x="241" y="677.5" width="8" height="8" rx="1" />
-              <rect x="228" y="800.5" width="8" height="8" rx="1" />
-              <rect x="241" y="800.5" width="8" height="8" rx="1" />
-              <rect x="228" y="1046.5" width="8" height="8" rx="1" />
-              <rect x="241" y="1046.5" width="8" height="8" rx="1" />
-              <rect x="254" y="1046.5" width="8" height="8" rx="1" />
-              <rect x="267" y="1046.5" width="8" height="8" rx="1" />
-              <rect x="163" y="1169.5" width="8" height="8" rx="1" />
-              <rect x="176" y="1169.5" width="8" height="8" rx="1" />
-              <rect x="189" y="1169.5" width="8" height="8" rx="1" />
-            </g>
-            <g
-              data-pulses
-              fill="none"
-              stroke="currentColor"
-              stroke-width="8"
-              stroke-linecap="round"
-              stroke-dasharray="0.06 1.4"
-              stroke-dashoffset="1.46"
-              class="*:opacity-22 motion-reduce:hidden"
-            >
-              <path
-                pathLength="1"
-                d="M59 46.0 H294 L494.0 246.0 H492"
-                data-dur="3.75"
-                data-delay="0.18"
-              />
-              <path
-                pathLength="1"
-                d="M94 87.0 H294 L494.0 287.0 H506"
-                data-dur="2.73"
-                data-delay="0.58"
-              />
-              <path
-                pathLength="1"
-                d="M115 128.0 H294 L494.0 328.0 H520"
-                data-dur="4.03"
-                data-delay="1.20"
-              />
-              <path
-                pathLength="1"
-                d="M80 169.0 H294 L494.0 369.0 H534"
-                data-dur="3.26"
-                data-delay="1.64"
-              />
-              <path
-                pathLength="1"
-                d="M87 210.0 H294 L494.0 410.0 H548"
-                data-dur="3.55"
-                data-delay="0.84"
-              />
-              <path
-                pathLength="1"
-                d="M24 251.0 H294 L494.0 451.0 H492"
-                data-dur="4.27"
-                data-delay="1.96"
-              />
-              <path
-                pathLength="1"
-                d="M24 292.0 H294 L494.0 492.0 H506"
-                data-dur="3.11"
-                data-delay="1.61"
-              />
-              <path
-                pathLength="1"
-                d="M66 333.0 H294 L494.0 533.0 H520"
-                data-dur="3.70"
-                data-delay="2.45"
-              />
-              <path
-                pathLength="1"
-                d="M31 374.0 H294 L466.2 546.2 H534"
-                data-dur="4.13"
-                data-delay="0.81"
-              />
-              <path
-                pathLength="1"
-                d="M45 415.0 H294 L437.5 558.5 H548"
-                data-dur="4.66"
-                data-delay="0.33"
-              />
-              <path
-                pathLength="1"
-                d="M66 456.0 H294 L408.8 570.8 H492"
-                data-dur="3.48"
-                data-delay="2.12"
-              />
-              <path
-                pathLength="1"
-                d="M24 497.0 H278 L364.1 583.1 H506"
-                data-dur="2.92"
-                data-delay="1.37"
-              />
-              <path
-                pathLength="1"
-                d="M115 538.0 H262 L319.4 595.4 H520"
-                data-dur="2.68"
-                data-delay="1.87"
-              />
-              <path
-                pathLength="1"
-                d="M45 579.0 H246 L274.7 607.7 H534"
-                data-dur="4.21"
-                data-delay="1.60"
-              />
-              <path
-                pathLength="1"
-                d="M87 620.0 H230 L230.0 620.0 H548"
-                data-dur="4.44"
-                data-delay="0.88"
-              />
-              <path
-                pathLength="1"
-                d="M24 661.0 H246 L274.7 632.3 H492"
-                data-dur="4.06"
-                data-delay="1.66"
-              />
-              <path
-                pathLength="1"
-                d="M66 702.0 H262 L319.4 644.6 H506"
-                data-dur="3.82"
-                data-delay="1.28"
-              />
-              <path
-                pathLength="1"
-                d="M24 743.0 H278 L364.1 656.9 H520"
-                data-dur="4.36"
-                data-delay="2.65"
-              />
-              <path
-                pathLength="1"
-                d="M80 784.0 H294 L408.8 669.2 H534"
-                data-dur="3.60"
-                data-delay="1.86"
-              />
-              <path
-                pathLength="1"
-                d="M52 825.0 H294 L437.5 681.5 H548"
-                data-dur="2.73"
-                data-delay="1.96"
-              />
-              <path
-                pathLength="1"
-                d="M66 866.0 H294 L466.2 693.8 H492"
-                data-dur="3.96"
-                data-delay="2.78"
-              />
-              <path
-                pathLength="1"
-                d="M38 907.0 H294 L494.0 707.0 H506"
-                data-dur="4.33"
-                data-delay="0.80"
-              />
-              <path
-                pathLength="1"
-                d="M87 948.0 H294 L494.0 748.0 H520"
-                data-dur="3.41"
-                data-delay="1.87"
-              />
-              <path
-                pathLength="1"
-                d="M52 989.0 H294 L494.0 789.0 H534"
-                data-dur="2.65"
-                data-delay="1.29"
-              />
-              <path
-                pathLength="1"
-                d="M80 1030.0 H294 L494.0 830.0 H548"
-                data-dur="2.95"
-                data-delay="0.33"
-              />
-              <path
-                pathLength="1"
-                d="M38 1071.0 H294 L494.0 871.0 H492"
-                data-dur="2.72"
-                data-delay="2.15"
-              />
-              <path
-                pathLength="1"
-                d="M87 1112.0 H294 L494.0 912.0 H506"
-                data-dur="2.87"
-                data-delay="0.69"
-              />
-              <path
-                pathLength="1"
-                d="M94 1153.0 H294 L494.0 953.0 H520"
-                data-dur="3.42"
-                data-delay="2.44"
-              />
-              <path
-                pathLength="1"
-                d="M31 1194.0 H294 L494.0 994.0 H534"
-                data-dur="2.77"
-                data-delay="1.26"
-              />
-            </g>
-            <g
-              data-pulses
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-dasharray="0.06 1.4"
-              stroke-dashoffset="1.46"
-              class="motion-reduce:hidden"
-            >
-              <path
-                pathLength="1"
-                d="M59 46.0 H294 L494.0 246.0 H492"
-                data-dur="3.75"
-                data-delay="0.18"
-              />
-              <path
-                pathLength="1"
-                d="M94 87.0 H294 L494.0 287.0 H506"
-                data-dur="2.73"
-                data-delay="0.58"
-              />
-              <path
-                pathLength="1"
-                d="M115 128.0 H294 L494.0 328.0 H520"
-                data-dur="4.03"
-                data-delay="1.20"
-              />
-              <path
-                pathLength="1"
-                d="M80 169.0 H294 L494.0 369.0 H534"
-                data-dur="3.26"
-                data-delay="1.64"
-              />
-              <path
-                pathLength="1"
-                d="M87 210.0 H294 L494.0 410.0 H548"
-                data-dur="3.55"
-                data-delay="0.84"
-              />
-              <path
-                pathLength="1"
-                d="M24 251.0 H294 L494.0 451.0 H492"
-                data-dur="4.27"
-                data-delay="1.96"
-              />
-              <path
-                pathLength="1"
-                d="M24 292.0 H294 L494.0 492.0 H506"
-                data-dur="3.11"
-                data-delay="1.61"
-              />
-              <path
-                pathLength="1"
-                d="M66 333.0 H294 L494.0 533.0 H520"
-                data-dur="3.70"
-                data-delay="2.45"
-              />
-              <path
-                pathLength="1"
-                d="M31 374.0 H294 L466.2 546.2 H534"
-                data-dur="4.13"
-                data-delay="0.81"
-              />
-              <path
-                pathLength="1"
-                d="M45 415.0 H294 L437.5 558.5 H548"
-                data-dur="4.66"
-                data-delay="0.33"
-              />
-              <path
-                pathLength="1"
-                d="M66 456.0 H294 L408.8 570.8 H492"
-                data-dur="3.48"
-                data-delay="2.12"
-              />
-              <path
-                pathLength="1"
-                d="M24 497.0 H278 L364.1 583.1 H506"
-                data-dur="2.92"
-                data-delay="1.37"
-              />
-              <path
-                pathLength="1"
-                d="M115 538.0 H262 L319.4 595.4 H520"
-                data-dur="2.68"
-                data-delay="1.87"
-              />
-              <path
-                pathLength="1"
-                d="M45 579.0 H246 L274.7 607.7 H534"
-                data-dur="4.21"
-                data-delay="1.60"
-              />
-              <path
-                pathLength="1"
-                d="M87 620.0 H230 L230.0 620.0 H548"
-                data-dur="4.44"
-                data-delay="0.88"
-              />
-              <path
-                pathLength="1"
-                d="M24 661.0 H246 L274.7 632.3 H492"
-                data-dur="4.06"
-                data-delay="1.66"
-              />
-              <path
-                pathLength="1"
-                d="M66 702.0 H262 L319.4 644.6 H506"
-                data-dur="3.82"
-                data-delay="1.28"
-              />
-              <path
-                pathLength="1"
-                d="M24 743.0 H278 L364.1 656.9 H520"
-                data-dur="4.36"
-                data-delay="2.65"
-              />
-              <path
-                pathLength="1"
-                d="M80 784.0 H294 L408.8 669.2 H534"
-                data-dur="3.60"
-                data-delay="1.86"
-              />
-              <path
-                pathLength="1"
-                d="M52 825.0 H294 L437.5 681.5 H548"
-                data-dur="2.73"
-                data-delay="1.96"
-              />
-              <path
-                pathLength="1"
-                d="M66 866.0 H294 L466.2 693.8 H492"
-                data-dur="3.96"
-                data-delay="2.78"
-              />
-              <path
-                pathLength="1"
-                d="M38 907.0 H294 L494.0 707.0 H506"
-                data-dur="4.33"
-                data-delay="0.80"
-              />
-              <path
-                pathLength="1"
-                d="M87 948.0 H294 L494.0 748.0 H520"
-                data-dur="3.41"
-                data-delay="1.87"
-              />
-              <path
-                pathLength="1"
-                d="M52 989.0 H294 L494.0 789.0 H534"
-                data-dur="2.65"
-                data-delay="1.29"
-              />
-              <path
-                pathLength="1"
-                d="M80 1030.0 H294 L494.0 830.0 H548"
-                data-dur="2.95"
-                data-delay="0.33"
-              />
-              <path
-                pathLength="1"
-                d="M38 1071.0 H294 L494.0 871.0 H492"
-                data-dur="2.72"
-                data-delay="2.15"
-              />
-              <path
-                pathLength="1"
-                d="M87 1112.0 H294 L494.0 912.0 H506"
-                data-dur="2.87"
-                data-delay="0.69"
-              />
-              <path
-                pathLength="1"
-                d="M94 1153.0 H294 L494.0 953.0 H520"
-                data-dur="3.42"
-                data-delay="2.44"
-              />
-              <path
-                pathLength="1"
-                d="M31 1194.0 H294 L494.0 994.0 H534"
-                data-dur="2.77"
-                data-delay="1.26"
-              />
-            </g>
-          </svg>
-          <svg
-            class="absolute inset-y-0 right-0 h-full w-[40%] fill-none text-blue mask-[linear-gradient(270deg,transparent_2%,#000_38%,#000_60%,transparent_90%)] max-[760px]:hidden"
-            viewBox="0 0 600 1240"
-            preserveAspectRatio="xMidYMid slice"
-          >
-            <g transform="translate(600 0) scale(-1 1)">
-              <g
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.6"
-                stroke-linejoin="round"
-                class="*:opacity-40"
-              >
-                <path d="M59 46.0 H294 L494.0 246.0 H492" />
-                <path d="M94 87.0 H294 L494.0 287.0 H506" />
-                <path d="M115 128.0 H294 L494.0 328.0 H520" />
-                <path d="M80 169.0 H294 L494.0 369.0 H534" />
-                <path d="M87 210.0 H294 L494.0 410.0 H548" />
-                <path d="M24 251.0 H294 L494.0 451.0 H492" />
-                <path d="M24 292.0 H294 L494.0 492.0 H506" />
-                <path d="M66 333.0 H294 L494.0 533.0 H520" />
-                <path d="M31 374.0 H294 L466.2 546.2 H534" />
-                <path d="M45 415.0 H294 L437.5 558.5 H548" />
-                <path d="M66 456.0 H294 L408.8 570.8 H492" />
-                <path d="M24 497.0 H278 L364.1 583.1 H506" />
-                <path d="M115 538.0 H262 L319.4 595.4 H520" />
-                <path d="M45 579.0 H246 L274.7 607.7 H534" />
-                <path d="M87 620.0 H230 L230.0 620.0 H548" />
-                <path d="M24 661.0 H246 L274.7 632.3 H492" />
-                <path d="M66 702.0 H262 L319.4 644.6 H506" />
-                <path d="M24 743.0 H278 L364.1 656.9 H520" />
-                <path d="M80 784.0 H294 L408.8 669.2 H534" />
-                <path d="M52 825.0 H294 L437.5 681.5 H548" />
-                <path d="M66 866.0 H294 L466.2 693.8 H492" />
-                <path d="M38 907.0 H294 L494.0 707.0 H506" />
-                <path d="M87 948.0 H294 L494.0 748.0 H520" />
-                <path d="M52 989.0 H294 L494.0 789.0 H534" />
-                <path d="M80 1030.0 H294 L494.0 830.0 H548" />
-                <path d="M38 1071.0 H294 L494.0 871.0 H492" />
-                <path d="M87 1112.0 H294 L494.0 912.0 H506" />
-                <path d="M94 1153.0 H294 L494.0 953.0 H520" />
-                <path d="M31 1194.0 H294 L494.0 994.0 H534" />
-                <path d="M140 87.0 V107.5 H110" />
-                <path d="M220 251.0 V230.5 H190" />
-                <path d="M150 415.0 V435.5 H100" />
-                <path d="M190 579.0 V558.5 H140" />
-                <path d="M170 743.0 V763.5 H140" />
-                <path d="M220 907.0 V886.5 H190" />
-                <path d="M150 1071.0 V1091.5 H100" />
-              </g>
-              <g
-                stroke="currentColor"
-                stroke-width="1.6"
-                class="fill-bg *:opacity-65"
-              >
-                <circle cx="59.0" cy="46.0" r="4.5" />
-                <circle cx="492.0" cy="246.0" r="4.5" />
-                <circle cx="94.0" cy="87.0" r="4.5" />
-                <circle cx="506.0" cy="287.0" r="4.5" />
-                <circle cx="110.0" cy="107.5" r="4.5" />
-                <circle cx="115.0" cy="128.0" r="4.5" />
-                <circle cx="520.0" cy="328.0" r="4.5" />
-                <circle cx="80.0" cy="169.0" r="4.5" />
-                <circle cx="534.0" cy="369.0" r="4.5" />
-                <circle cx="87.0" cy="210.0" r="4.5" />
-                <circle cx="548.0" cy="410.0" r="4.5" />
-                <circle cx="24.0" cy="251.0" r="4.5" />
-                <circle cx="492.0" cy="451.0" r="4.5" />
-                <circle cx="190.0" cy="230.5" r="4.5" />
-                <circle cx="24.0" cy="292.0" r="4.5" />
-                <circle cx="506.0" cy="492.0" r="4.5" />
-                <circle cx="66.0" cy="333.0" r="4.5" />
-                <circle cx="520.0" cy="533.0" r="4.5" />
-                <circle cx="31.0" cy="374.0" r="4.5" />
-                <circle cx="534.0" cy="546.2" r="4.5" />
-                <circle cx="45.0" cy="415.0" r="4.5" />
-                <circle cx="548.0" cy="558.5" r="4.5" />
-                <circle cx="100.0" cy="435.5" r="4.5" />
-                <circle cx="66.0" cy="456.0" r="4.5" />
-                <circle cx="492.0" cy="570.8" r="4.5" />
-                <circle cx="24.0" cy="497.0" r="4.5" />
-                <circle cx="506.0" cy="583.1" r="4.5" />
-                <circle cx="115.0" cy="538.0" r="4.5" />
-                <circle cx="520.0" cy="595.4" r="4.5" />
-                <circle cx="45.0" cy="579.0" r="4.5" />
-                <circle cx="534.0" cy="607.7" r="4.5" />
-                <circle cx="140.0" cy="558.5" r="4.5" />
-                <circle cx="87.0" cy="620.0" r="4.5" />
-                <circle cx="548.0" cy="620.0" r="4.5" />
-                <circle cx="24.0" cy="661.0" r="4.5" />
-                <circle cx="492.0" cy="632.3" r="4.5" />
-                <circle cx="66.0" cy="702.0" r="4.5" />
-                <circle cx="506.0" cy="644.6" r="4.5" />
-                <circle cx="24.0" cy="743.0" r="4.5" />
-                <circle cx="520.0" cy="656.9" r="4.5" />
-                <circle cx="140.0" cy="763.5" r="4.5" />
-                <circle cx="80.0" cy="784.0" r="4.5" />
-                <circle cx="534.0" cy="669.2" r="4.5" />
-                <circle cx="52.0" cy="825.0" r="4.5" />
-                <circle cx="548.0" cy="681.5" r="4.5" />
-                <circle cx="66.0" cy="866.0" r="4.5" />
-                <circle cx="492.0" cy="693.8" r="4.5" />
-                <circle cx="38.0" cy="907.0" r="4.5" />
-                <circle cx="506.0" cy="707.0" r="4.5" />
-                <circle cx="190.0" cy="886.5" r="4.5" />
-                <circle cx="87.0" cy="948.0" r="4.5" />
-                <circle cx="520.0" cy="748.0" r="4.5" />
-                <circle cx="52.0" cy="989.0" r="4.5" />
-                <circle cx="534.0" cy="789.0" r="4.5" />
-                <circle cx="80.0" cy="1030.0" r="4.5" />
-                <circle cx="548.0" cy="830.0" r="4.5" />
-                <circle cx="38.0" cy="1071.0" r="4.5" />
-                <circle cx="492.0" cy="871.0" r="4.5" />
-                <circle cx="100.0" cy="1091.5" r="4.5" />
-                <circle cx="87.0" cy="1112.0" r="4.5" />
-                <circle cx="506.0" cy="912.0" r="4.5" />
-                <circle cx="94.0" cy="1153.0" r="4.5" />
-                <circle cx="520.0" cy="953.0" r="4.5" />
-                <circle cx="31.0" cy="1194.0" r="4.5" />
-                <circle cx="534.0" cy="994.0" r="4.5" />
-              </g>
-              <g class="fill-current *:opacity-32">
-                <rect x="163" y="62.5" width="8" height="8" rx="1" />
-                <rect x="176" y="62.5" width="8" height="8" rx="1" />
-                <rect x="189" y="62.5" width="8" height="8" rx="1" />
-                <rect x="150" y="185.5" width="8" height="8" rx="1" />
-                <rect x="163" y="185.5" width="8" height="8" rx="1" />
-                <rect x="176" y="185.5" width="8" height="8" rx="1" />
-                <rect x="150" y="308.5" width="8" height="8" rx="1" />
-                <rect x="163" y="308.5" width="8" height="8" rx="1" />
-                <rect x="176" y="308.5" width="8" height="8" rx="1" />
-                <rect x="202" y="554.5" width="8" height="8" rx="1" />
-                <rect x="215" y="554.5" width="8" height="8" rx="1" />
-                <rect x="202" y="677.5" width="8" height="8" rx="1" />
-                <rect x="215" y="677.5" width="8" height="8" rx="1" />
-                <rect x="228" y="677.5" width="8" height="8" rx="1" />
-                <rect x="241" y="677.5" width="8" height="8" rx="1" />
-                <rect x="228" y="800.5" width="8" height="8" rx="1" />
-                <rect x="241" y="800.5" width="8" height="8" rx="1" />
-                <rect x="228" y="1046.5" width="8" height="8" rx="1" />
-                <rect x="241" y="1046.5" width="8" height="8" rx="1" />
-                <rect x="254" y="1046.5" width="8" height="8" rx="1" />
-                <rect x="267" y="1046.5" width="8" height="8" rx="1" />
-                <rect x="163" y="1169.5" width="8" height="8" rx="1" />
-                <rect x="176" y="1169.5" width="8" height="8" rx="1" />
-                <rect x="189" y="1169.5" width="8" height="8" rx="1" />
-              </g>
-              <g
-                data-pulses
-                fill="none"
-                stroke="currentColor"
-                stroke-width="8"
-                stroke-linecap="round"
-                stroke-dasharray="0.06 1.4"
-                stroke-dashoffset="1.46"
-                class="*:opacity-22 motion-reduce:hidden"
-              >
-                <path
-                  pathLength="1"
-                  d="M59 46.0 H294 L494.0 246.0 H492"
-                  data-dur="3.75"
-                  data-delay="0.18"
-                />
-                <path
-                  pathLength="1"
-                  d="M94 87.0 H294 L494.0 287.0 H506"
-                  data-dur="2.73"
-                  data-delay="0.58"
-                />
-                <path
-                  pathLength="1"
-                  d="M115 128.0 H294 L494.0 328.0 H520"
-                  data-dur="4.03"
-                  data-delay="1.20"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 169.0 H294 L494.0 369.0 H534"
-                  data-dur="3.26"
-                  data-delay="1.64"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 210.0 H294 L494.0 410.0 H548"
-                  data-dur="3.55"
-                  data-delay="0.84"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 251.0 H294 L494.0 451.0 H492"
-                  data-dur="4.27"
-                  data-delay="1.96"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 292.0 H294 L494.0 492.0 H506"
-                  data-dur="3.11"
-                  data-delay="1.61"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 333.0 H294 L494.0 533.0 H520"
-                  data-dur="3.70"
-                  data-delay="2.45"
-                />
-                <path
-                  pathLength="1"
-                  d="M31 374.0 H294 L466.2 546.2 H534"
-                  data-dur="4.13"
-                  data-delay="0.81"
-                />
-                <path
-                  pathLength="1"
-                  d="M45 415.0 H294 L437.5 558.5 H548"
-                  data-dur="4.66"
-                  data-delay="0.33"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 456.0 H294 L408.8 570.8 H492"
-                  data-dur="3.48"
-                  data-delay="2.12"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 497.0 H278 L364.1 583.1 H506"
-                  data-dur="2.92"
-                  data-delay="1.37"
-                />
-                <path
-                  pathLength="1"
-                  d="M115 538.0 H262 L319.4 595.4 H520"
-                  data-dur="2.68"
-                  data-delay="1.87"
-                />
-                <path
-                  pathLength="1"
-                  d="M45 579.0 H246 L274.7 607.7 H534"
-                  data-dur="4.21"
-                  data-delay="1.60"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 620.0 H230 L230.0 620.0 H548"
-                  data-dur="4.44"
-                  data-delay="0.88"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 661.0 H246 L274.7 632.3 H492"
-                  data-dur="4.06"
-                  data-delay="1.66"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 702.0 H262 L319.4 644.6 H506"
-                  data-dur="3.82"
-                  data-delay="1.28"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 743.0 H278 L364.1 656.9 H520"
-                  data-dur="4.36"
-                  data-delay="2.65"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 784.0 H294 L408.8 669.2 H534"
-                  data-dur="3.60"
-                  data-delay="1.86"
-                />
-                <path
-                  pathLength="1"
-                  d="M52 825.0 H294 L437.5 681.5 H548"
-                  data-dur="2.73"
-                  data-delay="1.96"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 866.0 H294 L466.2 693.8 H492"
-                  data-dur="3.96"
-                  data-delay="2.78"
-                />
-                <path
-                  pathLength="1"
-                  d="M38 907.0 H294 L494.0 707.0 H506"
-                  data-dur="4.33"
-                  data-delay="0.80"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 948.0 H294 L494.0 748.0 H520"
-                  data-dur="3.41"
-                  data-delay="1.87"
-                />
-                <path
-                  pathLength="1"
-                  d="M52 989.0 H294 L494.0 789.0 H534"
-                  data-dur="2.65"
-                  data-delay="1.29"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 1030.0 H294 L494.0 830.0 H548"
-                  data-dur="2.95"
-                  data-delay="0.33"
-                />
-                <path
-                  pathLength="1"
-                  d="M38 1071.0 H294 L494.0 871.0 H492"
-                  data-dur="2.72"
-                  data-delay="2.15"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 1112.0 H294 L494.0 912.0 H506"
-                  data-dur="2.87"
-                  data-delay="0.69"
-                />
-                <path
-                  pathLength="1"
-                  d="M94 1153.0 H294 L494.0 953.0 H520"
-                  data-dur="3.42"
-                  data-delay="2.44"
-                />
-                <path
-                  pathLength="1"
-                  d="M31 1194.0 H294 L494.0 994.0 H534"
-                  data-dur="2.77"
-                  data-delay="1.26"
-                />
-              </g>
-              <g
-                data-pulses
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-dasharray="0.06 1.4"
-                stroke-dashoffset="1.46"
-                class="motion-reduce:hidden"
-              >
-                <path
-                  pathLength="1"
-                  d="M59 46.0 H294 L494.0 246.0 H492"
-                  data-dur="3.75"
-                  data-delay="0.18"
-                />
-                <path
-                  pathLength="1"
-                  d="M94 87.0 H294 L494.0 287.0 H506"
-                  data-dur="2.73"
-                  data-delay="0.58"
-                />
-                <path
-                  pathLength="1"
-                  d="M115 128.0 H294 L494.0 328.0 H520"
-                  data-dur="4.03"
-                  data-delay="1.20"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 169.0 H294 L494.0 369.0 H534"
-                  data-dur="3.26"
-                  data-delay="1.64"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 210.0 H294 L494.0 410.0 H548"
-                  data-dur="3.55"
-                  data-delay="0.84"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 251.0 H294 L494.0 451.0 H492"
-                  data-dur="4.27"
-                  data-delay="1.96"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 292.0 H294 L494.0 492.0 H506"
-                  data-dur="3.11"
-                  data-delay="1.61"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 333.0 H294 L494.0 533.0 H520"
-                  data-dur="3.70"
-                  data-delay="2.45"
-                />
-                <path
-                  pathLength="1"
-                  d="M31 374.0 H294 L466.2 546.2 H534"
-                  data-dur="4.13"
-                  data-delay="0.81"
-                />
-                <path
-                  pathLength="1"
-                  d="M45 415.0 H294 L437.5 558.5 H548"
-                  data-dur="4.66"
-                  data-delay="0.33"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 456.0 H294 L408.8 570.8 H492"
-                  data-dur="3.48"
-                  data-delay="2.12"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 497.0 H278 L364.1 583.1 H506"
-                  data-dur="2.92"
-                  data-delay="1.37"
-                />
-                <path
-                  pathLength="1"
-                  d="M115 538.0 H262 L319.4 595.4 H520"
-                  data-dur="2.68"
-                  data-delay="1.87"
-                />
-                <path
-                  pathLength="1"
-                  d="M45 579.0 H246 L274.7 607.7 H534"
-                  data-dur="4.21"
-                  data-delay="1.60"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 620.0 H230 L230.0 620.0 H548"
-                  data-dur="4.44"
-                  data-delay="0.88"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 661.0 H246 L274.7 632.3 H492"
-                  data-dur="4.06"
-                  data-delay="1.66"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 702.0 H262 L319.4 644.6 H506"
-                  data-dur="3.82"
-                  data-delay="1.28"
-                />
-                <path
-                  pathLength="1"
-                  d="M24 743.0 H278 L364.1 656.9 H520"
-                  data-dur="4.36"
-                  data-delay="2.65"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 784.0 H294 L408.8 669.2 H534"
-                  data-dur="3.60"
-                  data-delay="1.86"
-                />
-                <path
-                  pathLength="1"
-                  d="M52 825.0 H294 L437.5 681.5 H548"
-                  data-dur="2.73"
-                  data-delay="1.96"
-                />
-                <path
-                  pathLength="1"
-                  d="M66 866.0 H294 L466.2 693.8 H492"
-                  data-dur="3.96"
-                  data-delay="2.78"
-                />
-                <path
-                  pathLength="1"
-                  d="M38 907.0 H294 L494.0 707.0 H506"
-                  data-dur="4.33"
-                  data-delay="0.80"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 948.0 H294 L494.0 748.0 H520"
-                  data-dur="3.41"
-                  data-delay="1.87"
-                />
-                <path
-                  pathLength="1"
-                  d="M52 989.0 H294 L494.0 789.0 H534"
-                  data-dur="2.65"
-                  data-delay="1.29"
-                />
-                <path
-                  pathLength="1"
-                  d="M80 1030.0 H294 L494.0 830.0 H548"
-                  data-dur="2.95"
-                  data-delay="0.33"
-                />
-                <path
-                  pathLength="1"
-                  d="M38 1071.0 H294 L494.0 871.0 H492"
-                  data-dur="2.72"
-                  data-delay="2.15"
-                />
-                <path
-                  pathLength="1"
-                  d="M87 1112.0 H294 L494.0 912.0 H506"
-                  data-dur="2.87"
-                  data-delay="0.69"
-                />
-                <path
-                  pathLength="1"
-                  d="M94 1153.0 H294 L494.0 953.0 H520"
-                  data-dur="3.42"
-                  data-delay="2.44"
-                />
-                <path
-                  pathLength="1"
-                  d="M31 1194.0 H294 L494.0 994.0 H534"
-                  data-dur="2.77"
-                  data-delay="1.26"
-                />
-              </g>
-            </g>
-          </svg>
-        </div>
-
-        <div class="mx-auto max-w-[1080px] px-4">
-          <img
-            class="reveal js:motion-safe:opacity-0 mx-auto size-20 sm:size-24"
-            src="logo.webp"
-            alt="ReEmu"
-            width="512"
-            height="512"
-            onerror="this.remove()"
-          />
-          <h1
-            data-i18n="hero.title"
-            class="reveal js:motion-safe:opacity-0 mx-auto mt-5 max-w-[24ch] text-[clamp(2rem,5.4vw,3.4rem)] leading-[1.08] font-bold tracking-[-0.01em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent"
-          >Seus clássicos. <br />Sua coleção. <br />Uma experiência <span class="grad">moderna</span>.</h1>
-          <p
-            data-i18n="hero.lead"
-            class="reveal js:motion-safe:opacity-0 mx-auto mt-5 max-w-[46ch] text-[1.15rem] text-muted"
-          >O ReEmu cuida de tudo: emuladores, capas, controle e visual. Você só escolhe o jogo.</p>
-
-          <!-- app.js: só o instalador recomendado para o sistema de quem visita
-               e o link para as outras opções (#download) -->
           <div
-            id="primary"
-            data-compact
-            class="reveal js:motion-safe:opacity-0 flex flex-col items-center gap-3 mt-8"
-            aria-live="polite"
+            data-mosaic
+            class="pointer-events-none absolute inset-x-0 top-0 -z-10 grid grid-cols-3 items-start gap-[var(--frame)] md:grid-cols-4 lg:grid-cols-6 [&_img]:block [&_img]:w-full [&_img]:rounded-[16px] [&_img]:bg-surface [&_img]:object-cover js:motion-safe:[&_img]:opacity-0"
+            aria-hidden="true"
           >
-            <fluent-spinner size="small"></fluent-spinner>
-            <fluent-text data-i18n="hero.loading" size="200"
-              >Procurando a versão mais recente…</fluent-text
-            >
-          </div>
-
-          <!-- Carrossel de capturas logo abaixo do botão: o produto antes do
-               texto. Os slides são os <li data-slide>; o ui.js troca a cada 6 s
-               (para com o mouse em cima, com o foco dentro e com "reduzir
-               movimento") e monta os pontinhos. Com 1 slide, sem controles. -->
-          <figure data-carousel role="region" aria-roledescription="carrossel" data-i18n-attr="aria-label=car.aria" aria-label="Capturas do ReEmu" class="reveal js:motion-safe:opacity-0 relative mt-14">
-            <span class="pointer-events-none absolute inset-x-[8%] -bottom-6 -z-10 h-24 rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.28),rgba(30,139,255,0.18)_55%,transparent)]" aria-hidden="true"></span>
-            <div class="relative aspect-[1366/768] overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)]">
-              <ul class="absolute inset-0">
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none" data-active>
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car1.alt" src="screens/carrossel/01-soulcalibur.webp" alt="SoulCalibur no Dreamcast com a moldura do console" width="1366" height="768" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car2.alt" src="screens/carrossel/02-inicio.webp" alt="Tela inicial com Continuar e os jogos adicionados recentemente" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car3.alt" src="screens/carrossel/03-zelda.webp" alt="The Legend of Zelda: Ocarina of Time no Nintendo 64 com moldura" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car4.alt" src="screens/carrossel/04-pagina-chrono.webp" alt="Página de Chrono Trigger, do Super Nintendo, com core, proporção e predefinições" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car5.alt" src="screens/carrossel/05-aladdin.webp" alt="Aladdin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car6.alt" src="screens/carrossel/06-pausa.webp" alt="Menu de pausa com QuickSave e QuickLoad" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car7.alt" src="screens/carrossel/07-batman.webp" alt="The Adventures of Batman &amp; Robin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car8.alt" src="screens/carrossel/08-biblioteca.webp" alt="Biblioteca com as fileiras do Master System e do Mega Drive" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car9.alt" src="screens/carrossel/09-iss98.webp" alt="International Superstar Soccer '98 no Nintendo 64 com moldura temática" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car10.alt" src="screens/carrossel/10-shader-fsr.webp" alt="Parâmetros do shader AMD FSR com a prévia ao lado" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car11.alt" src="screens/carrossel/11-configuracoes.webp" alt="Configurações em blocos, num tema claro" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car12.alt" src="screens/carrossel/12-pagina-castlevania.webp" alt="Página de Castlevania: Circle of the Moon, do Game Boy Advance, num tema claro" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-                <li data-slide aria-roledescription="slide" class="absolute inset-0 opacity-0 transition-opacity duration-700 ease-soft data-active:opacity-100 motion-reduce:transition-none">
-                  <button data-i18n-attr="aria-label=car.zoom" type="button" class="shot-btn block size-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar a imagem">
-                    <img data-i18n-attr="alt=car13.alt" src="screens/carrossel/13-pagina-iss98.webp" alt="Página de International Superstar Soccer '98 com o patch widescreen 16:9" width="1366" height="768" loading="lazy" class="block size-full object-cover" />
-                  </button>
-                </li>
-              </ul>
-              <button data-car-ctrl data-prev type="button" data-i18n-attr="aria-label=car.prev" aria-label="Imagem anterior" class="absolute top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-line bg-bg/75 text-ink backdrop-blur-[6px] transition-colors hover:bg-bg/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--colorStrokeFocus2,#fff)] max-sm:size-9 left-3"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-              <button data-car-ctrl data-next type="button" data-i18n-attr="aria-label=car.next" aria-label="Próxima imagem" class="absolute top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-line bg-bg/75 text-ink backdrop-blur-[6px] transition-colors hover:bg-bg/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--colorStrokeFocus2,#fff)] max-sm:size-9 right-3"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div data-col class="flex flex-col gap-[var(--frame)]">
+              <img src="screens/hero/002.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+              <img src="screens/hero/041.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+              <img src="screens/hero/063.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+              <img src="screens/hero/089.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
             </div>
-            <div data-car-ctrl data-dots class="mt-5 flex justify-center gap-2"></div>
-          </figure>
-        </div>
-      </section>
+            <div data-col class="-mt-28 flex flex-col gap-[var(--frame)]">
+              <img src="screens/hero/059.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+              <img src="screens/hero/058.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+              <img src="screens/hero/087.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+            </div>
+            <div data-col class="-mt-10 flex flex-col gap-[var(--frame)]">
+              <img src="screens/hero/013.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+              <img src="screens/hero/049.webp" alt="" width="384" height="224" decoding="async" class="aspect-[4/5] [image-rendering:pixelated]" />
+              <img src="screens/hero/043.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+              <img src="screens/hero/066.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+            </div>
+            <div data-col class="-mt-36 flex flex-col gap-[var(--frame)] max-md:hidden">
+              <img src="screens/hero/091.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+              <img src="screens/hero/040.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+              <img src="screens/hero/016.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+            </div>
+            <div data-col class="-mt-4 flex flex-col gap-[var(--frame)] max-lg:hidden">
+              <img src="screens/hero/086.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+              <img src="screens/hero/075.webp" alt="" width="304" height="224" decoding="async" class="aspect-[16/11] [image-rendering:pixelated]" />
+              <img src="screens/hero/031.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+              <img src="screens/hero/083.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+            </div>
+            <div data-col class="-mt-24 flex flex-col gap-[var(--frame)] max-lg:hidden">
+              <img src="screens/hero/045.webp" alt="" width="640" height="360" decoding="async" class="aspect-[16/11]" />
+              <img src="screens/hero/070.webp" alt="" width="640" height="360" decoding="async" class="aspect-[4/5]" />
+              <img src="screens/hero/021.webp" alt="" width="320" height="240" decoding="async" class="aspect-[16/11] [image-rendering:pixelated]" />
+              <img src="screens/hero/008.webp" alt="" width="640" height="360" decoding="async" class="aspect-square" />
+            </div>
+          </div>
+          <!-- escurece para baixo (onde fica o texto) e um pouco no centro,
+               atrás do título, para o texto ler bem sobre qualquer captura -->
+          <span class="pointer-events-none absolute inset-0 -z-10 bg-linear-to-b from-transparent from-35% via-bg/40 via-65% to-bg/80" aria-hidden="true"></span>
+          <!-- cantos de cima, leves: a logo (esquerda) e o "Baixar" (direita) da navbar -->
+          <span class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_26%_20%_at_0%_0%,rgba(3,6,5,0.75),transparent),radial-gradient(ellipse_26%_20%_at_100%_0%,rgba(3,6,5,0.75),transparent)]" aria-hidden="true"></span>
+          <span class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_70%_55%_at_50%_80%,rgba(3,6,5,0.95)_0%,rgba(3,6,5,0.8)_45%,transparent_100%)]" aria-hidden="true"></span>
 
-      <!-- ─────────────── Destaques: título, uma linha e a captura grande ─────────────── -->
-      <section id="recursos" class="pt-32 pb-12 text-center" aria-labelledby="show1-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <h2 id="show1-titulo" data-i18n="show1.t" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Sua coleção organizada</h2>
-          <p data-i18n="show1.p" class="reveal js:motion-safe:opacity-0 mx-auto mt-4 max-w-[52ch] text-[1.1rem] text-muted">Aponte as pastas: capas, sistemas e busca prontos, com milhares de jogos rolando sem travar.</p>
-          <figure class="group reveal js:motion-safe:opacity-0 mx-auto mt-12 max-w-[960px]">
-            <button data-i18n-attr="aria-label=sc2.btn" type="button" class="shot-btn block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar: biblioteca">
-              <img data-i18n-attr="alt=sc2.alt" src="screens/biblioteca.webp" alt="Biblioteca do PC Engine com capas e o pulo por letra" width="1366" height="768" loading="lazy" class="block w-full" />
-            </button>
-          </figure>
-        </div>
-      </section>
-
-      <section class="py-28 text-center" aria-labelledby="show2-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <h2 id="show2-titulo" data-i18n="show2.t" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Aperte Jogar. Ou ajuste tudo.</h2>
-          <p data-i18n="show2.p" class="reveal js:motion-safe:opacity-0 mx-auto mt-4 max-w-[56ch] text-[1.1rem] text-muted">Core, proporção, widescreen, predefinições, save states, shader, cheats e conquistas na página de cada jogo.</p>
-          <figure class="group reveal js:motion-safe:opacity-0 mx-auto mt-12 max-w-[960px]">
-            <button data-i18n-attr="aria-label=sc3.btn" type="button" class="shot-btn block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar: página do jogo">
-              <img data-i18n-attr="alt=sc3.alt" src="screens/pagina-jogo.webp" alt="Página de MSR com core, proporção da imagem, widescreen 16:9 e as predefinições" width="1366" height="768" loading="lazy" class="block w-full" />
-            </button>
-          </figure>
-          <div class="reveal js:motion-safe:opacity-0 mx-auto mt-4 grid max-w-[960px] gap-4 sm:grid-cols-2">
-            <figure class="group">
-              <button data-i18n-attr="aria-label=sc8.btn" type="button" class="shot-btn block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar: opções do core">
-                <img data-i18n-attr="alt=sc8.alt" src="screens/opcoes-core.webp" alt="Opções do core só para este jogo, com o valor herdado de cada uma" width="1366" height="768" loading="lazy" class="block w-full" />
-              </button>
-            </figure>
-            <figure class="group">
-              <button data-i18n-attr="aria-label=sc9.btn" type="button" class="shot-btn block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar: shader do jogo">
-                <img data-i18n-attr="alt=sc9.alt" src="screens/shader-jogo.webp" alt="Shader do jogo com os parâmetros do ScaleFX ao lado" width="1366" height="768" loading="lazy" class="block w-full" />
-              </button>
-            </figure>
+          <div class="mx-auto w-full max-w-[1000px] px-[var(--frame)] pb-[max(2.5rem,7svh)] text-center">
+            <h1
+              id="hero-titulo"
+              data-hero-in
+              data-i18n="hero.title"
+              class="js:motion-safe:opacity-0 mx-auto max-w-[24ch] text-[clamp(2.4rem,min(5.4vw,8.4svh),4.8rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent"
+            >Seus clássicos.<br />Sua coleção.<br />Uma experiência <span class="grad">moderna</span>.</h1>
+            <!-- oculto até o dono revisar e aprovar o texto (2026-12-06) -->
+            <p hidden data-hero-in data-i18n="hero.lead" class="js:motion-safe:opacity-0 mx-auto mt-5 max-w-[58ch] text-[clamp(1rem,1.4vw,1.15rem)] text-ink/85 text-pretty">Aponte a pasta das suas ROMs e jogue. O ReEmu baixa o emulador certo de cada sistema, encontra as capas e guarda seus saves na sua conta do Alvanista.</p>
+            <!-- app.js: só o instalador recomendado para o sistema de quem
+                 visita e o link para as outras opções (#download) -->
+            <div data-hero-in id="primary" data-compact class="js:motion-safe:opacity-0 mt-8 flex flex-col items-center gap-3" aria-live="polite">
+              <fluent-spinner size="small"></fluent-spinner>
+              <fluent-text data-i18n="hero.loading" size="200">Procurando a versão mais recente…</fluent-text>
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="pt-12 pb-32 text-center" aria-labelledby="show3-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <h2 id="show3-titulo" data-i18n="show3.t" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">O visual retrô</h2>
-          <p data-i18n="show3.p" class="reveal js:motion-safe:opacity-0 mx-auto mt-4 max-w-[52ch] text-[1.1rem] text-muted">Shaders de TV de tubo e LCD com prévia, e molduras do The Bezel Project.</p>
-          <figure class="group reveal js:motion-safe:opacity-0 mx-auto mt-12 max-w-[960px]">
-            <button data-i18n-attr="aria-label=sc4.btn" type="button" class="shot-btn block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line bg-surface shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[var(--colorStrokeFocus2,#fff)]" aria-label="Ampliar: shaders">
-              <img data-i18n-attr="alt=sc4.alt" src="screens/shaders.webp" alt="Lista de shaders com a prévia ao lado, em cena 2D" width="1366" height="768" loading="lazy" class="block w-full" />
-            </button>
-          </figure>
+      <!-- ─────────────── Atalhos: o que o app faz, cada um leva à seção ─────────────── -->
+      <nav data-i18n-attr="aria-label=ql.aria" aria-label="O ReEmu em resumo" class="px-[var(--frame)] py-14">
+        <ul data-stagger class="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-4 js:motion-safe:[&>li]:opacity-0">
+          <li>
+            <a data-ql data-press href="#sistemas" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
+              <i data-ql-icon class="fi fi-joystick text-[2.6rem] text-green" aria-hidden="true"></i>
+              <span data-i18n="hero.f1.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Do Atari ao PS2</span>
+              <span data-i18n="hero.f1.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Quase 50 sistemas, com o core de cada um a um clique</span>
+            </a>
+          </li>
+          <li>
+            <a data-ql data-press href="#alvanista" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
+              <i data-ql-icon class="fi fi-cloud-sync text-[2.6rem] text-green" aria-hidden="true"></i>
+              <span data-i18n="hero.f2.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Saves no Alvanista</span>
+              <span data-i18n="hero.f2.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Saves e states sincronizados na sua conta</span>
+            </a>
+          </li>
+          <li>
+            <a data-ql data-press href="#mais" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
+              <i data-ql-icon class="fi fi-trophy text-[2.6rem] text-green" aria-hidden="true"></i>
+              <span data-i18n="hero.f3.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">RetroAchievements</span>
+              <span data-i18n="hero.f3.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Conquistas, com o modo Hardcore</span>
+            </a>
+          </li>
+          <li>
+            <a data-ql data-press href="#download" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
+              <i data-ql-icon class="fi fi-code text-[2.6rem] text-green" aria-hidden="true"></i>
+              <span data-i18n="hero.f4.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Grátis e aberto</span>
+              <span data-i18n="hero.f4.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Windows e Linux, código no GitHub</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <!-- ─────────────── Recursos: mosaico de blocos (texto + captura) ─────────────── -->
+      <!-- Faixas largas alternando o lado do texto e uma linha de dois blocos.
+           As capturas mantêm 1366×768. "Ver de perto" e o clique na captura
+           abrem o ampliador (#lightbox). -->
+      <section id="recursos" class="px-[var(--frame)]" aria-labelledby="recursos-titulo">
+        <h2 id="recursos-titulo" data-i18n="nav.features" class="sr-only">Recursos</h2>
+        <div class="grid gap-[var(--frame)] lg:grid-cols-2">
+          <article data-tile class="js:motion-safe:opacity-0 grid overflow-hidden rounded-[20px] bg-green text-bg md:grid-cols-[minmax(0,5fr)_minmax(0,9fr)] lg:col-span-2">
+            <div data-tile-text class="flex flex-col items-start justify-center p-8 max-md:order-2 sm:p-10 lg:p-14">
+              <p><span data-i18n="tile.a.tag" class="inline-block rounded-[4px] bg-bg px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-green uppercase">Biblioteca</span></p>
+              <h3 data-i18n="show1.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Sua coleção organizada</h3>
+              <p data-i18n="show1.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">Aponte as pastas: capas, sistemas e busca prontos, com milhares de jogos rolando sem travar.</p>
+              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] uppercase outline-offset-4 focus-visible:outline-2 focus-visible:outline-bg"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+            <div data-tile-media class="overflow-hidden bg-surface">
+              <img data-i18n-attr="alt=sc2.alt" src="screens/biblioteca.webp" alt="Biblioteca do PC Engine com capas e o pulo por letra" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full cursor-zoom-in object-cover object-left-top" />
+            </div>
+          </article>
+
+          <article data-tile class="js:motion-safe:opacity-0 grid overflow-hidden rounded-[20px] bg-surface-2 md:grid-cols-[minmax(0,9fr)_minmax(0,5fr)] lg:col-span-2">
+            <div data-tile-media class="overflow-hidden bg-surface">
+              <img data-i18n-attr="alt=sc3.alt" src="screens/pagina-jogo.webp" alt="Página de MSR com core, proporção da imagem, widescreen 16:9 e as predefinições" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full cursor-zoom-in object-cover object-left-top" />
+            </div>
+            <div data-tile-text class="flex flex-col items-start justify-center p-8 sm:p-10 lg:p-14">
+              <p><span data-i18n="tile.b.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Página do jogo</span></p>
+              <h3 data-i18n="show2.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Aperte Jogar. Ou ajuste tudo.</h3>
+              <p data-i18n="show2.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-muted">Core, proporção, widescreen, predefinições, save states, shader, cheats e conquistas na página de cada jogo.</p>
+              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </article>
+
+          <article data-tile class="js:motion-safe:opacity-0 flex flex-col overflow-hidden rounded-[20px] bg-surface">
+            <div data-tile-media class="overflow-hidden bg-surface-2">
+              <img data-i18n-attr="alt=sc8.alt" src="screens/opcoes-core.webp" alt="Opções do core só para este jogo, com o valor herdado de cada uma" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] w-full cursor-zoom-in object-cover" />
+            </div>
+            <div data-tile-text class="flex grow flex-col items-start p-8 sm:p-10">
+              <p><span data-i18n="tile.d.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Por jogo</span></p>
+              <h3 data-i18n="tile.d.t" class="mt-4 text-[clamp(1.4rem,2.2vw,1.9rem)] leading-[1.1] font-extrabold tracking-[-0.02em]">Opções do core para um jogo só</h3>
+              <p data-i18n="tile.d.p" class="mt-3 max-w-[46ch] text-[1.02rem] text-muted">Mude uma opção só naquele jogo e veja, em cada uma, o valor que ela herdaria.</p>
+              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </article>
+
+          <article data-tile class="js:motion-safe:opacity-0 flex flex-col overflow-hidden rounded-[20px] bg-surface">
+            <div data-tile-media class="overflow-hidden bg-surface-2">
+              <img data-i18n-attr="alt=sc9.alt" src="screens/shader-jogo.webp" alt="Shader do jogo com os parâmetros do ScaleFX ao lado" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] w-full cursor-zoom-in object-cover" />
+            </div>
+            <div data-tile-text class="flex grow flex-col items-start p-8 sm:p-10">
+              <p><span data-i18n="tile.e.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Shaders</span></p>
+              <h3 data-i18n="tile.e.t" class="mt-4 text-[clamp(1.4rem,2.2vw,1.9rem)] leading-[1.1] font-extrabold tracking-[-0.02em]">Parâmetros com a prévia ao lado</h3>
+              <p data-i18n="tile.e.p" class="mt-3 max-w-[46ch] text-[1.02rem] text-muted">Escolha o shader de cada jogo e ajuste os parâmetros vendo o resultado.</p>
+              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </article>
+
+          <article id="visual" data-tile class="js:motion-safe:opacity-0 grid scroll-mt-24 overflow-hidden rounded-[20px] bg-blue text-bg md:grid-cols-[minmax(0,5fr)_minmax(0,9fr)] lg:col-span-2">
+            <div data-tile-text class="flex flex-col items-start justify-center p-8 max-md:order-2 sm:p-10 lg:p-14">
+              <p><span data-i18n="tile.f.tag" class="inline-block rounded-[4px] bg-bg px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-blue uppercase">Visual retrô</span></p>
+              <h3 data-i18n="show3.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">O visual retrô</h3>
+              <p data-i18n="show3.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">Shaders de TV de tubo e LCD com prévia, e molduras do The Bezel Project.</p>
+              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] uppercase outline-offset-4 focus-visible:outline-2 focus-visible:outline-bg"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+            <div data-tile-media class="overflow-hidden bg-surface">
+              <img data-i18n-attr="alt=sc4.alt" src="screens/shaders.webp" alt="Lista de shaders com a prévia ao lado, em cena 2D" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full cursor-zoom-in object-cover object-left-top" />
+            </div>
+          </article>
         </div>
       </section>
 
-      <!-- ─────────────── Muito além de jogar: nome e uma linha ─────────────── -->
-      <section id="mais" class="border-y border-line bg-bg-alt py-28" aria-labelledby="mais-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <h2 id="mais-titulo" data-i18n="more2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Muito além de jogar</h2>
-          <dl class="mt-12 grid gap-x-16 gap-y-9 sm:grid-cols-2 [&_dt]:text-[1.2rem] [&_dt]:text-green [&_dd]:mt-1.5 [&_dd]:text-[1.02rem] [&_dd]:text-muted">
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m1.t">Só com o controle</dt><dd data-i18n="m1.p">Menus, teclado virtual e navegador de arquivos sem tocar no teclado.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m2.t">Emuladores em um clique</dt><dd data-i18n="m2.p">Os cores libretro saem do catálogo, já certos para cada sistema.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m3.t">Save states com miniatura</dt><dd data-i18n="m3.p">Salve e carregue pelo menu de pausa.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m4.t">Verificador de BIOS</dt><dd data-i18n="m4.p">Mostra o que cada sistema pede e o que já está no lugar. BIOS não incluídas.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m5.t">Onze temas</dt><dd data-i18n="m5.p">Claros, escuros, alto contraste e um com a sua cara.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m6.t">Cores sempre em dia</dt><dd data-i18n="m6.p">O sino avisa quando há versão nova, e dá para voltar à anterior.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m7.t">Atualiza sozinho</dt><dd data-i18n="m7.p">O ReEmu avisa e instala a versão nova.</dd></div>
-            <div class="reveal js:motion-safe:opacity-0"><dt data-i18n="m8.t">Grátis e aberto</dt><dd data-i18n="m8.p">Licença MIT, sem anúncios e sem assinatura.</dd></div>
+      <!-- ─────────────── Por dentro: fileira de capturas que rola de lado ─────────────── -->
+      <section data-gal-box class="py-24" aria-labelledby="galeria-titulo">
+        <div class="flex items-end justify-between gap-6 px-[var(--frame)]">
+          <div>
+            <h2 id="galeria-titulo" data-i18n="gal.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.9rem,4vw,3rem)] leading-[1.08] font-bold tracking-[-0.02em]">Por dentro do ReEmu</h2>
+            <p data-i18n="gal.lead" class="reveal js:motion-safe:opacity-0 mt-3 max-w-[56ch] text-[1.08rem] text-muted">Capturas do app de verdade, com jogos, menus e temas. Toque numa para ampliar.</p>
+          </div>
+          <div class="flex shrink-0 gap-2 max-sm:hidden">
+            <button data-gal-prev data-press type="button" data-i18n-attr="aria-label=car.prev" aria-label="Imagem anterior" class="grid size-11 place-items-center rounded-full border border-line bg-surface text-ink transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green disabled:opacity-35"><i class="fi fi-chevron-left text-[1.2rem]" aria-hidden="true"></i></button>
+            <button data-gal-next data-press type="button" data-i18n-attr="aria-label=car.next" aria-label="Próxima imagem" class="grid size-11 place-items-center rounded-full border border-line bg-surface text-ink transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green disabled:opacity-35"><i class="fi fi-chevron-right text-[1.2rem]" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <ul
+          data-gal
+          data-stagger="0.05"
+          data-i18n-attr="aria-label=car.aria"
+          aria-label="Capturas do ReEmu"
+          class="mt-10 flex snap-x snap-mandatory scroll-px-[var(--frame)] gap-[var(--frame)] overflow-x-auto px-[var(--frame)] pb-2 [scrollbar-width:none] js:motion-safe:[&>li]:opacity-0 [&>li]:w-[min(80vw,600px)] [&>li]:shrink-0 [&>li]:snap-start [&_figcaption]:mt-3 [&_figcaption]:text-[0.92rem] [&_figcaption]:text-muted [&_.shot-btn]:block [&_.shot-btn]:w-full [&_.shot-btn]:cursor-zoom-in [&_.shot-btn]:overflow-hidden [&_.shot-btn]:rounded-[16px] [&_.shot-btn]:border [&_.shot-btn]:border-line [&_.shot-btn]:bg-surface [&_.shot-btn]:focus-visible:outline-2 [&_.shot-btn]:focus-visible:outline-offset-3 [&_.shot-btn]:focus-visible:outline-green [&_img]:block [&_img]:aspect-[1366/768] [&_img]:w-full [&_img]:object-cover"
+        >
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car1.alt" src="screens/carrossel/01-soulcalibur.webp" alt="SoulCalibur no Dreamcast com a moldura do console" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car1.alt" aria-hidden="true">SoulCalibur no Dreamcast com a moldura do console</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car2.alt" src="screens/carrossel/02-inicio.webp" alt="Tela inicial com Continuar e os jogos adicionados recentemente" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car2.alt" aria-hidden="true">Tela inicial com Continuar e os jogos adicionados recentemente</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car3.alt" src="screens/carrossel/03-zelda.webp" alt="The Legend of Zelda: Ocarina of Time no Nintendo 64 com moldura" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car3.alt" aria-hidden="true">The Legend of Zelda: Ocarina of Time no Nintendo 64 com moldura</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car4.alt" src="screens/carrossel/04-pagina-chrono.webp" alt="Página de Chrono Trigger, do Super Nintendo, com core, proporção e predefinições" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car4.alt" aria-hidden="true">Página de Chrono Trigger, do Super Nintendo, com core, proporção e predefinições</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car5.alt" src="screens/carrossel/05-aladdin.webp" alt="Aladdin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car5.alt" aria-hidden="true">Aladdin no Super Nintendo com moldura temática</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car6.alt" src="screens/carrossel/06-pausa.webp" alt="Menu de pausa com QuickSave e QuickLoad" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car6.alt" aria-hidden="true">Menu de pausa com QuickSave e QuickLoad</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car7.alt" src="screens/carrossel/07-batman.webp" alt="The Adventures of Batman &amp; Robin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car7.alt" aria-hidden="true">The Adventures of Batman &amp; Robin no Super Nintendo com moldura temática</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car8.alt" src="screens/carrossel/08-biblioteca.webp" alt="Biblioteca com as fileiras do Master System e do Mega Drive" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car8.alt" aria-hidden="true">Biblioteca com as fileiras do Master System e do Mega Drive</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car9.alt" src="screens/carrossel/09-iss98.webp" alt="International Superstar Soccer '98 no Nintendo 64 com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car9.alt" aria-hidden="true">International Superstar Soccer '98 no Nintendo 64 com moldura temática</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car10.alt" src="screens/carrossel/10-shader-fsr.webp" alt="Parâmetros do shader AMD FSR com a prévia ao lado" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car10.alt" aria-hidden="true">Parâmetros do shader AMD FSR com a prévia ao lado</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car11.alt" src="screens/carrossel/11-configuracoes.webp" alt="Configurações em blocos, num tema claro" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car11.alt" aria-hidden="true">Configurações em blocos, num tema claro</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car12.alt" src="screens/carrossel/12-pagina-castlevania.webp" alt="Página de Castlevania: Circle of the Moon, do Game Boy Advance, num tema claro" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car12.alt" aria-hidden="true">Página de Castlevania: Circle of the Moon, do Game Boy Advance, num tema claro</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car13.alt" src="screens/carrossel/13-pagina-iss98.webp" alt="Página de International Superstar Soccer '98 com o patch widescreen 16:9" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car13.alt" aria-hidden="true">Página de International Superstar Soccer '98 com o patch widescreen 16:9</figcaption></figure></li>
+        </ul>
+        <!-- quanto da fileira já passou (Motion `scroll` no eixo x) -->
+        <div class="mx-[var(--frame)] mt-6 h-0.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+          <span data-gal-bar class="block h-full origin-left bg-green" style="transform: scaleX(0.08)"></span>
+        </div>
+      </section>
+
+      <!-- ─────────────── Muito além de jogar: cartões com ícone ─────────────── -->
+      <section id="mais" class="pb-24" aria-labelledby="mais-titulo">
+        <div class="px-[var(--frame)]">
+          <h2 id="mais-titulo" data-i18n="more2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.9rem,4vw,3rem)] leading-[1.08] font-bold tracking-[-0.02em]">Muito além de jogar</h2>
+          <dl data-stagger class="mt-10 grid gap-[var(--frame)] sm:grid-cols-2 lg:grid-cols-4 js:motion-safe:[&>div]:opacity-0 [&>div]:rounded-[20px] [&>div]:border [&>div]:border-line [&>div]:bg-surface [&>div]:p-6 [&>div]:transition-colors [&>div:hover]:border-green/40 [&_dt]:text-[1.1rem] [&_dt]:font-semibold [&_dt_.fi]:mb-4 [&_dt_.fi]:block [&_dt_.fi]:text-[1.7rem] [&_dt_.fi]:text-green [&_dd]:mt-1.5 [&_dd]:text-[0.96rem] [&_dd]:text-muted">
+            <div data-lift><dt><i class="fi fi-controller" aria-hidden="true"></i><span data-i18n="m1.t">Só com o controle</span></dt><dd data-i18n="m1.p">Menus, teclado virtual e navegador de arquivos sem tocar no teclado.</dd></div>
+            <div data-lift><dt><i class="fi fi-puzzle-piece" aria-hidden="true"></i><span data-i18n="m2.t">Emuladores em um clique</span></dt><dd data-i18n="m2.p">Os cores libretro saem do catálogo, já certos para cada sistema.</dd></div>
+            <div data-lift><dt><i class="fi fi-save" aria-hidden="true"></i><span data-i18n="m3.t">Save states com miniatura</span></dt><dd data-i18n="m3.p">Salve e carregue pelo menu de pausa.</dd></div>
+            <div data-lift><dt><i class="fi fi-shield-checkmark" aria-hidden="true"></i><span data-i18n="m4.t">Verificador de BIOS</span></dt><dd data-i18n="m4.p">Mostra o que cada sistema pede e o que já está no lugar. BIOS não incluídas.</dd></div>
+            <div data-lift><dt><i class="fi fi-paint-brush" aria-hidden="true"></i><span data-i18n="m5.t">Onze temas</span></dt><dd data-i18n="m5.p">Claros, escuros, alto contraste e um com a sua cara.</dd></div>
+            <div data-lift><dt><i class="fi fi-arrow-sync" aria-hidden="true"></i><span data-i18n="m6.t">Cores sempre em dia</span></dt><dd data-i18n="m6.p">O sino avisa quando há versão nova, e dá para voltar à anterior.</dd></div>
+            <div data-lift><dt><i class="fi fi-arrow-download" aria-hidden="true"></i><span data-i18n="m7.t">Atualiza sozinho</span></dt><dd data-i18n="m7.p">O ReEmu avisa e instala a versão nova.</dd></div>
+            <div data-lift><dt><i class="fi fi-heart" aria-hidden="true"></i><span data-i18n="m8.t">Grátis e aberto</span></dt><dd data-i18n="m8.p">Licença MIT, código aberto no GitHub.</dd></div>
           </dl>
         </div>
       </section>
 
-      <!-- ─────────────── Sistemas: uma linha corrida ─────────────── -->
-      <section id="sistemas" class="py-32 text-center" aria-labelledby="sistemas-titulo">
-        <div class="mx-auto max-w-[960px] px-4">
-          <h2 id="sistemas-titulo" data-i18n="more.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Do Atari ao PlayStation 2</h2>
-          <p data-i18n="more.lead" class="reveal js:motion-safe:opacity-0 mt-4 text-[1.1rem] text-muted">Quase 50 sistemas no mesmo controle.</p>
-          <!-- o que o scanner reconhece (crates/library-scan/src/systems.rs) -->
-          <ul class="reveal js:motion-safe:opacity-0 mx-auto mt-12 flex max-w-[1000px] flex-wrap items-center justify-center gap-x-4 gap-y-3 text-[clamp(1.15rem,2.1vw,1.5rem)] leading-tight font-semibold tracking-[-0.01em] text-ink [&>li]:flex [&>li]:items-center [&>li]:gap-4 [&>li]:transition-colors [&>li:hover]:text-green [&>li:not(:last-child)]:after:size-1.5 [&>li:not(:last-child)]:after:rounded-full [&>li:not(:last-child)]:after:bg-green/70 [&>li:not(:last-child)]:after:content-['']"><li>NES</li><li>Super Nintendo</li><li>Nintendo 64</li><li>Game Boy</li><li>Game Boy Color</li><li>Game Boy Advance</li><li>Nintendo DS</li><li>Virtual Boy</li><li>Pokémon Mini</li><li>SG-1000</li><li>Master System</li><li>Mega Drive</li><li>Sega CD</li><li>32X</li><li>Saturn</li><li>Dreamcast</li><li>Game Gear</li><li>PlayStation</li><li>PlayStation 2</li><li>PSP</li><li>Atari 2600</li><li>Atari 5200</li><li>Atari 7800</li><li>Atari 8-bit</li><li>Atari Lynx</li><li>Atari Jaguar</li><li>PC Engine</li><li>PC Engine CD</li><li>SuperGrafx</li><li>PC-FX</li><li>Neo Geo Pocket</li><li>Neo Geo CD</li><li>WonderSwan</li><li>Supervision</li><li>3DO</li><li>CD-i</li><li>ColecoVision</li><li>Intellivision</li><li>Vectrex</li><li>Odyssey²</li><li>Arcade</li><li>Atomiswave</li><li>MSX</li><li>Commodore 64</li><li>Amiga</li><li>ZX Spectrum</li><li>Amstrad CPC</li><li>DOS</li><li>ScummVM</li></ul>
+      <!-- Convite para conhecer o Alvanista: mesmo cartão do "O visual retrô",
+           mas a captura não abre o ampliador (`data-no-zoom`) e a ação é o
+           link para o site do Alvanista, em outra aba. -->
+      <section class="px-[var(--frame)] pb-24" aria-labelledby="convite-alvanista-titulo">
+        <article data-tile data-no-zoom class="js:motion-safe:opacity-0 grid overflow-hidden rounded-[20px] bg-green text-bg md:grid-cols-[minmax(0,5fr)_minmax(0,9fr)]">
+          <div data-tile-text class="flex flex-col items-start justify-center p-8 max-md:order-2 sm:p-10 lg:p-14">
+            <p><span class="inline-block rounded-[4px] bg-bg px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-green uppercase">Alvanista</span></p>
+            <h2 id="convite-alvanista-titulo" data-i18n="alvi.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Conheça o Alvanista</h2>
+            <p data-i18n="alvi.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">A rede social de games: comunidades, lives, vídeos e podcasts dos criadores, rankings e a sua rede de amigos. Crie sua conta e use a mesma no ReEmu.</p>
+            <a data-cta data-press class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-bg uppercase no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-bg" href="https://www.alvanista.com" target="_blank" rel="noopener"
+              ><span data-i18n="alv.cta">Conhecer o Alvanista</span><i data-nudge class="fi fi-arrow-up-right" aria-hidden="true"></i
+            ></a>
+          </div>
+          <div data-tile-media class="overflow-hidden bg-surface">
+            <img data-i18n-attr="alt=alvi.alt" src="screens/alvanista-radar.webp" alt="Radar de Criadores do ReEmu com lives, vídeos e podcasts das comunidades do Alvanista" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full object-cover object-left-top" />
+          </div>
+        </article>
+      </section>
+
+      <!-- ─────────────── Baixar: faixa preta com a logo acesa ─────────────── -->
+      <section id="download" class="px-[var(--frame)]" aria-labelledby="download-titulo">
+        <div data-banner class="relative isolate grid overflow-hidden rounded-[28px] border border-white/6 bg-black md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center">
+          <div class="relative z-10 px-6 py-16 max-md:order-2 max-md:pt-4 sm:px-10 md:py-24 lg:px-20">
+            <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent">Baixe o Re<span class="grad">Emu</span></h2>
+            <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.12rem] text-ink/85">Leve, prático e moderno. Baixe agora!</p>
+            <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center justify-start gap-3" aria-live="polite">
+              <fluent-anchor-button appearance="primary" size="large" href="https://github.com/Kluis6/reemu/releases/latest"
+                ><span slot="start" class="fi fi-arrow-download me-2.5 text-[1.25rem]" aria-hidden="true"></span
+                ><span data-i18n="cta.button">Baixar ReEmu</span></fluent-anchor-button
+              >
+            </div>
+            <p data-i18n="req.line" class="reveal js:motion-safe:opacity-0 mt-8 max-w-[52ch] text-[0.95rem] text-muted">Windows 10 e 11 (64 bits) · Linux 64 bits, AppImage ou .deb</p>
+            <p data-i18n="own.p1" class="reveal js:motion-safe:opacity-0 mt-2 text-[0.95rem] text-muted">O ReEmu não inclui jogos nem BIOS.</p>
+            <p class="reveal js:motion-safe:opacity-0 mt-6 text-[0.95rem]">
+              <fluent-link data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</fluent-link>
+            </p>
+          </div>
+          <div class="relative grid place-items-center pt-16 pb-6 md:py-20" aria-hidden="true">
+            <span data-glow class="absolute size-[min(80%,520px)] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.34),rgba(30,139,255,0.18)_58%,transparent)]"></span>
+            <img data-parallax src="logo.webp" alt="" width="512" height="512" loading="lazy" class="relative w-[min(62%,380px)] drop-shadow-[0_0_48px_rgba(61,220,47,0.35)]" />
+            <span class="absolute bottom-[8%] h-12 w-[60%] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.4),transparent)] md:bottom-[12%]"></span>
+          </div>
         </div>
       </section>
 
-      <!-- ─────────────── Baixar ─────────────── -->
-      <section id="download" class="border-y border-line bg-bg-alt py-32 text-center" aria-labelledby="download-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Baixe o ReEmu</h2>
-          <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mx-auto mt-4 max-w-[52ch] text-[1.1rem] text-muted">Grátis. Ele se atualiza sozinho, então você só baixa uma vez.</p>
-          <div
-            id="primary-cta"
-            class="reveal js:motion-safe:opacity-0 mt-10 flex flex-wrap items-center justify-center gap-3"
-            aria-live="polite"
-          >
-            <fluent-anchor-button
-              appearance="primary"
-              size="large"
-              href="https://github.com/Kluis6/reemu/releases/latest"
-              ><span slot="start" class="fi fi-arrow-download me-2.5 text-[1.25rem]" aria-hidden="true"></span
-              ><span data-i18n="cta.button">Baixar ReEmu</span></fluent-anchor-button
-            >
+      <!-- ─────────────── Alvanista: texto fixo à esquerda, cartões à direita ─────────────── -->
+      <!-- Só o que já saiu numa versão (v0.1.20): sincronização, catálogo,
+           Minha Rede, Mensagens e notificações, Radar de Criadores e Rankings. -->
+      <section id="alvanista" class="py-28" aria-labelledby="alvanista-titulo">
+        <div class="grid gap-12 px-[var(--frame)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+          <div class="lg:sticky lg:top-28 lg:self-start">
+            <p class="reveal js:motion-safe:opacity-0"><span data-i18n="alv.eyebrow" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Com a sua conta</span></p>
+            <h2 id="alvanista-titulo" data-i18n="alv.title" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[18ch] text-[clamp(2rem,4.2vw,3.2rem)] leading-[1.06] font-extrabold tracking-[-0.02em] text-balance">O ReEmu conectado ao Alvanista</h2>
+            <p data-i18n="alv.lead" class="reveal js:motion-safe:opacity-0 mt-5 max-w-[52ch] text-[1.1rem] text-muted text-pretty">Entre com a sua conta do Alvanista, a rede social de games, e o ReEmu ganha nuvem, catálogo e comunidade. É opcional: sem conta, o app funciona do mesmo jeito.</p>
+            <div class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-[1.02rem]">
+              <a data-cta data-press class="inline-flex items-center gap-1.5 rounded-[6px] bg-green px-5 py-3 text-[0.92rem] font-bold tracking-[0.06em] text-bg uppercase no-underline outline-offset-3 focus-visible:outline-2 focus-visible:outline-white" href="https://www.alvanista.com" target="_blank" rel="noopener"
+                ><span data-i18n="alv.cta">Conhecer o Alvanista</span><i data-nudge class="fi fi-arrow-up-right" aria-hidden="true"></i
+              ></a>
+              <fluent-link data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</fluent-link>
+            </div>
           </div>
-          <p data-i18n="req.line" class="reveal js:motion-safe:opacity-0 mt-8 text-[0.95rem] text-muted">Windows 10 e 11 (64 bits) · Linux 64 bits, AppImage ou .deb · Controle Xbox, PlayStation ou genérico</p>
-          <p data-i18n="own.p1" class="reveal js:motion-safe:opacity-0 mt-2 text-[0.95rem] text-muted">O ReEmu não inclui jogos nem BIOS.</p>
-          <p class="reveal js:motion-safe:opacity-0 mt-6 text-[0.95rem]">
-            <fluent-link data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</fluent-link>
-          </p>
+
+          <ul data-stagger class="grid gap-[var(--frame)] sm:grid-cols-2 js:motion-safe:[&>li]:opacity-0 [&>li]:rounded-[20px] [&>li]:border [&>li]:border-line [&>li]:bg-surface [&>li]:p-7 [&>li]:transition-colors [&>li:hover]:border-green/40 [&_h3]:mt-4 [&_h3]:text-[1.15rem] [&_h3]:font-semibold [&_p]:mt-1.5 [&_p]:text-[0.98rem] [&_p]:text-muted [&_.fi]:text-[1.7rem] [&_.fi]:text-green">
+            <li data-lift>
+              <i class="fi fi-cloud-sync" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c1.t">Saves na nuvem</h3>
+              <p data-i18n="alv.c1.p">Game saves, save states e configurações vão com você de um computador para outro, com histórico para voltar atrás. Nos planos do Alvanista com sincronização.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-image-multiple" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c2.t">Capas do catálogo</h3>
+              <p data-i18n="alv.c2.p">A biblioteca reconhece cada ROM e traz capa, logo, tela de título e capturas do catálogo do Alvanista.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-people" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c3.t">Minha Rede</h3>
+              <p data-i18n="alv.c3.p">Veja quem dos seus contatos está online e o que está jogando, e abra o perfil de cada um sem sair do app.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-chat" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c4.t">Mensagens e avisos</h3>
+              <p data-i18n="alv.c4.p">Converse com a sua rede, mande imagens e receba as notificações da conta, até durante a partida, se quiser.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-live" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c5.t">Radar de Criadores</h3>
+              <p data-i18n="alv.c5.p">Lives, vídeos e podcasts das comunidades. O podcast continua de onde você parou no site.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-trophy" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c6.t">Rankings</h3>
+              <p data-i18n="alv.c6.p">Rankings globais, da sua rede e de cada jogo. Quem não quer competir pode desligar.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ─────────────── Sistemas: uma linha corrida ─────────────── -->
+      <section id="sistemas" class="border-y border-line bg-bg-alt py-28 text-center" aria-labelledby="sistemas-titulo">
+        <div class="mx-auto max-w-[1100px] px-[var(--frame)]">
+          <h2 id="sistemas-titulo" data-i18n="more.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Do Atari ao PlayStation 2</h2>
+          <p data-i18n="more.lead" class="reveal js:motion-safe:opacity-0 mt-4 text-[1.1rem] text-muted">Quase 50 sistemas no mesmo controle.</p>
+          <!-- o que o scanner reconhece (crates/library-scan/src/systems.rs) -->
+          <ul data-stagger="0.015" class="mx-auto mt-12 flex max-w-[1000px] flex-wrap items-center justify-center gap-x-4 gap-y-3 text-[clamp(1.15rem,2.1vw,1.5rem)] leading-tight font-semibold tracking-[-0.01em] text-ink js:motion-safe:[&>li]:opacity-0 [&>li]:flex [&>li]:items-center [&>li]:gap-4 [&>li]:transition-colors [&>li:hover]:text-green [&>li:not(:last-child)]:after:size-1.5 [&>li:not(:last-child)]:after:rounded-full [&>li:not(:last-child)]:after:bg-green/70 [&>li:not(:last-child)]:after:content-['']"><li>NES</li><li>Super Nintendo</li><li>Nintendo 64</li><li>Game Boy</li><li>Game Boy Color</li><li>Game Boy Advance</li><li>Nintendo DS</li><li>Virtual Boy</li><li>Pokémon Mini</li><li>SG-1000</li><li>Master System</li><li>Mega Drive</li><li>Sega CD</li><li>32X</li><li>Saturn</li><li>Dreamcast</li><li>Game Gear</li><li>PlayStation</li><li>PlayStation 2</li><li>PSP</li><li>Atari 2600</li><li>Atari 5200</li><li>Atari 7800</li><li>Atari 8-bit</li><li>Atari Lynx</li><li>Atari Jaguar</li><li>PC Engine</li><li>PC Engine CD</li><li>SuperGrafx</li><li>PC-FX</li><li>Neo Geo Pocket</li><li>Neo Geo CD</li><li>WonderSwan</li><li>Supervision</li><li>3DO</li><li>CD-i</li><li>ColecoVision</li><li>Intellivision</li><li>Vectrex</li><li>Odyssey²</li><li>Arcade</li><li>Atomiswave</li><li>MSX</li><li>Commodore 64</li><li>Amiga</li><li>ZX Spectrum</li><li>Amstrad CPC</li><li>DOS</li><li>ScummVM</li></ul>
         </div>
       </section>
 
       <!-- ─────────────── Versões ─────────────── -->
       <section id="versoes" class="py-28" aria-labelledby="versoes-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
+        <div class="px-[var(--frame)]">
           <h2 id="versoes-titulo" data-i18n="dl.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.75rem,3.6vw,2.5rem)] leading-[1.1] font-bold tracking-[-0.015em]">Todas as versões</h2>
           <!-- app.js: a mais recente aberta; as anteriores numa lista compacta -->
-          <div id="releases" class="mt-10 flex flex-col gap-4"></div>
+          <div id="releases" class="mt-10 flex flex-col gap-[var(--frame)]"></div>
         </div>
       </section>
 
-      <!-- ─────────────── Apoie ─────────────── -->
-      <section id="apoie" class="border-t border-line bg-bg-alt py-28" aria-labelledby="apoie-titulo">
-        <div class="mx-auto max-w-[1080px] px-4">
-          <div class="text-center">
-            <h2 id="apoie-titulo" data-i18n="sup.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Apoie o ReEmu</h2>
-            <p data-i18n="sup.lead" class="reveal js:motion-safe:opacity-0 mx-auto mt-4 max-w-[52ch] text-[1.1rem] text-muted">Sem anúncios e sem assinatura. Se ele te ajudou, retribua como puder.</p>
+      <!-- ─────────────── Apoie: texto à esquerda, formas de doar à direita ─────────────── -->
+      <section id="apoie" class="px-[var(--frame)] pb-2 sm:pb-3" aria-labelledby="apoie-titulo">
+        <div class="mx-auto grid gap-12 rounded-[28px] bg-surface-2 px-6 py-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16 lg:px-20 lg:py-24">
+          <div>
+            <h2 id="apoie-titulo" data-i18n="sup.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Apoie o ReEmu</h2>
+            <p data-i18n="sup.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.1rem] text-muted">Se ele te ajudou, retribua como puder.</p>
+            <nav data-i18n-attr="aria-label=sup.more" aria-label="Outras formas de ajudar" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-col items-start gap-3 text-[0.98rem]">
+              <fluent-link data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</fluent-link>
+              <fluent-link data-i18n="foot.issue" href="https://github.com/Kluis6/reemu/issues">Reportar um problema</fluent-link>
+              <fluent-link data-i18n="sup.star" href="https://github.com/Kluis6/reemu">Dar uma estrela no GitHub</fluent-link>
+              <fluent-button data-i18n="share.button" class="share-btn mt-2" appearance="outline" size="small">Compartilhar</fluent-button>
+            </nav>
           </div>
-          <div class="mx-auto mt-12 max-w-[760px] text-left">
-            <div class="mt-4 grid items-start gap-4 sm:grid-cols-2" id="donate-methods">
-                <div
-                  class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-6"
-                  data-link="https://github.com/sponsors/Kluis6"
-                >
-                  <strong class="text-[1.05rem]">GitHub Sponsors</strong>
-                  <span data-i18n="d1.p" class="grow text-[0.93rem] text-muted">Apoio mensal ou único, direto pelo GitHub.</span>
-                  <fluent-anchor-button data-i18n="d1.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no GitHub</fluent-anchor-button>
-                </div>
-                <!-- Pix: `data-pix` = chave aleatória; `data-pix-code` = o "copia e
-                     cola" (BR Code, CRC conferido), o mesmo que está no QR
-                     (pix-qr.svg, gerado dele e decodificado de volta pra conferir). -->
-                <div
-                  class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-6 max-sm:items-stretch max-sm:p-5"
-                  data-pix="761d76fb-b5d3-461e-b7bd-f17c0522ce7d"
-                  data-pix-code="00020126580014BR.GOV.BCB.PIX0136761d76fb-b5d3-461e-b7bd-f17c0522ce7d5204000053039865802BR5924LUIS ANTONIO DE OLIVEIRA6015DUQUE DE CAXIAS62070503***63042796"
-                >
-                  <strong class="text-[1.05rem]">Pix</strong>
-                  <span data-i18n="d2.p" class="grow text-[0.93rem] text-muted">Aponte a câmera do app do banco para o QR code ou copie o código.</span>
-                  <img
-                    src="pix-qr.svg"
-                    data-i18n-attr="alt=d2.qr"
-                    alt="QR code Pix para apoiar o ReEmu"
-                    width="180"
-                    height="180"
-                    class="mt-1 size-45 rounded-[var(--borderRadiusMedium,4px)] [image-rendering:pixelated] max-sm:size-52 max-sm:self-center"
-                  />
-                  <fluent-button data-i18n="pixcode.copy" class="pix-code-copy mt-1.5" appearance="primary">Copiar código Pix</fluent-button>
-                  <span data-i18n="d2.key" class="mt-2 text-[0.85rem] text-muted">Ou use a chave aleatória:</span>
-                  <code class="pix-key rounded-[var(--borderRadiusSmall,4px)] bg-surface-2 px-[5px] py-px font-mono text-[0.85em] wrap-anywhere"></code>
-                  <fluent-button data-i18n="d2.b" class="pix-copy" appearance="outline">Copiar chave Pix</fluent-button>
-                </div>
-                <div
-                  class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-6"
-                  data-link=""
-                >
-                  <strong class="text-[1.05rem]">Ko-fi</strong>
-                  <span data-i18n="d3.p" class="grow text-[0.93rem] text-muted">Pague um café para o projeto, sem cadastro.</span>
-                  <fluent-anchor-button data-i18n="d3.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no Ko-fi</fluent-anchor-button>
-                </div>
-                <div
-                  class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-6"
-                  data-link=""
-                >
-                  <strong class="text-[1.05rem]">PayPal</strong>
-                  <span data-i18n="d4.p" class="grow text-[0.93rem] text-muted">Cartão de crédito de qualquer país.</span>
-                  <fluent-anchor-button data-i18n="d4.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Doar pelo PayPal</fluent-anchor-button>
-                </div>
+          <div>
+            <div class="grid items-start gap-[var(--frame)] sm:grid-cols-2" id="donate-methods">
+              <div
+                class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6"
+                data-link="https://github.com/sponsors/Kluis6"
+              >
+                <strong class="text-[1.05rem]">GitHub Sponsors</strong>
+                <span data-i18n="d1.p" class="grow text-[0.93rem] text-muted">Apoio mensal ou único, direto pelo GitHub.</span>
+                <fluent-anchor-button data-i18n="d1.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no GitHub</fluent-anchor-button>
               </div>
-              <fluent-message-bar
-                data-i18n="sup.soon"
-                class="reveal js:motion-safe:opacity-0 mt-4"
-                id="donate-soon"
-                intent="info"
-                layout="multiline"
-                hidden
-              >As formas de doação estão sendo configuradas. Enquanto isso, dá para ajudar de outros jeitos:</fluent-message-bar>
+              <!-- Pix: `data-pix` = chave aleatória; `data-pix-code` = o "copia e
+                   cola" (BR Code, CRC conferido), o mesmo que está no QR
+                   (pix-qr.svg, gerado dele e decodificado de volta pra conferir). -->
+              <div
+                class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6 max-sm:items-stretch max-sm:p-5"
+                data-pix="761d76fb-b5d3-461e-b7bd-f17c0522ce7d"
+                data-pix-code="00020126580014BR.GOV.BCB.PIX0136761d76fb-b5d3-461e-b7bd-f17c0522ce7d5204000053039865802BR5924LUIS ANTONIO DE OLIVEIRA6015DUQUE DE CAXIAS62070503***63042796"
+              >
+                <strong class="text-[1.05rem]">Pix</strong>
+                <span data-i18n="d2.p" class="grow text-[0.93rem] text-muted">Aponte a câmera do app do banco para o QR code ou copie o código.</span>
+                <img
+                  src="pix-qr.svg"
+                  data-i18n-attr="alt=d2.qr"
+                  alt="QR code Pix para apoiar o ReEmu"
+                  width="180"
+                  height="180"
+                  class="mt-1 size-45 rounded-[var(--borderRadiusMedium,4px)] [image-rendering:pixelated] max-sm:size-52 max-sm:self-center"
+                />
+                <fluent-button data-i18n="pixcode.copy" class="pix-code-copy mt-1.5" appearance="primary">Copiar código Pix</fluent-button>
+                <span data-i18n="d2.key" class="mt-2 text-[0.85rem] text-muted">Ou use a chave aleatória:</span>
+                <code class="pix-key rounded-[var(--borderRadiusSmall,4px)] bg-surface-2 px-[5px] py-px font-mono text-[0.85em] wrap-anywhere"></code>
+                <fluent-button data-i18n="d2.b" class="pix-copy" appearance="outline">Copiar chave Pix</fluent-button>
+              </div>
+              <div
+                class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6"
+                data-link=""
+              >
+                <strong class="text-[1.05rem]">Ko-fi</strong>
+                <span data-i18n="d3.p" class="grow text-[0.93rem] text-muted">Pague um café para o projeto, sem cadastro.</span>
+                <fluent-anchor-button data-i18n="d3.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no Ko-fi</fluent-anchor-button>
+              </div>
+              <div
+                class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6"
+                data-link=""
+              >
+                <strong class="text-[1.05rem]">PayPal</strong>
+                <span data-i18n="d4.p" class="grow text-[0.93rem] text-muted">Cartão de crédito de qualquer país.</span>
+                <fluent-anchor-button data-i18n="d4.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Doar pelo PayPal</fluent-anchor-button>
+              </div>
+            </div>
+            <fluent-message-bar
+              data-i18n="sup.soon"
+              class="reveal js:motion-safe:opacity-0 mt-4"
+              id="donate-soon"
+              intent="info"
+              layout="multiline"
+              hidden
+            >As formas de doação estão sendo configuradas. Enquanto isso, dá para ajudar de outros jeitos:</fluent-message-bar>
           </div>
-          <nav data-i18n-attr="aria-label=sup.more" aria-label="Outras formas de ajudar" class="reveal js:motion-safe:opacity-0 mt-12 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-[0.98rem]">
-            <fluent-link data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</fluent-link>
-            <fluent-link data-i18n="foot.issue" href="https://github.com/Kluis6/reemu/issues">Reportar um problema</fluent-link>
-            <fluent-link data-i18n="sup.star" href="https://github.com/Kluis6/reemu">Dar uma estrela no GitHub</fluent-link>
-            <fluent-link href="mailto:reemucontact@gmail.com">reemucontact@gmail.com</fluent-link>
-            <fluent-button data-i18n="share.button" class="share-btn" appearance="outline" size="small">Compartilhar</fluent-button>
-          </nav>
         </div>
       </section>
     </main>
 
-    <footer
-      class="border-t border-line bg-bg-alt pt-9 pb-11 text-[0.9rem] text-muted"
-    >
-      <div
-        class="mx-auto max-w-[1080px] px-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-4"
-      >
-        <p
-          class="flex items-center gap-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
-        >
-          <a
-            data-i18n-attr="aria-label=foot.top"
-            class="flex shrink-0 items-center gap-1.5 text-[1.2rem] font-extrabold tracking-[0.01em] text-white no-underline"
-            href="./"
-            aria-label="ReEmu — voltar ao topo"
-          >
-            <img src="logo.webp" alt="" width="28" height="28" class="size-7" />
-            <span>Re<span class="text-green">Emu</span></span>
-          </a>
-          <span data-i18n="foot.tagline" class="text-ink"
-            >Frontend de emuladores para Windows e Linux.</span
-          >
-        </p>
-        <nav class="flex flex-wrap gap-x-5 gap-y-2" aria-label="Links">
-          <fluent-link href="https://github.com/Kluis6/reemu"
-            >GitHub</fluent-link
-          >
-          <fluent-link
-            data-i18n="foot.community"
-            href="https://www.alvanista.com/communities/reemu"
-            target="_blank"
-            rel="noopener"
-            >Comunidade no Alvanista</fluent-link
-          >
-          <fluent-link
-            data-i18n="foot.releases"
-            href="https://github.com/Kluis6/reemu/releases"
-            >Releases</fluent-link
-          >
-          <fluent-link
-            data-i18n="foot.issue"
-            href="https://github.com/Kluis6/reemu/issues"
-            >Reportar um problema</fluent-link
-          >
-          <fluent-link
-            data-i18n-attr="aria-label=foot.contact"
-            href="mailto:reemucontact@gmail.com"
-            aria-label="Contato por e-mail: reemucontact@gmail.com"
-            ><span class="fi fi-mail me-1.5" aria-hidden="true"></span
-            >reemucontact@gmail.com</fluent-link
-          >
-        </nav>
-        <fluent-divider class="basis-full"></fluent-divider>
-        <p data-i18n="foot.legal" class="basis-full text-[0.85rem]">Código aberto, licença MIT.</p>
-        <p
-          data-i18n="foot.libretro"
-          class="basis-full text-[0.8rem] leading-relaxed"
-        >
-          O ReEmu usa cores
-          <a
-            class="text-green underline-offset-2 hover:underline"
-            href="https://www.libretro.com"
-            target="_blank"
-            rel="noopener"
-            >libretro</a
-          >, baixados do buildbot oficial, cada um com seus autores e sua
-          licença. libretro e RetroArch são marcas de seus respectivos donos; o
-          ReEmu não é afiliado nem endossado por eles.
-        </p>
-        <p
-          data-i18n="foot.bezels"
-          class="basis-full text-[0.8rem] leading-relaxed"
-        >
-          As molduras usadas pelo ReEmu vêm do
-          <a
-            class="text-green underline-offset-2 hover:underline"
-            href="https://github.com/thebezelproject/BezelProject"
-            target="_blank"
-            rel="noopener"
-            >The Bezel Project</a
-          >
-          e são baixadas do GitHub do projeto quando você escolhe um sistema. As
-          imagens pertencem aos seus respectivos autores; o ReEmu não é afiliado
-          nem endossado pelo The Bezel Project.
-        </p>
+    <!-- Rodapé: fileira "Acompanhe", colunas de links e as notas legais -->
+    <footer class="text-[0.9rem] text-muted">
+      <div class="px-[var(--frame)]">
+        <div class="flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-line py-7 [&_a]:inline-flex [&_a]:items-center [&_a]:gap-2 [&_a]:rounded-md [&_a]:text-ink [&_a]:no-underline [&_a]:outline-offset-4 [&_a:hover]:text-green [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-green [&_.fi]:text-[1.15rem]">
+          <span data-i18n="foot.follow" class="text-[0.95rem] text-ink">Acompanhe o ReEmu</span>
+          <a href="https://github.com/Kluis6/reemu"><i class="fi fi-code" aria-hidden="true"></i>GitHub</a>
+          <a href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener"><i class="fi fi-community" aria-hidden="true"></i><span data-i18n="foot.community">Comunidade no Alvanista</span></a>
+          <a data-i18n-attr="aria-label=foot.contact" href="mailto:reemucontact@gmail.com" aria-label="Contato por e-mail: reemucontact@gmail.com"><i class="fi fi-mail" aria-hidden="true"></i>reemucontact@gmail.com</a>
+        </div>
+
+        <div class="grid grid-cols-2 gap-x-8 gap-y-10 py-12 md:grid-cols-4 [&_h2]:text-[1rem] [&_h2]:font-semibold [&_h2]:text-ink [&_ul]:mt-4 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-3 [&_a]:rounded-sm [&_a]:text-[0.88rem] [&_a]:text-muted [&_a]:no-underline [&_a]:outline-offset-2 [&_a:hover]:text-ink [&_a:hover]:underline [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-green">
+          <nav aria-labelledby="rodape-navegar">
+            <h2 id="rodape-navegar" data-i18n="foot.col.nav">Navegar</h2>
+            <ul>
+              <li><a data-i18n="nav.features" href="#recursos">Recursos</a></li>
+              <li><a href="#alvanista">Alvanista</a></li>
+              <li><a data-i18n="nav.systems" href="#sistemas">Sistemas</a></li>
+              <li><a data-i18n="nav.versions" href="#versoes">Versões</a></li>
+              <li><a data-i18n="nav.support" href="#apoie">Apoie</a></li>
+            </ul>
+          </nav>
+          <nav aria-labelledby="rodape-projeto">
+            <h2 id="rodape-projeto" data-i18n="foot.col.project">Projeto</h2>
+            <ul>
+              <li><a href="https://github.com/Kluis6/reemu">GitHub</a></li>
+              <li><a data-i18n="foot.releases" href="https://github.com/Kluis6/reemu/releases">Releases</a></li>
+              <li><a data-i18n="foot.issue" href="https://github.com/Kluis6/reemu/issues">Reportar um problema</a></li>
+              <li><a data-i18n="foot.license" href="https://github.com/Kluis6/reemu/blob/main/LICENSE">Licença MIT</a></li>
+            </ul>
+          </nav>
+          <nav aria-labelledby="rodape-comunidade">
+            <h2 id="rodape-comunidade" data-i18n="foot.col.community">Comunidade</h2>
+            <ul>
+              <li><a data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</a></li>
+              <li><a href="https://www.alvanista.com" target="_blank" rel="noopener">Alvanista</a></li>
+              <li><a data-i18n="sup.star" href="https://github.com/Kluis6/reemu">Dar uma estrela no GitHub</a></li>
+            </ul>
+          </nav>
+          <nav aria-labelledby="rodape-contato">
+            <h2 id="rodape-contato" data-i18n="foot.col.contact">Contato</h2>
+            <ul>
+              <li><a href="mailto:reemucontact@gmail.com">reemucontact@gmail.com</a></li>
+            </ul>
+          </nav>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t border-line py-7">
+          <p class="flex items-center gap-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2">
+            <a
+              data-i18n-attr="aria-label=foot.top"
+              class="flex shrink-0 items-center gap-1.5 text-[1.2rem] font-extrabold tracking-[0.01em] text-white no-underline"
+              href="./"
+              aria-label="ReEmu — voltar ao topo"
+            >
+              <img src="logo.webp" alt="" width="28" height="28" class="size-7" />
+              <span>Re<span data-shine class="bg-linear-to-r/srgb from-green via-blue to-green bg-[length:200%_100%] bg-clip-text text-transparent">Emu</span></span>
+            </a>
+            <span data-i18n="foot.tagline" class="text-ink">Frontend de emuladores para Windows e Linux.</span>
+          </p>
+          <p data-i18n="foot.legal" class="text-[0.85rem]">Código aberto, licença MIT.</p>
+        </div>
+        <div class="flex flex-col gap-3 pb-12 text-[0.8rem] leading-relaxed">
+          <p data-i18n="foot.libretro">
+            O ReEmu usa cores
+            <a class="text-green underline-offset-2 hover:underline" href="https://www.libretro.com" target="_blank" rel="noopener">libretro</a>, baixados do buildbot oficial, cada um com seus autores e sua
+            licença. libretro e RetroArch são marcas de seus respectivos donos; o
+            ReEmu não é afiliado nem endossado por eles.
+          </p>
+          <p data-i18n="foot.bezels">
+            As molduras usadas pelo ReEmu vêm do
+            <a class="text-green underline-offset-2 hover:underline" href="https://github.com/thebezelproject/BezelProject" target="_blank" rel="noopener">The Bezel Project</a>
+            e são baixadas do GitHub do projeto quando você escolhe um sistema. As
+            imagens pertencem aos seus respectivos autores; o ReEmu não é afiliado
+            nem endossado pelo The Bezel Project.
+          </p>
+        </div>
       </div>
     </footer>
 
