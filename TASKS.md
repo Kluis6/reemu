@@ -65,7 +65,7 @@ Salvar o shader e os ajustes como um preset com nome, num banco geral, e
 aplicar em qualquer escopo (padrão, plataforma ou jogo) de qualquer core.
 Plano e decisões em [`docs/ai-context/31-presets-de-shader.md`](docs/ai-context/31-presets-de-shader.md).
 
-- [ ] `in-progress` — **Fases 1 a 4: banco, comandos, interface e sincronização** (2026-12-06). Preset por referência (`user:<id>` em `shader_presets`), aba "Meus presets", "Salvar como preset…" e "Salvar no preset" abaixo dos parâmetros, Renomear, Duplicar e Excluir (excluir mantém o visual de quem usava). Aguarda o teste do dono no app.
+- [x] `done` — **Fases 1 a 4: banco, comandos, interface e sincronização** (2026-12-06). Preset por referência (`user:<id>` em `shader_presets`), aba "Meus presets", "Salvar como preset…" e "Salvar no preset" abaixo dos parâmetros, Renomear, Duplicar e Excluir (excluir mantém o visual de quem usava). Testado pelo dono no app em 2026-12-06.
 - [ ] `todo` — **Menu de pausa:** escolher um preset salvo durante o jogo, se o dono quiser.
 - [ ] `todo` — **Fase 5 (opcional):** exportar e importar Simple Preset `.slangp` (`#reference`).
 

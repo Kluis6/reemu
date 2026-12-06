@@ -1,7 +1,7 @@
 # 31 — Presets de shader do usuário
 
-**Status:** fases 1 a 4 implementadas em 2026-12-06 (decisão 1 aprovada:
-referência). Falta o teste do dono no app; a fase 5 e o menu de pausa ficam
+**Status:** fases 1 a 4 concluídas em 2026-12-06 (decisão 1 aprovada:
+referência) e testadas pelo dono no app. A fase 5 e o menu de pausa ficam
 para depois.
 
 O usuário testa um shader, ajusta os parâmetros e salva o resultado como um
