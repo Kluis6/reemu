@@ -365,36 +365,10 @@
         </article>
       </section>
 
-      <!-- ─────────────── Baixar: faixa preta com a logo acesa ─────────────── -->
-      <section id="download" class="px-[var(--frame)]" aria-labelledby="download-titulo">
-        <div data-banner class="relative isolate grid overflow-hidden rounded-[28px] border border-white/6 bg-black md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center">
-          <div class="relative z-10 px-6 py-16 max-md:order-2 max-md:pt-4 sm:px-10 md:py-24 lg:px-20">
-            <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent">Baixe o Re<span class="grad">Emu</span></h2>
-            <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.12rem] text-ink/85">Leve, prático e moderno. Baixe agora!</p>
-            <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center justify-start gap-3" aria-live="polite">
-              <fluent-anchor-button appearance="primary" size="large" href="https://github.com/Kluis6/reemu/releases/latest"
-                ><span slot="start" class="fi fi-arrow-download me-2.5 text-[1.25rem]" aria-hidden="true"></span
-                ><span data-i18n="cta.button">Baixar ReEmu</span></fluent-anchor-button
-              >
-            </div>
-            <p data-i18n="req.line" class="reveal js:motion-safe:opacity-0 mt-8 max-w-[52ch] text-[0.95rem] text-muted">Windows 10 e 11 (64 bits) · Linux 64 bits, AppImage ou .deb</p>
-            <p data-i18n="own.p1" class="reveal js:motion-safe:opacity-0 mt-2 text-[0.95rem] text-muted">O ReEmu não inclui jogos nem BIOS.</p>
-            <p class="reveal js:motion-safe:opacity-0 mt-6 text-[0.95rem]">
-              <fluent-link data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</fluent-link>
-            </p>
-          </div>
-          <div class="relative grid place-items-center pt-16 pb-6 md:py-20" aria-hidden="true">
-            <span data-glow class="absolute size-[min(80%,520px)] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.34),rgba(30,139,255,0.18)_58%,transparent)]"></span>
-            <img data-parallax src="logo.webp" alt="" width="512" height="512" loading="lazy" class="relative w-[min(62%,380px)] drop-shadow-[0_0_48px_rgba(61,220,47,0.35)]" />
-            <span class="absolute bottom-[8%] h-12 w-[60%] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.4),transparent)] md:bottom-[12%]"></span>
-          </div>
-        </div>
-      </section>
-
       <!-- ─────────────── Alvanista: texto fixo à esquerda, cartões à direita ─────────────── -->
       <!-- Só o que já saiu numa versão (v0.1.20): sincronização, catálogo,
            Minha Rede, Mensagens e notificações, Radar de Criadores e Rankings. -->
-      <section id="alvanista" class="py-28" aria-labelledby="alvanista-titulo">
+      <section id="alvanista" class="pb-28" aria-labelledby="alvanista-titulo">
         <div class="grid gap-12 px-[var(--frame)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
           <div class="lg:sticky lg:top-28 lg:self-start">
             <p class="reveal js:motion-safe:opacity-0"><span data-i18n="alv.eyebrow" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Com a sua conta</span></p>
@@ -440,6 +414,32 @@
               <p data-i18n="alv.c6.p">Rankings globais, da sua rede e de cada jogo. Quem não quer competir pode desligar.</p>
             </li>
           </ul>
+        </div>
+      </section>
+
+      <!-- ─────────────── Baixar: faixa preta com a logo acesa ─────────────── -->
+      <section id="download" class="px-[var(--frame)] pb-28" aria-labelledby="download-titulo">
+        <div data-banner class="relative isolate grid overflow-hidden rounded-[28px] border border-white/6 bg-black md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center">
+          <div class="relative z-10 px-6 py-16 max-md:order-2 max-md:pt-4 sm:px-10 md:py-24 lg:px-20">
+            <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent">Baixe o Re<span class="grad">Emu</span></h2>
+            <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.12rem] text-ink/85">Leve, prático e moderno. Baixe agora!</p>
+            <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center justify-start gap-3" aria-live="polite">
+              <fluent-anchor-button appearance="primary" size="large" href="https://github.com/Kluis6/reemu/releases/latest"
+                ><span slot="start" class="fi fi-arrow-download me-2.5 text-[1.25rem]" aria-hidden="true"></span
+                ><span data-i18n="cta.button">Baixar ReEmu</span></fluent-anchor-button
+              >
+            </div>
+            <p data-i18n="req.line" class="reveal js:motion-safe:opacity-0 mt-8 max-w-[52ch] text-[0.95rem] text-muted">Windows 10 e 11 (64 bits) · Linux 64 bits, AppImage ou .deb</p>
+            <p data-i18n="own.p1" class="reveal js:motion-safe:opacity-0 mt-2 text-[0.95rem] text-muted">O ReEmu não inclui jogos nem BIOS.</p>
+            <p class="reveal js:motion-safe:opacity-0 mt-6 text-[0.95rem]">
+              <fluent-link data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</fluent-link>
+            </p>
+          </div>
+          <div class="relative grid place-items-center pt-16 pb-6 md:py-20" aria-hidden="true">
+            <span data-glow class="absolute size-[min(80%,520px)] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.34),rgba(30,139,255,0.18)_58%,transparent)]"></span>
+            <img data-parallax src="logo.webp" alt="" width="512" height="512" loading="lazy" class="relative w-[min(62%,380px)] drop-shadow-[0_0_48px_rgba(61,220,47,0.35)]" />
+            <span class="absolute bottom-[8%] h-12 w-[60%] rounded-full bg-[radial-gradient(closest-side,rgba(61,220,47,0.4),transparent)] md:bottom-[12%]"></span>
+          </div>
         </div>
       </section>
 
