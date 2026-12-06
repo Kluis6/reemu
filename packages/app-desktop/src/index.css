@@ -645,6 +645,8 @@ html [data-nav-content=""] {
 html [data-nav-content="bleed"] {
   scrollbar-gutter: auto;
   padding-right: calc(var(--reemuScrollPadR) + 6px);
+  padding-bottom: calc(var(--reemuScrollPadB) + var(--reemuInsetY));
+  scroll-padding-bottom: calc(var(--reemuScrollPadB) + var(--reemuInsetY));
 }
 
 html .reemu-hints {
