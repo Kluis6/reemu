@@ -35,6 +35,18 @@ pub(crate) enum HiddenSurface {}
 
 #[cfg(not(windows))]
 impl HiddenSurface {
+    /// Fora do Windows não há superfície oculta: `instance_extensions` devolve
+    /// `None`, então quem chama nunca chega aqui.
+    ///
+    /// # Safety
+    /// Nenhuma exigência: só existe para o código comum compilar.
+    pub(crate) unsafe fn create(
+        _entry: &ash::Entry,
+        _instance: &ash::Instance,
+        _size: (u32, u32),
+    ) -> Result<Self, String> {
+        Err("superfície oculta para o core só existe no Windows".into())
+    }
     pub(crate) fn surface(&self) -> vk::SurfaceKHR {
         match *self {}
     }
