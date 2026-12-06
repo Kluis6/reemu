@@ -568,6 +568,19 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-06 — Espaço entre os botões do menu de pausa**. Relato do
+  usuário: o anel de foco e o de hover de dois botões vizinhos se
+  sobrepunham no drawer.
+  - **Causa:** o anel (foco e hover, `index.css`) fica a 3 px do botão e
+    tem 3 px de traço, avançando 6 px para fora; a lista tinha 4 px entre
+    os itens.
+  - **Correção:** 16 px (`spacingVerticalL` / `spacingHorizontalL`, escala
+    de espaçamento do Fluent 2) na lista do drawer, nos botões quadrados do
+    rodapé e na pilha de botões do Meu Log no menu de pausa. Sobram 4 px
+    livres entre dois anéis.
+  - **Conferido:** Vite de teste (1366x768, temas `claro` e `reemu`,
+    QuickSave focado e QuickLoad com o mouse: 207 → 223 px) e no app pelo
+    usuário. `tsc -b` ok.
 - **2026-12-06 — Dolphin em OpenGL com tela preta no interop GL→Vulkan**.
   Relato do usuário: "dolphin da tela preta em opengl" (Skies of Arcadia).
   - **Causa (nossa):** antes de cada `retro_run`, o filho ligava o FBO dele

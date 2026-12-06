@@ -1866,10 +1866,14 @@ export const usePauseStyles = makeStyles({
   },
   // Conteúdo da aba: rola sozinho, as abas ficam paradas em cima. O padding
   // (com a margem negativa) deixa espaço pro anel de foco não ser cortado.
+  // O anel (foco e hover) avança 6 px para fora de cada botão (3 de distância
+  // e 3 de traço, `index.css`): com 4 px entre os itens, o do focado e o do
+  // vizinho com o mouse se sobrepunham. 16 px (`spacingVerticalL`, escala de
+  // espaçamento do Fluent 2) deixam 4 px livres entre os dois anéis.
   body: {
     display: "flex",
     flexDirection: "column",
-    rowGap: "4px",
+    rowGap: tokens.spacingVerticalL,
     padding: "6px",
     margin: "-6px",
   },
@@ -1887,7 +1891,8 @@ export const usePauseStyles = makeStyles({
     display: "flex",
     flexDirection: "row",
     justifyContent: "center",
-    columnGap: "12px",
+    // Mesma folga entre os anéis da lista (ver `body`).
+    columnGap: tokens.spacingHorizontalL,
     paddingTop: "14px",
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
   },

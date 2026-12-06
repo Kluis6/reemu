@@ -157,10 +157,13 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
     gap: tokens.spacingHorizontalS,
   },
+  // No menu de pausa: o anel de foco e de hover avança 6 px para fora de
+  // cada botão (`index.css`); 16 px deixam os anéis de dois vizinhos sem
+  // se sobrepor (mesma folga da lista do drawer, `usePauseStyles.body`).
   compactStack: {
     display: 'flex',
     flexDirection: 'column',
-    gap: tokens.spacingVerticalXS,
+    gap: tokens.spacingVerticalL,
   },
   mediaPreview: {
     width: '100%',

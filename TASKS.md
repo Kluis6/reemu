@@ -307,7 +307,7 @@ o card atual fica.
       numa textura RGBA8 (defeito do core): conferir em AMD/Intel. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
-- [ ] `review` — **Seletor de renderizador do app (Flycast e Dolphin).**
+- [x] `done` — **Seletor de renderizador do app (Flycast e Dolphin).**
       Feito em 2026-12-04: a opção do ReEmu "Renderizador"
       (`reemu_renderer`: Padrão, OpenGL, Vulkan, Direct3D 11 e, só no
       Dolphin, Direct3D 12) vem primeiro nas opções desses cores, por core e
@@ -315,7 +315,8 @@ o card atual fica.
       `core-catalog`). "Padrão" mantém o de sempre (Flycast em Vulkan,
       Dolphin em OpenGL). PPSSPP, SwanStation e `pcsx2_libretro` escolhem
       pela opção do próprio core. Usado no app com o Dolphin (Vulkan, D3D11
-      e D3D12). Falta conferir no app o Flycast em D3D11 pelo seletor.
+      e D3D12) e com o Flycast em D3D11 (Soulcalibur, imagem conferida pelo
+      dono do projeto em 2026-12-06).
 - [ ] `review` — **Dolphin em Vulkan no filho.** Antes não entregava
       quadro nenhum: sem superfície no `create_device` ele não cria a cadeia
       de troca (`DolphinLibretro/Video.cpp`). Agora recebe uma superfície
