@@ -297,6 +297,8 @@ o card atual fica.
       pelo anel sem cópia. No app: Wii (Tenchu) e PCSX2 em D3D12 com
       imagem certa e fechamento limpo (2026-12-05). Falta pausa, save
       state, trocar de jogo, escala interna e um GameCube em D3D12. Interface
+      v2 do D3D11 no PPSSPP aguarda uma versão estável do PPSSPP (o
+      ReEmu já está pronto; detalhes no plano). Interface
       v2 do D3D12 (`set_texture_fenced`) feita em 2026-12-05 para o
       ParaLLEl PS2 e testada no app em 2026-12-06 (negociada, anel sem
       cópia, imagem certa, fechamento limpo). Matriz pela sessão
@@ -317,13 +319,12 @@ o card atual fica.
       pela opção do próprio core. Usado no app com o Dolphin (Vulkan, D3D11
       e D3D12) e com o Flycast em D3D11 (Soulcalibur, imagem conferida pelo
       dono do projeto em 2026-12-06).
-- [ ] `review` — **Dolphin em Vulkan no filho.** Antes não entregava
+- [x] `done` — **Dolphin em Vulkan no filho.** Antes não entregava
       quadro nenhum: sem superfície no `create_device` ele não cria a cadeia
       de troca (`DolphinLibretro/Video.cpp`). Agora recebe uma superfície
       sobre uma janela oculta (`vk_surface.rs`) e `lock_queue` trava a fila
       de verdade; a opção "Vulkan" voltou ao seletor do Dolphin (2026-12-04).
-      Falta o teste no app: imagem, janela oculta fora da barra de tarefas e
-      do Alt+Tab, fechar e trocar de jogo. A validação acusa só erros do
+      Conferido no app pelo dono do projeto em 2026-12-06. A validação acusa só erros do
       próprio core (`VK_EXT_full_screen_exclusive` sem as dependências;
       layout de imagem amostrada).
 

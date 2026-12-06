@@ -732,7 +732,25 @@ Ordem: **Dolphin → `pcsx2_libretro`**. O Flycast nunca recebe D3D12 (Fase 0).
     (16,725 ms) e fechamento limpo; imagem certa, conferida pelo dono do
     projeto. O log da sessão rotula o anel como
     "D3D11: anel ... importado" (só o texto; o caminho é o do D3D12).
-- [ ] Avaliar a v2 no PPSSPP (D3D11).
+- [ ] **v2 do D3D11 no PPSSPP: aguarda versão estável do PPSSPP**
+      (decisão do dono do projeto, 2026-12-06).
+  - O lado do ReEmu está pronto: o filho responde à negociação do D3D11 e
+    entrega a v2 a qualquer core que peça (a mesma do ParaLLEl PS2).
+  - O PPSSPP só negocia a v2 desde o commit `c1128ce35a` de 2026-11-09
+    ("libretro: Negotiate version 2 of the D3D11 render interface",
+    `libretro/LibretroD3D11Context.cpp`). Pede a v2 quando a consulta de
+    negociação responde ≥ 1, reveza o contexto com `lock_context` e
+    `unlock_context`, entrega o quadro por `set_texture` numa cópia por
+    índice de sincronia e chama `wait_sync_index` antes de reusá-la. É o
+    contrato que o filho implementa (um índice só, `wait_sync_index` sem
+    espera; ver a seção da v2 em `d3d11_context.rs`).
+  - Nenhuma versão estável tem esse código: a última é a v1.20.4
+    (2026-05-16). A DLL instalada (2026-10-08) só fala a v1 ("expected %u,
+    got %u"); a noturna do buildbot de 2026-12-05 já tem a v2, mas não é
+    estável e não foi usada.
+  - Quando sair a versão estável: atualizar o core, rodar o teste do anel
+    e o `ppsspp_d3d11_through_the_session` com a camada de depuração e
+    procurar "D3D11: interface v2 negociada" no log.
 
 ### Não verificado no D3D12
 
