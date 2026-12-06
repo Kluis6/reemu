@@ -41,7 +41,7 @@ impl WindowTarget {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .unwrap_or(caps.formats[0]);
         // Mailbox/Immediate não bloqueiam em present — importante quando o
         // render divide a thread com o event loop do shell.

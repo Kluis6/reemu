@@ -494,3 +494,189 @@ fn ppsspp_d3d11_through_the_session() {
         assert_eq!(s.state(), SessionState::Idle);
     }
 }
+
+/// Ciclo de vida de um core Direct3D pela sessão (matriz das Fases 2 e 4 do
+/// docs/ai-context/24): em cada rodada carrega um jogo, espera um quadro com
+/// cor, pausa, salva e restaura o estado, troca a escala interna com o jogo
+/// rodando e encerra. A segunda rodada abre outro jogo (`REEMU_D3D_ROM2`), o
+/// que sobe um processo e um device novos — o "trocar de jogo" do app.
+/// Quadros pela CPU (sem o app, não há anel); o anel tem o teste próprio
+/// (`d3d11_zero_copy_frames_flow_through_the_ring`).
+///
+/// `REEMU_D3D_CORES`, `REEMU_D3D_SYSTEM` (cópias, nunca a pasta do app),
+/// `REEMU_TEST_D3D_CORE` (nome da DLL), `REEMU_D3D_ROM`, `REEMU_D3D_ROM2`
+/// (opcional), `REEMU_TEST_D3D_OPTS` (`chave=valor;…`, a rota D3D) e
+/// `REEMU_TEST_SCALE_KEY` (opção da escala interna; o teste escolhe o valor
+/// seguinte da lista do core). A escala trocada com o jogo rodando segue para
+/// a rodada seguinte, como o app guarda a opção: o Dolphin só muda o tamanho
+/// da imagem entregue ao criar o contexto (`Video.cpp`, swapchain de "base ×
+/// efbScale").
+#[cfg(windows)]
+#[test]
+#[ignore = "precisa de um core Direct3D, das ROMs e de GPU"]
+fn d3d_core_lifecycle_through_the_session() {
+    let _g = lock();
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("defina {k}"));
+    let (cores, system, core) = (
+        var("REEMU_D3D_CORES"),
+        var("REEMU_D3D_SYSTEM"),
+        var("REEMU_TEST_D3D_CORE"),
+    );
+    let rom1 = var("REEMU_D3D_ROM");
+    let rom2 = std::env::var("REEMU_D3D_ROM2").unwrap_or_else(|_| rom1.clone());
+    let mut opts: HashMap<String, String> = std::env::var("REEMU_TEST_D3D_OPTS")
+        .unwrap_or_default()
+        .split(';')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let scale_key = std::env::var("REEMU_TEST_SCALE_KEY").ok();
+    let save = std::env::temp_dir().join(format!("reemu-d3d-life-{}", std::process::id()));
+    std::fs::create_dir_all(&save).unwrap();
+    let s = EmuSession::spawn(SessionConfig::new(
+        cores.into(),
+        system.into(),
+        save.clone(),
+    ));
+
+    // Quadro com cor mais recente: (largura, altura).
+    let wait_colored = |s: &EmuSession, secs: u64| -> Option<(u32, u32)> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        loop {
+            if let Some(frame) = s.take_latest_frame() {
+                if let domain::frame_source::FrameOrigin::SoftwareRawBuffer {
+                    data,
+                    pitch,
+                    format,
+                } = &frame.origin
+                {
+                    let (w, h) = (frame.metadata.native_width, frame.metadata.native_height);
+                    let rgba = domain::frame_source::to_rgba8(data, w, h, *pitch, *format);
+                    if rgba
+                        .chunks_exact(4)
+                        .any(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
+                    {
+                        return Some((w, h));
+                    }
+                }
+            }
+            if std::time::Instant::now() > deadline {
+                return None;
+            }
+            sleep(Duration::from_millis(50));
+        }
+    };
+
+    for (round, rom) in [rom1.as_str(), rom2.as_str()].into_iter().enumerate() {
+        let t0 = std::time::Instant::now();
+        s.load(&core, rom, opts.clone())
+            .unwrap_or_else(|e| panic!("rodada {round}: load: {e}"));
+        assert_eq!(s.state(), SessionState::Running);
+        let first = wait_colored(&s, 90)
+            .unwrap_or_else(|| panic!("rodada {round}: nenhum quadro com cor em 90 s"));
+        eprintln!(
+            "ciclo {round}: {} — primeiro quadro com cor {}x{} em {:.1} s",
+            std::path::Path::new(rom)
+                .file_name()
+                .unwrap()
+                .to_string_lossy(),
+            first.0,
+            first.1,
+            t0.elapsed().as_secs_f32()
+        );
+
+        s.set_paused(true);
+        sleep(Duration::from_millis(100));
+        let frozen = s.frame_seq();
+        sleep(Duration::from_millis(400));
+        assert_eq!(
+            s.frame_seq(),
+            frozen,
+            "rodada {round}: pausado não roda quadro"
+        );
+        s.set_paused(false);
+        sleep(Duration::from_millis(300));
+        assert!(
+            s.frame_seq() > frozen,
+            "rodada {round}: não voltou da pausa"
+        );
+        eprintln!("ciclo {round}: pausa ok");
+
+        match s.save_state().unwrap() {
+            Some(snap) => {
+                let len = snap.len();
+                assert!(
+                    s.restore_state(snap).unwrap(),
+                    "rodada {round}: restaura o estado"
+                );
+                let after = s.frame_seq();
+                sleep(Duration::from_millis(500));
+                assert!(
+                    s.frame_seq() > after,
+                    "rodada {round}: parou depois do estado"
+                );
+                assert!(
+                    wait_colored(&s, 20).is_some(),
+                    "rodada {round}: sem imagem depois do estado"
+                );
+                eprintln!("ciclo {round}: save state ok ({len} bytes), restaurado com imagem");
+            }
+            None => eprintln!("ciclo {round}: o core não serializa (save state None)"),
+        }
+
+        if let Some(key) = scale_key.as_deref() {
+            let (defs, values) = s.core_options();
+            let def = defs.iter().find(|d| d.option_key == key);
+            let choices: Vec<String> = match def.map(|d| &d.option_type) {
+                Some(domain::core_options::CoreOptionType::Combo { choices }) => choices.clone(),
+                _ => Vec::new(),
+            };
+            let current = values
+                .get(key)
+                .cloned()
+                .or_else(|| def.map(|d| d.default_value.clone()))
+                .unwrap_or_default();
+            let next = choices
+                .iter()
+                .position(|c| *c == current)
+                .and_then(|i| choices.get(i + 1))
+                .cloned();
+            match next {
+                Some(next) => {
+                    let before = wait_colored(&s, 10);
+                    assert!(
+                        s.set_core_option(key, &next),
+                        "rodada {round}: set_core_option"
+                    );
+                    // O core aplica no próximo `retro_run` (ou depois de alguns).
+                    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                    let mut after = before;
+                    while std::time::Instant::now() < deadline {
+                        after = wait_colored(&s, 5);
+                        if after.is_some() && after != before {
+                            break;
+                        }
+                    }
+                    assert!(
+                        after.is_some(),
+                        "rodada {round}: sem imagem depois da escala"
+                    );
+                    eprintln!(
+                        "ciclo {round}: escala {key} {current} → {next}: quadro {:?} → {:?}",
+                        before, after
+                    );
+                    opts.insert(key.to_string(), next);
+                }
+                None => eprintln!(
+                    "ciclo {round}: escala {key}: sem valor seguinte a {current:?} em {choices:?}"
+                ),
+            }
+        }
+
+        s.unload().unwrap();
+        assert_eq!(s.state(), SessionState::Idle);
+        eprintln!("ciclo {round}: encerrado");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&save);
+}

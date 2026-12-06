@@ -627,6 +627,20 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 crate::d3d11_context::negotiate(neg.max_render_interface_version);
                 return true;
             }
+            // Direct3D 12 (`libretro_d3d12.h`), igual: com 2, a interface v2
+            // (`set_texture_fenced` e índices de sincronia).
+            #[cfg(windows)]
+            if hdr.interface_type
+                == crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12
+            {
+                if st.d3d_interface_ptr.is_none() {
+                    return false;
+                }
+                let neg = &*(data
+                    as *const crate::d3d_sys::retro_hw_render_context_negotiation_interface_d3d);
+                crate::d3d12_context::negotiate(neg.max_render_interface_version);
+                return true;
+            }
             if hdr.interface_type != vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN {
                 return false;
             }
@@ -659,16 +673,24 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                     vk_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION;
                 return true;
             }
-            // Direct3D 11: negociação v1 (`RETRO_HW_RENDER_CONTEXT_
-            // NEGOTIATION_INTERFACE_D3D11_VERSION`), que é por onde o core pede
-            // a v2 da interface ("probe.interface_version >= 1" em
-            // `libretro_d3d11.h`). O D3D12 segue sem resposta.
+            // Direct3D 11 e 12: negociação v1 (`RETRO_HW_RENDER_CONTEXT_
+            // NEGOTIATION_INTERFACE_D3D11_VERSION` e `_D3D12_VERSION`), que é
+            // por onde o core pede a v2 da interface ("probe.interface_version
+            // >= 1" em `libretro_d3d11.h` e `libretro_d3d12.h`).
             #[cfg(windows)]
             if hdr.interface_type
                 == crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11
             {
                 hdr.interface_version =
                     crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11_VERSION;
+                return true;
+            }
+            #[cfg(windows)]
+            if hdr.interface_type
+                == crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12
+            {
+                hdr.interface_version =
+                    crate::d3d_sys::RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION;
                 return true;
             }
             false

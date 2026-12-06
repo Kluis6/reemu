@@ -410,6 +410,7 @@ pub(super) fn allocate_ring(
             usage: wgpu::TextureUses::RESOURCE,
             memory_flags: wgpu::hal::MemoryFlags::empty(),
             view_formats: vec![],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: `image` acabou de ser criada neste device e ligada à memória.
         let hal_tex = unsafe {
@@ -434,6 +435,7 @@ pub(super) fn allocate_ring(
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: `hal_tex` recém-embrulhado deste device.
         let texture = unsafe {
@@ -441,6 +443,9 @@ pub(super) fn allocate_ring(
                 hal_tex,
                 &desc,
                 wgpu::TextureUses::RESOURCE,
+                // conteúdo escrito por fora a cada quadro: sem limpeza preguiçosa,
+                // como no wgpu 30 (`cleared`, changelog v31.0.0, #10076).
+                true,
             )
         };
         log::debug!("interop win32: imagem {i} {w}x{h}, {} bytes", req.size);

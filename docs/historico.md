@@ -568,6 +568,86 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-06 — Dolphin em OpenGL com tela preta no interop GL→Vulkan**.
+  Relato do usuário: "dolphin da tela preta em opengl" (Skies of Arcadia).
+  - **Causa (nossa):** antes de cada `retro_run`, o filho ligava o FBO dele
+    em `GL_FRAMEBUFFER` para trocar o slot do anel. Essa chamada "binds
+    framebuffer to both the read and draw framebuffer targets" (refpage gl4
+    `glBindFramebuffer`). O Dolphin guarda em cache o FBO que deixou ligado
+    (o 4) e não religa: o desenho seguinte caía no FBO do frontend (o 1).
+    As telas 2D (logos da SEGA e da Overworks, texto de abertura) saíam
+    pretas; a cena 3D, que religa o FBO, aparecia.
+  - **Como foi isolado** (teste do anel, Skies em OpenGL, quadros com cor):
+    - interop: 128 de 900; D3D12: 821 de 900; readback pela CPU
+      (`REEMU_GL_INTEROP=0`): logos certos desde o quadro 50;
+    - descartados: a troca da textura do FBO (copiar da textura própria
+      deu preto igual) e os semáforos (sem eles, preto igual);
+    - devolvendo as ligações de FBO do core: 297 de 300.
+  - **Correção:** `CoreFbBindings` e `attach_color` em `gl_context.rs`
+    guardam `GL_READ_FRAMEBUFFER_BINDING` e `GL_DRAW_FRAMEBUFFER_BINDING`
+    (refpage gl4 `glGet`) e devolvem as duas depois de trocar o slot, de
+    importar o anel e de soltá-lo. O `libretro.h` não diz se o frontend
+    precisa preservar o estado GL do core entre chamadas (só que o FBO de
+    `get_current_framebuffer` "could change every frame"): decisão nossa,
+    não verificada na documentação.
+  - **Resultado (teste do anel, com a validação do Vulkan):** Skies em
+    OpenGL 826 de 900 com cor (quadros iguais aos do D3D12); Sunshine em
+    OpenGL 584 de 600 (antes 130); SwanStation e Flycast em OpenGL 581 e
+    554 de 600, sem mensagens da validação.
+  - **Linux:** o `bind_write_slot` do `dma_buf` tem o mesmo padrão e não
+    foi mexido (sem como testar aqui). Pendente no TASKS.
+  - **No app (2026-12-06, 01:27, Skies em OpenGL):** anel 640x576 sem
+    cópia, ritmo casado, fechamento limpo. O usuário viu uma tela branca
+    antes do jogo, que antes não aparecia. É o próprio jogo: nos testes do
+    anel, os primeiros ~140 quadros do Skies têm mais de 90 % dos pixels
+    brancos em OpenGL, em D3D12 e na leitura pela CPU, e depois entra o
+    "Presented by SEGA" sobre o branco. Antes da correção essa tela saía
+    preta pelo defeito. O PCSX2 em D3D12 (The Bouncer) começa preto, sem
+    quadro branco. O usuário confirmou os logos depois do branco.
+- **2026-12-05 — wgpu 31 e Direct3D 12 v2** (pedido do dono do projeto:
+  "faça as atualizações do vulkan e directx v2"; aguarda o teste no app).
+  - **wgpu 30.0.2 → 31.0.1** (e `naga` 31.0.1 no `core-loader-desktop` e no
+    `shader-slang`, que fixava `=30.0.2`). O `ash` fica na 0.38, que já é a
+    última estável e a que o wgpu 31 usa. O `glow` 0.17 que o wgpu 30
+    puxava saiu (fica só o 0.18). Mudanças pelo changelog do wgpu
+    (v31.0.0):
+    - `TextureFormat::is_srgb` virou `has_srgb_suffix` (só o nome, #9758);
+    - `TextureDescriptor` e o do hal ganharam
+      `texture_binding_view_dimension`: `None` deduz a dimensão como antes
+      (#8014);
+    - `create_texture_from_hal` ganhou `cleared`: passamos `true`, que
+      repete o wgpu 30 (lá o `wgpu-core` passava fixo "não precisa
+      limpar"; no 31 é `!cleared`, #10076). As imagens importadas são
+      escritas por fora a cada quadro;
+    - `vulkan::Instance::from_raw` ganhou `swapchain_kind` e `agility_sdk`:
+      `VulkanSwapchainKind::Native` e `None`, o comportamento de antes
+      (#8388);
+    - a feature `VULKAN_EXTERNAL_MEMORY_DMA_BUF` saiu: o hal liga
+      `VK_EXT_external_memory_dma_buf` sempre que a placa tem
+      (`wgpu-hal` `vulkan/adapter.rs`), e o app confere a extensão pelo
+      adaptador (`dmabuf_supported`, #10635).
+    - Ganho que vem junto: no Windows o wgpu deixou de esperar a fence do
+      acquire em Mailbox e Immediate (#10714), e corrigiu uma corrida do
+      `Surface::configure` com a fila que podia derrubar o Vulkan (#10675).
+  - **D3D12 v2** para o ParaLLEl PS2: detalhes na Fase 5 de
+    `docs/ai-context/24-direct3d-por-core.md`.
+  - **Matriz no worktree** (RTX 3060, sessão + processo filho + anel, 600
+    quadros, validação do Vulkan com sincronização): Vulkan (PCSX2
+    paraLLEl-GS e Vulkan, SwanStation, ParaLLEl N64, Beetle PSX HW,
+    Mupen64Plus, Flycast, Dolphin), D3D12 (PCSX2 v2, Dolphin), D3D11
+    (PCSX2, SwanStation, Flycast, Dolphin) e OpenGL (SwanStation, Flycast,
+    Dolphin): 17 de 17, todos os quadros pelo anel, imagens conferidas. As
+    únicas mensagens da validação já saíam com o wgpu 30 e são dos cores:
+    `VUID-vkDestroyDevice-device-05137` no PCSX2 em Vulkan ao fechar e
+    `VUID-vkCreateDevice-ppEnabledExtensionNames-01387` no Dolphin
+    (`VK_EXT_full_screen_exclusive`). O tempo do app por quadro ficou entre
+    0,62 e 1,42 ms; nos cinco cores Vulkan da matriz de 2026-12-03, entre 11 % e 21 % abaixo dela
+    (não é medida controlada).
+  - Fontes: [CHANGELOG do wgpu](https://github.com/gfx-rs/wgpu/blob/trunk/CHANGELOG.md),
+    código do `wgpu-core` e do `wgpu-hal` 31.0.1, `libretro_d3d12.h`
+    (libretro-common `master`), `GSDevice12.c` (`libretro/parallel-ps2`),
+    Microsoft Learn (`ID3D12CommandQueue::Wait`,
+    `ID3D12Fence::SetEventOnCompletion`).
 - **2026-12-05 — Taxa do monitor pelo Windows (ritmo casado em jogo de 30
   quadros)** (aguarda o teste no app). Queixa do usuário: em Super Mario
   Sunshine (Dolphin, Vulkan) o movimento oscilava.

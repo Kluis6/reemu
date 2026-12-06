@@ -180,6 +180,7 @@ impl FrameProcessor {
             usage: wgpu::TextureUses::RESOURCE,
             memory_flags: wgpu::hal::MemoryFlags::empty(),
             view_formats: vec![],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: `image` é uma VkImage viva do MESMO device (o core adotou o
         // nosso). `Some(no-op)` = external, wgpu não destrói. `initial_state`
@@ -204,6 +205,7 @@ impl FrameProcessor {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: `hal_tex` recém-embrulhado deste device; layout coerente.
         let tex = unsafe {
@@ -212,6 +214,9 @@ impl FrameProcessor {
                     hal_tex,
                     &desc,
                     wgpu::TextureUses::RESOURCE,
+                    // conteúdo escrito por fora a cada quadro: sem limpeza preguiçosa,
+                    // como no wgpu 30 (`cleared`, changelog v31.0.0, #10076).
+                    true,
                 )
         };
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -397,6 +402,7 @@ impl FrameProcessor {
             usage: wgpu::TextureUses::RESOURCE,
             memory_flags: wgpu::hal::MemoryFlags::empty(),
             view_formats: vec![],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: fd é um dma_buf válido (GBM); layout casa com `plane`.
         let hal_tex = unsafe {
@@ -424,6 +430,7 @@ impl FrameProcessor {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         // SAFETY: `hal_tex` recém-criado pra este device, layout coerente.
         let tex = unsafe {
@@ -432,6 +439,9 @@ impl FrameProcessor {
                     hal_tex,
                     &desc,
                     wgpu::TextureUses::RESOURCE,
+                    // conteúdo escrito por fora a cada quadro: sem limpeza preguiçosa,
+                    // como no wgpu 30 (`cleared`, changelog v31.0.0, #10076).
+                    true,
                 )
         };
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());

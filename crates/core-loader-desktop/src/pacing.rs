@@ -281,8 +281,11 @@ mod tests {
     #[test]
     fn keeps_the_requested_rate() {
         let budget = Duration::from_millis(4);
-        let mut p = Pacer::new(budget);
+        // Antes do `new`: o 1º prazo conta da criação do `Pacer` (`next =
+        // Instant::now()`), e um `t0` depois dela deixava a média alguns ns
+        // abaixo do budget (CI de 2026-12-04: 3.999998ms).
         let t0 = Instant::now();
+        let mut p = Pacer::new(budget);
         for _ in 0..50 {
             p.pace();
         }

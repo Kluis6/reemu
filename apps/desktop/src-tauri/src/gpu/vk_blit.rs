@@ -380,6 +380,7 @@ impl VkBlit {
                 usage: wgpu::TextureUses::RESOURCE,
                 memory_flags: wgpu::hal::MemoryFlags::empty(),
                 view_formats: vec![],
+                texture_binding_view_dimension: None,
             };
             let hal_tex = unsafe {
                 let hd = device.as_hal::<wgpu::hal::api::Vulkan>()?;
@@ -400,12 +401,16 @@ impl VkBlit {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             };
             let tex = unsafe {
                 device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
                     hal_tex,
                     &desc,
                     wgpu::TextureUses::RESOURCE,
+                    // conteúdo escrito por fora a cada quadro: sem limpeza preguiçosa,
+                    // como no wgpu 30 (`cleared`, changelog v31.0.0, #10076).
+                    true,
                 )
             };
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());

@@ -3237,9 +3237,22 @@ fn hdr_surface_diagnostics() {
         (VsyncMode::On, "fifo"),
         (
             VsyncMode::Off,
-            if has(wgpu::PresentMode::Immediate) { "immediate" } else if has(wgpu::PresentMode::Mailbox) { "mailbox" } else { "fifo" },
+            if has(wgpu::PresentMode::Immediate) {
+                "immediate"
+            } else if has(wgpu::PresentMode::Mailbox) {
+                "mailbox"
+            } else {
+                "fifo"
+            },
         ),
-        (VsyncMode::Auto, if has(wgpu::PresentMode::Mailbox) { "mailbox" } else { "fifo" }),
+        (
+            VsyncMode::Auto,
+            if has(wgpu::PresentMode::Mailbox) {
+                "mailbox"
+            } else {
+                "fifo"
+            },
+        ),
     ] {
         fp.set_vsync(pref);
         for _ in 0..5 {
@@ -3284,6 +3297,7 @@ fn hdr_blit_maps_sdr_to_scrgb() {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let px: [u8; 12] = [0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255];
     fp.queue.write_texture(
@@ -3313,6 +3327,7 @@ fn hdr_blit_maps_sdr_to_scrgb() {
         format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let params = d.create_buffer(&wgpu::BufferDescriptor {
         label: Some("hdr params"),

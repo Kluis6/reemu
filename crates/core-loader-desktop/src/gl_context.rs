@@ -900,16 +900,7 @@ impl GlContext {
             .find(|&i| !ring.slots[i].lent)
         else {
             ring.current = None;
-            unsafe {
-                self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-                self.gl.framebuffer_texture_2d(
-                    glow::FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(self.color),
-                    0,
-                );
-            }
+            unsafe { attach_color(&self.gl, self.fbo, self.color) };
             return;
         };
         ring.write = (idx + 1) % n;
@@ -930,16 +921,7 @@ impl GlContext {
                 Err(e) => log::warn!("interop GL→Vulkan: {e}"),
             }
         }
-        unsafe {
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
-            self.gl.framebuffer_texture_2d(
-                glow::FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(tex),
-                0,
-            );
-        }
+        unsafe { attach_color(&self.gl, self.fbo, tex) };
     }
 
     /// Windows (B4): fim do quadro no slot atual — sinaliza o `done` dele com
@@ -1136,6 +1118,7 @@ impl GlContext {
 
         // O FBO fecha com a textura importada? (mesma checagem do `build_fbo`)
         if result.is_ok() {
+            let core_fb = CoreFbBindings::save(gl);
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
             gl.framebuffer_texture_2d(
                 glow::FRAMEBUFFER,
@@ -1145,6 +1128,7 @@ impl GlContext {
                 0,
             );
             let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            core_fb.restore(gl);
             if status != glow::FRAMEBUFFER_COMPLETE {
                 result = Err(format!(
                     "FBO com a textura importada incompleto: 0x{status:x}"
@@ -1183,14 +1167,7 @@ impl GlContext {
         fbo: glow::Framebuffer,
         color: glow::Texture,
     ) {
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-        gl.framebuffer_texture_2d(
-            glow::FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::TEXTURE_2D,
-            Some(color),
-            0,
-        );
+        attach_color(gl, fbo, color);
         // Um `done` pode estar por sinalizar na GPU: o `glFinish` garante que
         // o GL acabou com tudo antes de apagar.
         gl.finish();
@@ -2095,6 +2072,54 @@ unsafe fn enable_gl_debug(gl: &mut glow::Context) {
         }
     });
     log::info!("REEMU_GL_DEBUG: GL_KHR_debug ativo (síncrono)");
+}
+
+/// Ligações de FBO de leitura e de desenho do core, guardadas antes de o
+/// frontend mexer no contexto dele entre dois `retro_run` e devolvidas no
+/// fim. `glBindFramebuffer(GL_FRAMEBUFFER)` "binds framebuffer to both the
+/// read and draw framebuffer targets" (refpage gl4 `glBindFramebuffer`), e o
+/// Dolphin guarda em cache o FBO que deixou ligado: sem devolver, o desenho
+/// seguinte dele caía no FBO do frontend e as telas 2D do Skies of Arcadia
+/// saíam pretas no interop (2026-12-06). O `libretro.h` não diz se o
+/// frontend precisa preservar o estado GL do core entre chamadas (só que o
+/// FBO de `get_current_framebuffer` "could change every frame") — decisão
+/// nossa, não verificada na documentação. `GL_READ/DRAW_FRAMEBUFFER_BINDING`:
+/// GL 3.0 ou `ARB_framebuffer_object` (refpage gl4 `glGet`).
+#[cfg(windows)]
+struct CoreFbBindings {
+    read: Option<glow::Framebuffer>,
+    draw: Option<glow::Framebuffer>,
+}
+
+#[cfg(windows)]
+impl CoreFbBindings {
+    unsafe fn save(gl: &glow::Context) -> Self {
+        Self {
+            read: gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING),
+            draw: gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING),
+        }
+    }
+
+    unsafe fn restore(self, gl: &glow::Context) {
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.read);
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.draw);
+    }
+}
+
+/// Liga `tex` como cor do FBO do frontend sem mudar o FBO que o core deixou
+/// ligado (ver [`CoreFbBindings`]).
+#[cfg(windows)]
+unsafe fn attach_color(gl: &glow::Context, fbo: glow::Framebuffer, tex: glow::Texture) {
+    let core_fb = CoreFbBindings::save(gl);
+    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+    gl.framebuffer_texture_2d(
+        glow::FRAMEBUFFER,
+        glow::COLOR_ATTACHMENT0,
+        glow::TEXTURE_2D,
+        Some(tex),
+        0,
+    );
+    core_fb.restore(gl);
 }
 
 unsafe fn build_fbo(

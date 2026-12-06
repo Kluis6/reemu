@@ -296,18 +296,26 @@ o card atual fica.
       `pcsx2_renderer=D3D12` liberado, os dois passando no teste da sessão
       pelo anel sem cópia. No app: Wii (Tenchu) e PCSX2 em D3D12 com
       imagem certa e fechamento limpo (2026-12-05). Falta pausa, save
-      state, trocar de jogo, escala interna e um GameCube em D3D12. O Dolphin declara RGB10A2
+      state, trocar de jogo, escala interna e um GameCube em D3D12. Interface
+      v2 do D3D12 (`set_texture_fenced`) feita em 2026-12-05 para o
+      ParaLLEl PS2 e testada no app em 2026-12-06 (negociada, anel sem
+      cópia, imagem certa, fechamento limpo). Matriz pela sessão
+      (2026-12-05, `d3d_core_lifecycle_through_the_session`): Dolphin D3D12
+      e D3D11, PCSX2 D3D12 e D3D11, SwanStation e Flycast D3D11, com pausa,
+      save state, escala interna, trocar de jogo (GameCube → Wii no D3D12) e
+      encerrar; 6 de 6. No app falta a parte visual. O Dolphin declara RGB10A2
       numa textura RGBA8 (defeito do core): conferir em AMD/Intel. [Plano](docs/ai-context/24-direct3d-por-core.md) ·
       [Piloto PPSSPP](docs/ai-context/23-direct3d11-ppsspp.md).
 
-- [ ] `todo` — **Seletor de renderizador do app (Flycast e Dolphin).**
-      Os dois escolhem a API pelo `GET_PREFERRED_HW_RENDER`, sem opção
-      própria. Plano: uma opção do ReEmu ("Renderizador": Padrão, OpenGL,
-      Vulkan, Direct3D 11) na lista de opções desses cores, por core e por
-      jogo, que muda a rota da sessão e a resposta ao core. "Padrão" mantém o
-      de hoje (Flycast em Vulkan, Dolphin em OpenGL). Sem o app, os dois já
-      rodam em D3D11 (2026-12-04). O Dolphin aceita a negociação Vulkan v1 e
-      v2 (`DolphinLibretro/Video.cpp`).
+- [ ] `review` — **Seletor de renderizador do app (Flycast e Dolphin).**
+      Feito em 2026-12-04: a opção do ReEmu "Renderizador"
+      (`reemu_renderer`: Padrão, OpenGL, Vulkan, Direct3D 11 e, só no
+      Dolphin, Direct3D 12) vem primeiro nas opções desses cores, por core e
+      por jogo, e vale ao abrir o jogo (`app_renderer_choices` em
+      `core-catalog`). "Padrão" mantém o de sempre (Flycast em Vulkan,
+      Dolphin em OpenGL). PPSSPP, SwanStation e `pcsx2_libretro` escolhem
+      pela opção do próprio core. Usado no app com o Dolphin (Vulkan, D3D11
+      e D3D12). Falta conferir no app o Flycast em D3D11 pelo seletor.
 - [ ] `review` — **Dolphin em Vulkan no filho.** Antes não entregava
       quadro nenhum: sem superfície no `create_device` ele não cria a cadeia
       de troca (`DolphinLibretro/Video.cpp`). Agora recebe uma superfície
@@ -450,6 +458,15 @@ Situação em 2026-10-11 (RTX 3060, wgpu em Vulkan):
 Regra do projeto: cada decisão de GPU com a documentação oficial (CLAUDE.md).
 As fontes já conferidas estão citadas em cada item; o resto fica marcado "a
 conferir".
+
+- [x] `done` — **Interop GL devolve o FBO do core** (2026-12-06): o Dolphin
+      em OpenGL dava tela preta nas telas 2D porque o filho trocava o FBO
+      ligado antes de cada `retro_run` (`CoreFbBindings` em `gl_context.rs`,
+      nota no `historico.md`). Testado pelo anel e conferido no app (Skies
+      of Arcadia: logos da SEGA e da Overworks depois do branco do jogo).
+- [ ] `todo` — Mesmo cuidado no `bind_write_slot` do Linux (`dma_buf`): o
+      código liga `GL_FRAMEBUFFER` do mesmo jeito. Não verificado; no GLES 2
+      só existe `GL_FRAMEBUFFER_BINDING`.
 
 **Fase A — caminho lento mais rápido (sem interop, vale pra qualquer GPU)**
 

@@ -38,7 +38,7 @@ impl FrameProcessor {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .unwrap_or(caps.formats[0]);
         let forced = forced_present_mode();
         if let Some(m) = forced.filter(|m| !caps.present_modes.contains(m)) {
@@ -242,7 +242,9 @@ impl FrameProcessor {
             surface: true,
             can_disable: s.present_modes.contains(&wgpu::PresentMode::Immediate),
             active: Some(present_mode_name(s.config.present_mode).to_string()),
-            forced: s.forced_present.is_some_and(|m| s.present_modes.contains(&m)),
+            forced: s
+                .forced_present
+                .is_some_and(|m| s.present_modes.contains(&m)),
         }
     }
 
@@ -415,9 +417,9 @@ impl FrameProcessor {
     fn os_display_period(&mut self) -> Option<std::time::Duration> {
         let s = self.surface.as_mut()?;
         let hwnd = s.hwnd?;
-        let stale = s
-            .os_rate
-            .map_or(true, |(t, _)| t.elapsed() >= std::time::Duration::from_secs(2));
+        let stale = s.os_rate.map_or(true, |(t, _)| {
+            t.elapsed() >= std::time::Duration::from_secs(2)
+        });
         if stale {
             let rate = super::display_rate::monitor_rate(hwnd);
             let prev = s.os_rate.and_then(|(_, r)| r);
@@ -427,7 +429,11 @@ impl FrameProcessor {
                         "monitor: {:.3} Hz ({:.3} ms) pelo Windows ({})",
                         r.hz,
                         r.period.as_secs_f64() * 1000.0,
-                        if r.from_mode { "modo do alvo" } else { "taxa do alvo" }
+                        if r.from_mode {
+                            "modo do alvo"
+                        } else {
+                            "taxa do alvo"
+                        }
                     ),
                     None => log::info!(
                         "monitor: o Windows não informou a taxa — segue a medida pelo acquire"

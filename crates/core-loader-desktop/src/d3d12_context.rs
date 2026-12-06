@@ -48,7 +48,7 @@ use crate::d3d11_context::{
 };
 use crate::d3d_sys::{
     retro_hw_render_interface_d3d12, RETRO_HW_RENDER_INTERFACE_D3D12,
-    RETRO_HW_RENDER_INTERFACE_D3D12_VERSION,
+    RETRO_HW_RENDER_INTERFACE_D3D12_VERSION, RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2,
 };
 use std::mem::ManuallyDrop;
 use std::os::raw::{c_int, c_void};
@@ -64,15 +64,15 @@ use windows::Win32::Graphics::Direct3D12::{
     ID3D12InfoQueue, ID3D12Resource, D3D12_BOX, D3D12_COMMAND_LIST_TYPE_DIRECT,
     D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_NONE, D3D12_DRED_ENABLEMENT_FORCED_ON,
     D3D12_FENCE_FLAG_NONE, D3D12_FENCE_FLAG_SHARED, D3D12_HEAP_FLAG_NONE, D3D12_HEAP_FLAG_SHARED,
-    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
-    D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12_RESOURCE_STATE_COMMON, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_READBACK,
-    D3D12_MESSAGE, D3D12_MESSAGE_SEVERITY_CORRUPTION, D3D12_MESSAGE_SEVERITY_ERROR,
+    D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_MESSAGE,
+    D3D12_MESSAGE_SEVERITY_CORRUPTION, D3D12_MESSAGE_SEVERITY_ERROR,
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_RANGE, D3D12_RESOURCE_DESC,
-    D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_NONE,
-    D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_TEXTURE_COPY_LOCATION,
-    D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-    D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-    D3D12_TEXTURE_LAYOUT_UNKNOWN,
+    D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+    D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
+    D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST,
+    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0,
+    D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+    D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_TEXTURE_LAYOUT_UNKNOWN,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
@@ -116,6 +116,19 @@ struct D3d12Context {
     _interface: Box<retro_hw_render_interface_d3d12>,
     /// Textura do último `set_texture` e o formato que o core declarou.
     texture: Option<(ID3D12Resource, DXGI_FORMAT)>,
+    /// v2: a fence e o valor do `set_texture_fenced` do quadro (`None` no
+    /// `set_texture` ou com fence nula).
+    texture_fence: Option<(ID3D12Fence, u64)>,
+    /// O core negociou a interface v2 (`libretro_d3d12.h`).
+    v2: bool,
+    /// v2: índice de sincronia do próximo quadro (`get_sync_index`).
+    sync_index: u32,
+    /// v2, por índice: valor da nossa fence depois da cópia que leu a textura
+    /// entregue nele (o que o `wait_sync_index` espera) e as referências da
+    /// textura e da fence até o índice voltar ("The frontend holds
+    /// references to the texture and the fence for as long as it uses them").
+    sync_done: [u64; SYNC_INDICES],
+    sync_held: [Option<(ID3D12Resource, Option<ID3D12Fence>)>; SYNC_INDICES],
     /// Par de slots alternados: a cópia do quadro N vai para um enquanto a
     /// CPU lê o do quadro N-1 (como no D3D11).
     slots: [Slot; 2],
@@ -132,6 +145,9 @@ struct D3d12Context {
     /// Slot copiado no último `video_refresh` (`slot, largura, altura`).
     ring_frame: Option<(u32, u32, u32)>,
 }
+
+/// Índices de sincronia da v2: um por slot de cópia (o par alternado).
+const SYNC_INDICES: usize = 2;
 
 // SAFETY: os objetos COM do D3D12 (menos listas e allocators, que só a thread
 // do `video_refresh` usa) são livres de thread. O `Mutex` serializa o acesso.
@@ -457,10 +473,7 @@ fn wait_fence_cpu(
             if left.is_zero() {
                 return false;
             }
-            if fence
-                .SetEventOnCompletion(value, HANDLE(event))
-                .is_err()
-            {
+            if fence.SetEventOnCompletion(value, HANDLE(event)).is_err() {
                 return false;
             }
             WaitForSingleObject(event, left.as_millis().max(1) as u32);
@@ -876,7 +889,7 @@ pub(crate) fn create() -> Result<usize, String> {
         d3d_compile,
         required_state: D3D12_RESOURCE_STATE_COPY_SOURCE.0,
         set_texture: Some(set_texture),
-        // v2 fica para a Fase 3b (a negociação do D3D12 segue sem resposta).
+        // v2 só se o core pedir (`negotiate`).
         get_sync_index: None,
         get_sync_index_mask: None,
         wait_sync_index: None,
@@ -894,6 +907,11 @@ pub(crate) fn create() -> Result<usize, String> {
         compiler,
         _interface: interface,
         texture: None,
+        texture_fence: None,
+        v2: false,
+        sync_index: 0,
+        sync_done: [0; SYNC_INDICES],
+        sync_held: Default::default(),
         slots,
         next: 0,
         adapter,
@@ -921,11 +939,98 @@ unsafe extern "C" fn set_texture(_handle: *mut c_void, texture: *mut c_void, for
     // faz o `AddRef`, e a referência cai com a próxima textura ou no fim.
     let resource = unsafe { ID3D12Resource::from_raw_borrowed(&texture) }.cloned();
     ctx.texture = resource.map(|r| (r, DXGI_FORMAT(format)));
+    ctx.texture_fence = None;
     if ctx.set_texture_thread.is_none() {
         let id = std::thread::current().id();
         ctx.set_texture_thread = Some(id);
         log::info!("D3D12: set_texture na thread {id:?}, formato {format}");
     }
+}
+
+// --- Interface v2 (`libretro_d3d12.h` do libretro-common) -----------------
+//
+// O core guarda uma textura de apresentação por índice de sincronia e passa
+// a do quadro com uma fence. A nossa cópia (para o anel ou para a leitura
+// pela CPU) espera essa fence na GPU e sai na fila do core; o `wait_sync_index`
+// segura o core até a cópia que leu a textura daquele índice terminar.
+
+/// `set_texture_fenced` da v2: guarda a textura e a fence do quadro.
+unsafe extern "C" fn v2_set_texture_fenced(
+    _handle: *mut c_void,
+    texture: *mut c_void,
+    format: c_int,
+    fence: *mut c_void,
+    value: u64,
+) {
+    let mut guard = active();
+    let Some(ctx) = guard.as_mut() else { return };
+    // SAFETY: o core passa um `ID3D12Resource*` e um `ID3D12Fence*` válidos
+    // ou nulos; o `cloned` faz o `AddRef` ("The frontend holds references to
+    // the texture and the fence for as long as it uses them").
+    let resource = unsafe { ID3D12Resource::from_raw_borrowed(&texture) }.cloned();
+    let fence = unsafe { ID3D12Fence::from_raw_borrowed(&fence) }.cloned();
+    ctx.texture = resource.map(|r| (r, DXGI_FORMAT(format)));
+    // "one with nothing to wait for passes a NULL fence".
+    ctx.texture_fence = fence.map(|f| (f, value));
+    if ctx.set_texture_thread.is_none() {
+        let id = std::thread::current().id();
+        ctx.set_texture_thread = Some(id);
+        log::info!("D3D12: set_texture_fenced na thread {id:?}, formato {format}");
+    }
+}
+
+unsafe extern "C" fn v2_get_sync_index(_handle: *mut c_void) -> std::os::raw::c_uint {
+    active().as_ref().map_or(0, |ctx| ctx.sync_index)
+}
+
+unsafe extern "C" fn v2_get_sync_index_mask(_handle: *mut c_void) -> std::os::raw::c_uint {
+    (1 << SYNC_INDICES) - 1
+}
+
+/// "Blocks until the frontend has finished every use of the texture last
+/// handed over for the current sync index": espera a nossa fence passar do
+/// valor da cópia que leu aquela textura. Fora do lock: a espera é na CPU.
+unsafe extern "C" fn v2_wait_sync_index(_handle: *mut c_void) {
+    let (fence, value) = {
+        let guard = active();
+        let Some(ctx) = guard.as_ref() else { return };
+        (ctx.fence.clone(), ctx.sync_done[ctx.sync_index as usize])
+    };
+    // SAFETY: fence viva (a referência do `clone`); handle nulo = bloqueia
+    // até o valor (Microsoft Learn, `SetEventOnCompletion`).
+    unsafe {
+        if fence.GetCompletedValue() < value {
+            if let Err(e) = fence.SetEventOnCompletion(value, HANDLE::default()) {
+                log::warn!("D3D12: wait_sync_index: {e}");
+            }
+        }
+    }
+}
+
+/// O core negociou a interface até `max_version`
+/// (`SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`). Com 2 ou mais, a
+/// interface do contexto já criado passa para a v2 antes de o core lê-la no
+/// `GET_HW_RENDER_INTERFACE` ("hands out min(max_render_interface_version,
+/// what it implements)"). Devolve a versão entregue.
+pub(crate) fn negotiate(max_version: u32) -> u32 {
+    let mut guard = active();
+    let Some(ctx) = guard.as_mut() else {
+        return RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
+    };
+    if max_version < RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2 {
+        return ctx._interface.interface_version;
+    }
+    let i = &mut ctx._interface;
+    i.interface_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2;
+    i.get_sync_index = Some(v2_get_sync_index);
+    i.get_sync_index_mask = Some(v2_get_sync_index_mask);
+    i.wait_sync_index = Some(v2_wait_sync_index);
+    i.set_texture_fenced = Some(v2_set_texture_fenced);
+    ctx.v2 = true;
+    log::info!(
+        "D3D12: interface v2 negociada com o core ({SYNC_INDICES} índices de sincronia, quadro com fence)"
+    );
+    RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2
 }
 
 /// Solta a fila, o device e o compilador, depois de esperar a GPU. O core já
@@ -940,6 +1045,24 @@ pub(crate) fn destroy() {
 pub(crate) fn capture(width: u32, height: u32) {
     let mut guard = active();
     let Some(ctx) = guard.as_mut() else { return };
+    capture_frame(ctx, width, height);
+    if ctx.v2 {
+        // "It changes only inside video_refresh(RETRO_HW_FRAME_BUFFER_VALID)":
+        // o índice deste quadro passa a esperar a nossa última cópia, e o
+        // próximo quadro vai para o outro.
+        let i = ctx.sync_index as usize;
+        ctx.sync_done[i] = ctx.fence_value;
+        ctx.sync_held[i] = ctx.texture.as_ref().map(|(t, _)| {
+            (
+                t.clone(),
+                ctx.texture_fence.as_ref().map(|(f, _)| f.clone()),
+            )
+        });
+        ctx.sync_index = ((i + 1) % SYNC_INDICES) as u32;
+    }
+}
+
+fn capture_frame(ctx: &mut D3d12Context, width: u32, height: u32) {
     if ctx.capture_thread.is_none() {
         let id = std::thread::current().id();
         ctx.capture_thread = Some(id);
@@ -975,6 +1098,20 @@ pub(crate) fn capture(width: u32, height: u32) {
     );
     if w == 0 || h == 0 {
         return;
+    }
+    // v2: "The texture is complete, and in required_state, once @fence has
+    // reached @value; the frontend does not read it before then". A espera
+    // fica na GPU, na fila das nossas cópias (`ID3D12CommandQueue::Wait`:
+    // "Queues a GPU-side wait, and returns immediately").
+    if let Some((fence, value)) = ctx.texture_fence.as_ref() {
+        // SAFETY: fila e fence vivas (a fence é do core, no nosso device).
+        if let Err(e) = unsafe { ctx.queue.Wait(fence, *value) } {
+            let reason = ctx.removed_reason();
+            ctx.warn_once("fenced_wait", || {
+                format!("espera da fence do core: {e} ({reason})")
+            });
+            return;
+        }
     }
     if let Some(slot) = ctx.copy_to_ring(&texture, &desc, w, h) {
         // `u32::MAX`: quadro descartado (slot ocupado).

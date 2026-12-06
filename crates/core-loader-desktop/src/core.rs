@@ -355,9 +355,7 @@ impl DesktopCore {
             .av_update
             .unwrap_or((self.av_info.timing.fps, self.av_info.timing.sample_rate));
         if ((fps - current) / current.max(f64::EPSILON)).abs() > 1e-4 {
-            log::info!(
-                "fps em runtime pelo retro_get_system_av_info: {current:.3} → {fps:.3}"
-            );
+            log::info!("fps em runtime pelo retro_get_system_av_info: {current:.3} → {fps:.3}");
             st.av_update = Some((fps, sample_rate));
         }
     }

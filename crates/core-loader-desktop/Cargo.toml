@@ -17,17 +17,17 @@ libloading = "0.8"
 thiserror.workspace = true
 async-trait.workspace = true
 log = "0.4"
-# Caminho GL HW render (etapa 02 passo 4). Mesmas versões que o wgpu 30 já
+# Caminho GL HW render (etapa 02 passo 4). Mesmas versões que o wgpu 31 já
 # resolve — não duplicar. `khronos-egl/dynamic` carrega libEGL em runtime: se
 # faltar, só os cores GL falham (com erro claro), os software seguem.
 khronos-egl = { version = "6", features = ["dynamic"] }
 glow = "0.18"
 # Shader do passe de cópia do Vulkan no processo filho (C3, `vk_present.rs`):
-# WGSL → SPIR-V em tempo de execução, uma vez. Mesma versão que o wgpu 30
+# WGSL → SPIR-V em tempo de execução, uma vez. Mesma versão que o wgpu 31
 # já resolve (Cargo.lock), sem compilar outra.
-naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 # Tipos FFI Vulkan (`RETRO_HW_RENDER_INTERFACE_VULKAN`, etapa 12) + criação do
-# device no processo-filho. Mesma versão que o wgpu 30 já resolve. `loaded`
+# device no processo-filho. Mesma versão que o wgpu 31 já resolve. `loaded`
 # carrega libvulkan em runtime: se faltar, só os cores Vulkan-first falham.
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
 # `libgbm` é aberto via `libloading` (ver dmabuf.rs) — sem link estático, sem

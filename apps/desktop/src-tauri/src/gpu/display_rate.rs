@@ -69,7 +69,11 @@ pub(super) fn monitor_rate(hwnd: isize) -> Option<MonitorRate> {
         }
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-        if GetMonitorInfoW(mon, (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>()) == 0 {
+        if GetMonitorInfoW(
+            mon,
+            (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>(),
+        ) == 0
+        {
             return None;
         }
 
@@ -78,7 +82,8 @@ pub(super) fn monitor_rate(hwnd: isize) -> Option<MonitorRate> {
         let (mut paths, mut modes) = (Vec::new(), Vec::new());
         for _ in 0..3 {
             let (mut np, mut nm) = (0u32, 0u32);
-            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != ERROR_SUCCESS {
+            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != ERROR_SUCCESS
+            {
                 return None;
             }
             paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
@@ -140,7 +145,10 @@ mod tests {
 
     #[test]
     fn rational_rejects_zero_and_out_of_range() {
-        let r = |n, d| DISPLAYCONFIG_RATIONAL { Numerator: n, Denominator: d };
+        let r = |n, d| DISPLAYCONFIG_RATIONAL {
+            Numerator: n,
+            Denominator: d,
+        };
         assert_eq!(rational_hz(r(0, 1)), None);
         assert_eq!(rational_hz(r(60, 0)), None);
         assert_eq!(rational_hz(r(10, 1)), None);

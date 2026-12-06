@@ -19,6 +19,8 @@ pub const RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11: c_uint = 2;
 
 /// `libretro_d3d11.h`: versão da interface de negociação do D3D11.
 pub const RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11_VERSION: c_uint = 1;
+/// `libretro_d3d12.h`: versão da interface de negociação do D3D12.
+pub const RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION: c_uint = 1;
 
 pub const RETRO_HW_RENDER_INTERFACE_D3D11_VERSION: c_uint = 1;
 pub const RETRO_HW_RENDER_INTERFACE_D3D11_VERSION_2: c_uint = 2;

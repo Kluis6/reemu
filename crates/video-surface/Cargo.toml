@@ -6,7 +6,7 @@ description = "Renderer wgpu: frame libretro software -> textura -> tela (com le
 
 [dependencies]
 domain = { path = "../domain" }
-wgpu = "30"
+wgpu = "31"
 raw-window-handle = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1.0"

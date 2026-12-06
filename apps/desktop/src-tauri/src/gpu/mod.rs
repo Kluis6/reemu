@@ -19,9 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use domain::core_loader::VulkanSharedDevice;
-pub use domain::video::VsyncMode;
 use domain::frame_source::to_rgba8_into;
 use domain::frame_source::{Frame, FrameOrigin};
+pub use domain::video::VsyncMode;
 use shader_slang::{
     Scale, TextureBind, TextureSemantic, UniformFieldKind, UniformLayout, WrapMode,
 };
@@ -344,6 +344,10 @@ unsafe fn wgpu_adopt_reqs(
             wgpu::InstanceFlags::from_build_config().with_env(),
             wgpu::MemoryBudgetThresholds::default(),
             false,
+            // wgpu 31: swapchain Vulkan nativa e sem Agility SDK, como antes
+            // (changelog v31.0.0, #8388).
+            wgpu::VulkanSwapchainKind::Native,
+            None,
             Some(Box::new(|| {})), // no-op: não destrói a VkInstance real
         )
     }
@@ -664,6 +668,16 @@ pub struct VsyncStatus {
     pub forced: bool,
 }
 
+/// O adaptador tem `VK_EXT_external_memory_dma_buf` (o hal do wgpu 31 a liga
+/// no device sempre que ela existe: `wgpu-hal` `vulkan/adapter.rs`).
+fn dmabuf_supported(adapter: &wgpu::Adapter) -> bool {
+    // SAFETY: só lê as capacidades do adaptador Vulkan.
+    unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }.is_some_and(|a| {
+        a.physical_device_capabilities()
+            .supports_extension(ash::ext::external_memory_dma_buf::NAME)
+    })
+}
+
 impl FrameProcessor {
     pub fn new() -> Option<Self> {
         if std::env::var_os("REEMU_NO_GPU").is_some() {
@@ -671,7 +685,10 @@ impl FrameProcessor {
             return None;
         }
         let instance = wgpu::Instance::default();
-        let wanted = wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
+        // wgpu 31 tirou a feature `VULKAN_EXTERNAL_MEMORY_DMA_BUF`: o hal liga
+        // `VK_EXT_external_memory_dma_buf` sempre que a placa tem (changelog
+        // v31.0.0, #10635). Nada a pedir; o interop confere a extensão abaixo.
+        let wanted = wgpu::Features::empty();
         // Linux: tenta abrir já com `VK_KHR_external_semaphore_fd` (fence
         // do core GL como semáforo); senão, o device de sempre.
         #[cfg(target_os = "linux")]
@@ -696,7 +713,8 @@ impl FrameProcessor {
                 (a, d, q, f, false)
             }
         };
-        let interop_ok = feats.contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF);
+        let _ = feats;
+        let interop_ok = dmabuf_supported(&adapter);
         log::info!(
             "GPU (etapa 04): {} (interop dma_buf={interop_ok}, sync_file→semáforo={sync_ok})",
             adapter.get_info().name
@@ -881,6 +899,9 @@ impl FrameProcessor {
                 wgpu::InstanceFlags::from_build_config().with_env(),
                 wgpu::MemoryBudgetThresholds::default(),
                 false, // has_nv_optimus
+                // wgpu 31: swapchain nativa, sem Agility SDK (changelog #8388).
+                wgpu::VulkanSwapchainKind::Native,
+                None,
                 // drop_callback no-op: a `VkInstance` é do core — o
                 // `FrameProcessor` NÃO pode destruí-la ao dropar.
                 Some(Box::new(|| {})),

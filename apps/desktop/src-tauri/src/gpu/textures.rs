@@ -120,6 +120,7 @@ pub(super) fn new_tex_fmt_mips(
         format,
         usage,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let v = t.create_view(&wgpu::TextureViewDescriptor::default());
     (t, v)

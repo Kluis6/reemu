@@ -28,9 +28,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = "0.4"
 raw-window-handle = "0.6"
-wgpu = "30"
+wgpu = "31"
 # Handles Vulkan crus pro HW render por-core (etapa 12): o core renderiza no
-# MESMO VkDevice do wgpu. Mesma versao que o wgpu 30 ja resolve.
+# MESMO VkDevice do wgpu. Mesma versao que o wgpu 31 ja resolve.
 ash = { version = "0.38", default-features = false }
 png = "0.18"
 # `block_on`: abertura do device com as extensões do interop (gpu/win_interop.rs,

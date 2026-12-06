@@ -443,10 +443,39 @@ entra depois do anterior estar estável.
 - [ ] Dolphin, `pcsx2_libretro` e Flycast: fumaça no catálogo, depois no
       app, com abrir, pausar, trocar de resolução interna, save state, troca
       de disco quando houver, encerrar e trocar de jogo.
-- [ ] Seletor "Renderizador". No PPSSPP, no SwanStation e no
+- [x] Seletor "Renderizador" (2026-12-04). No PPSSPP, no SwanStation e no
       `pcsx2_libretro` a escolha é a opção do core, que o app já mostra nas
-      opções de cada core. Dolphin e Flycast escolhem pela resposta de
-      `GET_PREFERRED_HW_RENDER` e vão precisar de um seletor do app.
+      opções de cada core. Dolphin e Flycast escolhem pela opção do app
+      `reemu_renderer` (`app_renderer_choices`).
+- [x] **Matriz pela sessão (2026-12-05).** Teste
+      `d3d_core_lifecycle_through_the_session` (`crates/emu-session/tests`),
+      com a camada de depuração do D3D ligada, cópias de core e de sistema e
+      o quadro pela CPU (o anel tem o teste próprio, da matriz do wgpu 31).
+      Duas rodadas por core: jogo 1, depois outro jogo (processo e device
+      novos, o "trocar de jogo" do app). Em cada uma: quadro com cor, pausa,
+      save state restaurado com imagem, escala interna trocada com o jogo
+      rodando e encerramento. Seis de seis passaram, sem nenhuma mensagem
+      da camada de depuração:
+
+      | Core e API | Jogos | Save state | Escala interna |
+      | --- | --- | --- | --- |
+      | Dolphin D3D12 | Sunshine (GameCube) → Tenchu (Wii) | 91 e 124 MB | ao reabrir: 640x528 → 1280x1056 |
+      | Dolphin D3D11 | Sunshine → Skies of Arcadia | 91 e 108 MB | ao reabrir |
+      | PCSX2 D3D12 (v2) | The Bouncer → God Hand | 51 MB | ao reabrir: 640x448 → 1024x896 |
+      | PCSX2 D3D11 (v2) | The Bouncer → God Hand | 51 MB | ao reabrir |
+      | SwanStation D3D11 | Akuji → 40 Winks | 12 MB | ao vivo: 640x478 → 1280x956 → 1920x1434 |
+      | Flycast D3D11 | MSR → Jet Set Radio | 38 MB | ao vivo: 640x480 → 800x600 → 960x720 |
+
+      Dolphin e PCSX2 só mudam o tamanho da imagem ao reabrir o jogo, por
+      decisão dos cores: o Dolphin cria a swapchain do D3D com "base ×
+      `efbScale`" ao criar o contexto (`DolphinLibretro/Video.cpp`); com o
+      jogo rodando ele só manda `SET_GEOMETRY` (visto no log: 1280x1056). A
+      opção do PCSX2 se chama "Internal Resolution (Restart)" no próprio
+      core. O app guarda a opção, então o jogo seguinte já abre na escala
+      nova. Fora da matriz: o PPSSPP (não roda junto do app do dono do
+      projeto, que pode estar com um jogo de PSP aberto) e a troca de disco.
+      Falta conferir no app a parte visual: imagem pelo anel na janela,
+      menu de pausa por cima, molduras e shaders.
 - **Decisão — coluna `render_backend`:** fica como está. O `CHECK` de
   `0001_init.sql` só aceita software, opengl e vulkan, e mudar um `CHECK`
   no SQLite pede recriar a tabela `installed_cores`. Ela é referenciada
@@ -655,7 +684,9 @@ Ordem: **Dolphin → `pcsx2_libretro`**. O Flycast nunca recebe D3D12 (Fase 0).
     D3D11 do core nunca liga o logic op, mesmo com
     `OutputMergerLogicOp` na placa. A causa exata do `E_INVALIDARG` não
     foi verificada. No D3D12 o backend do Dolphin liga o logic op
-    direto; falta conferir esse jogo em D3D12.
+    direto. No app (2026-12-06, 00:27), Skies of Arcadia em D3D12: anel
+    640x528 com 6 fences sem cópia, ritmo casado, fechamento limpo e
+    nenhum dos dois avisos no log do core.
   - **Falta:**
     - o resto da matriz no app (pausa, save state, trocar de jogo, escala
       interna, um jogo de GameCube em D3D12);
@@ -664,13 +695,43 @@ Ordem: **Dolphin → `pcsx2_libretro`**. O Flycast nunca recebe D3D12 (Fase 0).
       textura RGBA8 é defeito do core (Fase 3a); na NVIDIA a imagem sai
       certa.
 
-### Fase 5 — Interface v2 (só se as medições pedirem)
+### Fase 5 — Interface v2
 
 - [x] D3D11 sem cópia pela CPU: feito na Fase 2 (2026-12-03), com keyed mutex.
-- [ ] v2 do D3D12 (`set_texture_fenced`, índices de sincronização), que o
-      ParaLLEl PS2 pede. Ela ajuda frontends que apresentam em outra
-      thread, o que não é o caso do ReEmu; só entra se as medições
-      pedirem.
+- [x] v2 do D3D11 (`set_texture`, `lock_context`): feita em 2026-12-04 para
+      o ParaLLEl PS2 (commit `589be0cc`).
+- [x] **v2 do D3D12 (2026-12-05, a pedido do dono do projeto; testada no
+      app em 2026-12-06).** Contrato em `libretro_d3d12.h` (libretro-common
+      `master`), uso conferido no `GSDevice12.c` do `libretro/parallel-ps2`
+      (`d12_dev_present_rect`, `gs_d3d12_negotiate_hw_interface`):
+  - O filho responde versão 1 à
+    `GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT` do tipo D3D12 e,
+    quando o core registra a negociação com
+    `max_render_interface_version >= 2`, entrega a v2 ("min(max, what it
+    implements)"). O Dolphin não negocia e segue na v1.
+  - Dois índices de sincronia (máscara `0b11`). O índice muda só dentro do
+    `video_refresh(RETRO_HW_FRAME_BUFFER_VALID)`.
+  - `set_texture_fenced`: antes da cópia (anel ou leitura pela CPU), a fila
+    espera a fence do core na GPU (`ID3D12CommandQueue::Wait`, Microsoft
+    Learn: "Queues a GPU-side wait, and returns immediately"). Fence nula =
+    nada a esperar.
+  - `wait_sync_index`: espera na CPU a nossa fence chegar ao valor da cópia
+    que leu a textura daquele índice (`SetEventOnCompletion` com handle
+    nulo). As referências da textura e da fence ficam guardadas por índice
+    até ele voltar ("The frontend holds references to the texture and the
+    fence for as long as it uses them").
+  - Teste da sessão (The Bouncer, RTX 3060, anel sem cópia): 900 quadros
+    pelo anel com a camada de depuração do D3D12, nenhuma mensagem dela;
+    600 quadros com a validação do Vulkan e a sincronização ligadas, nenhum
+    VUID. O core passou a usar `set_texture_fenced` (log "set_texture_fenced
+    na thread"). Imagem conferida.
+  - No app (2026-12-06, 01:21, `pcsx2_libretro` com `pcsx2_renderer=D3D12`,
+    SLUS-20843): "interface v2 negociada", o core entregou o quadro por
+    `set_texture_fenced` (formato 28, `DXGI_FORMAT_R8G8B8A8_UNORM`), anel
+    512x448 com 6 fences importado sem cópia, ritmo casado com o monitor
+    (16,725 ms) e fechamento limpo; imagem certa, conferida pelo dono do
+    projeto. O log da sessão rotula o anel como
+    "D3D11: anel ... importado" (só o texto; o caminho é o do D3D12).
 - [ ] Avaliar a v2 no PPSSPP (D3D11).
 
 ### Não verificado no D3D12
