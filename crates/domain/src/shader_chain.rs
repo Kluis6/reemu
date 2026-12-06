@@ -7,7 +7,7 @@
 use crate::error::RepoError;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ShaderFormat {
@@ -28,6 +28,71 @@ pub struct ShaderPreset {
     pub includes_bezel: bool,
 }
 
+/// Prefixo do id, em `shader_presets`, de um preset salvo pelo usuário
+/// (`user:<id>`).
+pub const USER_PRESET_PREFIX: &str = "user:";
+
+/// `user:<id>` → `<id>`; `None` para os outros presets.
+pub fn user_preset_key(preset_id: &str) -> Option<&str> {
+    preset_id.strip_prefix(USER_PRESET_PREFIX)
+}
+
+/// Um preset salvo pelo usuário: um shader-base com os valores ajustados,
+/// aplicável em qualquer escopo (docs/ai-context/31-presets-de-shader.md).
+/// `id` é o da tabela `shader_user_presets`, sem o prefixo `user:`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserShaderPreset {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// O shader-base como a tela de shaders o escolhe: embutido,
+    /// `curated:<id>` ou o caminho do `.slangp`.
+    pub base_source: String,
+    /// O nome mostrado do shader-base.
+    pub base_name: String,
+    /// Os valores que diferem do padrão do shader-base.
+    pub params: BTreeMap<String, String>,
+    pub app_version: String,
+    /// Segundos desde 1970 (UTC).
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl UserShaderPreset {
+    /// O id em `shader_presets` e nas atribuições: `user:<id>`.
+    pub fn preset_id(&self) -> String {
+        format!("{USER_PRESET_PREFIX}{}", self.id)
+    }
+}
+
+/// Banco dos presets do usuário.
+#[async_trait]
+pub trait UserShaderPresetStore: Send + Sync {
+    async fn list_user_presets(&self) -> Result<Vec<UserShaderPreset>, RepoError>;
+    async fn get_user_preset(&self, id: &str) -> Result<Option<UserShaderPreset>, RepoError>;
+    /// Grava o preset novo (o `id` vem de quem chama). Nome repetido, sem
+    /// diferenciar maiúsculas, é erro.
+    async fn create_user_preset(&self, preset: &UserShaderPreset) -> Result<(), RepoError>;
+    /// Troca os valores do preset (todos) e a data de alteração.
+    async fn set_user_preset_params(
+        &self,
+        id: &str,
+        params: &BTreeMap<String, String>,
+    ) -> Result<(), RepoError>;
+    async fn rename_user_preset(
+        &self,
+        id: &str,
+        name: &str,
+        description: &str,
+    ) -> Result<(), RepoError>;
+    /// Quantos escopos usam cada preset (`id` sem prefixo → contagem).
+    async fn user_preset_uses(&self) -> Result<HashMap<String, u32>, RepoError>;
+    /// Apaga o preset. Cada escopo que o usava fica com o shader-base e os
+    /// valores do preset por baixo dos ajustes que já tinha, para manter o
+    /// visual. Devolve quantos escopos foram convertidos.
+    async fn delete_user_preset(&self, id: &str) -> Result<u32, RepoError>;
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum AssignmentScope {
     Default,
@@ -41,7 +106,11 @@ pub struct ShaderChainAssignment {
     pub system_id: Option<String>,
     pub rom_id: Option<String>,
     pub preset_id: String,
+    /// Os valores que valem no escopo. Com um preset do usuário (`user:<id>`),
+    /// os dele por baixo e os ajustes do escopo por cima.
     pub parameter_overrides: HashMap<String, String>,
+    /// Só os ajustes gravados no próprio escopo (`shader_parameter_overrides`).
+    pub scope_overrides: HashMap<String, String>,
 }
 
 #[async_trait]

@@ -54,7 +54,9 @@ use domain::decoration::{DecorationAssignment, DecorationPack, DecorationPackSou
 use domain::error::RepoError;
 use domain::hotkeys::SystemAction;
 use domain::input::RawInputEvent;
-use domain::shader_chain::{AssignmentScope, ShaderFormat, ShaderPreset};
+use domain::shader_chain::{
+    user_preset_key, AssignmentScope, ShaderFormat, ShaderPreset, UserShaderPreset,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -289,6 +291,27 @@ struct ShadersDoc {
     /// As dicas de cada jogo do documento, pela chave.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     games: BTreeMap<String, GameHints>,
+    /// Os presets de shader do usuário (docs/ai-context/31-presets-de-shader.md).
+    /// Uma versão anterior ignora o campo: as atribuições com preset levam o
+    /// shader-base e todos os valores, então ela mostra o mesmo visual.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    user_presets: Vec<UserPresetEntry>,
+}
+
+/// Um preset de shader do usuário no documento.
+#[derive(Debug, Serialize, Deserialize)]
+struct UserPresetEntry {
+    /// O id do preset, sem o prefixo `user:`.
+    id: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    description: String,
+    /// O shader-base na forma do documento (como `ShaderEntry::preset`).
+    base: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_name: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    params: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -310,6 +333,11 @@ struct ShaderEntry {
     name: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     params: BTreeMap<String, String>,
+    /// O preset do usuário que o lugar usa (id sem `user:`). `preset` é o
+    /// shader-base e `params` traz os valores do preset com os ajustes do
+    /// lugar por cima.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    user_preset: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1512,6 +1540,16 @@ async fn export_shaders(
         }
     };
 
+    // Presets do usuário que viajam: os de shader-base portátil.
+    let mut user_presets: BTreeMap<String, (UserShaderPreset, String, Option<String>)> =
+        BTreeMap::new();
+    for u in tx.user_shader_presets().await.map_err(repo)? {
+        let base = user_base_row(&u, &presets, &builtins);
+        if let Some((wire, name)) = portable_preset(&base, catalog, &builtins) {
+            user_presets.insert(u.id.clone(), (u, wire, name));
+        }
+    }
+
     let mut assignments = BTreeMap::new();
     for a in tx.shader_assignments().await.map_err(repo)? {
         let target = Target::of_row(
@@ -1524,10 +1562,28 @@ async fn export_shaders(
         let (Some(target), Some(preset)) = (target, presets.get(&a.preset_id)) else {
             continue;
         };
-        let Some((id, name)) = portable_preset(preset, catalog, &builtins) else {
+        // Preset do usuário: o shader-base com os valores do preset por baixo
+        // dos ajustes do lugar, e a referência ao preset.
+        let (portable, mut params, user) = match user_preset_key(&a.preset_id) {
+            Some(key) => match user_presets.get(key) {
+                Some((u, wire, name)) => (
+                    Some((wire.clone(), name.clone())),
+                    u.params.clone(),
+                    Some(key.to_string()),
+                ),
+                None => (None, BTreeMap::new(), None),
+            },
+            None => (
+                portable_preset(preset, catalog, &builtins),
+                BTreeMap::new(),
+                None,
+            ),
+        };
+        let Some((id, name)) = portable else {
             missing.insert(missing_entry(MissingItem::Shader, &preset.name, &target));
             continue;
         };
+        params.extend(a.params);
         let (scope, system_id, crc32, rom_id) = target.parts();
         assignments.entry(target).or_insert(ShaderEntry {
             scope,
@@ -1536,7 +1592,8 @@ async fn export_shaders(
             rom_id,
             preset: id,
             name,
-            params: a.params.into_iter().collect(),
+            params,
+            user_preset: user,
         });
     }
 
@@ -1583,7 +1640,96 @@ async fn export_shaders(
         decorations: decorations.into_values().collect(),
         missing: missing.into_iter().collect(),
         games,
+        user_presets: user_presets
+            .into_values()
+            .map(|(u, base, base_name)| UserPresetEntry {
+                id: u.id,
+                name: u.name,
+                description: u.description,
+                base,
+                base_name: base_name.or(Some(u.base_name)),
+                params: u.params,
+            })
+            .collect(),
     })
+}
+
+/// A linha de `shader_presets` do shader-base de um preset do usuário: a que
+/// existe, ou a que `set_shader` gravaria.
+fn user_base_row(
+    u: &UserShaderPreset,
+    presets: &HashMap<String, ShaderPreset>,
+    builtins: &[String],
+) -> ShaderPreset {
+    presets.get(&u.base_source).cloned().unwrap_or_else(|| {
+        preset_row(
+            &u.base_source,
+            &u.base_name,
+            builtins.contains(&u.base_source) || u.base_source.starts_with("curated:"),
+        )
+    })
+}
+
+/// Grava os presets do usuário do documento que têm o shader-base nesta
+/// máquina e devolve os valores de cada um, pelo id. Um nome que outro preset
+/// daqui já usa ganha um número (" (2)"). Os presets só desta máquina ficam.
+async fn apply_user_presets(
+    tx: &mut SettingsTx,
+    entries: &[UserPresetEntry],
+    catalog: &Catalog,
+    builtins: &[String],
+    need_file: bool,
+) -> Result<HashMap<String, BTreeMap<String, String>>, String> {
+    let mut names: HashMap<String, String> = tx
+        .user_shader_presets()
+        .await
+        .map_err(repo)?
+        .into_iter()
+        .map(|u| (u.name.to_lowercase(), u.id))
+        .collect();
+    let mut here = HashMap::new();
+    for e in entries {
+        let as_entry = ShaderEntry {
+            scope: "default".into(),
+            system_id: None,
+            crc32: None,
+            rom_id: None,
+            preset: e.base.clone(),
+            name: e.base_name.clone(),
+            params: BTreeMap::new(),
+            user_preset: None,
+        };
+        let Ok(base) = local_preset(&as_entry, catalog, builtins, need_file) else {
+            continue;
+        };
+        tx.ensure_shader_preset(&base).await.map_err(repo)?;
+        let mut name = e.name.trim().to_string();
+        let mut n = 2;
+        while names
+            .get(&name.to_lowercase())
+            .is_some_and(|owner| owner != &e.id)
+        {
+            name = format!("{} ({n})", e.name.trim());
+            n += 1;
+        }
+        names.retain(|_, owner| owner != &e.id);
+        names.insert(name.to_lowercase(), e.id.clone());
+        tx.put_user_shader_preset(&UserShaderPreset {
+            id: e.id.clone(),
+            name,
+            description: e.description.clone(),
+            base_source: base.source_path.clone(),
+            base_name: e.base_name.clone().unwrap_or_else(|| base.name.clone()),
+            params: e.params.clone(),
+            app_version: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        })
+        .await
+        .map_err(repo)?;
+        here.insert(e.id.clone(), e.params.clone());
+    }
+    Ok(here)
 }
 
 async fn apply_shaders(
@@ -1598,6 +1744,14 @@ async fn apply_shaders(
     let catalog = here.catalog;
     let builtins = crate::gpu::builtin_preset_names();
     let games = games_by_key(&doc.games);
+    let user_presets = apply_user_presets(
+        tx,
+        &doc.user_presets,
+        catalog,
+        &builtins,
+        mode == ApplyMode::Merge,
+    )
+    .await?;
 
     // Onde a outra máquina tem um arquivo importado do disco: o lugar desta
     // fica como está (nem esvaziado no `Restore`). O backup desta máquina lista
@@ -1669,7 +1823,22 @@ async fn apply_shaders(
                 continue;
             }
         };
-        let params: Vec<(String, String)> = e.params.into_iter().collect();
+        // Com o preset do usuário aqui, o lugar volta a usá-lo e guarda só o
+        // que difere dele; sem o preset, fica o shader-base com os valores.
+        let (preset_id, params) = match e
+            .user_preset
+            .as_ref()
+            .and_then(|u| user_presets.get(u).map(|p| (u, p)))
+        {
+            Some((u, own)) => (
+                format!("user:{u}"),
+                e.params
+                    .into_iter()
+                    .filter(|(k, v)| own.get(k) != Some(v))
+                    .collect::<Vec<_>>(),
+            ),
+            None => (preset.id.clone(), e.params.into_iter().collect()),
+        };
         let mut wrote = false;
         for slot in slots {
             let key = slot.key();
@@ -1687,7 +1856,7 @@ async fn apply_shaders(
                     slot.scope,
                     slot.system_id.as_deref(),
                     slot.rom_id.as_deref(),
-                    &preset.id,
+                    &preset_id,
                     &params,
                 )
                 .await
@@ -2857,6 +3026,97 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(asset, dst.bezel("snes/snes.png"));
+    }
+
+    /// Preset do usuário: viaja com os valores, os lugares voltam a apontar
+    /// para ele e só guardam o que difere; uma versão anterior, que ignora
+    /// `user_presets`, ainda recebe o shader-base com todos os valores.
+    #[tokio::test]
+    async fn user_shader_presets_travel_as_references() {
+        use domain::shader_chain::{ShaderChainResolver, UserShaderPresetStore};
+        use AssignmentScope::*;
+        let src = Machine::new("up-src").await;
+        rom(&src.db, "src-1", "AAAA0001").await;
+        preset(&src.db, "crt", "crt").await;
+        let sc = db::ShaderChainRepo::new(src.db.clone());
+        sc.create_user_preset(&UserShaderPreset {
+            id: "p1".into(),
+            name: "CRT da sala".into(),
+            description: "noite".into(),
+            base_source: "crt".into(),
+            base_name: "crt".into(),
+            params: [("MASK".to_string(), "2".to_string())].into(),
+            app_version: "t".into(),
+            created_at: 0,
+            updated_at: 0,
+        })
+        .await
+        .unwrap();
+        shader(&src.db, Default, None, "user:p1", &[]).await;
+        shader(&src.db, Rom, Some("src-1"), "user:p1", &[("CURV", "0.1")]).await;
+
+        let doc = src.export(SD).await;
+        assert_eq!(
+            doc["assignments"],
+            json!([
+                {"scope": "default", "preset": "crt", "params": {"MASK": "2"},
+                 "user_preset": "p1"},
+                {"scope": "rom", "crc32": "AAAA0001", "preset": "crt",
+                 "params": {"CURV": "0.1", "MASK": "2"}, "user_preset": "p1"},
+            ])
+        );
+        assert_eq!(
+            doc["user_presets"],
+            json!([{"id": "p1", "name": "CRT da sala", "description": "noite",
+                    "base": "crt", "base_name": "crt", "params": {"MASK": "2"}}])
+        );
+
+        // outra máquina, que já tem um preset com o mesmo nome
+        let dst = Machine::new("up-dst").await;
+        rom(&dst.db, "dst-1", "AAAA0001").await;
+        let dsc = db::ShaderChainRepo::new(dst.db.clone());
+        dsc.create_user_preset(&UserShaderPreset {
+            id: "other".into(),
+            name: "crt da sala".into(),
+            description: String::new(),
+            base_source: "lcd".into(),
+            base_name: "lcd".into(),
+            params: BTreeMap::new(),
+            app_version: "t".into(),
+            created_at: 0,
+            updated_at: 0,
+        })
+        .await
+        .unwrap();
+        dst.apply(SD, &doc, Merge).await.unwrap();
+
+        let p1 = dsc.get_user_preset("p1").await.unwrap().unwrap();
+        assert_eq!(p1.name, "CRT da sala (2)");
+        assert_eq!(p1.params["MASK"], "2");
+        let a = dsc.resolve("snes", Some("dst-1")).await.unwrap().unwrap();
+        assert_eq!(a.preset_id, "user:p1");
+        assert_eq!(a.parameter_overrides["MASK"], "2");
+        assert_eq!(a.parameter_overrides["CURV"], "0.1");
+        // o lugar guarda só o ajuste dele
+        assert_eq!(a.scope_overrides.len(), 1);
+
+        // uma versão que não conhece `user_presets` nem `user_preset`
+        let mut old = doc.clone();
+        old.as_object_mut().unwrap().remove("user_presets");
+        for e in old["assignments"].as_array_mut().unwrap() {
+            e.as_object_mut().unwrap().remove("user_preset");
+        }
+        let legacy = Machine::new("up-old").await;
+        rom(&legacy.db, "old-1", "AAAA0001").await;
+        legacy.apply(SD, &old, Merge).await.unwrap();
+        let a = db::ShaderChainRepo::new(legacy.db.clone())
+            .resolve("snes", Some("old-1"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.preset_id, "crt");
+        assert_eq!(a.parameter_overrides["MASK"], "2");
+        assert_eq!(a.parameter_overrides["CURV"], "0.1");
     }
 
     #[tokio::test]

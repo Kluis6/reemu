@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app_error::AppError;
+use domain::shader_chain::{user_preset_key, UserShaderPresetStore};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -222,7 +223,18 @@ pub async fn set_shader(
     system_id: Option<String>,
     rom_id: Option<String>,
 ) -> Result<Option<&'static str>, AppError> {
-    let issue = crate::gpu::shader_issue(&name);
+    // Preset do usuário: o problema conhecido é o do shader-base.
+    let user = match user_preset_key(&name) {
+        Some(key) => Some(
+            db::ShaderChainRepo::new(pool(&state)?)
+                .get_user_preset(key)
+                .await
+                .map_err(AppError::from)?
+                .ok_or("o preset não existe mais")?,
+        ),
+        None => None,
+    };
+    let issue = crate::gpu::shader_issue(user.as_ref().map_or(name.as_str(), |p| &p.base_source));
     if let Some(i) = issue {
         log::warn!("shader '{name}': problema conhecido ({})", i.key());
     }
@@ -230,8 +242,48 @@ pub async fn set_shader(
     if issue == Some(crate::gpu::ShaderIssue::GpuHang) {
         return Ok(Some("gpuHang"));
     }
-    set_shader_inner(&state, &name, scope, system_id, rom_id).await?;
+    match user {
+        Some(p) => set_user_preset_inner(&state, &p, scope, system_id, rom_id).await?,
+        None => set_shader_inner(&state, &name, scope, system_id, rom_id).await?,
+    }
     Ok(issue.map(|i| i.key()))
+}
+
+/// Aplica o preset do usuário (shader-base e os valores dele) e, com `scope`,
+/// grava a referência `user:<id>` no escopo, sem ajustes próprios.
+async fn set_user_preset_inner(
+    state: &AppState,
+    preset: &domain::shader_chain::UserShaderPreset,
+    scope: Option<String>,
+    system_id: Option<String>,
+    rom_id: Option<String>,
+) -> Result<(), AppError> {
+    {
+        let mut guard = state.gpu.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(fp) = guard.as_mut() else {
+            return Err("sem GPU — shader indisponível".into());
+        };
+        fp.set_preset(&preset.base_source)
+            .inspect_err(|e| log::warn!("{e}"))?;
+        for (k, v) in &preset.params {
+            if let Ok(val) = v.parse::<f32>() {
+                fp.set_shader_param(k, val);
+            }
+        }
+    }
+    let Some(scope) = scope else { return Ok(()) };
+    let pool = pool(state)?;
+    let (sc_scope, sys, rid) =
+        shader_scope_args(&pool, &scope, system_id.as_deref(), rom_id.as_deref()).await?;
+    db::ShaderChainRepo::new(pool)
+        .set_assignment(
+            sc_scope,
+            sys.as_deref(),
+            rid.as_deref(),
+            &preset.preset_id(),
+        )
+        .await
+        .map_err(AppError::from)
 }
 
 async fn set_shader_inner(
@@ -316,11 +368,15 @@ pub async fn get_rom_shader(
         .unwrap_or_default();
     let sc = db::ShaderChainRepo::new(pool);
     let presets = sc.list_presets().await.map_err(AppError::from)?;
+    // Um preset do usuário aparece pelo id (`user:<id>`), como na lista.
     let src_of = |id: &str| {
-        presets
-            .iter()
-            .find(|p| p.id == id)
-            .map(|p| p.source_path.clone())
+        presets.iter().find(|p| p.id == id).map(|p| {
+            if user_preset_key(&p.id).is_some() {
+                p.id.clone()
+            } else {
+                p.source_path.clone()
+            }
+        })
     };
 
     // Atribuição EXATA em cada escopo: `resolve` com alvos progressivamente

@@ -59,6 +59,16 @@ RFC: issue #113, aberta em 2026-12-04.
 - [ ] `todo` — **Fase 6: docs** em `docs/ai-context/` (arquivo novo; o doc 28 passa a apontar para ele), `TASKS.md` e teste de campo.
 - [ ] `todo` — **Fase 7: oferta de ROM**, PR próprio, desligada por padrão; depende da resposta à RFC.
 
+### Presets de shader do usuário
+
+Salvar o shader e os ajustes como um preset com nome, num banco geral, e
+aplicar em qualquer escopo (padrão, plataforma ou jogo) de qualquer core.
+Plano e decisões em [`docs/ai-context/31-presets-de-shader.md`](docs/ai-context/31-presets-de-shader.md).
+
+- [ ] `in-progress` — **Fases 1 a 4: banco, comandos, interface e sincronização** (2026-12-06). Preset por referência (`user:<id>` em `shader_presets`), aba "Meus presets", "Salvar como preset…" e "Salvar no preset" abaixo dos parâmetros, Renomear, Duplicar e Excluir (excluir mantém o visual de quem usava). Aguarda o teste do dono no app.
+- [ ] `todo` — **Menu de pausa:** escolher um preset salvo durante o jogo, se o dono quiser.
+- [ ] `todo` — **Fase 5 (opcional):** exportar e importar Simple Preset `.slangp` (`#reference`).
+
 ### Depende do dono do projeto
 
 - [x] `decidido` — **Sem versão de teste** (dono do projeto, 2026-11-05): só a versão

@@ -64,6 +64,7 @@ import type { GameMetadataEdits } from "../lib/tauri";
 import { RemoteStateList } from "../components/sync/RemoteStateList";
 import { ShaderPicker } from "../components/ShaderPicker";
 import { ShaderParams } from "../components/ShaderParams";
+import { SavePresetActions, useShaderLabel } from "../components/UserShaderPresets";
 import {
   descriptionParagraphs,
   formatDateTime,
@@ -195,6 +196,7 @@ export function RomDetail() {
   // A página do jogo só edita o shader deste jogo (pedido do usuário, 2026-10-31).
   // backend deriva de `romId` se vazio; preenche quando `romShader` carrega.
   const shaderSystemId = romShader.data?.systemId ?? "";
+  const shaderLabel = useShaderLabel(shaderInfo.data);
   const shaderPick = useMutation({
     mutationFn: (name: string) =>
       setShader(name, "rom", romId, shaderSystemId),
@@ -203,7 +205,7 @@ export function RomDetail() {
       qc.invalidateQueries({ queryKey: ["shader-info"] });
       // preset com problema conhecido na GPU (gpu/known_issues.txt)
       if (issue) {
-        const label = name.split(/[/\\]/).pop()?.replace(/\.slangp$/i, "") ?? name;
+        const label = shaderLabel(name);
         push(shaderIssueToast(t(`video.shaderIssue.${issue}`, { name: label })));
       }
     },
@@ -1226,12 +1228,22 @@ export function RomDetail() {
                 </div>
                 <div className={s.shaderParams}>
                   {shaderAtScope && (shaderParams.data?.length ?? 0) > 0 ? (
-                    <ShaderParams
-                      scope="rom"
-                      romId={romId}
-                      systemId={shaderSystemId}
-                      reloadKey={shaderParamsKey}
-                    />
+                    <>
+                      <ShaderParams
+                        scope="rom"
+                        romId={romId}
+                        systemId={shaderSystemId}
+                        reloadKey={shaderParamsKey}
+                      />
+                      <SavePresetActions
+                        info={shaderInfo.data}
+                        scope="rom"
+                        romId={romId}
+                        systemId={shaderSystemId}
+                        selected={shaderAtScope}
+                        baseLabel={shaderLabel(shaderAtScope)}
+                      />
+                    </>
                   ) : (
                     <Caption1 className={s.hint}>{t("game.shader.noParams")}</Caption1>
                   )}

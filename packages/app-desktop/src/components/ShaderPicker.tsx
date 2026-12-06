@@ -8,6 +8,7 @@ import { TOOLTIP_POSITION } from '../lib/tooltip'
 import { useTabStyles } from '../styles/xbox'
 import { ShaderCard } from './ShaderCard'
 import { ShaderLibrary, useShaderPack } from './ShaderLibrary'
+import { UserPresetList, isUserPreset } from './UserShaderPresets'
 
 const compactHeader = '@container shader-picker (max-width: 490px)'
 
@@ -139,11 +140,12 @@ export function ShaderPresetList({
   )
 }
 
-type Source = 'reemu' | 'pack'
+type Source = 'reemu' | 'pack' | 'user'
 
 /**
- * Escolha de shader: abas "Shaders do ReEmu" (cards dos presets) e "Pacote
- * de shaders" (os `.slangp` do pacote baixado, nos mesmos cards). Usada nas
+ * Escolha de shader: abas "Shaders do ReEmu" (cards dos presets), "Pacote
+ * de shaders" (os `.slangp` do pacote baixado, nos mesmos cards) e "Meus
+ * presets" (os salvos pelo usuário, docs/ai-context/31). Usada nas
  * Configurações (shader padrão, ao lado da prévia) e na página do jogo.
  */
 export function ShaderPicker(props: Common) {
@@ -154,9 +156,12 @@ export function ShaderPicker(props: Common) {
   // Abre na aba do que está escolhido: um caminho de arquivo é do pacote.
   const isPath =
     selected !== '' &&
+    !isUserPreset(selected) &&
     !info.available.includes(selected) &&
     !info.curated.some((c) => c.id === selected)
-  const [source, setSource] = useState<Source>(isPath ? 'pack' : 'reemu')
+  const [source, setSource] = useState<Source>(
+    isUserPreset(selected) ? 'user' : isPath ? 'pack' : 'reemu',
+  )
   const pack = useShaderPack(source === 'pack')
   const updateLabel = t(pack.downloading ? 'shaders.downloading' : 'shaders.updatePack')
 
@@ -170,6 +175,7 @@ export function ShaderPicker(props: Common) {
         >
           <Tab value="reemu">{t('video.sourceReemu')}</Tab>
           <Tab value="pack">{t('video.sourcePack')}</Tab>
+          <Tab value="user">{t('video.sourceUser')}</Tab>
         </TabList>
         {source === 'pack' && pack.updateAvailable && (
           <Tooltip positioning={TOOLTIP_POSITION} content={updateLabel} relationship="label">
@@ -187,6 +193,15 @@ export function ShaderPicker(props: Common) {
       </div>
       {source === 'reemu' ? (
         <ShaderPresetList {...props} />
+      ) : source === 'user' ? (
+        <UserPresetList
+          className={mergeClasses(s.list, props.fill && s.listFill)}
+          info={info}
+          selected={selected}
+          busy={props.busy}
+          onPick={props.onPick}
+          settingsFor={props.settingsFor}
+        />
       ) : (
         <ShaderLibrary
           pack={pack}

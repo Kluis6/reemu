@@ -65,6 +65,7 @@ import type { ShaderPackProgress } from './bindings/ShaderPackProgress'
 import { isWallpaperId, type WallpaperId } from './wallpapers'
 import type { ShaderPackStatus } from './bindings/ShaderPackStatus'
 import type { ShaderParam } from './bindings/ShaderParam'
+import type { UserShaderPreset } from './bindings/UserShaderPreset'
 import type { SlangpEntry } from './bindings/SlangpEntry'
 import type { RewindSettings } from './bindings/RewindSettings'
 import type { SystemSettings } from './bindings/SystemSettings'
@@ -331,6 +332,50 @@ export const resetShaderParams = (
     systemId: systemId ?? null,
     romId: romId ?? null,
   })
+
+/** Preset de shader do usuário (docs/ai-context/31-presets-de-shader.md):
+ *  `id` é `user:<id>`, o valor que `setShader` aceita. */
+export type { UserShaderPreset }
+export const listUserShaderPresets = () =>
+  invoke<UserShaderPreset[]>('list_shader_user_presets')
+/** Salva o shader e os valores que valem agora no escopo como um preset novo;
+ *  o escopo passa a usá-lo. */
+export const saveUserShaderPreset = (
+  name: string,
+  description: string,
+  scope: ShaderScope,
+  romId?: string,
+  systemId?: string,
+) =>
+  invoke<UserShaderPreset>('save_shader_user_preset', {
+    name,
+    description,
+    scope,
+    systemId: systemId ?? null,
+    romId: romId ?? null,
+  })
+/** Leva os ajustes do escopo para o preset que ele usa (vale em todos os
+ *  lugares com o preset). */
+export const updateUserShaderPreset = (
+  id: string,
+  scope: ShaderScope,
+  romId?: string,
+  systemId?: string,
+) =>
+  invoke<UserShaderPreset>('update_shader_user_preset', {
+    id,
+    scope,
+    systemId: systemId ?? null,
+    romId: romId ?? null,
+  })
+export const renameUserShaderPreset = (id: string, name: string, description: string) =>
+  invoke<UserShaderPreset>('rename_shader_user_preset', { id, name, description })
+export const duplicateUserShaderPreset = (id: string, name: string) =>
+  invoke<UserShaderPreset>('duplicate_shader_user_preset', { id, name })
+/** Apaga o preset; quem o usava fica com o shader-base e os mesmos valores.
+ *  Devolve quantos lugares foram convertidos. */
+export const deleteUserShaderPreset = (id: string) =>
+  invoke<number>('delete_shader_user_preset', { id })
 
 /** Importa uma pasta de bezels (formato Bezel Project/RetroBat). Devolve
  *  quantas atribuições foram gravadas. */

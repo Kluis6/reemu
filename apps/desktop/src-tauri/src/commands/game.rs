@@ -304,7 +304,7 @@ pub(super) async fn shader_scope_args(
 }
 
 /// `system_id` de uma rom (ou `""` sem rom).
-async fn system_of(pool: &db::Db, rom_id: Option<&str>) -> String {
+pub(super) async fn system_of(pool: &db::Db, rom_id: Option<&str>) -> String {
     match rom_id {
         Some(rid) => db::RomsRepo::new(pool.clone())
             .get(rid)

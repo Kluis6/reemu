@@ -11,7 +11,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import { ChevronRightRegular, OptionsRegular } from '@fluentui/react-icons'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TOOLTIP_POSITION } from '../lib/tooltip'
 
@@ -62,6 +62,7 @@ const useStyles = makeStyles({
     ':is(:hover, :focus, :active)': settingsButtonColors,
     ':focus-visible': { outlineColor: `${tokens.colorBrandStroke1} !important` },
   },
+  actions: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalXS },
   settingsBtnSelected: {
     // O anel da marca pode coincidir com a cor do card selecionado.
     ['--colorBrandStroke1' as string]: 'var(--reemuShaderOptionsFocus)',
@@ -114,6 +115,7 @@ export function ShaderCard({
   disabled,
   onSelect,
   onSettings,
+  menu,
 }: {
   title: string
   description?: string
@@ -121,6 +123,8 @@ export function ShaderCard({
   disabled?: boolean
   onSelect: () => void
   onSettings?: () => void
+  /** Botão de mais opções (Menu do Fluent), ao lado dos ajustes. */
+  menu?: ReactNode
 }) {
   const { t } = useTranslation()
   const s = useStyles()
@@ -147,20 +151,29 @@ export function ShaderCard({
         }
         description={description ? <Caption1 className={s.desc}>{description}</Caption1> : undefined}
         action={
-          onSettings ? (
-            <Tooltip positioning={TOOLTIP_POSITION} content={t('video.shaderSettings')} relationship="label">
-              <Button
-                className={mergeClasses(s.settingsBtn, selected && s.settingsBtnSelected)}
-                appearance="secondary"
-                icon={<OptionsRegular />}
-                // o clique/tecla no botão não pode virar seleção do card
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onSettings()
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-            </Tooltip>
+          onSettings || menu ? (
+            <span className={s.actions}>
+              {onSettings && (
+                <Tooltip
+                  positioning={TOOLTIP_POSITION}
+                  content={t('video.shaderSettings')}
+                  relationship="label"
+                >
+                  <Button
+                    className={mergeClasses(s.settingsBtn, selected && s.settingsBtnSelected)}
+                    appearance="secondary"
+                    icon={<OptionsRegular />}
+                    // o clique/tecla no botão não pode virar seleção do card
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onSettings()
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  />
+                </Tooltip>
+              )}
+              {menu}
+            </span>
           ) : undefined
         }
       />

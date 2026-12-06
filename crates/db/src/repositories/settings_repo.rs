@@ -14,10 +14,10 @@ use crate::convert::{scope_from_db, scope_to_db};
 use crate::pool::Db;
 use domain::decoration::{DecorationAssignment, DecorationPack, DecorationPackSource};
 use domain::error::RepoError;
-use domain::shader_chain::{AssignmentScope, ShaderFormat, ShaderPreset};
+use domain::shader_chain::{AssignmentScope, ShaderFormat, ShaderPreset, UserShaderPreset};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{AssertSqlSafe, Row, SqlSafeStr, SqlStr, Sqlite, Transaction};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Um valor de `core_option_overrides` (opção de core de um jogo).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -506,6 +506,88 @@ impl SettingsTx {
             .map_err(be)?;
         }
         Ok(aid)
+    }
+
+    /// Os presets de shader do usuário, com os valores, em ordem de id.
+    pub async fn user_shader_presets(&mut self) -> Result<Vec<UserShaderPreset>, RepoError> {
+        let params = self
+            .all(
+                "SELECT preset_id, parameter_key, value FROM shader_user_preset_params                  ORDER BY preset_id, parameter_key",
+            )
+            .await?;
+        let mut by_preset: HashMap<String, BTreeMap<String, String>> = HashMap::new();
+        for r in &params {
+            by_preset
+                .entry(col(r, "preset_id")?)
+                .or_default()
+                .insert(col(r, "parameter_key")?, col(r, "value")?);
+        }
+        let rows = self
+            .all(
+                "SELECT id, name, description, base_source, base_name, app_version, created_at,                  updated_at FROM shader_user_presets ORDER BY id",
+            )
+            .await?;
+        rows.iter()
+            .map(|r| {
+                let id: String = col(r, "id")?;
+                Ok(UserShaderPreset {
+                    params: by_preset.remove(&id).unwrap_or_default(),
+                    name: col(r, "name")?,
+                    description: col(r, "description")?,
+                    base_source: col(r, "base_source")?,
+                    base_name: col(r, "base_name")?,
+                    app_version: col(r, "app_version")?,
+                    created_at: col(r, "created_at")?,
+                    updated_at: col(r, "updated_at")?,
+                    id,
+                })
+            })
+            .collect()
+    }
+
+    /// Grava o preset do usuário pelo `id`: cria, ou troca nome, descrição,
+    /// shader-base e valores do que já existe. Também a linha `user:<id>` em
+    /// `shader_presets`, que as atribuições usam. O nome precisa estar livre
+    /// (quem chama resolve o conflito).
+    pub async fn put_user_shader_preset(&mut self, p: &UserShaderPreset) -> Result<(), RepoError> {
+        sqlx::query(
+            "INSERT INTO shader_user_presets                (id, name, description, base_source, base_name, app_version, created_at, updated_at)              VALUES (?1, ?2, ?3, ?4, ?5, ?6, CAST(strftime('%s', 'now') AS INTEGER),                CAST(strftime('%s', 'now') AS INTEGER))              ON CONFLICT(id) DO UPDATE SET name = excluded.name,                description = excluded.description, base_source = excluded.base_source,                base_name = excluded.base_name, updated_at = excluded.updated_at",
+        )
+        .bind(&p.id)
+        .bind(&p.name)
+        .bind(&p.description)
+        .bind(&p.base_source)
+        .bind(&p.base_name)
+        .bind(&p.app_version)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(be)?;
+        sqlx::query("DELETE FROM shader_user_preset_params WHERE preset_id = ?1")
+            .bind(&p.id)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(be)?;
+        for (key, value) in &p.params {
+            sqlx::query(
+                "INSERT INTO shader_user_preset_params (preset_id, parameter_key, value)                  VALUES (?1, ?2, ?3)",
+            )
+            .bind(&p.id)
+            .bind(key)
+            .bind(value)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(be)?;
+        }
+        sqlx::query(
+            "INSERT INTO shader_presets (id, name, source_path, format, is_builtin, includes_bezel)              VALUES (?1, ?2, ?3, 'slang', 0,                COALESCE((SELECT includes_bezel FROM shader_presets WHERE id = ?3), 0))              ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_path = excluded.source_path,                includes_bezel = excluded.includes_bezel",
+        )
+        .bind(p.preset_id())
+        .bind(&p.name)
+        .bind(&p.base_source)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(be)?;
+        Ok(())
     }
 
     // --- decoração ------------------------------------------------------------

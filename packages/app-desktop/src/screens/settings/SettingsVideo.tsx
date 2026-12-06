@@ -41,6 +41,11 @@ import {
   ArrowResetRegular,
 } from '@fluentui/react-icons'
 import { ShaderPicker, ShaderPresetList } from '../../components/ShaderPicker'
+import {
+  SavePresetActions,
+  isUserPreset,
+  useUserShaderPresets,
+} from '../../components/UserShaderPresets'
 
 // Presets embutidos com nome/descrição traduzidos (`video.presets.<id>`).
 const BUILTIN = ['plain', 'crt', 'lcd'] as const
@@ -219,7 +224,9 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
     if (paramsOpen) backRef.current?.focus()
   }, [paramsOpen])
 
+  const userPresets = useUserShaderPresets(section === 'shaders')
   const shaderLabel = (name: string) => {
+    if (isUserPreset(name)) return userPresets.data?.find((p) => p.id === name)?.name ?? name
     const c = data?.curated.find((x) => x.id === name)
     const curated = c && curatedText(t, c.id, 'label', c.label)
     const base = name.split(/[/\\]/).pop() ?? name
@@ -452,6 +459,13 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
                         />
                       </div>
                     </Card>
+                    <SavePresetActions
+                      info={data}
+                      scope={shaderScope}
+                      systemId={shaderScope === 'system' ? activeSystemId : undefined}
+                      selected={selectedShader}
+                      baseLabel={activeName}
+                    />
                   </>
                 ) : (
                   <ShaderPicker
