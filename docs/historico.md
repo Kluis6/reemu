@@ -4683,3 +4683,9 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Seções:** cartões de recursos, galeria com setas e barra de progresso, "Muito além de jogar", o convite "Conheça o Alvanista" (link para o site, sem ampliador), faixa "Baixe o ReEmu" e a lista de versões na largura útil. Saem as menções a anúncios e assinatura e a linha dos controles.
 - **Animações:** Motion 14.14.0 (`animate`, `stagger`, `inView`, `scroll`, `hover`, `press`; documentação em <https://motion.dev/docs>). Com `prefers-reduced-motion`, nada anima.
 - **Conferido:** renderização em 1707×960, 1440×900, 1366×650, 1024×700 e 390×800 (`scripts/ui-render.py`): hero inteiro na primeira dobra, margens e espaços iguais à moldura, sem rolagem lateral, nos três idiomas.
+
+## 2026-12-06 — pnpm 12.26.0
+
+- Pedido do dono do projeto. A 12.26.0 é a `latest` estável no npm (a 12.27.0 está só em `next`). Notas lidas em <https://github.com/pnpm/pnpm/releases> (12.11.1 a 12.26.0; 12.9 e 12.10 não foram lidas). Instalação e atualização: <https://pnpm.io/installation> (no Windows, a recomendada é pelo npm) e <https://pnpm.io/cli/self-update>.
+- Nada nas notas afeta o projeto: o lockfile segue `lockfileVersion: '9.0'` (o v13 é opcional), o lockfile não tem variantes de plataforma (a quebra da 12.23), e o Node 24 é suportado.
+- `packageManager` passa a `pnpm@12.26.0` (o CI lê esse campo). O `pnpm-lock.yaml` muda só em `packageManagerDependencies` e nos pacotes `@pnpm/exe.*`. Conferido com `pnpm install --frozen-lockfile` e `pnpm run build` do `app-desktop`.
