@@ -35,10 +35,6 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <!-- gerado de src/input.css: `pnpm --filter reemu-site build` (ou `dev`) -->
     <link rel="stylesheet" href="tailwind.css" />
-    <!-- liga as animações de entrada só com JS ativo (sem JS, tudo visível) -->
-    <script>
-      document.documentElement.classList.add("js");
-    </script>
     <!-- Fluent UI 2 (web components) + tema + Motion: ver vendor/README.md -->
     <script type="module" src="i18n.js"></script>
     <script type="module" src="ui.js"></script>
@@ -101,11 +97,21 @@
         </div>
 
         <div class="relative z-10 flex items-center gap-2 sm:gap-3">
-          <!-- no celular e no tablet a aba some: o seletor de idioma vem pra cá -->
+          <!-- No celular e no tablet, o seletor fica na primeira linha. -->
           <div data-langsel class="relative lg:hidden"></div>
-          <fluent-anchor-button data-i18n="nav.download" data-press appearance="primary" href="#download">Baixar</fluent-anchor-button>
+          <a data-i18n="nav.download" data-press class="download-link" href="#download">Baixar</a>
         </div>
       </div>
+      <nav
+        data-i18n-attr="aria-label=nav.aria"
+        aria-label="Seções"
+        class="absolute inset-x-[var(--nav-pad)] top-full flex flex-wrap justify-center gap-x-1 gap-y-0.5 rounded-lg bg-bg/90 p-1 lg:hidden [&>a]:rounded-md [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-sm [&>a]:text-ink [&>a:hover]:bg-white/10 [&>a:focus-visible]:outline-2 [&>a:focus-visible]:outline-green"
+      >
+        <a data-i18n="nav.features" href="#recursos">Recursos</a>
+        <a href="#alvanista">Alvanista</a>
+        <a data-i18n="nav.systems" href="#sistemas">Sistemas</a>
+        <a data-i18n="nav.support" href="#apoie">Apoie</a>
+      </nav>
     </header>
 
     <main id="conteudo">
@@ -119,7 +125,7 @@
       <section class="relative isolate" aria-labelledby="hero-titulo">
         <div
           data-hero
-          class="relative isolate mx-[var(--frame)] mt-[var(--frame)] flex h-[calc(100svh-var(--frame))] min-h-[520px] flex-col justify-end overflow-hidden rounded-[var(--card-r)] bg-bg-alt"
+          class="relative isolate mx-[var(--frame)] mt-[var(--frame)] flex min-h-[max(520px,calc(100svh-var(--frame)))] flex-col justify-end overflow-hidden rounded-[var(--card-r)] bg-bg-alt pt-36 lg:pt-0"
         >
           <div
             data-mosaic
@@ -180,8 +186,7 @@
             <!-- app.js: só o instalador recomendado para o sistema de quem
                  visita e o link para as outras opções (#download) -->
             <div data-hero-in id="primary" data-compact class="js:motion-safe:opacity-0 mt-8 flex flex-col items-center gap-3" aria-live="polite">
-              <fluent-spinner size="small"></fluent-spinner>
-              <fluent-text data-i18n="hero.loading" size="200">Procurando a versão mais recente…</fluent-text>
+              <a class="download-link px-5 py-3" href="https://github.com/Kluis6/reemu/releases/latest" data-i18n="cta.button">Baixar ReEmu</a>
             </div>
           </div>
         </div>
@@ -424,15 +429,15 @@
             <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent">Baixe o Re<span class="grad">Emu</span></h2>
             <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.12rem] text-ink/85">Leve, prático e moderno. Baixe agora!</p>
             <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center justify-start gap-3" aria-live="polite">
-              <fluent-anchor-button appearance="primary" size="large" href="https://github.com/Kluis6/reemu/releases/latest"
-                ><span slot="start" class="fi fi-arrow-download me-2.5 text-[1.25rem]" aria-hidden="true"></span
-                ><span data-i18n="cta.button">Baixar ReEmu</span></fluent-anchor-button
-              >
+              <a class="download-link px-5 py-3" href="https://github.com/Kluis6/reemu/releases/latest">
+                <span class="fi fi-arrow-download text-[1.25rem]" aria-hidden="true"></span>
+                <span data-i18n="cta.button">Baixar ReEmu</span>
+              </a>
             </div>
             <p data-i18n="req.line" class="reveal js:motion-safe:opacity-0 mt-8 max-w-[52ch] text-[0.95rem] text-muted">Windows 10 e 11 (64 bits) · Linux 64 bits, AppImage ou .deb</p>
             <p data-i18n="own.p1" class="reveal js:motion-safe:opacity-0 mt-2 text-[0.95rem] text-muted">O ReEmu não inclui jogos nem BIOS.</p>
             <p class="reveal js:motion-safe:opacity-0 mt-6 text-[0.95rem]">
-              <fluent-link data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</fluent-link>
+              <a class="rounded-sm text-green hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green" data-i18n="cta.all" href="#versoes">Ver todas as versões e o que mudou</a>
             </p>
           </div>
           <div class="relative grid place-items-center pt-16 pb-6 md:py-20" aria-hidden="true">
@@ -458,7 +463,9 @@
         <div class="px-[var(--frame)]">
           <h2 id="versoes-titulo" data-i18n="dl.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.75rem,3.6vw,2.5rem)] leading-[1.1] font-bold tracking-[-0.015em]">Todas as versões</h2>
           <!-- app.js: a mais recente aberta; as anteriores numa lista compacta -->
-          <div id="releases" class="mt-10 flex flex-col gap-[var(--frame)]"></div>
+          <div id="releases" class="mt-10 flex flex-col gap-[var(--frame)]">
+            <a class="self-start rounded-sm text-green hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green" data-i18n="dl.viewAll" href="https://github.com/Kluis6/reemu/releases">Ver todas no GitHub</a>
+          </div>
         </div>
       </section>
 

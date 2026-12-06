@@ -69,9 +69,16 @@
   }
 }
 
-/* `js:` = só com JS ativo (o <head> põe a classe `js` no <html>). Usado
-   para esconder os blocos que entram ao rolar — sem JS, tudo visível. */
+/* `js:` = só com as animações ativas. Usado
+   para esconder os blocos que entram ao rolar. A classe é ativada em ui.js
+   depois que os módulos de movimento foram carregados. */
 @custom-variant js (&:where(.js *));
+
+@layer components {
+  .download-link {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-green px-3 py-2 text-center text-sm font-semibold text-bg no-underline transition-colors hover:bg-green/85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green;
+  }
+}
 
 /* O reset do Tailwind (`* { margin: 0; padding: 0; border: 0 solid }`)
    também pega o elemento hospedeiro dos componentes Fluent — e regra do

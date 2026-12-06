@@ -39,6 +39,7 @@ const showAll = () => hidden().forEach((el) => (el.style.opacity = "1"));
 const animated = !reduceMotion && "IntersectionObserver" in window;
 
 if (animated) {
+  document.documentElement.classList.add("js");
   // Entrada ao rolar: sobe 22 px e aparece; irmãos em cascata de 60 ms.
   // Sem devolver função, o `inView` para de observar depois da 1ª vez.
   const order = new Map();

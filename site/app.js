@@ -40,10 +40,14 @@ function el(tag, attrs = {}, ...children) {
 }
 
 function visitorOs() {
-  const p = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
-  if (p.includes("win")) return "windows";
-  if (p.includes("android")) return null;
-  if (p.includes("linux") || p.includes("x11")) return "linux";
+  const platform = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
+  const agent = navigator.userAgent.toLowerCase();
+  // No Android o fallback navigator.platform pode ser "Linux armv8l".
+  // ChromeOS também pode se apresentar como Linux nessa propriedade.
+  if (/android|cros/.test(platform + " " + agent)) return null;
+  const desktop = platform || agent;
+  if (desktop.includes("win")) return "windows";
+  if (desktop.includes("linux") || desktop.includes("x11")) return "linux";
   return null;
 }
 
@@ -158,7 +162,7 @@ function fillPrimary(box, latest) {
 }
 
 function renderDownloads(files) {
-  const grid = el("div", { class: "grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-x-6 gap-y-3" });
+  const grid = el("div", { class: "grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-x-6 gap-y-3" });
   for (const os of ["windows", "linux"]) {
     const mine = files.filter((f) => f.os === os);
     if (!mine.length) continue;
@@ -284,7 +288,7 @@ async function loadReleases() {
 // Guarda o resultado pra remontar no idioma novo sem consultar a API de novo.
 let shown = null;
 function render() {
-  if (!shown) return;
+  if (!shown || !customElements.get("fluent-anchor-button")) return;
   if (shown.error) {
     renderError(shown.error === "rate" ? t("dl.rate") : t("dl.failed"));
     return;
@@ -293,6 +297,7 @@ function render() {
   renderList(shown.releases);
 }
 addEventListener("reemu-lang", render);
+customElements.whenDefined("fluent-anchor-button").then(render);
 
 loadReleases()
   .then((releases) => {
