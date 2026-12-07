@@ -9,7 +9,7 @@ mod common;
 
 use common::{load, lock, rom, session};
 use domain::focus::{FocusManager, InputFocus};
-use emu_session::{EmuSession, FocusController, SessionConfig, SessionState};
+use emu_session::{EmuSession, FocusController, SessionState};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::sleep;
@@ -481,7 +481,7 @@ fn d3d_core_lifecycle_through_the_session() {
     let scale_key = std::env::var("REEMU_TEST_SCALE_KEY").ok();
     let save = std::env::temp_dir().join(format!("reemu-d3d-life-{}", std::process::id()));
     std::fs::create_dir_all(&save).unwrap();
-    let s = EmuSession::spawn(SessionConfig::new(
+    let s = EmuSession::spawn(emu_session::SessionConfig::new(
         cores.into(),
         system.into(),
         save.clone(),
