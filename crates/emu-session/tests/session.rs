@@ -9,7 +9,7 @@ mod common;
 
 use common::{load, lock, rom, session};
 use domain::focus::{FocusManager, InputFocus};
-use emu_session::{EmuSession, FocusController, SessionState};
+use emu_session::{EmuSession, FocusController, SessionConfig, SessionState};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::sleep;
