@@ -228,10 +228,43 @@ fn resimulate(core: &mut DesktopCore, inputs: &[Inputs]) {
     step(core, *last);
 }
 
+/// Pasta temporária do processo (`reemu-netplay-<pid>`): ROMs falsas, o estado
+/// de passagem entre os gêmeos e as pastas do loader.
+fn tmp_path() -> PathBuf {
+    std::env::temp_dir().join(format!("reemu-netplay-{}", std::process::id()))
+}
+
 fn tmp_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("reemu-netplay-{}", std::process::id()));
+    let dir = tmp_path();
     std::fs::create_dir_all(&dir).expect("cria pasta temporária");
     dir
+}
+
+/// Quantos testes deste processo seguram a pasta temporária agora.
+static SCRATCH_HOLDERS: Mutex<usize> = Mutex::new(0);
+
+/// Guard da pasta temporária: cada teste que escreve arquivos segura um, e o
+/// último a soltar apaga a pasta, também em pânico. Os testes correm em
+/// paralelo no mesmo processo e dividem a pasta, daí a contagem: um teste
+/// terminando não pode apagar a ROM que o vizinho acabou de escrever. Cada
+/// gêmeo é outro processo, com a pasta e o guard dele.
+struct Scratch;
+
+fn scratch() -> Scratch {
+    let mut holders = SCRATCH_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+    *holders += 1;
+    tmp_dir();
+    Scratch
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let mut holders = SCRATCH_HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+        *holders -= 1;
+        if *holders == 0 {
+            let _ = std::fs::remove_dir_all(tmp_path());
+        }
+    }
 }
 
 fn open_at(core: &Path, rom: &Path, system: Option<&Path>) -> DesktopCore {
@@ -276,6 +309,7 @@ fn twin_child() {
     let Some(core) = std::env::var_os("REEMU_NETPLAY_TWIN_CORE") else {
         return; // chamado à mão com --ignored: não imprime nada
     };
+    let _tmp = scratch();
     let rom = std::env::var_os("REEMU_NETPLAY_TWIN_ROM").expect("REEMU_NETPLAY_TWIN_ROM");
     let system = std::env::var_os("REEMU_NETPLAY_TWIN_SYSTEM").map(PathBuf::from);
     let frames = env_required("REEMU_NETPLAY_TWIN_FRAMES", parse_frames);
@@ -998,6 +1032,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[test]
 fn twins_agree_with_the_fake_core() {
+    let _tmp = scratch();
     let rom = tmp_dir().join("twin.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     // semente 20: dois múltiplos de 60 caem dentro de janelas re-simuladas
@@ -1031,6 +1066,7 @@ fn twins_agree_with_the_fake_core() {
 /// filhos com sementes diferentes divergem, e a comparação acusa.
 #[test]
 fn twins_with_different_inputs_diverge() {
+    let _tmp = scratch();
     let rom = tmp_dir().join("twin-diverge.rom");
     std::fs::write(&rom, b"NETPLAY!").expect("escreve a ROM");
     let core = Path::new(testcore_path());
@@ -1082,6 +1118,7 @@ fn compare_twins_catches_each_kind_of_failure() {
 #[ignore = "precisa de core e ROM reais (REEMU_NETPLAY_CORE/ROM)"]
 fn twins_agree_on_memory_hash() {
     let Some(e) = real_env() else { return };
+    let _tmp = scratch();
     println!(
         "{}",
         run_twins(
@@ -1100,6 +1137,7 @@ fn twins_agree_on_memory_hash() {
 fn savestate_round_trip_is_exact() {
     let Some(e) = real_env() else { return };
     let _g = serial();
+    let _tmp = scratch();
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
     println!(
         "{}",
@@ -1112,6 +1150,7 @@ fn savestate_round_trip_is_exact() {
 fn rollback_fits_the_frame_budget() {
     let Some(e) = real_env() else { return };
     let _g = serial();
+    let _tmp = scratch();
     let mut c = open_at(&e.core, &e.rom, e.system.as_deref());
     println!(
         "{}",
@@ -1123,6 +1162,7 @@ fn rollback_fits_the_frame_budget() {
 #[ignore = "roda os três acima e imprime a linha VERIFIED (REEMU_NETPLAY_CORE/ROM)"]
 fn verify_core() {
     let Some(e) = real_env() else { return };
+    let _tmp = scratch();
     println!(
         "{}",
         run_twins(
@@ -1173,6 +1213,7 @@ fn field(v: &str) -> String {
 #[test]
 fn ram_hash_falls_back_to_the_state() {
     let _g = serial();
+    let _tmp = scratch();
     // `ram_hash` é um invólucro de `hash_of`, puro
     assert_eq!(hash_of(Some(&b"ram"[..]), b"estado"), xxh32(b"ram"));
     assert_eq!(hash_of(None, b"estado"), xxh32(b"estado"));
