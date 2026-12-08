@@ -53,18 +53,11 @@ por engano.
 
 ## Ordem de integração
 
-Ordem definida em 2026-12-03 para os 103 IDs com pacote. Ela segue as etapas
-abaixo, começando pelos cores de software em plataformas próximas das que o
-catálogo já tem. Os cores com rota gráfica ficam em grupo próprio porque
-exigem aviso prévio de mudança em core ou GPU.
+Prioridade definida em 2026-12-07. Os números de etapa do histórico ficam
+como referência. O inventário contínuo e as verificações de metadados
+acompanham a fila de integração.
 
-1. **Etapa 1, feita em 2026-12-03.** O `scripts/gen_core_catalog.py` lê o
-   catálogo em `crates/core-catalog/src/catalog.rs` e os `.index-extended` do
-   Buildbot, aceita IDs com maiúsculas e hífen (`DoubleCherryGB_libretro`,
-   `bsnes-jg_libretro`) e tem dois comandos: `relatorio`, que só compara as
-   fontes, e `gerar`, que imprime as entradas candidatas. O relatório de
-   2026-12-03 reproduziu os totais do recorte manual (357, 263, 160, 103 e 94).
-2. **Etapa 3, computadores e consoles por software.**
+1. **Plataformas clássicas e mídia (etapas 2 e 3).**
    - VICE, feito em 2026-12-03: `vice_xvic`, `vice_xplus4`, `vice_xpet`,
      `vice_xcbm2` e `vice_xcbm5x0` entraram no catálogo com fumaça de PRG e ZIP.
    - Computadores japoneses, feito em 2026-12-03: `np2kai`, `nekop2`,
@@ -91,12 +84,25 @@ exigem aviso prévio de mudança em core ou GPU.
      de jogos ou firmware reais. O loader passou a pôr um `\0` depois do
      conteúdo em memória (o Retro8 lê o cartucho como string C), recusa o
      Numero sem ROM da TI-83 e ROM do Tamagotchi maior que 12 KiB.
-     `wqxemu` e `mcsoftserve` só abrem sem conteúdo e passam para a etapa 4.
+     `wqxemu` e `mcsoftserve` só abrem sem conteúdo e entram no último grupo.
    - Extensões compartilhadas com cores já integrados: `gam4980` (`.gam`, como
      o BBKEmu) e `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
    - Alternativa só para Linux: `fsuae`. Bloqueado: `pcem`, que ignora o
      conteúdo em `retro_load_game`.
-3. **Etapa 4, engines, aplicativos e utilitários sem GPU.**
+2. **Cores com rota gráfica (etapas 3 e 4).** Validar o contexto e a
+   primeira saída pelo core-host. Cada mudança em core ou GPU exige aviso
+   prévio. O grupo inclui `supermodel`, `openlara`, `eduke32`, `uzdoom`,
+   `vitaquake3`, `boom3`, `3dengine`, `doukutsu_rs`, `nuance`,
+   `thepowdertoy`, `vircon32` e `omicron` (este só para Linux x64).
+3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
+   `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
+   alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,
+   com as validações restantes no [plano do Dolphin](25-dolphin-libretro.md).
+4. **Pilotos de outros consoles (etapa 6).** `play` e `pcee2` como
+   alternativas de PS2, `cemu` para Wii U, `rpcs3` para PS3, `vita3k` para
+   PS Vita, `xemu` para Xbox e `xenia_edge` para Xbox 360.
+5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
+   depois dos pilotos de outros consoles.
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,
      `gong`, `xrick`, `anarch`, `craft`, e os dispositivos `wqxemu`
      (Wenquxing, firmware em `system/WQXEmu/<modelo>/`) e `mcsoftserve`
@@ -108,16 +114,10 @@ exigem aviso prévio de mudança em core ou GPU.
      `vemulator`.
    - Música e utilitários: `gme`, `pocketcdg`, `radio`, `romcleaner`,
      `remotejoy`, `video_processor`.
-4. **Etapas 3 e 4 com rota gráfica, cada uma com aviso prévio.**
-   `supermodel`, `openlara`, `eduke32`, `uzdoom`, `vitaquake3`, `boom3`,
-   `3dengine`, `doukutsu_rs`, `nuance`, `thepowdertoy`, `vircon32` e
-   `omicron`, só Linux.
-5. **Etapa 5.** Wii no Dolphin; 3DS com `azahar` primeiro, depois `citra`,
-   `citra2018` e `panda3ds`; `parallel_dc` como variante de Dreamcast.
-6. **Etapa 6, pilotos independentes.** `play` e `pcee2` como alternativas de
-   PS2, `cemu`, `rpcs3`, `vita3k`, `xemu` e `xenia_edge`.
-7. **Metadados a confirmar.** `boom3_xp`, `fbalpha`, `linuxloader`, `n64emu`,
-   `odin` e `pokketstation` passam pelo probe antes de entrar numa etapa.
+
+Os pacotes com metadados a confirmar passam pelo probe antes de receber uma
+posição na fila. O [inventário](inventario-libretro.md) registra os casos
+específicos.
 
 ## Etapas de implementação
 
@@ -126,9 +126,10 @@ exigem aviso prévio de mudança em core ou GPU.
 | **1. Inventário contínuo** | Feito em 2026-12-03: `python scripts/gen_core_catalog.py relatorio --info <clone do Core Info>` registra fonte, alvo, versão, categoria, sistema e recursos; `gerar` fica separado. Falta rodar o relatório a cada recorte e, depois, na CI. | Relatório de diferenças que inclui variantes, cores de um único alvo e lançamentos novos. |
 | **2. Alternativas para plataformas conhecidas** | bsnes-jg, Mesen-S, Mesen 2 e DoubleCherryGB entraram no catálogo e passaram testes de cartucho no Windows. FB Alpha 2012 CPS-1, CPS-2, CPS-3 e Neo Geo abriram conjuntos de Arcade em ZIP. Geolith abriu cartuchos Neo Geo e o CD do 240p Test Suite em CUE e CHD. Conferir os recursos pendentes no inventário. A rodada em Linux está em [backlog](../../TASKS.md#testes-em-linux-x64). | Novas opções entram pelo fluxo normal, com regressões testadas nos cores padrão. |
 | **3. Plataformas clássicas e mídia** | Hatari, Hatari 2014, hatariB e PX68k passaram o boot de disquete no Windows. O DirkSimple abriu vídeos LaserDisc com dados auxiliares, o HypseusHW abriu mídia pelo framefile Daphne e o openMSX abriu cartuchos com C-BIOS. Integrar os demais sistemas e formatos do inventário. | Importação confiável, saves persistentes e diagnóstico de arquivos de sistema ausentes. |
-| **4. Engines, aplicativos e utilitários** | Usar a capacidade de iniciar sem conteúdo quando anunciada. Criar o fluxo de seleção de pasta ou arquivo para engines e mídias. Descobrir as dependências de dados e os diretórios graváveis por core. | Cada categoria tem forma de abrir, operar e encerrar pelo ReEmu. |
-| **5. GameCube, Wii e 3DS** | Seguir o piloto Dolphin e usar Azahar para estabelecer formatos, layout e toque do 3DS. Validar Citra, Citra 2018, Citra Canary e Panda3DS individualmente. | GameCube e Wii ganham plataformas distintas, e o 3DS compartilha uma base com validação por core. [Plano Dolphin](25-dolphin-libretro.md) |
-| **6. Wii U, PS3, Vita e Xbox** | Fazer pilotos independentes, cobrindo formatos, armazenamento emulado, GPU e controles. Liberar D3D12 do Xenia Edge após validar a base gráfica. | Importação, jogo e persistência aferidos por core e alvo. [Roteiro Direct3D](24-direct3d-por-core.md) |
+| **Rota gráfica (etapas 3 e 4)** | Confirmar a API gráfica de cada binário e validar o primeiro quadro, o ciclo da sessão e o encerramento. | Renderizadores validados por plataforma e versão. |
+| **5. 3DS e Dreamcast** | Usar Azahar para estabelecer formatos, layout e toque do 3DS. Validar Citra, Citra 2018 e Panda3DS individualmente. Citra Canary depende de pacote para o alvo. Testar ParaLLEl DC no fluxo de Dreamcast. | 3DS compartilha uma base com validação por core. Dreamcast ganha uma alternativa com renderizadores e persistência conferidos. |
+| **6. Pilotos de outros consoles** | Fazer pilotos independentes para as alternativas de PS2, Wii U, PS3, PS Vita, Xbox e Xbox 360. Conferir formatos, armazenamento emulado, GPU e controles. Liberar D3D12 do Xenia Edge após validar a base gráfica. | Importação, jogo e persistência aferidos por core e alvo. [Roteiro Direct3D](24-direct3d-por-core.md) |
+| **4. Engines, aplicativos e utilitários** | Após os pilotos, usar a capacidade de iniciar sem conteúdo quando anunciada. Criar o fluxo de seleção de pasta ou arquivo para engines e mídias. Descobrir as dependências de dados e os diretórios graváveis por core. | Cada categoria tem forma de abrir, operar e encerrar pelo ReEmu. |
 | **7. Revalidação e alvos restantes** | Auditar os IDs já catalogados. Ampliar o smoke test para mais tipos de conteúdo e tratar as entradas sem pacote x64. Verificar outros alvos conforme o suporte do app e documentar impedimentos. | Matriz completa para o recorte, com próxima tarefa e evidência por combinação. |
 
 O smoke test atual executa o probe dos cores e roda conteúdo em um

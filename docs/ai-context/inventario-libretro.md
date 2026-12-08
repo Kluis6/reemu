@@ -22,6 +22,10 @@ Os exemplos de extensão vêm dos arquivos oficiais de informações.
 Confirme o contrato do binário escolhido. Cada entrada passa pelos critérios
 do roteiro antes de ser publicada como compatível.
 
+A [ordem de integração](26-compatibilidade-libretro.md#ordem-de-integração)
+prioriza plataformas clássicas, cores com rota gráfica, 3DS e Dreamcast,
+pilotos de outros consoles e, por último, engines, aplicativos e utilitários.
+
 ### Pilotos e casos específicos (12)
 
 - [ ] `azahar_libretro` — 3DS. Criar a integração 3DS e validar duas telas, toque e armazenamento. **Pacote:** Windows e Linux x64.

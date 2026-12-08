@@ -838,10 +838,14 @@ no `emu-session`, ver `docs/historico.md`).
         conteúdo em memória (o Retro8 lê o cartucho como string C, como no
         RetroArch), recusa o Numero sem ROM da TI-83 (sem ela o core cai no
         save state e ao fechar) e ROM do Tamagotchi maior que 12 KiB.
-        `wqxemu` e `mcsoftserve` só abrem sem conteúdo e foram para a etapa 4.
-      - **Próximo:** etapa 3, extensões compartilhadas com cores já
+        `wqxemu` e `mcsoftserve` só abrem sem conteúdo e entram no último grupo.
+      - **Próximo nas plataformas clássicas:** extensões compartilhadas com cores já
         integrados (`gam4980` com `.gam`, como o BBKEmu; `nicaiemu` com
         `.cbe`, como o CoolbarEmu), escolhidos pela pasta.
+      - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
+        depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
+        pilotos de outros consoles. Engines, aplicativos e utilitários ficam
+        para o fim da fila.
 
 - [ ] `backlog` — **Suporte ao Dolphin libretro (GameCube e Wii)** (2026-11-18).
       Integrar catálogo, formatos e arquivos `Sys`. Validar GameCube com
