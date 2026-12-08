@@ -62,7 +62,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 # Direct3D 11 do HW render no Windows (`d3d11_context`, docs/ai-context/24).
 # Mesma versão que o Tauri e o wgpu já trazem no Cargo.lock.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
