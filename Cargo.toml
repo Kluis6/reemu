@@ -11,6 +11,7 @@ members = [
     "crates/input-desktop",
     "crates/shader-slang",
     "crates/core-ipc",
+    "crates/netplay",
     "crates/core-host-desktop",
     "crates/net",
     "crates/core-catalog",
