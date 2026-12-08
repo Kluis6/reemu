@@ -49,6 +49,7 @@ trabalhar de memória (ver `00-visao-geral.md`).
 | [`28-recursos-extras-libretro.md`](28-recursos-extras-libretro.md) | Multiplayer, cabo Link, serviços de rede, conquistas, troca de disco, latência e periféricos (**backlog**) | 02, 05, 08, 16, 17, 26 |
 | [`29-shaders-nativos.md`](29-shaders-nativos.md) | Qualidade, escala, cor e custo dos shaders nativos (**backlog**) | 04, 19 |
 | [`30-streaming-cast-appletv.md`](30-streaming-cast-appletv.md) | Transmissão para TV (Google Chromecast / Google TV e Apple TV via Moonlight) e gamepad híbrido Bluetooth/Wi-Fi (**em andamento**) | 03, 05, 06, 07 |
+| [`32-perfil-contatos-alvanista.md`](32-perfil-contatos-alvanista.md) | Perfil dos contatos em Minha rede, com dados do Alvanista (**backlog**) | 07 e API de parceiros do Alvanista |
 
 Docs 04 a 10 podem ser feitos em paralelo/qualquer ordem entre si, desde
 que 01-03 já estejam prontos.

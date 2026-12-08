@@ -1,0 +1,27 @@
+# Perfil dos contatos do Alvanista
+
+Plano de 2026-12-08. Completar `/rede/:contactId` com o mesmo layout de **Meu perfil** e com os dados que o contato compartilha no Alvanista. Hoje a página reutiliza `ProfileLayout`, mostra nome, avatar e a ação **Ver no Alvanista**. A atividade aparece quando a opção de presença está ligada e o contato está online. A ausência das demais seções vem da fonte de dados atual. [Perfil do contato](../../packages/app-desktop/src/screens/ContactProfile.tsx) · [Meu perfil](../../packages/app-desktop/src/screens/ProfilePage.tsx)
+
+## O que a integração já oferece
+
+| Dados | Disponibilidade para a página do contato |
+| --- | --- |
+| Identidade básica e presença | `GET /api/partner/v1/friends`, com `friends:read`, já entrega ID, nome de usuário, avatar, URL do perfil, estado online e, quando disponível, jogo atual, plataforma e mensagem de atividade. A lista é a fonte inicial da página. [Cliente social](../../apps/desktop/src-tauri/src/social.rs) |
+| Check-ins públicos e jogos zerados que constam nesses check-ins | O cliente já chama `GET /api/v1/checkins` com `author_id` e paginação. O comando Tauri atual usa o ID da conta conectada e filtra pelo autor. Dá para reaproveitar a consulta após confirmar que o ID de `friends` é aceito como `author_id` e que a rota respeita a visibilidade do contato. Essa fonte cobre os zerados registrados em check-ins visíveis. [Consulta HTTP](../../apps/desktop/src-tauri/src/alvanista/client.rs#L150) · [Comando Tauri](../../apps/desktop/src-tauri/src/social.rs#L351) |
+| Bio, imagem de fundo, título, nível e selos | `GET /api/partner/v1/me` entrega bio, fundo e cartão opcional da conta conectada. O ReEmu ainda precisa de uma fonte de perfil por ID do contato para esses campos. [Cliente de perfil](../../apps/desktop/src-tauri/src/alvanista/client.rs#L39) |
+| Conquistas, coleção e rankings | As consultas de conquistas e de estado da coleção usam a conta autenticada. O ranking já retorna posição, nível e pontuação dos Gamers presentes em cada página de resultados. A tela de contato precisa de acesso direto aos dados autorizados do Gamer selecionado, incluindo jogos ausentes da biblioteca local. [Cliente social](../../apps/desktop/src-tauri/src/social.rs) · [Cliente de coleção](../../apps/desktop/src-tauri/src/collection.rs) |
+| Jogados recentemente, mais jogados e tempo de jogo | Meu perfil monta essas informações a partir das ROMs e das sessões locais. Para o contato, os dados precisam vir do histórico que ele compartilha no Alvanista, quando disponível. [Meu perfil](../../packages/app-desktop/src/screens/ProfilePage.tsx) |
+
+A [especificação pública da GameKave](https://api.gamekave.net/api-docs/openapi.json), versão 0.1.0, documenta consultas por Gamer para coleção, nível e conquistas do GAS, além de consultas por usuário para perfil social e troféus. Isso indica fontes possíveis para a Tellurian. O acesso a essas rotas com as credenciais do ReEmu e as regras de visibilidade de terceiros ainda precisam de confirmação.
+
+## Etapas
+
+1. **Aproveitar os dados disponíveis.** Manter o cabeçalho da lista de amigos como resposta inicial e respeitar a preferência de mostrar presença e jogo atual. Validar a consulta de check-ins públicos com o ID de dois contatos de teste. Confirmada a compatibilidade, adicionar o comando de leitura do contato e reutilizar a paginação e a filtragem por autor do comando atual. Exibir check-ins e os zerados identificados por eles com `ProfileGallery`.
+2. **Confirmar o contrato com a Tellurian.** Solicitar a rota oficial de leitura por ID do Gamer ou pedir sua criação se estiver indisponível para parceiros. Priorizar nome de exibição, avatar, fundo, bio, título, nível e selos. Confirmar quais seções podem ser consultadas por ID, incluindo conquistas com totais por plataforma, jogos recentes, coleção, zerados, conexões do contato e posição no ranking. Pedir exemplos de resposta, a relação entre os IDs do Alvanista e da GameKave, os escopos concedidos ao ReEmu e as regras de visibilidade, paginação e limite de chamadas. A resposta de perfil deve conter apenas campos que o visitante tem permissão para ver.
+3. **Preencher a página por seção.** Reutilizar `ProfileLayout`, `ProfileHero`, `ProfileGallery` e `AchievementSeal`. Preservar **Ver no Alvanista** e apresentar carregamento, erro com nova tentativa e estado vazio ou restrito conforme o retorno disponível. Consultar as listas completas ao abrir **Mostrar tudo**. Mostrar os jogos recebidos mesmo sem ROM local. Quando houver correspondência por `gameUuid`, abrir os detalhes locais. Nos demais casos, abrir a página do jogo no Alvanista. Manter o cache por sessão e ID do contato e descartar os dados ao desconectar, trocar de conta ou perder acesso.
+
+## Critérios de aceite
+
+- Abrir dois contatos a partir de Minha rede e confirmar que cada perfil usa seus próprios dados, inclusive ao alternar entre ambos rapidamente. Validar carregamento parcial, perfil sem atividade, conteúdo privado, falha de rede, sessão expirada e falta de permissão.
+- Conferir que desligar a exibição de presença oculta a atividade, que check-ins de outros autores ficam fora da galeria e que coleção, zerados e check-ins aparecem quando seus jogos estão ausentes da biblioteca local.
+- Verificar foco, navegação por controle e retorno para Minha rede. Traduzir os novos textos para português, inglês e espanhol e conferir os temas claro e escuro.

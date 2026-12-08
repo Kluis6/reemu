@@ -1041,6 +1041,11 @@ no `emu-session`, ver `docs/historico.md`).
         mantém ScreenScraper, TheGamesDB e busca pública como cascata de reserva
         e modo sem login (D129-D151). Depois, ligar a biblioteca à coleção do
         Alvanista pelo ID em comum.
+- [ ] `todo` — **Completar o perfil dos contatos em Minha rede** (2026-12-08).
+      Reaproveitar o layout de Meu perfil e validar a leitura de check-ins
+      públicos por contato. Confirmar com a Tellurian o acesso ao cartão e às
+      demais seções por ID do Gamer. Escopo e critérios no
+      [plano de perfil dos contatos](docs/ai-context/32-perfil-contatos-alvanista.md).
 - [ ] `in-progress` — **Notificações e chat do Alvanista** (2026-11-30): sino com as
       notificações da conta, avisos na tela (também durante a partida, com opção de
       desligar), tela Mensagens com conversas ao vivo, imagens no chat (ver e enviar
