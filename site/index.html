@@ -35,9 +35,10 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <!-- gerado de src/input.css: `pnpm --filter reemu-site build` (ou `dev`) -->
     <link rel="stylesheet" href="tailwind.css" />
-    <!-- Fluent UI 2 (web components) + tema + Motion: ver vendor/README.md -->
+    <!-- Motion e componentes do site: ver vendor/README.md. -->
     <script type="module" src="i18n.js"></script>
     <script type="module" src="ui.js"></script>
+    <script type="module" src="vendor/overlays.js"></script>
     <script type="module" src="app.js"></script>
   </head>
   <body
@@ -57,7 +58,7 @@
          abaixo, então ela parece recortada nele. Rola junto com a página
          (fica sobre o hero). Medidas em src/input.css (--frame, --tab-h…). -->
     <header
-      class="top absolute inset-x-0 top-0 z-40 h-[calc(var(--nav-row)*2)]"
+      class="top relative z-40 h-[calc(var(--nav-row)*2)] bg-bg lg:absolute lg:inset-x-0 lg:top-0 lg:bg-transparent"
     >
       <div class="relative flex h-full items-center justify-between gap-4 px-[var(--nav-pad)]">
         <a
@@ -96,23 +97,16 @@
           </svg>
         </div>
 
-        <div class="relative z-10 flex items-center gap-2 sm:gap-3">
-          <!-- No celular e no tablet, o seletor fica na primeira linha. -->
-          <div data-langsel class="relative lg:hidden"></div>
+        <div class="relative z-10 hidden lg:block">
           <a data-i18n="nav.download" data-press class="download-link" href="#download">Baixar</a>
         </div>
+        <div class="lg:hidden">
+          <div id="mobile-menu-root"></div>
+          <noscript><a class="download-link" href="#download">Baixar</a></noscript>
+        </div>
       </div>
-      <nav
-        data-i18n-attr="aria-label=nav.aria"
-        aria-label="Seções"
-        class="absolute inset-x-[var(--nav-pad)] top-full flex flex-wrap justify-center gap-x-1 gap-y-0.5 rounded-lg bg-bg/90 p-1 lg:hidden [&>a]:rounded-md [&>a]:px-2 [&>a]:py-1.5 [&>a]:text-sm [&>a]:text-ink [&>a:hover]:bg-white/10 [&>a:focus-visible]:outline-2 [&>a:focus-visible]:outline-green"
-      >
-        <a data-i18n="nav.features" href="#recursos">Recursos</a>
-        <a href="#alvanista">Alvanista</a>
-        <a data-i18n="nav.systems" href="#sistemas">Sistemas</a>
-        <a data-i18n="nav.support" href="#apoie">Apoie</a>
-      </nav>
     </header>
+
 
     <main id="conteudo">
       <!-- ─────────────── Hero: mosaico de capturas + título ─────────────── -->
@@ -125,7 +119,7 @@
       <section class="relative isolate" aria-labelledby="hero-titulo">
         <div
           data-hero
-          class="relative isolate mx-[var(--frame)] mt-[var(--frame)] flex h-[calc(100svh-var(--frame))] min-h-[520px] flex-col justify-end overflow-hidden rounded-[var(--card-r)] bg-bg-alt"
+          class="relative isolate mx-[var(--frame)] mt-[var(--frame)] flex h-[calc(100svh-var(--frame)-var(--nav-row)*2)] min-h-[520px] flex-col justify-end overflow-hidden rounded-[var(--card-r)] bg-bg-alt lg:h-[calc(100svh-var(--frame))]"
         >
           <div
             data-mosaic
@@ -179,57 +173,48 @@
               id="hero-titulo"
               data-hero-in
               data-i18n="hero.title"
-              class="js:motion-safe:opacity-0 mx-auto max-w-[24ch] text-[clamp(2.4rem,min(5.4vw,8.4svh),4.8rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent"
+              class="js:motion-safe:opacity-0 mx-auto max-w-[24ch] text-[clamp(2.4rem,min(5.4vw,8.4svh),4.8rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance"
             >Seus clássicos.<br />Sua coleção.<br />Uma experiência <span class="grad">moderna</span>.</h1>
             <!-- oculto até o dono revisar e aprovar o texto (2026-12-06) -->
             <p hidden data-hero-in data-i18n="hero.lead" class="js:motion-safe:opacity-0 mx-auto mt-5 max-w-[58ch] text-[clamp(1rem,1.4vw,1.15rem)] text-ink/85 text-pretty">Aponte a pasta das suas ROMs e jogue. O ReEmu baixa o emulador certo de cada sistema, encontra as capas e guarda seus saves na sua conta do Alvanista.</p>
             <!-- app.js: só o instalador recomendado para o sistema de quem
                  visita e o link para as outras opções (#download) -->
             <div data-hero-in id="primary" data-compact class="js:motion-safe:opacity-0 mt-8 flex flex-col items-center gap-3" aria-live="polite">
-              <a class="download-link px-5 py-3" href="https://github.com/Kluis6/reemu/releases/latest" data-i18n="cta.button">Baixar ReEmu</a>
+              <a class="download-link hero-download" href="https://github.com/Kluis6/reemu/releases/latest" data-i18n="cta.button">Baixar ReEmu</a>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ─────────────── Atalhos: o que o app faz, cada um leva à seção ─────────────── -->
-      <nav data-i18n-attr="aria-label=ql.aria" aria-label="O ReEmu em resumo" class="px-[var(--frame)] py-14">
+      <!-- ─────────────── ReEmu em resumo ─────────────── -->
+      <section data-i18n-attr="aria-label=ql.aria" aria-label="O ReEmu em resumo" class="px-[var(--frame)] py-14">
         <ul data-stagger class="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-4 js:motion-safe:[&>li]:opacity-0">
-          <li>
-            <a data-ql data-press href="#sistemas" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
-              <i data-ql-icon class="fi fi-joystick text-[2.6rem] text-green" aria-hidden="true"></i>
-              <span data-i18n="hero.f1.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Do Atari ao PS2</span>
-              <span data-i18n="hero.f1.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Quase 50 sistemas, com o core de cada um a um clique</span>
-            </a>
+          <li class="flex flex-col items-center px-2 py-3 text-center">
+            <i class="fi fi-joystick text-[2.6rem] text-green" aria-hidden="true"></i>
+            <span data-i18n="hero.f1.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase">Do Atari ao PS3</span>
+            <span data-i18n="more.lead" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Mais de 100 sistemas em um só app</span>
           </li>
-          <li>
-            <a data-ql data-press href="#alvanista" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
-              <i data-ql-icon class="fi fi-cloud-sync text-[2.6rem] text-green" aria-hidden="true"></i>
-              <span data-i18n="hero.f2.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Saves no Alvanista</span>
-              <span data-i18n="hero.f2.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Saves e states sincronizados na sua conta</span>
-            </a>
+          <li class="flex flex-col items-center px-2 py-3 text-center">
+            <i class="fi fi-cloud-sync text-[2.6rem] text-green" aria-hidden="true"></i>
+            <span data-i18n="hero.f2.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase">Saves no Alvanista</span>
+            <span data-i18n="hero.f2.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Saves e states sincronizados na sua conta</span>
           </li>
-          <li>
-            <a data-ql data-press href="#mais" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
-              <i data-ql-icon class="fi fi-trophy text-[2.6rem] text-green" aria-hidden="true"></i>
-              <span data-i18n="hero.f3.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">RetroAchievements</span>
-              <span data-i18n="hero.f3.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Conquistas, com o modo Hardcore</span>
-            </a>
+          <li class="flex flex-col items-center px-2 py-3 text-center">
+            <i class="fi fi-trophy text-[2.6rem] text-green" aria-hidden="true"></i>
+            <span data-i18n="hero.f3.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase">RetroAchievements</span>
+            <span data-i18n="hero.f3.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Conquistas, com o modo Hardcore</span>
           </li>
-          <li>
-            <a data-ql data-press href="#download" class="group flex flex-col items-center rounded-[16px] px-2 py-3 text-center no-underline outline-offset-4 focus-visible:outline-2 focus-visible:outline-green">
-              <i data-ql-icon class="fi fi-code text-[2.6rem] text-green" aria-hidden="true"></i>
-              <span data-i18n="hero.f4.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase group-hover:text-green">Grátis e aberto</span>
-              <span data-i18n="hero.f4.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Windows e Linux, código no GitHub</span>
-            </a>
+          <li class="flex flex-col items-center px-2 py-3 text-center">
+            <i class="fi fi-code text-[2.6rem] text-green" aria-hidden="true"></i>
+            <span data-i18n="hero.f4.t" class="mt-3 text-[0.95rem] font-bold tracking-[0.06em] text-ink uppercase">Grátis e aberto</span>
+            <span data-i18n="hero.f4.p" class="mt-1 max-w-[26ch] text-[0.9rem] text-muted">Windows e Linux, código no GitHub</span>
           </li>
         </ul>
-      </nav>
+      </section>
 
       <!-- ─────────────── Recursos: mosaico de blocos (texto + captura) ─────────────── -->
       <!-- Faixas largas alternando o lado do texto e uma linha de dois blocos.
-           As capturas mantêm 1366×768. "Ver de perto" e o clique na captura
-           abrem o ampliador (#lightbox). -->
+           "Saiba mais" abre os detalhes do recurso. O clique na captura abre o ampliador. -->
       <section id="recursos" class="px-[var(--frame)]" aria-labelledby="recursos-titulo">
         <h2 id="recursos-titulo" data-i18n="nav.features" class="sr-only">Recursos</h2>
         <div class="grid gap-[var(--frame)] lg:grid-cols-2">
@@ -237,11 +222,11 @@
             <div data-tile-text class="flex flex-col items-start justify-center p-8 max-md:order-2 sm:p-10 lg:p-14">
               <p><span data-i18n="tile.a.tag" class="inline-block rounded-[4px] bg-bg px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-green uppercase">Biblioteca</span></p>
               <h3 data-i18n="show1.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Sua coleção organizada</h3>
-              <p data-i18n="show1.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">Aponte as pastas: capas, sistemas e busca prontos, com milhares de jogos rolando sem travar.</p>
-              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] uppercase outline-offset-4 focus-visible:outline-2 focus-visible:outline-bg"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+              <p data-i18n="show1.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">Aponte as pastas e o ReEmu faz o resto! Ele identifica os sistemas, organiza seus jogos e busca capas e metadados automaticamente.</p>
+              <div data-feature-popover="library" data-on-accent data-cta data-press class="mt-6 inline-flex"></div>
             </div>
             <div data-tile-media class="overflow-hidden bg-surface">
-              <img data-i18n-attr="alt=sc2.alt" src="screens/biblioteca.webp" alt="Biblioteca do PC Engine com capas e o pulo por letra" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full cursor-zoom-in object-cover object-left-top" />
+              <img data-i18n-attr="alt=sc2.alt" src="screens/biblioteca.webp" alt="Biblioteca de jogos do Capcom CPS-1 com capas e índice por letra" width="3840" height="2160" loading="lazy" class="block aspect-video size-full cursor-zoom-in object-cover object-left-top" />
             </div>
           </article>
 
@@ -253,7 +238,7 @@
               <p><span data-i18n="tile.b.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Página do jogo</span></p>
               <h3 data-i18n="show2.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Aperte Jogar. Ou ajuste tudo.</h3>
               <p data-i18n="show2.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-muted">Core, proporção, widescreen, predefinições, save states, shader, cheats e conquistas na página de cada jogo.</p>
-              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+              <div data-feature-popover="game" data-cta data-press class="mt-6 inline-flex"></div>
             </div>
           </article>
 
@@ -265,7 +250,7 @@
               <p><span data-i18n="tile.d.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Por jogo</span></p>
               <h3 data-i18n="tile.d.t" class="mt-4 text-[clamp(1.4rem,2.2vw,1.9rem)] leading-[1.1] font-extrabold tracking-[-0.02em]">Opções do core para um jogo só</h3>
               <p data-i18n="tile.d.p" class="mt-3 max-w-[46ch] text-[1.02rem] text-muted">Mude uma opção só naquele jogo e veja, em cada uma, o valor que ela herdaria.</p>
-              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+              <div data-feature-popover="core" data-cta data-press class="mt-6 inline-flex"></div>
             </div>
           </article>
 
@@ -277,7 +262,7 @@
               <p><span data-i18n="tile.e.tag" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Shaders</span></p>
               <h3 data-i18n="tile.e.t" class="mt-4 text-[clamp(1.4rem,2.2vw,1.9rem)] leading-[1.1] font-extrabold tracking-[-0.02em]">Parâmetros com a prévia ao lado</h3>
               <p data-i18n="tile.e.p" class="mt-3 max-w-[46ch] text-[1.02rem] text-muted">Escolha o shader de cada jogo e ajuste os parâmetros vendo o resultado.</p>
-              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] text-ink uppercase outline-offset-4 hover:text-green focus-visible:outline-2 focus-visible:outline-green"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+              <div data-feature-popover="shader" data-cta data-press class="mt-6 inline-flex"></div>
             </div>
           </article>
 
@@ -286,7 +271,7 @@
               <p><span data-i18n="tile.f.tag" class="inline-block rounded-[4px] bg-bg px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-blue uppercase">Visual retrô</span></p>
               <h3 data-i18n="show3.t" class="mt-4 text-[clamp(1.7rem,2.8vw,2.5rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">O visual retrô</h3>
               <p data-i18n="show3.p" class="mt-3 max-w-[40ch] text-[1.05rem] text-bg/80">Shaders de TV de tubo e LCD com prévia, e molduras do The Bezel Project.</p>
-              <button data-zoom data-cta data-press type="button" class="mt-6 inline-flex items-center gap-1.5 rounded-[4px] text-[0.92rem] font-bold tracking-[0.06em] uppercase outline-offset-4 focus-visible:outline-2 focus-visible:outline-bg"><span data-i18n="tile.zoom">Ver de perto</span><i data-nudge class="fi fi-chevron-right" aria-hidden="true"></i></button>
+              <div data-feature-popover="retro" data-on-accent data-cta data-press class="mt-6 inline-flex"></div>
             </div>
             <div data-tile-media class="overflow-hidden bg-surface">
               <img data-i18n-attr="alt=sc4.alt" src="screens/shaders.webp" alt="Lista de shaders com a prévia ao lado, em cena 2D" width="1366" height="768" loading="lazy" class="block aspect-[1366/768] size-full cursor-zoom-in object-cover object-left-top" />
@@ -299,7 +284,7 @@
       <section data-gal-box class="py-24" aria-labelledby="galeria-titulo">
         <div class="flex items-end justify-between gap-6 px-[var(--frame)]">
           <div>
-            <h2 id="galeria-titulo" data-i18n="gal.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.9rem,4vw,3rem)] leading-[1.08] font-bold tracking-[-0.02em]">Por dentro do ReEmu</h2>
+            <h2 id="galeria-titulo" data-i18n="gal.title" class="reveal js:motion-safe:opacity-0 text-[clamp(1.9rem,4vw,3rem)] leading-[1.08] font-bold tracking-[-0.02em]">Por dentro do <span class="grad">ReEmu</span></h2>
             <p data-i18n="gal.lead" class="reveal js:motion-safe:opacity-0 mt-3 max-w-[56ch] text-[1.08rem] text-muted">Capturas do app de verdade, com jogos, menus e temas. Toque numa para ampliar.</p>
           </div>
           <div class="flex shrink-0 gap-2 max-sm:hidden">
@@ -315,16 +300,16 @@
           class="mt-10 flex snap-x snap-mandatory scroll-px-[var(--frame)] gap-[var(--frame)] overflow-x-auto px-[var(--frame)] pb-2 [scrollbar-width:none] js:motion-safe:[&>li]:opacity-0 [&>li]:w-[min(80vw,600px)] [&>li]:shrink-0 [&>li]:snap-start [&_figcaption]:mt-3 [&_figcaption]:text-[0.92rem] [&_figcaption]:text-muted [&_.shot-btn]:block [&_.shot-btn]:w-full [&_.shot-btn]:cursor-zoom-in [&_.shot-btn]:overflow-hidden [&_.shot-btn]:rounded-[16px] [&_.shot-btn]:border [&_.shot-btn]:border-line [&_.shot-btn]:bg-surface [&_.shot-btn]:focus-visible:outline-2 [&_.shot-btn]:focus-visible:outline-offset-3 [&_.shot-btn]:focus-visible:outline-green [&_img]:block [&_img]:aspect-[1366/768] [&_img]:w-full [&_img]:object-cover"
         >
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car1.alt" src="screens/carrossel/01-soulcalibur.webp" alt="SoulCalibur no Dreamcast com a moldura do console" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car1.alt" aria-hidden="true">SoulCalibur no Dreamcast com a moldura do console</figcaption></figure></li>
-          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car2.alt" src="screens/carrossel/02-inicio.webp" alt="Tela inicial com Continuar e os jogos adicionados recentemente" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car2.alt" aria-hidden="true">Tela inicial com Continuar e os jogos adicionados recentemente</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car2.alt" src="screens/carrossel/02-inicio.webp" alt="Tela inicial com um artigo do Alvanista e os jogos adicionados recentemente" width="3840" height="2160" loading="lazy" /></button><figcaption data-i18n="car2.alt" aria-hidden="true">Tela inicial com um artigo do Alvanista e os jogos adicionados recentemente</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car3.alt" src="screens/carrossel/03-zelda.webp" alt="The Legend of Zelda: Ocarina of Time no Nintendo 64 com moldura" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car3.alt" aria-hidden="true">The Legend of Zelda: Ocarina of Time no Nintendo 64 com moldura</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car4.alt" src="screens/carrossel/04-pagina-chrono.webp" alt="Página de Chrono Trigger, do Super Nintendo, com core, proporção e predefinições" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car4.alt" aria-hidden="true">Página de Chrono Trigger, do Super Nintendo, com core, proporção e predefinições</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car5.alt" src="screens/carrossel/05-aladdin.webp" alt="Aladdin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car5.alt" aria-hidden="true">Aladdin no Super Nintendo com moldura temática</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car6.alt" src="screens/carrossel/06-pausa.webp" alt="Menu de pausa com QuickSave e QuickLoad" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car6.alt" aria-hidden="true">Menu de pausa com QuickSave e QuickLoad</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car7.alt" src="screens/carrossel/07-batman.webp" alt="The Adventures of Batman &amp; Robin no Super Nintendo com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car7.alt" aria-hidden="true">The Adventures of Batman &amp; Robin no Super Nintendo com moldura temática</figcaption></figure></li>
-          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car8.alt" src="screens/carrossel/08-biblioteca.webp" alt="Biblioteca com as fileiras do Master System e do Mega Drive" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car8.alt" aria-hidden="true">Biblioteca com as fileiras do Master System e do Mega Drive</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car8.alt" src="screens/carrossel/08-biblioteca.webp" alt="Biblioteca com as fileiras de PlayStation e PlayStation 2" width="3840" height="2160" loading="lazy" /></button><figcaption data-i18n="car8.alt" aria-hidden="true">Biblioteca com as fileiras de PlayStation e PlayStation 2</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car9.alt" src="screens/carrossel/09-iss98.webp" alt="International Superstar Soccer '98 no Nintendo 64 com moldura temática" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car9.alt" aria-hidden="true">International Superstar Soccer '98 no Nintendo 64 com moldura temática</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car10.alt" src="screens/carrossel/10-shader-fsr.webp" alt="Parâmetros do shader AMD FSR com a prévia ao lado" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car10.alt" aria-hidden="true">Parâmetros do shader AMD FSR com a prévia ao lado</figcaption></figure></li>
-          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car11.alt" src="screens/carrossel/11-configuracoes.webp" alt="Configurações em blocos, num tema claro" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car11.alt" aria-hidden="true">Configurações em blocos, num tema claro</figcaption></figure></li>
+          <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car11.alt" src="screens/carrossel/11-configuracoes.webp" alt="Configurações em blocos no tema escuro" width="3840" height="2160" loading="lazy" /></button><figcaption data-i18n="car11.alt" aria-hidden="true">Configurações em blocos no tema escuro</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car12.alt" src="screens/carrossel/12-pagina-castlevania.webp" alt="Página de Castlevania: Circle of the Moon, do Game Boy Advance, num tema claro" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car12.alt" aria-hidden="true">Página de Castlevania: Circle of the Moon, do Game Boy Advance, num tema claro</figcaption></figure></li>
           <li><figure><button class="shot-btn" type="button" data-i18n-attr="aria-label=car.zoom" aria-label="Ampliar a imagem"><img data-i18n-attr="alt=car13.alt" src="screens/carrossel/13-pagina-iss98.webp" alt="Página de International Superstar Soccer '98 com o patch widescreen 16:9" width="1366" height="768" loading="lazy" /></button><figcaption data-i18n="car13.alt" aria-hidden="true">Página de International Superstar Soccer '98 com o patch widescreen 16:9</figcaption></figure></li>
         </ul>
@@ -377,13 +362,13 @@
         <div class="grid gap-12 px-[var(--frame)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
           <div class="lg:sticky lg:top-28 lg:self-start">
             <p class="reveal js:motion-safe:opacity-0"><span data-i18n="alv.eyebrow" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Com a sua conta</span></p>
-            <h2 id="alvanista-titulo" data-i18n="alv.title" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[18ch] text-[clamp(2rem,4.2vw,3.2rem)] leading-[1.06] font-extrabold tracking-[-0.02em] text-balance">O ReEmu conectado ao Alvanista</h2>
+            <h2 id="alvanista-titulo" data-i18n="alv.title" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[18ch] text-[clamp(2rem,4.2vw,3.2rem)] leading-[1.06] font-extrabold tracking-[-0.02em] text-balance">O <span class="grad">ReEmu</span> conectado ao Alvanista</h2>
             <p data-i18n="alv.lead" class="reveal js:motion-safe:opacity-0 mt-5 max-w-[52ch] text-[1.1rem] text-muted text-pretty">Entre com a sua conta do Alvanista, a rede social de games, e o ReEmu ganha nuvem, catálogo e comunidade. É opcional: sem conta, o app funciona do mesmo jeito.</p>
             <div class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-[1.02rem]">
               <a data-cta data-press class="inline-flex items-center gap-1.5 rounded-[6px] bg-green px-5 py-3 text-[0.92rem] font-bold tracking-[0.06em] text-bg uppercase no-underline outline-offset-3 focus-visible:outline-2 focus-visible:outline-white" href="https://www.alvanista.com" target="_blank" rel="noopener"
                 ><span data-i18n="alv.cta">Conhecer o Alvanista</span><i data-nudge class="fi fi-arrow-up-right" aria-hidden="true"></i
               ></a>
-              <fluent-link data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</fluent-link>
+              <a class="site-link" data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</a>
             </div>
           </div>
 
@@ -425,11 +410,11 @@
       <!-- ─────────────── Baixar: faixa preta com a logo acesa ─────────────── -->
       <section id="download" class="px-[var(--frame)] pb-28" aria-labelledby="download-titulo">
         <div data-banner class="relative isolate grid overflow-hidden rounded-[28px] border border-white/6 bg-black md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center">
-          <div class="relative z-10 px-6 py-16 max-md:order-2 max-md:pt-4 sm:px-10 md:py-24 lg:px-20">
-            <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em] [&_.grad]:bg-linear-to-r/srgb [&_.grad]:from-green [&_.grad]:via-blue [&_.grad]:to-green [&_.grad]:bg-[length:200%_100%] [&_.grad]:bg-clip-text [&_.grad]:text-transparent">Baixe o Re<span class="grad">Emu</span></h2>
+          <div class="relative z-10 px-4 py-16 max-md:order-2 max-md:pt-4 min-[360px]:px-6 sm:px-10 md:py-24 lg:px-20">
+            <h2 id="download-titulo" data-i18n="dl2.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2.1rem,4.6vw,3.6rem)] leading-[1.05] font-extrabold tracking-[-0.03em]">Baixe o <span class="grad">ReEmu</span></h2>
             <p data-i18n="dl2.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.12rem] text-ink/85">Leve, prático e moderno. Baixe agora!</p>
-            <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center justify-start gap-3" aria-live="polite">
-              <a class="download-link px-5 py-3" href="https://github.com/Kluis6/reemu/releases/latest">
+            <div id="primary-cta" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-col items-start gap-3" aria-live="polite">
+              <a class="download-link section-download" href="https://github.com/Kluis6/reemu/releases/latest">
                 <span class="fi fi-arrow-download text-[1.25rem]" aria-hidden="true"></span>
                 <span data-i18n="cta.button">Baixar ReEmu</span>
               </a>
@@ -451,10 +436,176 @@
       <!-- ─────────────── Sistemas: uma linha corrida ─────────────── -->
       <section id="sistemas" class="border-y border-line bg-bg-alt py-28 text-center" aria-labelledby="sistemas-titulo">
         <div class="mx-auto max-w-[1100px] px-[var(--frame)]">
-          <h2 id="sistemas-titulo" data-i18n="more.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Do Atari ao PlayStation 2</h2>
-          <p data-i18n="more.lead" class="reveal js:motion-safe:opacity-0 mt-4 text-[1.1rem] text-muted">Quase 50 sistemas no mesmo controle.</p>
-          <!-- o que o scanner reconhece (crates/library-scan/src/systems.rs) -->
-          <ul data-stagger="0.015" class="mx-auto mt-12 flex max-w-[1000px] flex-wrap items-center justify-center gap-x-4 gap-y-3 text-[clamp(1.15rem,2.1vw,1.5rem)] leading-tight font-semibold tracking-[-0.01em] text-ink js:motion-safe:[&>li]:opacity-0 [&>li]:flex [&>li]:items-center [&>li]:gap-4 [&>li]:transition-colors [&>li:hover]:text-green [&>li:not(:last-child)]:after:size-1.5 [&>li:not(:last-child)]:after:rounded-full [&>li:not(:last-child)]:after:bg-green/70 [&>li:not(:last-child)]:after:content-['']"><li>NES</li><li>Super Nintendo</li><li>Nintendo 64</li><li>Game Boy</li><li>Game Boy Color</li><li>Game Boy Advance</li><li>Nintendo DS</li><li>Virtual Boy</li><li>Pokémon Mini</li><li>SG-1000</li><li>Master System</li><li>Mega Drive</li><li>Sega CD</li><li>32X</li><li>Saturn</li><li>Dreamcast</li><li>Game Gear</li><li>PlayStation</li><li>PlayStation 2</li><li>PSP</li><li>Atari 2600</li><li>Atari 5200</li><li>Atari 7800</li><li>Atari 8-bit</li><li>Atari Lynx</li><li>Atari Jaguar</li><li>PC Engine</li><li>PC Engine CD</li><li>SuperGrafx</li><li>PC-FX</li><li>Neo Geo Pocket</li><li>Neo Geo CD</li><li>WonderSwan</li><li>Supervision</li><li>3DO</li><li>CD-i</li><li>ColecoVision</li><li>Intellivision</li><li>Vectrex</li><li>Odyssey²</li><li>Arcade</li><li>Atomiswave</li><li>MSX</li><li>Commodore 64</li><li>Amiga</li><li>ZX Spectrum</li><li>Amstrad CPC</li><li>DOS</li><li>ScummVM</li></ul>
+          <h2 id="sistemas-titulo" data-i18n="more.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-bold tracking-[-0.02em]">Do Atari ao PlayStation 3</h2>
+          <p data-i18n="more.lead" class="reveal js:motion-safe:opacity-0 mt-4 text-[1.1rem] text-muted">Mais de 100 sistemas em um só app</p>
+          <!-- Fontes: crates/core-catalog/src/catalog.rs, rótulos da biblioteca e docs/ai-context/inventario-libretro.md. -->
+          <ul class="system-list mt-12">
+            <li>3DO</li>
+            <li>Acorn BBC Micro / Master</li>
+            <li>Amstrad CPC</li>
+            <li>Amstrad GX4000</li>
+            <li>Amstrad PCW</li>
+            <li>Apple II</li>
+            <li>Aquaplus P/ECE</li>
+            <li>Arcade</li>
+            <li>Arduboy</li>
+            <li>Arduboy FX</li>
+            <li>Atari 8-bit</li>
+            <li>Atari 2600</li>
+            <li>Atari 5200</li>
+            <li>Atari 7800</li>
+            <li>Atari Jaguar</li>
+            <li>Atari Lynx</li>
+            <li>Atari ST / STE / TT / Falcon</li>
+            <li>Atomiswave</li>
+            <li>Bandai Playdia</li>
+            <li>BBK Electronic Dictionary</li>
+            <li>Bennu Game Development</li>
+            <li>Capcom CPS-1</li>
+            <li>Capcom CPS-2</li>
+            <li>Capcom CPS-3</li>
+            <li>CD-i</li>
+            <li>ChaiLove</li>
+            <li>CHIP-8 / Super CHIP / XO-CHIP</li>
+            <li>ColecoVision</li>
+            <li>Commander X16</li>
+            <li>Commodore 64</li>
+            <li>Commodore 64 DTV</li>
+            <li>Commodore 64 SuperCPU</li>
+            <li>Commodore 128</li>
+            <li>Commodore Amiga</li>
+            <li>Commodore CBM-5x0</li>
+            <li>Commodore CBM-II</li>
+            <li>Commodore PET</li>
+            <li>Commodore Plus/4</li>
+            <li>Commodore VIC-20</li>
+            <li>Coolbar</li>
+            <li>Dingoo A320 / Gemei A330</li>
+            <li>Doom (WAD)</li>
+            <li>DOS</li>
+            <li>Dreamcast</li>
+            <li>Dreamcast VMU</li>
+            <li>Elektor TV Games Computer</li>
+            <li>Elektronika BK</li>
+            <li>Emerson Arcadia 2001</li>
+            <li>Enterprise 64 / 128</li>
+            <li>Epoch Cassette Vision</li>
+            <li>Epoch Super Cassette Vision</li>
+            <li>Eternal Computer</li>
+            <li>Fairchild Channel F</li>
+            <li>Famicom Disk System</li>
+            <li>Fujitsu FM Towns</li>
+            <li>Galaksija</li>
+            <li>Game Boy</li>
+            <li>Game Boy Advance</li>
+            <li>Game Boy Color</li>
+            <li>Game Gear</li>
+            <li>GameCube</li>
+            <li>GameTank</li>
+            <li>Handheld Electronic</li>
+            <li>IBM PC/XT</li>
+            <li>IGS PGM</li>
+            <li>Intellivision</li>
+            <li>Interton VC 4000</li>
+            <li>Java ME</li>
+            <li>LaserDisc</li>
+            <li>Longman 4980</li>
+            <li>LowRes NX</li>
+            <li>Lutro</li>
+            <li>Macintosh 68k</li>
+            <li>Master System</li>
+            <li>Mattel HyperScan</li>
+            <li>Mega Drive / Genesis</li>
+            <li>Mega Duck / Cougar Boy</li>
+            <li>MicroW8</li>
+            <li>Midway Arcade</li>
+            <li>MSX turbo R</li>
+            <li>MSX1</li>
+            <li>MSX2</li>
+            <li>MSX2+</li>
+            <li>NAOMI</li>
+            <li>NAOMI 2</li>
+            <li>NEC PC-88</li>
+            <li>NEC PC-98</li>
+            <li>Neo Geo CD</li>
+            <li>Neo Geo MVS / AES</li>
+            <li>Neo Geo Pocket</li>
+            <li>Neo Geo Pocket Color</li>
+            <li>NES / Famicom</li>
+            <li>Nicai</li>
+            <li>Nichibutsu My Vision</li>
+            <li>Nintendo 3DS</li>
+            <li>Nintendo 64</li>
+            <li>Nintendo DS</li>
+            <li>Nintendo Wii</li>
+            <li>Nintendo Wii U</li>
+            <li>Oberon RISC</li>
+            <li>Odyssey²</li>
+            <li>Omicron</li>
+            <li>ONScripter</li>
+            <li>OpenBOR</li>
+            <li>Palm OS</li>
+            <li>PC Engine / TurboGrafx-16</li>
+            <li>PC Engine CD</li>
+            <li>PC-FX</li>
+            <li>Philips P2000T</li>
+            <li>PICO-8</li>
+            <li>Picocomputer 6502</li>
+            <li>PlayStation</li>
+            <li>PlayStation 2</li>
+            <li>PlayStation 3</li>
+            <li>PlayStation Portable</li>
+            <li>PlayStation Vita</li>
+            <li>Pokémon Mini</li>
+            <li>PuzzleScript</li>
+            <li>QEMU</li>
+            <li>RPG Maker 2000 / 2003</li>
+            <li>RPG Maker XP / VX / VX Ace</li>
+            <li>RVVM</li>
+            <li>SAM Coupé</li>
+            <li>Satellaview</li>
+            <li>ScummVM</li>
+            <li>Sega 32X</li>
+            <li>Sega CD</li>
+            <li>Sega Model 1</li>
+            <li>Sega Model 2</li>
+            <li>Sega Model 3</li>
+            <li>Sega Saturn</li>
+            <li>SG-1000</li>
+            <li>Sharp X1</li>
+            <li>Sharp X68000</li>
+            <li>Sinclair ZX81</li>
+            <li>Sony PocketStation</li>
+            <li>Sufami Turbo</li>
+            <li>Sunplus Native32</li>
+            <li>Sunplus SPMP8000</li>
+            <li>Super Nintendo</li>
+            <li>SuperGrafx</li>
+            <li>Supervision</li>
+            <li>Symbian / N-Gage</li>
+            <li>Tamagotchi P1</li>
+            <li>Taylor C713</li>
+            <li>Texas Instruments TI-83</li>
+            <li>Thomson MO/TO</li>
+            <li>TIC-80</li>
+            <li>Uxn / Varvara</li>
+            <li>Uzebox</li>
+            <li>VaporSpec</li>
+            <li>Vectrex</li>
+            <li>Vircon32</li>
+            <li>Virtual Boy</li>
+            <li>VM Labs NUON</li>
+            <li>VTech CreatiVision</li>
+            <li>VTech V.Flash</li>
+            <li>WASM-4</li>
+            <li>Wenquxing</li>
+            <li>WonderSwan</li>
+            <li>WonderSwan Color</li>
+            <li>Xbox</li>
+            <li>Xbox 360</li>
+            <li>Z-Machine</li>
+            <li>ZX Spectrum</li>
+          </ul>
         </div>
       </section>
 
@@ -473,13 +624,13 @@
       <section id="apoie" class="px-[var(--frame)] pb-2 sm:pb-3" aria-labelledby="apoie-titulo">
         <div class="mx-auto grid gap-12 rounded-[28px] bg-surface-2 px-6 py-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16 lg:px-20 lg:py-24">
           <div>
-            <h2 id="apoie-titulo" data-i18n="sup.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Apoie o ReEmu</h2>
+            <h2 id="apoie-titulo" data-i18n="sup.title" class="reveal js:motion-safe:opacity-0 text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.08] font-extrabold tracking-[-0.02em]">Apoie o <span class="grad">ReEmu</span></h2>
             <p data-i18n="sup.lead" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[44ch] text-[1.1rem] text-muted">Se ele te ajudou, retribua como puder.</p>
             <nav data-i18n-attr="aria-label=sup.more" aria-label="Outras formas de ajudar" class="reveal js:motion-safe:opacity-0 mt-8 flex flex-col items-start gap-3 text-[0.98rem]">
-              <fluent-link data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</fluent-link>
-              <fluent-link data-i18n="foot.issue" href="https://github.com/Kluis6/reemu/issues">Reportar um problema</fluent-link>
-              <fluent-link data-i18n="sup.star" href="https://github.com/Kluis6/reemu">Dar uma estrela no GitHub</fluent-link>
-              <fluent-button data-i18n="share.button" class="share-btn mt-2" appearance="outline" size="small">Compartilhar</fluent-button>
+              <a class="site-link" data-i18n="foot.community" href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener">Comunidade no Alvanista</a>
+              <a class="site-link" data-i18n="foot.issue" href="https://github.com/Kluis6/reemu/issues">Reportar um problema</a>
+              <a class="site-link" data-i18n="sup.star" href="https://github.com/Kluis6/reemu">Dar uma estrela no GitHub</a>
+              <button data-i18n="share.button" class="site-button site-button-outline site-button-sm share-btn mt-2" type="button">Compartilhar</button>
             </nav>
           </div>
           <div>
@@ -490,7 +641,7 @@
               >
                 <strong class="text-[1.05rem]">GitHub Sponsors</strong>
                 <span data-i18n="d1.p" class="grow text-[0.93rem] text-muted">Apoio mensal ou único, direto pelo GitHub.</span>
-                <fluent-anchor-button data-i18n="d1.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no GitHub</fluent-anchor-button>
+                <a data-i18n="d1.b" class="site-button site-button-primary mt-2.5" target="_blank" rel="noopener" data-donate-link>Apoiar no GitHub</a>
               </div>
               <!-- Pix: `data-pix` = chave aleatória; `data-pix-code` = o "copia e
                    cola" (BR Code, CRC conferido), o mesmo que está no QR
@@ -510,10 +661,10 @@
                   height="180"
                   class="mt-1 size-45 rounded-[var(--borderRadiusMedium,4px)] [image-rendering:pixelated] max-sm:size-52 max-sm:self-center"
                 />
-                <fluent-button data-i18n="pixcode.copy" class="pix-code-copy mt-1.5" appearance="primary">Copiar código Pix</fluent-button>
+                <button data-i18n="pixcode.copy" class="site-button site-button-primary pix-code-copy mt-1.5" type="button">Copiar código Pix</button>
                 <span data-i18n="d2.key" class="mt-2 text-[0.85rem] text-muted">Ou use a chave aleatória:</span>
                 <code class="pix-key rounded-[var(--borderRadiusSmall,4px)] bg-surface-2 px-[5px] py-px font-mono text-[0.85em] wrap-anywhere"></code>
-                <fluent-button data-i18n="d2.b" class="pix-copy" appearance="outline">Copiar chave Pix</fluent-button>
+                <button data-i18n="d2.b" class="site-button site-button-outline pix-copy" type="button">Copiar chave Pix</button>
               </div>
               <div
                 class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6"
@@ -521,7 +672,7 @@
               >
                 <strong class="text-[1.05rem]">Ko-fi</strong>
                 <span data-i18n="d3.p" class="grow text-[0.93rem] text-muted">Pague um café para o projeto, sem cadastro.</span>
-                <fluent-anchor-button data-i18n="d3.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Apoiar no Ko-fi</fluent-anchor-button>
+                <a data-i18n="d3.b" class="site-button site-button-primary mt-2.5" target="_blank" rel="noopener" data-donate-link>Apoiar no Ko-fi</a>
               </div>
               <div
                 class="reveal js:motion-safe:opacity-0 flex flex-col items-start gap-2 rounded-[20px] border border-line bg-surface p-6"
@@ -529,17 +680,15 @@
               >
                 <strong class="text-[1.05rem]">PayPal</strong>
                 <span data-i18n="d4.p" class="grow text-[0.93rem] text-muted">Cartão de crédito de qualquer país.</span>
-                <fluent-anchor-button data-i18n="d4.b" class="mt-2.5" appearance="primary" target="_blank" rel="noopener">Doar pelo PayPal</fluent-anchor-button>
+                <a data-i18n="d4.b" class="site-button site-button-primary mt-2.5" target="_blank" rel="noopener" data-donate-link>Doar pelo PayPal</a>
               </div>
             </div>
-            <fluent-message-bar
+            <div
               data-i18n="sup.soon"
-              class="reveal js:motion-safe:opacity-0 mt-4"
+              class="site-alert reveal js:motion-safe:opacity-0 mt-4"
               id="donate-soon"
-              intent="info"
-              layout="multiline"
               hidden
-            >As formas de doação estão sendo configuradas. Enquanto isso, dá para ajudar de outros jeitos:</fluent-message-bar>
+            >As formas de doação estão sendo configuradas. Enquanto isso, dá para ajudar de outros jeitos:</div>
           </div>
         </div>
       </section>
@@ -549,7 +698,7 @@
     <footer class="text-[0.9rem] text-muted">
       <div class="px-[var(--frame)]">
         <div class="flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-line py-7 [&_a]:inline-flex [&_a]:items-center [&_a]:gap-2 [&_a]:rounded-md [&_a]:text-ink [&_a]:no-underline [&_a]:outline-offset-4 [&_a:hover]:text-green [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-green [&_.fi]:text-[1.15rem]">
-          <span data-i18n="foot.follow" class="text-[0.95rem] text-ink">Acompanhe o ReEmu</span>
+          <span data-i18n="foot.follow" class="text-[0.95rem] text-ink">Acompanhe o <span class="grad">ReEmu</span></span>
           <a href="https://github.com/Kluis6/reemu"><i class="fi fi-code" aria-hidden="true"></i>GitHub</a>
           <a href="https://www.alvanista.com/communities/reemu" target="_blank" rel="noopener"><i class="fi fi-community" aria-hidden="true"></i><span data-i18n="foot.community">Comunidade no Alvanista</span></a>
           <a data-i18n-attr="aria-label=foot.contact" href="mailto:reemucontact@gmail.com" aria-label="Contato por e-mail: reemucontact@gmail.com"><i class="fi fi-mail" aria-hidden="true"></i>reemucontact@gmail.com</a>
@@ -586,7 +735,7 @@
           <nav aria-labelledby="rodape-contato">
             <h2 id="rodape-contato" data-i18n="foot.col.contact">Contato</h2>
             <ul>
-              <li><a href="mailto:reemucontact@gmail.com">reemucontact@gmail.com</a></li>
+              <li><a class="wrap-anywhere" href="mailto:reemucontact@gmail.com">reemucontact@gmail.com</a></li>
             </ul>
           </nav>
         </div>
@@ -600,7 +749,7 @@
               aria-label="ReEmu — voltar ao topo"
             >
               <img src="logo.webp" alt="" width="28" height="28" class="size-7" />
-              <span>Re<span data-shine class="bg-linear-to-r/srgb from-green via-blue to-green bg-[length:200%_100%] bg-clip-text text-transparent">Emu</span></span>
+              <span class="grad">ReEmu</span>
             </a>
             <span data-i18n="foot.tagline" class="text-ink">Frontend de emuladores para Windows e Linux.</span>
           </p>
@@ -624,44 +773,6 @@
       </div>
     </footer>
 
-    <!-- Modal da galeria. Tamanho em `#lightbox::part(dialog)` (src/input.css):
-         o diálogo dos Fluent Web Components 3.1.3 fixa `max-width: 600px` e
-         não tem variável pra largura. -->
-    <fluent-dialog
-      data-i18n-attr="aria-label=lightbox.aria"
-      id="lightbox"
-      type="modal"
-      aria-label="Captura ampliada"
-    >
-      <fluent-dialog-body class="lightbox-body">
-        <!-- Slot `close`: canto superior direito; o clique fecha o diálogo. -->
-        <fluent-button
-          data-i18n-attr="aria-label=lightbox.close"
-          slot="close"
-          appearance="subtle"
-          icon-only
-          aria-label="Fechar"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M5 5l10 10M15 5 5 15"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-            />
-          </svg>
-        </fluent-button>
-        <img
-          class="lightbox-img mx-auto block max-h-[calc(100dvh-7rem)] max-w-full rounded-[var(--borderRadiusMedium,4px)]"
-          alt=""
-        />
-      </fluent-dialog-body>
-    </fluent-dialog>
+    <div id="lightbox-root"></div>
   </body>
 </html>

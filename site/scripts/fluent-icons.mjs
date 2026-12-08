@@ -20,6 +20,8 @@ const VERSION = "1.1.343";
 
 // classe → arquivo (sem `_24_regular.svg`)
 const ICONS = {
+  navigation: "navigation",
+  dismiss: "dismiss",
   library: "library",
   "paint-brush": "paint_brush",
   save: "save",

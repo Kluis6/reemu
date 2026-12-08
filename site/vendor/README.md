@@ -1,10 +1,11 @@
 # Dependências do site (sem CDN)
 
-- `fluent-web-components-3.1.3.min.js`: bundle `web-components-all.min.js` do
-  pacote [`@fluentui/web-components`](https://www.npmjs.com/package/@fluentui/web-components)
-  3.1.3 (Fluent UI 2 para web, licença MIT, © Microsoft). Registra todos os
-  componentes `fluent-*` e exporta `setTheme`.
-- `reemu-theme.js`: tokens do tema escuro (ver o comentário no arquivo).
+- `overlays.js` (não versionado): menu móvel e ampliador da galeria, com
+  [Sheet](https://ui.shadcn.com/docs/components/radix/sheet) e
+  [Dialog](https://ui.shadcn.com/docs/components/radix/dialog) do shadcn/ui
+  adaptados ao tema do ReEmu. O esbuild reúne React e Radix a partir de
+  `src/overlays.jsx` no `build` ou `dev`. Os tokens e as variantes de
+  botão, badge, alerta e painel recolhível ficam em `src/input.css`.
 - Ícones: **Fluent UI System Icons** (`@fluentui/svg-icons`, licença MIT,
   © Microsoft) — o mesmo conjunto que o app usa via `@fluentui/react-icons`.
   Só os usados entram, em `src/fluent-icons.css` (classes `fi fi-<nome>`,
@@ -16,10 +17,7 @@
   no `build`/`dev`. A versão fica travada em `site/package.json`.
 
 O CSS é Tailwind v4: classes no HTML/JS, tokens em `src/input.css`, saída
-em `tailwind.css` (não versionado). Para ver o site localmente:
+em `tailwind.css` (não versionado). Tailwind e shadcn/ui são exclusivos do
+site. O app desktop continua com Fluent UI. Para ver o site localmente:
 `pnpm --filter reemu-site dev` e sirva a pasta `site/` (ex.:
 `python3 -m http.server -d site`).
-
-Para atualizar o Fluent: `npm i @fluentui/web-components@<versão>`, copie
-`dist/web-components-all.min.js` para cá com a versão no nome e ajuste o
-`import` em `ui.js`.

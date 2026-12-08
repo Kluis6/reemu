@@ -3,12 +3,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tailwindcss -i src/input.css -o tailwind.css --minify && node scripts/vendor-motion.mjs",
-    "dev": "node scripts/vendor-motion.mjs && tailwindcss -i src/input.css -o tailwind.css --watch"
+    "build": "tailwindcss -i src/input.css -o tailwind.css --minify && node scripts/vendor-motion.mjs && node scripts/build-overlays.mjs",
+    "dev": "node scripts/vendor-motion.mjs && node scripts/build-overlays.mjs --watch"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
+    "esbuild": "0.28.2",
     "motion": "14.14.0",
     "tailwindcss": "4.3.5"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "1.3.3",
+    "@radix-ui/react-popover": "1.3.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

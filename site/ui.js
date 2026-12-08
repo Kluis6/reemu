@@ -1,5 +1,4 @@
-// Registra os componentes Fluent UI 2 (`fluent-*`), aplica o tema e compõe o
-// movimento da página com o Motion (https://motion.dev): o mosaico do topo,
+// Compõe o movimento da página com o Motion (https://motion.dev): o mosaico do topo,
 // a entrada dos blocos ao rolar, o mosaico de recursos, a fileira de
 // capturas, a faixa de download e as respostas ao mouse e ao toque. Com
 // "reduzir movimento" (ou sem JS) a página aparece inteira e parada.
@@ -10,16 +9,12 @@
 // A documentação do Motion não traz uma opção global de movimento reduzido
 // para JS puro (o `MotionConfig` é do React), então a consulta é feita aqui
 // com `prefers-reduced-motion` (MDN / Media Queries 5).
-import { setTheme } from "./vendor/fluent-web-components-3.1.3.min.js";
-import theme from "./vendor/reemu-theme.js";
 // Bundle UMD do Motion: registra `globalThis.Motion` (copiado de
 // node_modules por scripts/vendor-motion.mjs no build).
 import "./vendor/motion.js";
 import { t, lang, setLang, LANGS } from "./i18n.js";
 
 const { animate, stagger, inView, scroll, hover, press } = globalThis.Motion;
-
-setTheme(theme);
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // curva "sai rápido, assenta devagar" da identidade (ease-soft no tema)
@@ -128,30 +123,13 @@ if (!reduceMotion) {
     });
   }
 
-  // "moderna" do título, o "Emu" de "Baixe o ReEmu" (`.grad`) e o da logo do rodapé (`[data-shine]`): o gradiente verde → azul corre
-  // pelo texto. O i18n troca o HTML dos títulos ao mudar o idioma, então a animação deles recomeça.
-  const run = (el) => animate(el, { backgroundPosition: ["0% 0%", "-200% 0%"] }, { duration: 6, ease: "linear", repeat: Infinity });
-  document.querySelectorAll("[data-shine]").forEach(run);
-  let shine = [];
-  const startShine = () => {
-    shine.forEach((a) => a.stop());
-    shine = [...document.querySelectorAll("h1 .grad, #download-titulo .grad")].map(run);
-  };
-  startShine();
-  addEventListener("reemu-lang", startShine);
-
-  // Mouse: a seta das chamadas anda um pouco; os atalhos levantam o ícone;
-  // os cartões sobem; a captura do mosaico aproxima. `hover` ignora toque.
+  // Mouse: a seta das chamadas anda um pouco, os cartões sobem e a captura
+  // do mosaico aproxima. `hover` ignora toque.
   hover("[data-cta]", (el) => {
     const arrow = el.querySelector("[data-nudge]");
     if (!arrow) return;
     animate(arrow, { x: 4 }, SNAP);
     return () => animate(arrow, { x: 0 }, SNAP);
-  });
-  hover("[data-ql]", (el) => {
-    const icon = el.querySelector("[data-ql-icon]");
-    animate(icon, { y: -6, scale: 1.1 }, SNAP);
-    return () => animate(icon, { y: 0, scale: 1 }, SNAP);
   });
   hover("[data-lift]", (el) => {
     animate(el, { y: -4 }, SNAP);
@@ -324,9 +302,6 @@ for (const box of document.querySelectorAll("[data-gal-box]")) {
   }
 }
 
-// ─── Ampliador das capturas (#lightbox) ───
-// Botões `.shot-btn` (com a imagem dentro) e, no mosaico, o "Ver de perto"
-// (`[data-zoom]`) e a própria captura. Imagem que não carregou é ignorada.
 const lightbox = document.getElementById("lightbox");
 const big = lightbox?.querySelector(".lightbox-img");
 const openShot = (img) => {
@@ -350,7 +325,7 @@ document.querySelectorAll("[data-tile]:not([data-no-zoom])").forEach((tile) => {
   grid?.querySelectorAll("[data-link]").forEach((card) => {
     const url = card.dataset.link.trim();
     if (/^https:\/\//.test(url)) {
-      card.querySelector("fluent-anchor-button")?.setAttribute("href", url);
+      card.querySelector("[data-donate-link]")?.setAttribute("href", url);
       shown++;
     } else {
       card.remove();

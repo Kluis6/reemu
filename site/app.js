@@ -3,8 +3,7 @@
 // A API sem login aceita 60 consultas/hora por IP — a resposta fica em
 // cache na sessão por 10 min pra não gastar isso à toa.
 //
-// Monta a interface com os componentes Fluent UI 2 (`fluent-*`, registrados
-// em ui.js). Todo texto vindo da API entra como texto (nunca innerHTML).
+// Todo texto vindo da API entra como texto (nunca innerHTML).
 
 import { lang, t } from "./i18n.js";
 
@@ -96,28 +95,26 @@ function renderNotes(md) {
   return box.childElementCount ? box : null;
 }
 
-// Botão de download grande: título + linha de detalhe, em duas linhas, com o
-// texto centralizado. Em tela pequena, largura fixa (cabe a linha de detalhe
-// mais longa) pra os botões empilhados ficarem do mesmo tamanho; a partir da
-// média (`md`), a largura acompanha o conteúdo.
-const DL_BTN = "h-auto min-h-14 py-2 w-[21rem] max-w-full md:w-auto";
-function dlStack(title, sub) {
-  return el("span", { class: "flex flex-col items-center text-center leading-[1.3]" },
-    el("span", { class: "font-semibold" }, title),
-    el("span", { class: "text-[length:var(--fontSizeBase200,12px)] font-normal opacity-85" }, sub));
+const DL_BTN = "section-download";
+function dlStack(title, sub, compactTitle) {
+  return el("span", { class: "flex min-w-0 flex-col items-center gap-0.5 text-center leading-[1.3]" },
+    el("span", { class: compactTitle ? "font-semibold download-label-full" : "font-semibold" }, title),
+    compactTitle && el("span", { class: "font-semibold download-label-compact" }, compactTitle),
+    el("span", { class: "download-detail font-normal opacity-85" }, sub));
 }
 
-// Ícone de download (Fluent, ver src/fluent-icons.css) no slot `start` do botão,
-// com 10 px até o texto (o slot do Fluent não deixa espaço nenhum).
+// Ícone de download ao lado do título e dos detalhes.
 const dlIcon = () =>
-  el("span", { slot: "start", class: "fi fi-arrow-download me-2.5 text-[1.25rem]", "aria-hidden": "true" });
+  el("span", { class: "fi fi-arrow-download shrink-0 text-[1.25rem]", "aria-hidden": "true" });
 
-function downloadButton(f, version, primary) {
+function downloadButton(f, version, primary, sizeClass) {
+  const os = OS_NAME[f.os];
   return el(
-    "fluent-anchor-button",
-    { class: DL_BTN, appearance: primary ? "primary" : "outline", size: "large", href: f.url },
+    "a",
+    { class: `site-button site-button-${primary ? "primary" : "outline"} ${sizeClass}`, href: f.url },
     dlIcon(),
-    dlStack(t("dl.for", { os: OS_NAME[f.os], label: f.label }), `${version} · ${fmtSize(f.size)} · ${f.hint}`),
+    dlStack(t("dl.for", { os, label: f.label }), `${version} · ${fmtSize(f.size)} · ${f.hint}`,
+      sizeClass === DL_BTN ? `${os} · ${f.label}` : null),
   );
 }
 
@@ -133,9 +130,9 @@ function fillPrimary(box, latest) {
   box.replaceChildren();
   if (!latest) {
     box.append(
-      el("fluent-message-bar", { intent: "info", layout: "multiline" },
+      el("div", { class: "site-alert", role: "status" },
         t("dl.none"),
-        el("fluent-link", { inline: true, href: RELEASES_PAGE }, "GitHub Releases"), "."),
+        el("a", { class: "site-link", href: RELEASES_PAGE }, "GitHub Releases"), "."),
     );
     return;
   }
@@ -148,14 +145,20 @@ function fillPrimary(box, latest) {
     : files.filter((f) => f.main);
   // `data-compact` (topo): só o recomendado do sistema de quem visita e um
   // link para as outras opções, na seção de download.
-  const compact = "compact" in box.dataset && !!os && order.length > 0;
+  const inHero = "compact" in box.dataset;
+  const compact = inHero && !!os && order.length > 0;
+  const sizeClass = inHero ? "hero-download" : DL_BTN;
+  const buttons = !inHero && order.length > 0
+    ? el("div", { class: "download-options" })
+    : box;
   (compact ? order.slice(0, 1) : order).forEach((f, i) =>
-    box.append(downloadButton(f, latest.tag_name, i === 0 && !!os)));
-  if (compact) box.append(el("fluent-link", { href: "#download" }, t("dl.more")));
-  if (!os) box.append(el("fluent-text", { size: "200", block: true }, t("dl.otherOs")));
+    buttons.append(downloadButton(f, latest.tag_name, i === 0 && !!os, sizeClass)));
+  if (buttons !== box) box.append(buttons);
+  if (compact) box.append(el("a", { class: "site-link", href: "#download" }, t("dl.more")));
+  if (!os) box.append(el("span", { class: "text-xs text-muted" }, t("dl.otherOs")));
   if (order.length === 0) {
     box.append(
-      el("fluent-anchor-button", { appearance: "primary", size: "large", href: latest.html_url },
+      el("a", { class: `site-button site-button-primary ${sizeClass}`, href: latest.html_url },
         t("dl.viewTag", { tag: latest.tag_name })),
     );
   }
@@ -168,15 +171,21 @@ function renderDownloads(files) {
     if (!mine.length) continue;
     grid.append(
       el("div", { class: "flex flex-col gap-2" },
-        el("fluent-text", { size: "300", weight: "semibold", block: true }, OS_NAME[os]),
+        el("span", { class: "text-sm font-semibold" }, OS_NAME[os]),
         ...mine.map((f) =>
           el("div", { class: "flex flex-wrap items-center gap-x-2.5 gap-y-1.5" },
-            el("fluent-anchor-button", { appearance: "outline", size: "small", href: f.url }, f.label),
-            el("fluent-text", { size: "200", class: "text-muted" }, `${fmtSize(f.size)} · ${f.hint}`)),
+            el("a", { class: "site-button site-button-outline site-button-sm", href: f.url }, f.label),
+            el("span", { class: "text-xs text-muted" }, `${fmtSize(f.size)} · ${f.hint}`)),
         )),
     );
   }
   return grid;
+}
+
+function collapsible(title, content, className) {
+  return el("details", { class: "site-collapsible " + className },
+    el("summary", {}, title, el("i", { class: "fi fi-chevron-down", "aria-hidden": "true" })),
+    content);
 }
 
 function renderRelease(r, isLatest) {
@@ -188,9 +197,9 @@ function renderRelease(r, isLatest) {
   card.append(
     el("div", { class: "flex flex-wrap items-center gap-x-3 gap-y-2" },
       el("h3", { class: "text-[1.2rem] font-bold" }, r.name || r.tag_name),
-      isLatest && el("fluent-badge", { appearance: "filled", color: "brand" }, t("dl.latest")),
-      r.prerelease && el("fluent-badge", { appearance: "tint", color: "warning" }, t("dl.pre")),
-      el("fluent-text", { size: "200", class: "text-muted" }, fmtDate(r.published_at))),
+      isLatest && el("span", { class: "site-badge" }, t("dl.latest")),
+      r.prerelease && el("span", { class: "site-badge site-badge-warning" }, t("dl.pre")),
+      el("span", { class: "text-xs text-muted" }, fmtDate(r.published_at))),
   );
 
   const notes = renderNotes(r.body);
@@ -198,19 +207,16 @@ function renderRelease(r, isLatest) {
     // As notas ficam num acordeão do Fluent, recolhido, pra o card começar
     // pelos downloads.
     card.append(
-      el("fluent-accordion", { class: "mt-2" },
-        el("fluent-accordion-item", {},
-          el("span", { slot: "heading" }, t("dl.changes")),
-          notes)),
+      collapsible(t("dl.changes"), notes, "mt-2"),
     );
   }
 
   const files = installers(r);
   if (files.length) {
-    card.append(el("fluent-divider", { class: "my-4" }), renderDownloads(files));
+    card.append(el("hr", { class: "my-4 border-line" }), renderDownloads(files));
   }
   card.append(
-    el("p", { class: "mt-3.5" }, el("fluent-link", { href: r.html_url }, t("dl.viewGithub"))),
+    el("p", { class: "mt-3.5" }, el("a", { class: "site-link", href: r.html_url }, t("dl.viewGithub"))),
   );
   return card;
 }
@@ -219,7 +225,7 @@ function renderList(releases) {
   const box = document.getElementById("releases");
   box.replaceChildren();
   if (!releases.length) {
-    box.append(el("fluent-message-bar", { intent: "info" }, t("dl.noReleases")));
+    box.append(el("div", { class: "site-alert", role: "status" }, t("dl.noReleases")));
     return;
   }
   const latest = releases.find((r) => !r.prerelease) || releases[0];
@@ -230,10 +236,7 @@ function renderList(releases) {
   // instaladores e o link das notas no GitHub.
   const list = el("div", { class: "divide-y divide-line" }, ...older.map(renderOlder));
   box.append(
-    el("fluent-accordion", { class: "rounded-card border border-line bg-surface px-2" },
-      el("fluent-accordion-item", {},
-        el("span", { slot: "heading" }, `${t("dl.older")} · ${older.length}`),
-        list)),
+    collapsible(`${t("dl.older")} · ${older.length}`, list, "rounded-card border border-line bg-surface px-2"),
   );
 }
 
@@ -241,27 +244,27 @@ function renderOlder(r) {
   const files = installers(r);
   return el("div", { class: "flex flex-wrap items-center gap-x-4 gap-y-2 px-2 py-3.5" },
     el("span", { class: "min-w-20 font-bold" }, r.name || r.tag_name),
-    el("fluent-text", { size: "200", class: "min-w-36 text-muted" }, fmtDate(r.published_at)),
-    r.prerelease && el("fluent-badge", { appearance: "tint", color: "warning" }, t("dl.pre")),
+    el("span", { class: "text-xs text-muted min-w-36 text-muted" }, fmtDate(r.published_at)),
+    r.prerelease && el("span", { class: "site-badge site-badge-warning" }, t("dl.pre")),
     el("span", { class: "flex grow flex-wrap gap-2" },
       ...files.map((f) =>
-        el("fluent-anchor-button", { appearance: "subtle", size: "small", href: f.url },
+        el("a", { class: "site-button site-button-subtle site-button-sm", href: f.url },
           `${OS_NAME[f.os]} · ${f.label}`))),
-    el("fluent-link", { href: r.html_url }, t("dl.viewGithub")),
+    el("a", { class: "site-link", href: r.html_url }, t("dl.viewGithub")),
   );
 }
 
 function renderError(message) {
   for (const id of ["primary", "primary-cta"]) {
     document.getElementById(id)?.replaceChildren(
-      el("fluent-anchor-button", { class: DL_BTN, appearance: "primary", size: "large", href: `${RELEASES_PAGE}/latest` },
+      el("a", { class: `site-button site-button-primary ${id === "primary" ? "hero-download" : DL_BTN}`, href: `${RELEASES_PAGE}/latest` },
         dlIcon(),
         dlStack(t("dl.fallback"), t("dl.fallbackSub"))),
     );
   }
   document.getElementById("releases").replaceChildren(
-    el("fluent-message-bar", { intent: "warning", layout: "multiline" },
-      message, " ", el("fluent-link", { inline: true, href: RELEASES_PAGE }, t("dl.viewAll")), "."),
+    el("div", { class: "site-alert site-alert-warning", role: "status" },
+      message, " ", el("a", { class: "site-link", href: RELEASES_PAGE }, t("dl.viewAll")), "."),
   );
 }
 
@@ -288,7 +291,7 @@ async function loadReleases() {
 // Guarda o resultado pra remontar no idioma novo sem consultar a API de novo.
 let shown = null;
 function render() {
-  if (!shown || !customElements.get("fluent-anchor-button")) return;
+  if (!shown) return;
   if (shown.error) {
     renderError(shown.error === "rate" ? t("dl.rate") : t("dl.failed"));
     return;
@@ -297,7 +300,6 @@ function render() {
   renderList(shown.releases);
 }
 addEventListener("reemu-lang", render);
-customElements.whenDefined("fluent-anchor-button").then(render);
 
 loadReleases()
   .then((releases) => {
