@@ -558,6 +558,7 @@ pub fn run() {
             remote_play::remote_play_update_config,
             remote_play::remote_play_generate_pin,
             remote_play::remote_play_revoke_client,
+            remote_play::remote_play_set_gamepad_port,
             remote_play::remote_play_scan_chromecasts,
             remote_play::remote_play_cast_to,
             remote_play::remote_play_stop_cast,

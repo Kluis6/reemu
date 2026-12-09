@@ -147,7 +147,7 @@ const controlText = [
   `Architecture: all`,
   `Installed-Size: ${installedSizeKb}`,
   `Maintainer: ${appInfo.vendor || "ReEmu"}`,
-  `Description: ${appInfo.title} — LG webOS TV client for ReEmu`,
+  `Description: ${appInfo.title}: LG webOS TV client for ReEmu`,
   `webOS-Package-Format-Version: 2`,
   `webOS-Packager-Version: 1.0.0`,
   "",

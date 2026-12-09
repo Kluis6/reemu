@@ -54,7 +54,10 @@
     lastVideoFrames: 0,
     wakeLock: null,
     screenSaverBridge: null,
-    lastGamepadActivity: Date.now()
+    lastGamepadActivity: Date.now(),
+    discoveredHosts: [],
+    discovering: false,
+    discoveryDoneOnce: false
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -314,7 +317,11 @@
       focusFirstIn($("libraryView"));
     } else {
       renderSavedHosts();
+      renderDiscoveredHosts();
       focusFirstIn($("connectView"));
+      if (state.hosts.length === 0 && !state.discoveryDoneOnce && !state.discovering) {
+        discoverLanHosts();
+      }
     }
   }
 
@@ -1026,7 +1033,7 @@
     var useWebRtc = !fallbackMode && supportsWebRtc();
     var codecParam;
     if (useWebRtc) {
-      startWebRtcVideo();
+      if (!startWebRtcVideo()) return;
       codecParam = "&codec=audio";
     } else if (fallbackMode !== "jpeg" && supportsH264Mse()) {
       codecParam = "&codec=h264";
@@ -1139,6 +1146,198 @@
       row.appendChild(btn);
       row.appendChild(del);
       listEl.appendChild(row);
+    });
+  }
+
+  function extractIpv4Prefix(ip) {
+    var m = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec((ip || "").trim());
+    return m ? m[1] : null;
+  }
+
+  function detectLocalIpv4Prefix() {
+    return new Promise(function (resolve) {
+      if (typeof window.RTCPeerConnection !== "function") {
+        resolve(null);
+        return;
+      }
+      var settled = false;
+      var pc = null;
+      var finish = function (prefix) {
+        if (settled) return;
+        settled = true;
+        if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+        resolve(prefix);
+      };
+      try {
+        pc = new window.RTCPeerConnection({ iceServers: [] });
+        pc.createDataChannel("lan-probe");
+        pc.onicecandidate = function (ev) {
+          if (!ev || !ev.candidate || !ev.candidate.candidate) {
+            if (ev && !ev.candidate) finish(null);
+            return;
+          }
+          var match = /(\b(?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3})\.\d{1,3}\b/.exec(
+            ev.candidate.candidate
+          );
+          if (match) finish(match[1]);
+        };
+        pc.createOffer()
+          .then(function (offer) { return pc.setLocalDescription(offer); })
+          .catch(function () { finish(null); });
+        setTimeout(function () { finish(null); }, 350);
+      } catch (_) {
+        finish(null);
+      }
+    });
+  }
+
+  function renderDiscoveredHosts() {
+    var listEl = $("discoveredHostsList");
+    var hintEl = $("discoverHint");
+    var btnEl = $("discoverHostsBtn");
+    if (!listEl || !hintEl) return;
+    listEl.innerHTML = "";
+    if (btnEl) btnEl.disabled = state.discovering;
+
+    if (state.discoveredHosts.length === 0) {
+      hintEl.classList.remove("hidden");
+      if (state.discovering) {
+        hintEl.textContent = t("connect.discoverScanning");
+      } else if (state.discoveryDoneOnce) {
+        hintEl.textContent = t("connect.discoverNone");
+      } else {
+        hintEl.textContent = t("connect.discoverIdle");
+      }
+      return;
+    }
+
+    hintEl.classList.toggle("hidden", !state.discovering);
+    if (state.discovering) hintEl.textContent = t("connect.discoverScanning");
+
+    state.discoveredHosts.forEach(function (found) {
+      var row = document.createElement("div");
+      row.className = "host-row";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "host-card focusable";
+      btn.innerHTML = '<div class="host-name"></div><div class="host-addr"></div>';
+      btn.querySelector(".host-name").textContent = found.hostName || ("ReEmu (" + found.ip + ")");
+      btn.querySelector(".host-addr").textContent = found.ip + ":" + found.port;
+      btn.onclick = function () {
+        var saved = state.hosts.find(function (h) {
+          return h.ip === found.ip && h.port === found.port && h.token;
+        });
+        if (saved) {
+          connectToHost(saved);
+          return;
+        }
+        $("hostIpInput").value = found.ip;
+        $("hostPortInput").value = String(found.port);
+        setConnectStatus(t("connect.foundHost", { name: found.hostName || found.ip }), false);
+        focusElement($("pinInput"));
+      };
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    });
+  }
+
+  function probeReemuPing(ip, port, timeoutMs) {
+    return new Promise(function (resolve) {
+      var ctrl = typeof window.AbortController === "function" ? new window.AbortController() : null;
+      var timer = setTimeout(function () {
+        if (ctrl) { try { ctrl.abort(); } catch (_) {} }
+        resolve(null);
+      }, timeoutMs);
+      var opts = ctrl ? { signal: ctrl.signal } : {};
+      fetch("http://" + ip + ":" + port + "/api/v1/ping", opts)
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          clearTimeout(timer);
+          if (data && data.service === "reemu-remote-play") {
+            resolve({
+              ip: ip,
+              port: port,
+              hostName: data.hostName || ("ReEmu (" + ip + ")"),
+              hostUuid: data.hostUuid || ""
+            });
+          } else {
+            resolve(null);
+          }
+        })
+        .catch(function () {
+          clearTimeout(timer);
+          resolve(null);
+        });
+    });
+  }
+
+  function discoverLanHosts() {
+    if (state.discovering) return;
+    state.discovering = true;
+    state.discoveryDoneOnce = true;
+    state.discoveredHosts = [];
+    renderDiscoveredHosts();
+
+    var port = parseInt($("hostPortInput").value, 10) || 47990;
+    detectLocalIpv4Prefix().then(function (rtcPrefix) {
+      var prefixes = [];
+      var addPrefix = function (p) {
+        if (p && prefixes.indexOf(p) === -1) prefixes.push(p);
+      };
+      addPrefix(rtcPrefix);
+      addPrefix(extractIpv4Prefix($("hostIpInput").value));
+      state.hosts.forEach(function (h) { addPrefix(extractIpv4Prefix(h.ip)); });
+      ["192.168.0", "192.168.1", "192.168.15", "192.168.100", "10.0.0"].forEach(addPrefix);
+
+      var maxSubnets = rtcPrefix ? 2 : 4;
+      var selectedPrefixes = prefixes.slice(0, maxSubnets);
+      var targets = [];
+      for (var s = 0; s < selectedPrefixes.length; s++) {
+        for (var hostNum = 1; hostNum <= 254; hostNum++) {
+          targets.push(selectedPrefixes[s] + "." + hostNum);
+        }
+      }
+
+      var cursor = 0;
+      var concurrency = 28;
+      var activeWorkers = 0;
+
+      var finishIfDone = function () {
+        if (activeWorkers === 0 && cursor >= targets.length) {
+          state.discovering = false;
+          renderDiscoveredHosts();
+        }
+      };
+
+      var spawnWorker = function () {
+        if (cursor >= targets.length || state.tab !== "connect") {
+          if (state.tab !== "connect") cursor = targets.length;
+          finishIfDone();
+          return;
+        }
+        var ip = targets[cursor++];
+        activeWorkers++;
+        probeReemuPing(ip, port, 420).then(function (hit) {
+          activeWorkers--;
+          if (hit) {
+            var exists = state.discoveredHosts.some(function (x) {
+              return x.ip === hit.ip && x.port === hit.port;
+            });
+            if (!exists) {
+              state.discoveredHosts.push(hit);
+              if (!$("hostIpInput").value) {
+                $("hostIpInput").value = hit.ip;
+              }
+              renderDiscoveredHosts();
+            }
+          }
+          spawnWorker();
+        });
+      };
+
+      for (var w = 0; w < concurrency; w++) {
+        spawnWorker();
+      }
     });
   }
 
@@ -1411,13 +1610,14 @@
     window.ReemuI18n.cycle();
     if (state.tab === "home") renderHome();
     else if (state.tab === "library" || state.tab === "favorites") renderLibrary();
-    else renderSavedHosts();
+    else { renderSavedHosts(); renderDiscoveredHosts(); }
   };
   $("langToggleBtn").onclick = cycleLanguage;
   $("railLangBtn").onclick = cycleLanguage;
 
   $("testHostBtn").onclick = testHost;
   $("pairBtn").onclick = pairHost;
+  $("discoverHostsBtn").onclick = discoverLanHosts;
   $("resumeGameBtn").onclick = function () { openPlayerView(state.activeGame); };
   $("refreshLibBtn").onclick = function () { if (state.activeHost) connectToHost(state.activeHost); };
 

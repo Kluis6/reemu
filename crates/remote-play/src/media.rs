@@ -241,12 +241,7 @@ impl MediaHub {
             return;
         }
         if let Ok(mut guard) = self.mailbox.pending.try_lock() {
-            *guard = Some(RawFrame {
-                w,
-                h,
-                aspect,
-                rgba,
-            });
+            *guard = Some(RawFrame { w, h, aspect, rgba });
             self.mailbox.wake.notify_one();
         }
     }
@@ -360,7 +355,11 @@ fn scale_rgba_to_rgb_into(
 
 /// Decodifica um PNG de capa e gera miniatura JPEG redimensionada (~15–25 KB)
 /// para carregamento quase instantâneo na grade da TV.
-pub fn transcode_png_to_jpeg_thumb(png_bytes: &[u8], max_width: u32, quality: u8) -> Option<Vec<u8>> {
+pub fn transcode_png_to_jpeg_thumb(
+    png_bytes: &[u8],
+    max_width: u32,
+    quality: u8,
+) -> Option<Vec<u8>> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -519,7 +518,12 @@ fn probe_h264_encoder(ffmpeg_bin: &Path, encoder: &str) -> bool {
     ]);
     match encoder {
         "h264_amf" => {
-            cmd.args(["-usage", "ultralowlatency", "-profile:v", "constrained_baseline"]);
+            cmd.args([
+                "-usage",
+                "ultralowlatency",
+                "-profile:v",
+                "constrained_baseline",
+            ]);
         }
         "h264_nvenc" => {
             cmd.args(["-preset", "p1", "-tune", "ull", "-profile:v", "baseline"]);

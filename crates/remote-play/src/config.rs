@@ -2,6 +2,7 @@
 
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -95,6 +96,10 @@ pub struct RemotePlayConfig {
     /// mídia direta ou orienta o acesso direto via `/tv` no Google TV.
     pub cast_app_id: String,
     pub input_mode: InputMode,
+    #[serde(default)]
+    pub reserve_pc_player1: bool,
+    #[serde(default)]
+    pub gamepad_port_overrides: BTreeMap<String, usize>,
     pub resolution: VideoResolution,
     pub target_fps: u32,
     pub bitrate_kbps: u32,
@@ -117,6 +122,8 @@ impl Default for RemotePlayConfig {
             chromecast_enabled: true,
             cast_app_id: String::new(),
             input_mode: InputMode::Hybrid,
+            reserve_pc_player1: false,
+            gamepad_port_overrides: BTreeMap::new(),
             resolution: VideoResolution::P720,
             target_fps: 60,
             bitrate_kbps: 12_000,
@@ -147,6 +154,8 @@ impl RemotePlayConfig {
         cfg.target_fps = cfg.target_fps.clamp(24, 60);
         cfg.bitrate_kbps = cfg.bitrate_kbps.clamp(2_000, 60_000);
         cfg.jpeg_quality = cfg.jpeg_quality.clamp(40, 95);
+        cfg.gamepad_port_overrides
+            .retain(|k, port| !k.trim().is_empty() && *port < 4);
         cfg
     }
 

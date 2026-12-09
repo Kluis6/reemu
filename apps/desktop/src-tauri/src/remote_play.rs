@@ -354,7 +354,7 @@ async fn resolve_core_for_system(
             }
         }
     }
-    // Usa o mapeamento canônico `core_catalog::system_ids(&core_id)` — nunca
+    // Usa o mapeamento canônico `core_catalog::system_ids(&core_id)`: nunca
     // abre um core de outro console por ordem alfabética (ex.: dolphin para NES).
     for core_id in &installed {
         if core_catalog::system_ids(core_id)
@@ -502,6 +502,21 @@ pub fn remote_play_revoke_client(
     let status = state.service.revoke_client(&client_id);
     let _ = app.emit(REMOTE_PLAY_EVENT, &status);
     status
+}
+
+#[tauri::command]
+pub fn remote_play_set_gamepad_port(
+    app: AppHandle,
+    state: State<'_, RemotePlayState>,
+    gamepad_id: String,
+    port: usize,
+) -> Result<RemotePlayStatus, AppError> {
+    let status = state
+        .service
+        .set_gamepad_port(&gamepad_id, port)
+        .map_err(AppError::from)?;
+    let _ = app.emit(REMOTE_PLAY_EVENT, &status);
+    Ok(status)
 }
 
 #[tauri::command]

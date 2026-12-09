@@ -2315,7 +2315,7 @@ const en: Messages = {
     moonlightDesc: 'Exposes your ReEmu library and games to the Moonlight app on Apple TV (mDNS _nvstream._tcp, ports {{http}}/{{https}}/{{rtsp}}).',
     appleTvHint: 'On Apple TV, open Moonlight, pick "{{host}}", enter the PIN above, and play using a Bluetooth controller paired to Apple TV or your PC.',
     webosGroup: 'LG webOS TV (.ipk App)',
-    webosHint: 'In the ReEmu TV app on your LG webOS TV (apps/webos), enter {{ip}}:{{port}} and type the PIN generated above. Supports Magic Remote, TV Bluetooth gamepads, and PC/Wi-Fi controllers.',
+    webosHint: 'In the ReEmu TV app on your LG webOS TV (apps/webos), select "Find PCs on network" or enter {{ip}}:{{port}} and type the PIN generated above. Supports Magic Remote, TV Bluetooth gamepads, and PC/Wi-Fi controllers.',
     inputGroup: 'Bluetooth & Wi-Fi Gamepad',
     inputModeLabel: 'Controller input source',
     inputModes: {
@@ -2345,6 +2345,11 @@ const en: Messages = {
     },
     saveSettings: 'Save settings',
     savedToast: 'TV & Streaming settings updated.',
+    qrScanHint: 'Scan with your camera to open right away',
+    qrAutoPinHint: 'QR includes PIN {{code}} (instant pairing)',
+    reservePcPlayer1Label: 'Reserve Player 1 for PC controllers',
+    reservePcPlayer1Desc: 'Automatically assigns new TV or Wi-Fi remote controllers starting at Player 2.',
+    padPortAria: 'Player port for {{name}}',
   },
   realtime: {
     consentAction: 'Approve notifications and chat',

@@ -7,7 +7,7 @@
 //! - Canais WebSocket de mídia com controle de fluxo por crédito (`/ws/media`),
 //!   gamepad binário baixa latência (`/ws/input`) e sinalização WebRTC (`/ws/signal`).
 
-use crate::config::{ClientKind, InputMode, PairedClient};
+use crate::config::{ClientKind, PairedClient};
 use crate::web_assets::{CAST_RECEIVER_HTML, TV_CLIENT_HTML, WIFI_GAMEPAD_HTML};
 use crate::{RemoteGamepadFrame, SharedCore};
 use futures_util::{SinkExt, StreamExt};
@@ -163,13 +163,27 @@ async fn handle_connection(
         if is_ws {
             let token = extract_token(&req);
             if !core.verify_token(token.as_deref()) {
-                write_response(&mut stream, 401, "text/plain", b"unauthorized", false, false)
-                    .await?;
+                write_response(
+                    &mut stream,
+                    401,
+                    "text/plain",
+                    b"unauthorized",
+                    false,
+                    false,
+                )
+                .await?;
                 return Ok(());
             }
             let Some(ws_key) = req.headers.get("sec-websocket-key") else {
-                write_response(&mut stream, 400, "text/plain", b"missing ws key", false, false)
-                    .await?;
+                write_response(
+                    &mut stream,
+                    400,
+                    "text/plain",
+                    b"missing ws key",
+                    false,
+                    false,
+                )
+                .await?;
                 return Ok(());
             };
             let accept = derive_accept_key(ws_key.as_bytes());
@@ -372,8 +386,15 @@ async fn handle_connection(
                 if let Some((ct, bytes)) = core.get_cover_asset(rom_id, width) {
                     write_response(&mut stream, 200, ct, &bytes, keep_alive, true).await?;
                 } else {
-                    write_response(&mut stream, 404, "text/plain", b"no cover", keep_alive, false)
-                        .await?;
+                    write_response(
+                        &mut stream,
+                        404,
+                        "text/plain",
+                        b"no cover",
+                        keep_alive,
+                        false,
+                    )
+                    .await?;
                 }
             }
             ("GET", p) if p.starts_with("/api/v1/media/") => {
@@ -391,8 +412,15 @@ async fn handle_connection(
                     };
                     write_response(&mut stream, 200, ct, &bytes, keep_alive, true).await?;
                 } else {
-                    write_response(&mut stream, 404, "text/plain", b"no media", keep_alive, false)
-                        .await?;
+                    write_response(
+                        &mut stream,
+                        404,
+                        "text/plain",
+                        b"no media",
+                        keep_alive,
+                        false,
+                    )
+                    .await?;
                 }
             }
             ("POST", "/api/v1/session/launch") => {
@@ -905,24 +933,22 @@ async fn handle_ws_input(
     peer_ip: String,
     name: String,
 ) {
-    let controller_id = uuid::Uuid::new_v4().to_string();
-    let _pad_guard = core.register_remote_gamepad(controller_id.clone(), name, peer_ip, 0);
+    let conn_id = uuid::Uuid::new_v4().to_string();
+    let _pad_guard =
+        core.register_remote_input_connection(conn_id.clone(), name.clone(), peer_ip.clone());
     let (_, mut source) = ws.split();
-    let mut last_port: usize = 0;
 
     while let Some(Ok(msg)) = source.next().await {
-        let mode = core
-            .config
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .input_mode;
-        if mode == InputMode::PcOnly {
-            continue;
-        }
         match msg {
             Message::Binary(bytes) if bytes.len() >= 18 && bytes[0] == 1 => {
-                let port = usize::from(bytes[1]).min(3);
-                last_port = port;
+                let raw_slot = bytes[1];
+                let (sub_slot, explicit_port) = if raw_slot == 0xFF {
+                    (0usize, None)
+                } else if (raw_slot & 0x80) != 0 {
+                    (0usize, Some(usize::from(raw_slot & 0x03)))
+                } else {
+                    (usize::from(raw_slot).min(3), None)
+                };
                 let mask = u16::from_le_bytes([bytes[2], bytes[3]]);
                 let lx = i16::from_le_bytes([bytes[4], bytes[5]]);
                 let ly = i16::from_le_bytes([bytes[6], bytes[7]]);
@@ -932,32 +958,33 @@ async fn handle_ws_input(
                 let r2 = u16::from_le_bytes([bytes[14], bytes[15]]);
                 let menu = u16::from_le_bytes([bytes[16], bytes[17]]) != 0;
 
-                if let Some(sink) = core.input_sink.as_ref() {
-                    sink.apply_remote_gamepad(RemoteGamepadFrame {
-                        port,
+                core.submit_remote_gamepad_frame(
+                    &conn_id,
+                    &name,
+                    &peer_ip,
+                    sub_slot,
+                    explicit_port,
+                    RemoteGamepadFrame {
+                        port: sub_slot,
                         buttons_mask: mask,
                         left_stick: (lx, ly),
                         right_stick: (rx, ry),
                         triggers: (l2, r2),
                         menu_pressed: menu,
-                    });
-                }
+                    },
+                );
             }
             Message::Text(txt) => {
                 if let Ok(frame) = serde_json::from_str::<RemoteGamepadFrame>(&txt) {
-                    last_port = frame.port.min(3);
-                    if let Some(sink) = core.input_sink.as_ref() {
-                        sink.apply_remote_gamepad(frame);
-                    }
+                    let sub_slot = frame.port.min(3);
+                    core.submit_remote_gamepad_frame(
+                        &conn_id, &name, &peer_ip, sub_slot, None, frame,
+                    );
                 }
             }
             Message::Close(_) => break,
             _ => {}
         }
-    }
-
-    if let Some(sink) = core.input_sink.as_ref() {
-        sink.clear_remote_port(last_port);
     }
 }
 

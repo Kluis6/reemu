@@ -2,7 +2,7 @@
 name = "remote-play"
 version.workspace = true
 edition.workspace = true
-description = "ReEmu — transmissão LAN para Google Chromecast, Google TV, Apple TV (Moonlight) e gamepad híbrido Bluetooth/Wi-Fi"
+description = "ReEmu: transmissão LAN para Google Chromecast, Google TV, LG webOS, Apple TV (Moonlight) e gamepad híbrido Bluetooth/Wi-Fi"
 license = "MIT"
 
 [dependencies]
@@ -27,7 +27,9 @@ rand = "0.10"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 url = "2"
-webrtc = "0.17"
+async-trait = "0.1"
+rtc = { version = "0.21", default-features = false }
+webrtc = "0.21"
 bytes = "1"
 
 [dev-dependencies]

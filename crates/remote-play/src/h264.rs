@@ -38,7 +38,7 @@ pub struct Fmp4Fragment {
     /// `[b"FMP4"][0x01][moof + mdat]` (para MSE)
     pub packet: Arc<Vec<u8>>,
     /// Quadro H.264 em formato Annex-B (`00 00 00 01 NALU...`), já prefixado com
-    /// SPS+PPS em keyframes — pronto para envio direto via RTP/WebRTC (< 35 ms).
+    /// SPS+PPS em keyframes: pronto para envio direto via RTP/WebRTC (< 35 ms).
     pub annex_b: Arc<Vec<u8>>,
 }
 
@@ -608,12 +608,11 @@ fn run_fmp4_reader(
                 ftyp_box = Some(box_bytes);
             }
             b"moov" => {
-                let codec = extract_avc1_codec(&box_bytes)
-                    .unwrap_or_else(|| "avc1.42E01F".to_owned());
+                let codec =
+                    extract_avc1_codec(&box_bytes).unwrap_or_else(|| "avc1.42E01F".to_owned());
                 sps_pps_annex_b = extract_avcc_sps_pps_annex_b(&box_bytes);
-                let mut pkt = Vec::with_capacity(
-                    5 + ftyp_box.as_ref().map_or(0, Vec::len) + box_bytes.len(),
-                );
+                let mut pkt =
+                    Vec::with_capacity(5 + ftyp_box.as_ref().map_or(0, Vec::len) + box_bytes.len());
                 pkt.extend_from_slice(b"FMP4");
                 pkt.push(0x00); // tipo 0 = init segment (ftyp + moov)
                 if let Some(ftyp) = ftyp_box.as_ref() {
@@ -761,7 +760,7 @@ fn mdat_contains_idr(mdat: &[u8]) -> bool {
 /// Verifica se o fragmento `moof` inicia com um quadro IDR (keyframe) olhando
 /// `first_sample_flags` no `trun` ou `default_sample_flags` no `tfhd`.
 /// Na especificação ISO BMFF (14496-12): `sample_is_non_sync_sample` é o bit 16
-/// (`0x0001_0000`) de `sample_flags` — 0 significa keyframe (sync sample)!
+/// (`0x0001_0000`) de `sample_flags` (0 significa keyframe / sync sample)!
 fn is_sync_sample_moof(moof: &[u8]) -> bool {
     // Procura `trun`: flags nos bytes 1..4; se bit 0x000004 (`first-sample-flags-present`)
     // estiver ativo, first_sample_flags fica logo após sample_count (+ data_offset se 0x01).
@@ -830,7 +829,11 @@ pub fn discover_ffmpeg_default() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let name = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
     let p = PathBuf::from(name);
     if probe_ffmpeg(&p) {
         return Some(p);
@@ -854,16 +857,15 @@ mod tests {
     fn detects_idr_nal_inside_avcc_mdat() {
         // mdat contendo SEI (tipo 6) seguido de IDR (tipo 5)
         let idr_mdat = [
-            0x00, 0x00, 0x00, 0x16, b'm', b'd', b'a', b't',
-            0x00, 0x00, 0x00, 0x02, 0x06, 0xaa,
+            0x00, 0x00, 0x00, 0x16, b'm', b'd', b'a', b't', 0x00, 0x00, 0x00, 0x02, 0x06, 0xaa,
             0x00, 0x00, 0x00, 0x04, 0x65, 0x88, 0x84, 0x00,
         ];
         assert!(mdat_contains_idr(&idr_mdat));
 
         // mdat contendo apenas P-frame (tipo 1)
         let p_mdat = [
-            0x00, 0x00, 0x00, 0x10, b'm', b'd', b'a', b't',
-            0x00, 0x00, 0x00, 0x04, 0x41, 0x9a, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x10, b'm', b'd', b'a', b't', 0x00, 0x00, 0x00, 0x04, 0x41, 0x9a,
+            0x00, 0x01,
         ];
         assert!(!mdat_contains_idr(&p_mdat));
     }
@@ -871,9 +873,8 @@ mod tests {
     #[test]
     fn converts_avcc_sps_pps_and_mdat_to_annex_b() {
         let moov = [
-            0x00, 0x00, 0x00, 0x1b, b'a', b'v', b'c', b'C',
-            0x01, 0x42, 0xc0, 0x2a, 0xff,
-            0xe1, 0x00, 0x03, 0x67, 0x42, 0xc0, // 1 SPS (3 bytes)
+            0x00, 0x00, 0x00, 0x1b, b'a', b'v', b'c', b'C', 0x01, 0x42, 0xc0, 0x2a, 0xff, 0xe1,
+            0x00, 0x03, 0x67, 0x42, 0xc0, // 1 SPS (3 bytes)
             0x01, 0x00, 0x02, 0x68, 0xce, // 1 PPS (2 bytes)
         ];
         let sps_pps = extract_avcc_sps_pps_annex_b(&moov);
@@ -882,13 +883,15 @@ mod tests {
             vec![0, 0, 0, 1, 0x67, 0x42, 0xc0, 0, 0, 0, 1, 0x68, 0xce]
         );
         let mdat = [
-            0x00, 0x00, 0x00, 0x0f, b'm', b'd', b'a', b't',
-            0x00, 0x00, 0x00, 0x03, 0x65, 0x88, 0x84,
+            0x00, 0x00, 0x00, 0x0f, b'm', b'd', b'a', b't', 0x00, 0x00, 0x00, 0x03, 0x65, 0x88,
+            0x84,
         ];
         let annex = mdat_avcc_to_annex_b(&mdat, &sps_pps);
         assert_eq!(
             annex,
-            vec![0, 0, 0, 1, 0x67, 0x42, 0xc0, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88, 0x84]
+            vec![
+                0, 0, 0, 1, 0x67, 0x42, 0xc0, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88, 0x84
+            ]
         );
     }
 

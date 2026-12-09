@@ -1,7 +1,8 @@
 //! Clientes web embutidos servidos diretamente pela LAN pelo ReEmu Desktop:
 //! - `/tv`: interface 10-foot (Google TV / Android TV / Smart TV / navegador)
-//!   com navegação por biblioteca, capas, streaming ao vivo vídeo+áudio e
-//!   suporte nativo a controles Bluetooth via Web Gamepad API;
+//!   com navegação por biblioteca, capas, streaming ao vivo WebRTC H.264 60 fps
+//!   (com fallback automático para fMP4 MSE e MJPEG) + áudio PCM e suporte nativo
+//!   a controles Bluetooth via Web Gamepad API;
 //! - `/receiver`: Custom Web Receiver para Google Chromecast (`urn:x-cast:com.reemu.cast`);
 //! - `/gamepad`: controle Wi-Fi (ponte Bluetooth de celular/tablet + gamepad
 //!   virtual multi-touch para jogar na TV ou navegar na biblioteca).
@@ -44,8 +45,8 @@ pub const TV_CLIENT_HTML: &str = r##"<!doctype html>
   button.primary:focus { outline: none; border-color: var(--ring); }
   #player { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; }
   #player.open { display: flex; }
-  #screen { width: 100%; height: 100%; object-fit: contain; background: #000; }
-  .hud { position: fixed; top: 16px; right: 20px; display: flex; gap: 10px; z-index: 10; opacity: .88; }
+  #videoScreen, #screen { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .hud { position: fixed; top: 16px; right: 20px; display: flex; align-items: center; gap: 10px; z-index: 10; opacity: .88; }
   .hud button { background: rgba(24,28,36,.85); color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
   .hud button:focus { outline: 2px solid var(--ring); }
 </style>
@@ -77,8 +78,10 @@ pub const TV_CLIENT_HTML: &str = r##"<!doctype html>
 </div>
 
 <div id="player">
+  <video id="videoScreen" autoplay muted playsinline style="display:none"></video>
   <img id="screen" alt="ReEmu Stream" />
   <div class="hud">
+    <span class="pill ok" id="modeBadge">WebRTC</span>
     <button id="audioBtn">Ativar áudio</button>
     <button id="pauseBtn">Pausar</button>
     <button id="saveBtn">Salvar rápido</button>
@@ -88,10 +91,22 @@ pub const TV_CLIENT_HTML: &str = r##"<!doctype html>
 
 <script>
 const qs = new URLSearchParams(location.search);
+const urlPin = (qs.get("pin") || "").trim();
+if (qs.has("pin") && window.history && history.replaceState) {
+  const clean = new URL(location.href);
+  clean.searchParams.delete("pin");
+  history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+}
 let token = qs.get("token") || localStorage.getItem("reemu_tv_token") || "";
+let pendingUrlPin = /^\d{4}$/.test(urlPin) ? urlPin : "";
 let games = [];
 let selectedPlatform = "ALL";
-let mediaWs = null, inputWs = null, audioCtx = null, nextAudioTime = 0, lastMask = -1;
+let mediaWs = null, inputWs = null, audioCtx = null, nextAudioTime = 0;
+let lastMasks = [-1, -1, -1, -1];
+let rtcPc = null, rtcWatchdog = null;
+let mse = null, mseBuffer = null, mseQueue = [], mseInit = null, mseInitSent = false;
+let mseChaseTimer = null, mseWatchdog = null, mseBlobUrl = null;
+const ACK_PKT = new Uint8Array([0x06]);
 
 const $ = (id) => document.getElementById(id);
 
@@ -104,7 +119,19 @@ async function api(path, opts = {}) {
     ...opts,
     headers: { "Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {}) }
   });
-  if (res.status === 401) { showPair(); throw new Error("unauthorized"); }
+  if (res.status === 401) {
+    token = "";
+    localStorage.removeItem("reemu_tv_token");
+    if (pendingUrlPin) {
+      const p = pendingUrlPin;
+      pendingUrlPin = "";
+      $("pinInput").value = p;
+      await doPair();
+    } else {
+      showPair();
+    }
+    throw new Error("unauthorized");
+  }
   return res.json();
 }
 
@@ -125,6 +152,7 @@ async function doPair() {
     });
     const data = await res.json();
     if (!res.ok || !data.token) {
+      showPair();
       $("pairErr").textContent = data.error || "PIN inválido ou expirado.";
       return;
     }
@@ -132,6 +160,7 @@ async function doPair() {
     localStorage.setItem("reemu_tv_token", token);
     bootLibrary();
   } catch (e) {
+    showPair();
     $("pairErr").textContent = "Não foi possível conectar ao PC.";
   }
 }
@@ -139,6 +168,7 @@ async function doPair() {
 async function bootLibrary() {
   try {
     const info = await api("/api/v1/info");
+    pendingUrlPin = "";
     $("hostLabel").textContent = info.hostName || "ReEmu PC";
     const lib = await api("/api/v1/library");
     games = lib.games || [];
@@ -176,7 +206,7 @@ function renderGrid() {
   for (const g of list) {
     const card = document.createElement("button");
     card.className = "card";
-    card.innerHTML = `<img class="cover" loading="lazy" src="/api/v1/covers/${encodeURIComponent(g.romId)}?token=${encodeURIComponent(token)}" alt="" />
+    card.innerHTML = `<img class="cover" loading="lazy" src="/api/v1/covers/${encodeURIComponent(g.romId)}?token=${encodeURIComponent(token)}&w=340" alt="" />
       <div class="meta"><div class="title"></div><div class="sub"></div></div>`;
     card.querySelector(".title").textContent = g.title;
     card.querySelector(".sub").textContent = g.platformName;
@@ -192,16 +222,220 @@ async function launchGame(romId) {
   openPlayer();
 }
 
+function supportsWebRtc() {
+  return typeof window.RTCPeerConnection === "function";
+}
+
+function supportsH264Mse() {
+  return typeof window.MediaSource === "function" &&
+    MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01F"');
+}
+
+function teardownWebRtc() {
+  if (rtcWatchdog) { clearTimeout(rtcWatchdog); rtcWatchdog = null; }
+  if (rtcPc) {
+    const old = rtcPc;
+    rtcPc = null;
+    try { old.ontrack = null; old.onconnectionstatechange = null; old.close(); } catch (_) {}
+  }
+  const v = $("videoScreen");
+  if (v && v.srcObject) {
+    try { v.pause(); v.srcObject = null; } catch (_) {}
+  }
+}
+
+function teardownMse() {
+  if (mseChaseTimer) { clearInterval(mseChaseTimer); mseChaseTimer = null; }
+  if (mseWatchdog) { clearTimeout(mseWatchdog); mseWatchdog = null; }
+  mseQueue = [];
+  mseInit = null;
+  mseInitSent = false;
+  mseBuffer = null;
+  mse = null;
+  const v = $("videoScreen");
+  if (v && !v.srcObject) {
+    try { v.pause(); v.removeAttribute("src"); v.load(); } catch (_) {}
+  }
+  if (mseBlobUrl) {
+    try { URL.revokeObjectURL(mseBlobUrl); } catch (_) {}
+    mseBlobUrl = null;
+  }
+}
+
+function flushMseQueue() {
+  if (!mseBuffer || mseBuffer.updating) return;
+  if (!mseInitSent) {
+    if (!mseInit) return;
+    try {
+      mseInitSent = true;
+      mseBuffer.appendBuffer(mseInit);
+    } catch (_) {
+      connectMediaStream("jpeg");
+    }
+    return;
+  }
+  if (mseQueue.length === 0) return;
+  if (mseQueue.length > 24) mseQueue = mseQueue.slice(-8);
+  const next = mseQueue.shift();
+  try {
+    mseBuffer.appendBuffer(next);
+  } catch (_) {}
+}
+
+function setupH264Mse(codecStr) {
+  teardownWebRtc();
+  teardownMse();
+  const mime = 'video/mp4; codecs="' + (codecStr || "avc1.42E01F") + '"';
+  if (!window.MediaSource || !MediaSource.isTypeSupported(mime)) {
+    connectMediaStream("jpeg");
+    return;
+  }
+  const v = $("videoScreen");
+  v.style.display = "block";
+  $("screen").style.display = "none";
+  $("modeBadge").textContent = "H.264 HW";
+  const ms = new MediaSource();
+  mse = ms;
+  mseBlobUrl = URL.createObjectURL(ms);
+  v.src = mseBlobUrl;
+
+  ms.addEventListener("sourceopen", () => {
+    if (mse !== ms) return;
+    try {
+      const sb = ms.addSourceBuffer(mime);
+      sb.mode = "sequence";
+      mseBuffer = sb;
+      sb.addEventListener("updateend", () => {
+        flushMseQueue();
+        if (v.paused && v.readyState >= 2) v.play().catch(() => {});
+      });
+      flushMseQueue();
+    } catch (_) {
+      connectMediaStream("jpeg");
+    }
+  });
+
+  mseWatchdog = setTimeout(() => {
+    if (!$("player").classList.contains("open") || mse !== ms) return;
+    const decoded = (typeof v.getVideoPlaybackQuality === "function")
+      ? (v.getVideoPlaybackQuality().totalVideoFrames || 0)
+      : 0;
+    if (decoded === 0 && v.readyState < 2) connectMediaStream("jpeg");
+  }, 4500);
+
+  mseChaseTimer = setInterval(() => {
+    if (!$("player").classList.contains("open") || mse !== ms) return;
+    if (v.buffered && v.buffered.length > 0) {
+      const start = v.buffered.start(0);
+      const end = v.buffered.end(v.buffered.length - 1);
+      const lag = end - v.currentTime;
+      if (v.currentTime < start || lag > 1.2) {
+        v.currentTime = Math.max(start, end - 0.12);
+        v.playbackRate = 1.0;
+      } else if (lag > 0.28) {
+        v.playbackRate = 1.15;
+      } else {
+        v.playbackRate = 1.0;
+      }
+    }
+  }, 200);
+}
+
+function startWebRtcVideo() {
+  teardownWebRtc();
+  teardownMse();
+  const v = $("videoScreen");
+  v.style.display = "block";
+  $("screen").style.display = "none";
+  $("modeBadge").textContent = "WebRTC 60fps";
+
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  rtcPc = pc;
+
+  pc.ontrack = (ev) => {
+    if (rtcPc !== pc) return;
+    try {
+      if (ev.receiver && "playoutDelayHint" in ev.receiver) ev.receiver.playoutDelayHint = 0.016;
+      if (ev.receiver && "jitterBufferTarget" in ev.receiver) ev.receiver.jitterBufferTarget = 16;
+    } catch (_) {}
+    v.srcObject = (ev.streams && ev.streams[0]) || new MediaStream([ev.track]);
+    v.play().catch(() => {});
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (rtcPc !== pc) return;
+    if ((pc.connectionState === "failed" || pc.connectionState === "disconnected") &&
+        $("player").classList.contains("open")) {
+      connectMediaStream("mse");
+    }
+  };
+
+  try {
+    pc.addTransceiver("video", { direction: "recvonly" });
+  } catch (_) {
+    connectMediaStream("mse");
+    return;
+  }
+
+  pc.createOffer()
+    .then((offer) => pc.setLocalDescription(offer))
+    .then(() => new Promise((resolve) => {
+      if (pc.iceGatheringState === "complete") { resolve(); return; }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        pc.removeEventListener("icegatheringstatechange", onState);
+        resolve();
+      };
+      const onState = () => { if (pc.iceGatheringState === "complete") finish(); };
+      pc.addEventListener("icegatheringstatechange", onState);
+      setTimeout(finish, 400);
+    }))
+    .then(() => {
+      if (rtcPc !== pc || !pc.localDescription) return null;
+      return fetch("/api/v1/webrtc/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ sdp: pc.localDescription.sdp, kind: "google_tv" })
+      }).then((r) => {
+        if (!r.ok) throw new Error("webrtc_offer_failed");
+        return r.json();
+      });
+    })
+    .then((ans) => {
+      if (!ans || !ans.sdp || rtcPc !== pc) return;
+      return pc.setRemoteDescription(new RTCSessionDescription({ type: "answer", sdp: ans.sdp }));
+    })
+    .catch(() => {
+      if ($("player").classList.contains("open") && rtcPc === pc) {
+        connectMediaStream("mse");
+      }
+    });
+
+  rtcWatchdog = setTimeout(() => {
+    if (!$("player").classList.contains("open") || rtcPc !== pc) return;
+    const decoded = (typeof v.getVideoPlaybackQuality === "function")
+      ? (v.getVideoPlaybackQuality().totalVideoFrames || 0)
+      : 0;
+    if (decoded === 0 && pc.connectionState !== "connected") {
+      connectMediaStream("mse");
+    }
+  }, 4500);
+}
+
 function openPlayer() {
   $("player").classList.add("open");
   $("resumeBtn").style.display = "inline-block";
-  connectMediaWs();
+  connectMediaStream();
   ensureAudio();
 }
 
 function closePlayer() {
   $("player").classList.remove("open");
-  if (mediaWs) { mediaWs.close(); mediaWs = null; }
+  teardownWebRtc();
+  teardownMse();
+  if (mediaWs) { try { mediaWs.close(); } catch (_) {} mediaWs = null; }
 }
 
 function ensureAudio() {
@@ -212,36 +446,76 @@ function ensureAudio() {
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
 }
 
-function connectMediaWs() {
-  if (mediaWs) mediaWs.close();
+function playPcmPacket(bufData) {
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const dv = new DataView(bufData);
+  const sr = dv.getUint32(4, true);
+  const samples = new Int16Array(bufData, 8);
+  const frames = samples.length >> 1;
+  if (frames === 0) return;
+  const buf = audioCtx.createBuffer(2, frames, sr);
+  const l = buf.getChannelData(0), r = buf.getChannelData(1);
+  for (let i = 0; i < frames; i++) {
+    l[i] = samples[i * 2] / 32768;
+    r[i] = samples[i * 2 + 1] / 32768;
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  const now = audioCtx.currentTime;
+  if (nextAudioTime < now || nextAudioTime > now + 0.18) nextAudioTime = now + 0.025;
+  src.start(nextAudioTime);
+  nextAudioTime += buf.duration;
+}
+
+function connectMediaStream(fallbackMode) {
+  teardownWebRtc();
+  teardownMse();
+  if (mediaWs) { try { mediaWs.close(); } catch (_) {} mediaWs = null; }
+
+  let codecParam = "";
+  if (!fallbackMode && supportsWebRtc()) {
+    startWebRtcVideo();
+    codecParam = "&codec=audio";
+  } else if (fallbackMode !== "jpeg" && supportsH264Mse()) {
+    codecParam = "&codec=h264";
+  } else {
+    $("videoScreen").style.display = "none";
+    $("screen").style.display = "block";
+    $("modeBadge").textContent = "MJPEG";
+  }
+
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  mediaWs = new WebSocket(`${proto}//${location.host}/ws/media?token=${encodeURIComponent(token)}`);
-  mediaWs.binaryType = "arraybuffer";
+  const ws = new WebSocket(`${proto}//${location.host}/ws/media?kind=google_tv${codecParam}&token=${encodeURIComponent(token)}`);
+  ws.binaryType = "arraybuffer";
+  mediaWs = ws;
   let prevUrl = null;
-  mediaWs.onmessage = (ev) => {
+
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg && msg.type === "h264_init") setupH264Mse(msg.codec);
+      } catch (_) {}
+      return;
+    }
     if (!(ev.data instanceof ArrayBuffer)) return;
     const view = new Uint8Array(ev.data);
     if (view.length > 8 && view[0] === 0x52 && view[1] === 0x41 && view[2] === 0x55 && view[3] === 0x44) {
-      // RAUD: PCM stereo i16 LE
-      if (!audioCtx || audioCtx.state !== "running") return;
-      const dv = new DataView(ev.data);
-      const sr = dv.getUint32(4, true);
-      const samples = new Int16Array(ev.data, 8);
-      const frames = samples.length >> 1;
-      if (frames === 0) return;
-      const buf = audioCtx.createBuffer(2, frames, sr);
-      const l = buf.getChannelData(0), r = buf.getChannelData(1);
-      for (let i = 0; i < frames; i++) {
-        l[i] = samples[i * 2] / 32768;
-        r[i] = samples[i * 2 + 1] / 32768;
+      playPcmPacket(ev.data);
+      return;
+    }
+    if (view.length > 5 && view[0] === 0x46 && view[1] === 0x4D && view[2] === 0x50 && view[3] === 0x34) {
+      const kind = view[4];
+      const payload = view.slice(5);
+      if (kind === 0) {
+        mseInit = payload;
+        mseInitSent = false;
+      } else {
+        mseQueue.push(payload);
       }
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      src.connect(audioCtx.destination);
-      const now = audioCtx.currentTime;
-      if (nextAudioTime < now || nextAudioTime > now + 0.18) nextAudioTime = now + 0.025;
-      src.start(nextAudioTime);
-      nextAudioTime += buf.duration;
+      flushMseQueue();
+      if (ws.readyState === 1) { try { ws.send(ACK_PKT); } catch (_) {} }
       return;
     }
     const blob = new Blob([ev.data], { type: "image/jpeg" });
@@ -249,6 +523,7 @@ function connectMediaWs() {
     $("screen").src = url;
     if (prevUrl) URL.revokeObjectURL(prevUrl);
     prevUrl = url;
+    if (ws.readyState === 1) { try { ws.send(ACK_PKT); } catch (_) {} }
   };
 }
 
@@ -291,11 +566,11 @@ function pollGamepads() {
     const ry = Math.round((gp.axes[3] || 0) * 32767);
     const l2 = Math.round(((gp.buttons[6] && gp.buttons[6].value) || 0) * 32767);
     const r2 = Math.round(((gp.buttons[7] && gp.buttons[7].value) || 0) * 32767);
-    if (inputWs && inputWs.readyState === 1 && ($("player").classList.contains("open") || mask !== lastMask)) {
-      lastMask = mask;
+    if (inputWs && inputWs.readyState === 1 && ($("player").classList.contains("open") || mask !== lastMasks[p])) {
+      lastMasks[p] = mask;
       const pkt = new ArrayBuffer(18);
       const dv = new DataView(pkt);
-      dv.setUint8(0, 1); // tipo 1 = estado gamepad
+      dv.setUint8(0, 1);
       dv.setUint8(1, p);
       dv.setUint16(2, mask, true);
       dv.setInt16(4, lx, true);
@@ -328,7 +603,15 @@ $("saveBtn").onclick = () => api("/api/v1/session/savestate", { method: "POST" }
 $("exitBtn").onclick = async () => { closePlayer(); await api("/api/v1/session/stop", { method: "POST" }); $("resumeBtn").style.display = "none"; };
 
 requestAnimationFrame(pollGamepads);
-if (token) bootLibrary(); else showPair();
+if (token) {
+  bootLibrary();
+} else if (pendingUrlPin) {
+  $("pinInput").value = pendingUrlPin;
+  pendingUrlPin = "";
+  doPair();
+} else {
+  showPair();
+}
 </script>
 </body>
 </html>
@@ -382,7 +665,7 @@ pub const WIFI_GAMEPAD_HTML: &str = r##"<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>ReEmu — Controle Wi-Fi</title>
+<title>ReEmu: Controle Wi-Fi</title>
 <style>
   :root { --bg: #0e1015; --panel: #191e28; --btn: #262e3d; --active: #16a34a; --text: #f3f5f8; --muted: #94a3b8; }
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -421,10 +704,11 @@ pub const WIFI_GAMEPAD_HTML: &str = r##"<!doctype html>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
       <select id="portSel" style="background:#262e3d;color:#fff;border:0;border-radius:6px;padding:6px 8px">
-        <option value="0">Jogador 1</option>
-        <option value="1">Jogador 2</option>
-        <option value="2">Jogador 3</option>
-        <option value="3">Jogador 4</option>
+        <option value="255" selected>Automático (PC)</option>
+        <option value="128">Jogador 1</option>
+        <option value="129">Jogador 2</option>
+        <option value="130">Jogador 3</option>
+        <option value="131">Jogador 4</option>
       </select>
       <span class="status" id="st">Conectando…</span>
     </div>
@@ -456,30 +740,76 @@ pub const WIFI_GAMEPAD_HTML: &str = r##"<!doctype html>
 
 <script>
 const qs = new URLSearchParams(location.search);
+const urlPin = (qs.get("pin") || "").trim();
+if (qs.has("pin") && window.history && history.replaceState) {
+  const clean = new URL(location.href);
+  clean.searchParams.delete("pin");
+  history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+}
 let token = qs.get("token") || localStorage.getItem("reemu_tv_token") || "";
-let ws = null, touchMask = 0, menuPulse = 0;
+let pendingUrlPin = /^\d{4}$/.test(urlPin) ? urlPin : "";
+let ws = null, touchMask = 0, menuPulse = 0, reconnectTimer = null;
 const $ = (id) => document.getElementById(id);
 
+function showPair() {
+  $("padBox").style.display = "none";
+  $("pairBox").style.display = "flex";
+}
+
 function connect() {
+  clearTimeout(reconnectTimer);
   $("pairBox").style.display = "none";
   $("padBox").style.display = "block";
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  let opened = false;
   ws = new WebSocket(`${proto}//${location.host}/ws/input?token=${encodeURIComponent(token)}&name=ControleWiFi`);
-  ws.onopen = () => { $("st").textContent = "Conectado (Wi-Fi)"; $("st").className = "status ok"; };
-  ws.onclose = () => { $("st").textContent = "Desconectado"; $("st").className = "status"; setTimeout(connect, 2000); };
+  ws.onopen = () => {
+    opened = true;
+    pendingUrlPin = "";
+    $("st").textContent = "Conectado (Wi-Fi)";
+    $("st").className = "status ok";
+  };
+  ws.onclose = () => {
+    $("st").textContent = "Desconectado";
+    $("st").className = "status";
+    if (!opened && pendingUrlPin) {
+      const p = pendingUrlPin;
+      pendingUrlPin = "";
+      $("pin").value = p;
+      doPair();
+      return;
+    }
+    if (!opened) {
+      token = "";
+      localStorage.removeItem("reemu_tv_token");
+      showPair();
+      return;
+    }
+    reconnectTimer = setTimeout(connect, 2000);
+  };
 }
 
 async function doPair() {
-  const res = await fetch("/api/v1/pair", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pin: $("pin").value.trim(), name: "Controle Wi-Fi", kind: "wifi_gamepad" })
-  });
-  const d = await res.json();
-  if (!res.ok || !d.token) { $("err").textContent = d.error || "PIN inválido"; return; }
-  token = d.token;
-  localStorage.setItem("reemu_tv_token", token);
-  connect();
+  $("err").textContent = "";
+  try {
+    const res = await fetch("/api/v1/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: $("pin").value.trim(), name: "Controle Wi-Fi", kind: "wifi_gamepad" })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.token) {
+      showPair();
+      $("err").textContent = d.error || "PIN inválido";
+      return;
+    }
+    token = d.token;
+    localStorage.setItem("reemu_tv_token", token);
+    connect();
+  } catch (_) {
+    showPair();
+    $("err").textContent = "Não foi possível conectar ao PC.";
+  }
 }
 
 for (const el of document.querySelectorAll("[data-bit]")) {
@@ -522,7 +852,7 @@ function tick() {
     const pkt = new ArrayBuffer(18);
     const dv = new DataView(pkt);
     dv.setUint8(0, 1);
-    dv.setUint8(1, Number($("portSel").value) || 0);
+    dv.setUint8(1, Number($("portSel").value));
     dv.setUint16(2, mask, true);
     dv.setInt16(4, lx, true); dv.setInt16(6, ly, true);
     dv.setInt16(8, rx, true); dv.setInt16(10, ry, true);
@@ -535,8 +865,17 @@ function tick() {
 }
 
 $("pairBtn").onclick = doPair;
+$("pin").onkeydown = (e) => { if (e.key === "Enter") doPair(); };
 requestAnimationFrame(tick);
-if (token) connect(); else $("pairBox").style.display = "flex";
+if (pendingUrlPin && !qs.get("token")) {
+  $("pin").value = pendingUrlPin;
+  pendingUrlPin = "";
+  doPair();
+} else if (token) {
+  connect();
+} else {
+  showPair();
+}
 </script>
 </body>
 </html>

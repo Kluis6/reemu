@@ -2076,6 +2076,8 @@ export interface RemotePlayConfig {
   chromecastEnabled: boolean
   castAppId: string
   inputMode: RemoteInputMode
+  reservePcPlayer1?: boolean
+  gamepadPortOverrides?: Record<string, number>
   resolution: RemoteVideoResolution
   targetFps: number
   bitrateKbps: number
@@ -2146,6 +2148,9 @@ export const remotePlayGeneratePin = () => invoke<RemotePinStatus>('remote_play_
 
 export const remotePlayRevokeClient = (clientId: string) =>
   invoke<RemotePlayStatus>('remote_play_revoke_client', { clientId })
+
+export const remotePlaySetGamepadPort = (gamepadId: string, port: number) =>
+  invoke<RemotePlayStatus>('remote_play_set_gamepad_port', { gamepadId, port })
 
 export const remotePlayScanChromecasts = () =>
   invoke<DiscoveredChromecast[]>('remote_play_scan_chromecasts')

@@ -6,10 +6,14 @@ local (LAN), com suporte a **Google Chromecast / Google TV**, **Apple TV** (via
 host compatível com Moonlight / GameStream) e **gamepad Bluetooth ou Wi-Fi** em
 modo híbrido (conectado no PC, na própria TV ou em dispositivo remoto na rede).
 
-> **Estado:** Fase 1 (núcleo `crates/remote-play`, descoberta mDNS, Cast v2,
-> servidor LAN/biblioteca/TV/gamepad Wi-Fi, pareamento/applist/RTSP Moonlight,
-> injeção híbrida no `emu-session`, integração com `BackgroundRuntime` e tela
-> Configurações › TV e Transmissão) em implementação.
+> **Estado:** Fases 1 e 4 concluídas (`crates/remote-play`, descoberta mDNS,
+> Cast v2, servidor LAN com `/tv` + `/receiver` + `/gamepad`, WebRTC H.264 60 fps
+> com fallback automático fMP4 MSE / MJPEG, cliente LG webOS `.ipk` com
+> auto-descoberta LAN, multi-jogador remoto de portas 1 a 4 com reserva opcional
+> do Jogador 1 para o PC, QR Codes vetoriais com auto-pareamento `?pin=` e
+> integração com `BackgroundRuntime`). Validação em hardware Apple TV físico
+> (Fase 2) e publicação HTTPS do Custom Web Receiver Google Cast (Fase 3) seguem
+> abertas.
 >
 > **Nota de escopo GPU/core:** Esta feature consome apenas o readback/captura já
 > existente (`FrameProcessor::capture_surface_frame` / `poll_frame`) e o tap de
@@ -117,16 +121,19 @@ modo híbrido (conectado no PC, na própria TV ou em dispositivo remoto na rede)
 ### 2.3 Cliente Web 10-Foot para Google TV / Android TV (`/tv`)
 - Interface otimizada para TV (tema escuro, alto contraste, foco visível para
   D-pad/controle, grade de jogos com capas, busca por plataforma).
-- Autenticação por PIN de 4 dígitos exibido no ReEmu Desktop.
+- Autenticação por PIN de 4 dígitos exibido no ReEmu Desktop (ou zero-tap via QR
+  Code com `?pin=XXXX`).
 - O PIN da rede local é descartado após um pareamento ou cinco tentativas
   inválidas. Gere outro no ReEmu Desktop para continuar.
 - Ao abrir um jogo:
   - Dispara `POST /api/v1/session/launch` no PC;
-  - Recebe vídeo em tempo real + áudio PCM via WebSocket (`/ws/media`) ou stream
-    MJPEG/WebRTC quando disponível;
-  - Lê controles Bluetooth pareados diretamente no Chromecast com Google TV via
-    **Web Gamepad API** (`navigator.getGamepads()`) a 60–120 Hz e envia os
-    estados em pacote binário compacto pelo WebSocket (`/ws/input`).
+  - Negocia vídeo H.264 por hardware a 60 fps via **WebRTC** (`POST /api/v1/webrtc/offer`)
+    + áudio PCM estéreo de baixa latência em `/ws/media?codec=audio`, com
+    fallback automático em cascata para **fMP4 H.264 MSE** (`/ws/media?codec=h264`)
+    e **MJPEG** (`/ws/media`);
+  - Lê até 4 controles Bluetooth pareados diretamente no Google TV / Smart TV via
+    **Web Gamepad API** (`navigator.getGamepads()`) e envia os estados em pacote
+    binário compacto pelo WebSocket (`/ws/input`).
 
 ---
 
@@ -198,8 +205,13 @@ Em `crates/emu-session/src/session.rs`:
   - `joypad_mask = PARENT_PAD | KEYBOARD_PAD | REMOTE_PAD`
   - Analógicos: eixo ativo (fora da zona morta) vence o eixo em repouso; gatilhos
     usam o maior valor entre local e remoto.
-  - Desconexão de um cliente limpa automaticamente os bits/eixos da porta dele
-    (sem botão preso).
+  - Suporte a **multi-jogador remoto (Jogadores 1 a 4)**: cada controle remoto
+    conectado (sub-slots Bluetooth da TV ou aparelhos no `/gamepad`) recebe
+    automaticamente a menor porta livre (`0..3`, ou `1..3` quando **Reservar
+    Jogador 1 para controles no PC** está ativo), pode ser reatribuído ao vivo em
+    Configurações › TV e Transmissão (`remote_play_set_gamepad_port`), e múltiplos
+    controles na mesma porta são mesclados por OR de botões e maior magnitude de
+    analógico sem sobrescrever entradas ativas.
 - Suporte a `push_remote_nav(NavPulse)` e `request_remote_menu()` para que o
   controle remoto também navegue nos menus e abra o menu de pausa.
 
@@ -223,10 +235,13 @@ webOS 4.x até 25.x, consumindo a mesma API LAN de `crates/remote-play`:
   `disableBackHistoryAPI: true`, `handlesRelaunch: true`, `supportGamepad: true`)
   e ícones exatos `icon.png` (80×80) e `largeIcon.png` (130×130);
 - `apps/webos/app/app.js` + `i18n.js` (`pt-BR`, `en`, `es`): múltiplos PCs
-  salvos, validação via `GET /api/v1/ping`, pareamento por PIN (`kind: webos_tv`),
+  salvos, **auto-descoberta de PCs na rede local** (`discoverLanHosts` via sonda
+  de sub-rede WebRTC + varredura paralela `/api/v1/ping`), pareamento por PIN
+  (`kind: webos_tv`), visual estilo console do ReEmu Desktop com capas em
+  miniatura cacheadas e hero/logo, streaming **WebRTC H.264 HW 60 fps** (< 40 ms)
+  com fallback automático fMP4 MSE / JPEG, bloqueio de descanso de tela LG Luna,
   navegação espacial 5-way para Magic Remote + controle LG (`keyCode 461` Voltar
-  e teclas coloridas Vermelho/Verde/Amarelo/Azul), Web Gamepad API para controles
-  Bluetooth/USB conectados à TV e player Canvas + WebAudio em tela cheia;
+  e teclas coloridas Vermelho/Verde/Amarelo/Azul) e Web Gamepad API a 125 Hz;
 - `apps/webos/scripts/build-ipk.mjs`: valida o manifesto/ícones e empacota o
   `.ipk` padrão (`ar` + `control.tar.gz` + `data.tar.gz`) sem exigir o SDK da LG
   (também compatível com `ares-package` / `ares-install` e webOS Dev Manager).
@@ -237,7 +252,7 @@ webOS 4.x até 25.x, consumindo a mesma API LAN de `crates/remote-play`:
 
 | Fase | Escopo | Status |
 |---|---|---|
-| **Fase 1** | Arquitetura (`30-streaming-cast-appletv.md`), crate `crates/remote-play` (mDNS, Cast v2, servidor LAN + `/tv` + `/receiver` + `/gamepad`, Moonlight pair/applist/launch/RTSP, pipeline vídeo/áudio), `REMOTE_PAD`/`REMOTE_ANALOG` no `emu-session`, integração `BackgroundRuntime` + Tauri, tela Configurações › TV e Transmissão + i18n (`pt-BR`, `en`, `es`) + testes unitários | `in-progress` |
+| **Fase 1** | Arquitetura (`30-streaming-cast-appletv.md`), crate `crates/remote-play` (mDNS, Cast v2, servidor LAN + `/tv` + `/receiver` + `/gamepad`, Moonlight pair/applist/launch/RTSP, pipeline vídeo/áudio), `REMOTE_PAD`/`REMOTE_ANALOG` no `emu-session`, integração `BackgroundRuntime` + Tauri, tela Configurações › TV e Transmissão + i18n (`pt-BR`, `en`, `es`) + testes unitários | `done` |
 | **Fase 2** | Validação em hardware real Apple TV (Moonlight tvOS): transporte completo RTP H.264/HEVC com FEC Reed-Solomon, áudio Opus AES-CBC e canal de input ENet UDP porta 47999 com latência < 30 ms | `todo` |
-| **Fase 3** | Validação em hardware real Chromecast / Google TV: publicação do Custom Web Receiver hospedado + WebRTC ICE/DTLS nativo para 1080p60 com baixa banda e fallback automático | `todo` |
-| **Fase 4** | Multi-jogador remoto (mapeamento dinâmico de portas 1–4 entre controles PC + TV + Wi-Fi) e QR Code nativo na tela de configurações | `todo` |
+| **Fase 3** | Validação em hardware real Chromecast / Google TV: publicação HTTPS do Custom Web Receiver com App ID oficial (transporte WebRTC H.264 60 fps + fallback fMP4 MSE / MJPEG já entregue em `/tv` e `apps/webos`) | `todo` |
+| **Fase 4** | Multi-jogador remoto (mapeamento dinâmico de portas 1 a 4 entre controles PC + TV + Wi-Fi, reserva opcional do Jogador 1 para o PC) e QR Code vetorial nativo com auto-pareamento `?pin=` na tela de configurações | `done` |

@@ -32,14 +32,14 @@ npm run pack:ares
 
 ## Instalando na TV LG webOS
 
-### Opção A — webOS Dev Manager (mais fácil, interface gráfica)
+### Opção A: webOS Dev Manager (mais fácil, interface gráfica)
 1. Instale o app **Developer Mode** na LG Content Store da TV e faça login com
    sua conta LG Developer gratuita.
 2. Ative **Dev Mode Status** e **Key Server** na TV.
 3. No PC, abra o **webOS Dev Manager**, adicione sua TV e arraste o arquivo
    `apps/webos/dist/com.reemu.tv_0.1.0_all.ipk` para instalar.
 
-### Opção B — CLI oficial da LG (`@webos-tools/cli`)
+### Opção B: CLI oficial da LG (`@webos-tools/cli`)
 ```bash
 ares-setup-device            # cadastra a TV uma única vez
 ares-novacom --device tv --getkey
@@ -47,7 +47,7 @@ npm run install:tv
 npm run launch:tv
 ```
 
-### Opção C — webOS Homebrew Channel
+### Opção C: webOS Homebrew Channel
 Envie `com.reemu.tv_0.1.0_all.ipk` pelo **webOS Dev Manager** (instalação
 permanente sem precisar renovar o timer do Developer Mode).
 

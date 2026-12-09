@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=1920, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ReEmu TV — webOS</title>
+  <title>ReEmu TV: webOS</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -76,6 +76,13 @@
             <h2 class="section-heading" data-i18n="connect.savedTitle"></h2>
             <div id="savedHostsList" class="host-list"></div>
             <p id="noSavedHosts" class="muted" data-i18n="connect.noSaved"></p>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:26px;margin-bottom:14px">
+              <h2 class="section-heading" style="margin:0" data-i18n="connect.discoveredTitle"></h2>
+              <button id="discoverHostsBtn" class="btn btn-ghost focusable" type="button" data-i18n="connect.discoverBtn"></button>
+            </div>
+            <div id="discoveredHostsList" class="host-list"></div>
+            <p id="discoverHint" class="muted" data-i18n="connect.discoverIdle"></p>
           </div>
 
           <div class="glass-panel">
