@@ -2,6 +2,7 @@
 // Tudo tolera rodar fora do Tauri (ex: `vite` puro no navegador) — nesse
 // caso os comandos rejeitam e os listeners viram no-op.
 
+import { open as openNativeDialog } from '@tauri-apps/plugin-dialog'
 import i18n from '../i18n'
 import { useFilePickerStore } from '../stores/useFilePickerStore'
 import { inNavMode } from './focusNav'
@@ -507,8 +508,7 @@ async function pickPath({
 }): Promise<string | null> {
   if (!inTauri) return null
   if (inNavMode()) return useFilePickerStore.getState().ask({ title, directory, extensions })
-  const { open } = await import('@tauri-apps/plugin-dialog')
-  const sel = await open({
+  const sel = await openNativeDialog({
     directory,
     multiple: false,
     title,
