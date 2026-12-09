@@ -15,7 +15,7 @@ library-scan = { path = "../library-scan" }
 tempfile = "3"
 # Compressão rápida dos deltas XOR do buffer circular de rewind em RAM (doc 17).
 flate2 = "1"
-libloading = "0.8"
+libloading = "0.9"
 thiserror.workspace = true
 async-trait.workspace = true
 log = "0.4"
