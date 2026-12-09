@@ -192,7 +192,7 @@ fn thegamesdb_platforms(system_id: &str) -> Option<&'static str> {
         "saturn" => "17",
         "dreamcast" => "16",
         "sg1000" => "4949",
-        "naomi" | "atomiswave" | "arcade" => "23",
+        "naomi" | "atomiswave" | "arcade" | "triforce" => "23",
         "psx" => "10",
         "ps2" => "11",
         "psp" => "13",
@@ -1316,6 +1316,7 @@ mod tests {
                 "enterprise",
                 "gametank",
                 "tic80",
+                "triforce",
                 "vaporspec"
             ]
         );
