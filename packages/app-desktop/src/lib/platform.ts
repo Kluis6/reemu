@@ -48,6 +48,7 @@ const LABELS: Record<string, string> = {
   snes: "Super Nintendo",
   n64: "Nintendo 64",
   gamecube: "GameCube",
+  triforce: "Triforce",
   gb: "Game Boy",
   gbc: "Game Boy Color",
   gba: "Game Boy Advance",

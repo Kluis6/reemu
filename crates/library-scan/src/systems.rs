@@ -259,6 +259,7 @@ pub fn system_from_folder_name(name: &str) -> Option<&'static str> {
         "gba" | "game boy advance" | "gameboyadvance" | "nintendo - game boy advance" => "gba",
         "n64" | "nintendo 64" | "nintendo64" | "nintendo - nintendo 64" => "n64",
         "gamecube" | "gc" | "ngc" | "nintendo gamecube" | "nintendo - gamecube" => "gamecube",
+        "triforce" | "sega triforce" => "triforce",
         "genesis"
         | "megadrive"
         | "mega drive"

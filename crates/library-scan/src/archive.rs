@@ -176,6 +176,19 @@ fn archive_entry_system(
     reader: impl std::io::Read,
     folder_system: Option<&str>,
 ) -> Option<&'static str> {
+    if folder_system == Some("triforce")
+        && ["iso", "gcm", "rvz", "wia"]
+            .iter()
+            .any(|format| ext.eq_ignore_ascii_case(format))
+    {
+        return sniff_archived_disc_prefix(reader).map(|system| {
+            if system == "gamecube" {
+                "triforce"
+            } else {
+                system
+            }
+        });
+    }
     if matches!(folder_system, Some("apple_ii" | "bk")) {
         return explicit_folder_media(folder_system, ext);
     }

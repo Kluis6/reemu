@@ -16,6 +16,7 @@ mod serial;
 mod systems;
 #[cfg(test)]
 mod test_io;
+mod triforce;
 
 pub use archive::{is_supported_archive, peek_archive, read_archive_entry_capped, ArchivedRom};
 pub use decoration::{
@@ -30,3 +31,4 @@ pub use systems::{
     arcade_board_from_path, library_system_variant, libretro_boxart_url, libretro_cht_systems,
     libretro_cht_url, system_for_extension, system_from_folder_name, AMBIGUOUS_DISC_EXTS,
 };
+pub use triforce::{extract_segaboot, is_mario_kart_arcade_gp_usa, is_segaboot, is_triforce_disc};

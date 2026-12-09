@@ -18,6 +18,7 @@ pub const SERIAL_SYSTEMS: &[&str] = &[
     "segacd",
     "dreamcast",
     "gamecube",
+    "triforce",
 ];
 
 /// `SYSTEM.CNF` tem algumas dezenas de bytes.
@@ -38,7 +39,7 @@ pub(crate) fn read_serial_with(path: &Path, system: &str, open: Opener) -> Optio
     if !SERIAL_SYSTEMS.contains(&system) {
         return None;
     }
-    if system == "gamecube" {
+    if matches!(system, "gamecube" | "triforce") {
         return read_gamecube_serial(path, open);
     }
     let mut reader = SectorReader::open(path, Area::for_system(system), open)?;

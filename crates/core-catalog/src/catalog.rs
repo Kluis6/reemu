@@ -235,7 +235,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv3",
     ),
     // --- Nintendo GameCube (GL) ---
-    gl("dolphin_libretro", "Dolphin", "Nintendo GameCube / Wii", "GPLv2+"),
+    gl("dolphin_libretro", "Dolphin", "Nintendo GameCube / Wii / Triforce", "GPLv2+"),
     // --- Sega ---
     sw(
         "genesis_plus_gx_libretro",
@@ -840,6 +840,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("gamecube") || word("ngc"), "gamecube");
     // "Wii U" é outro sistema.
     add(word("wii") && !has("wii u"), "wii");
+    add(word("triforce"), "triforce");
     add(
         has("mega drive") || has("genesis") || word("md"),
         "megadrive",
@@ -1179,10 +1180,13 @@ mod tests {
     }
 
     #[test]
-    fn dolphin_maps_to_gamecube_and_wii_opengl() {
+    fn dolphin_maps_to_gamecube_wii_and_triforce_opengl() {
         let entry = find("dolphin_libretro").expect("dolphin no catalogo");
         assert!(matches!(entry.hw, CoreHw::OpenGl));
-        assert_eq!(system_ids("dolphin_libretro"), vec!["gamecube", "wii"]);
+        assert_eq!(
+            system_ids("dolphin_libretro"),
+            vec!["gamecube", "wii", "triforce"]
+        );
         assert!(!systems_from_text("Nintendo Wii U").contains(&"wii"));
     }
 

@@ -454,6 +454,9 @@ where
         // arcade (MAME/FBNeo — sem entrada de cartucho reconhecível dentro)
         // e pra disco, o arquivo INTEIRO é a "ROM".
         let folder_system = system_from_dirs(&ancestor_dirs(path, dir));
+        let raw_nintendo_disc = matches!(ext.as_str(), "iso" | "gcm");
+        let confirmed_triforce = raw_nintendo_disc && crate::is_triforce_disc(path);
+        let folder_system = folder_system.filter(|sys| *sys != "triforce" || !raw_nintendo_disc);
         if is_prboom_data(path, &ext, folder_system) {
             continue;
         }
@@ -463,7 +466,9 @@ where
             .then(|| crate::disc_sniff::sniff_disc_system(path))
             .flatten()
             .filter(|sys| matches!(*sys, "gamecube" | "wii"));
-        let (system_id, archived_entry): (&str, Option<String>) = if let Some(sys) =
+        let (system_id, archived_entry): (&str, Option<String>) = if confirmed_triforce {
+            ("triforce", None)
+        } else if let Some(sys) =
             identified_nintendo.or_else(|| explicit_folder_media(folder_system, &ext))
         {
             (sys, None)
