@@ -884,11 +884,16 @@ label {
   z-index: 60;
 }
 
-#videoCanvas {
+#videoCanvas,
+.video-player {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 1920px;
   height: 1080px;
   display: block;
   background: #000;
+  object-fit: contain;
 }
 
 .stream-toast {

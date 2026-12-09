@@ -38,10 +38,27 @@
     decodingFrame: false,
     pendingFrame: null,
     fpsCount: 0,
-    fpsTimer: 0
+    fpsTimer: 0,
+    streamMode: "jpeg", // "webrtc" | "h264" | "jpeg"
+    rtcPc: null,
+    rtcWatchdogTimer: null,
+    mse: null,
+    sourceBuffer: null,
+    mseQueue: [],
+    mseReady: false,
+    mseChaseTimer: null,
+    mseWatchdogTimer: null,
+    mseBlobUrl: null,
+    mseInitSegment: null,
+    mseInitSent: false,
+    lastVideoFrames: 0,
+    wakeLock: null,
+    screenSaverBridge: null,
+    lastGamepadActivity: Date.now()
   };
 
   var $ = function (id) { return document.getElementById(id); };
+  var videoEl = $("videoPlayer");
   var canvas = $("videoCanvas");
   var ctx2d = canvas.getContext("2d", { alpha: false });
   var coverObserver = null;
@@ -654,24 +671,406 @@
     ctx2d.drawImage(source, dx, dy, dw, dh);
   }
 
-  function connectMediaStream() {
+  function supportsWebRtc() {
+    return typeof window.RTCPeerConnection === "function";
+  }
+
+  function supportsH264Mse() {
+    return typeof window.MediaSource === "function" &&
+      (MediaSource.isTypeSupported('video/mp4; codecs="avc1.42402a"') ||
+       MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01F"'));
+  }
+
+  function requestWakeLock() {
+    if (navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+      navigator.wakeLock.request("screen").then(function (lock) {
+        state.wakeLock = lock;
+      }).catch(function () {});
+    }
+  }
+
+  function releaseWakeLock() {
+    if (state.wakeLock) {
+      try { state.wakeLock.release(); } catch (_) {}
+      state.wakeLock = null;
+    }
+  }
+
+  function initWebOSScreenSaverBlocker() {
+    if (state.screenSaverBridge || typeof window.PalmServiceBridge !== "function") return;
+    try {
+      var clientName = "com.reemu.tv";
+      var bridge = new window.PalmServiceBridge();
+      bridge.onservicecallback = function (raw) {
+        try {
+          var res = JSON.parse(raw);
+          // webOS pergunta ao app se pode ativar o descanso de tela;
+          // respondemos ack: false enquanto o usuário está jogando ou usando o controle BT.
+          if (res && (res.inquire || typeof res.timestamp !== "undefined")) {
+            var recentPad = (Date.now() - state.lastGamepadActivity) < 180000;
+            var block = !!(state.playing || recentPad);
+            var reply = new window.PalmServiceBridge();
+            reply.call(
+              "luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
+              JSON.stringify({ clientName: clientName, ack: !block })
+            );
+          }
+        } catch (_) {}
+      };
+      bridge.call(
+        "luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
+        JSON.stringify({ subscribe: true, clientName: clientName })
+      );
+      state.screenSaverBridge = bridge;
+    } catch (_) {}
+  }
+
+  function recreateVideoElement() {
+    var parent = $("playerView");
+    if (!parent) return videoEl;
+    if (videoEl) {
+      try { videoEl.pause(); } catch (_) {}
+      if (state.mseBlobUrl) {
+        try { URL.revokeObjectURL(state.mseBlobUrl); } catch (_) {}
+        state.mseBlobUrl = null;
+      }
+      if (videoEl.parentNode) {
+        videoEl.parentNode.removeChild(videoEl);
+      }
+    }
+    // No LG webOS (Starfish UMS / Chromium 87), chamar video.load() com src vazio
+    // trava o pipeline MSE permanentemente. Recriar o elemento <video> garante
+    // abertura limpa de MediaSource em toda troca de jogo.
+    var fresh = document.createElement("video");
+    fresh.id = "videoPlayer";
+    fresh.className = "video-player hidden";
+    fresh.autoplay = true;
+    fresh.muted = true;
+    fresh.setAttribute("autoplay", "");
+    fresh.setAttribute("muted", "");
+    fresh.setAttribute("playsinline", "");
+    parent.insertBefore(fresh, canvas);
+    videoEl = fresh;
+    return videoEl;
+  }
+
+  function teardownWebRtc() {
+    clearTimeout(state.rtcWatchdogTimer);
+    state.rtcWatchdogTimer = null;
+    if (state.rtcPc) {
+      try { state.rtcPc.ontrack = null; } catch (_) {}
+      try { state.rtcPc.onconnectionstatechange = null; } catch (_) {}
+      try { state.rtcPc.close(); } catch (_) {}
+      state.rtcPc = null;
+    }
+    if (videoEl && videoEl.srcObject) {
+      try { videoEl.pause(); } catch (_) {}
+      try { videoEl.srcObject = null; } catch (_) {}
+      recreateVideoElement();
+    }
+  }
+
+  function teardownMse() {
+    teardownWebRtc();
+    clearInterval(state.mseChaseTimer);
+    state.mseChaseTimer = null;
+    clearTimeout(state.mseWatchdogTimer);
+    state.mseWatchdogTimer = null;
+    state.mseInitSegment = null;
+    state.mseInitSent = false;
+    state.mseQueue = [];
+    state.mseReady = false;
+    state.sourceBuffer = null;
+    if (state.mse) {
+      try {
+        if (state.mse.readyState === "open") state.mse.endOfStream();
+      } catch (_) {}
+      state.mse = null;
+    }
+    if (videoEl && (videoEl.src || state.mseBlobUrl)) {
+      recreateVideoElement();
+    } else if (videoEl) {
+      videoEl.classList.add("hidden");
+    }
+    canvas.classList.remove("hidden");
+    state.streamMode = "jpeg";
+    state.lastVideoFrames = 0;
+  }
+
+  function flushMseQueue() {
+    var sb = state.sourceBuffer;
+    if (!sb || !state.mseReady || sb.updating) return;
+
+    // Garante que o segmento de inicialização (ftyp+moov) sempre seja anexado primeiro
+    if (state.mseInitSegment && !state.mseInitSent) {
+      state.mseInitSent = true;
+      try {
+        sb.appendBuffer(state.mseInitSegment);
+      } catch (_) {
+        state.mseInitSent = false;
+      }
+      return;
+    }
+    if (!state.mseInitSent) return;
+
+    // Mantém apenas os últimos 2 segundos de buffer em RAM na TV
+    if (videoEl.currentTime > 4 && videoEl.buffered.length > 0) {
+      var start = videoEl.buffered.start(0);
+      var trimEnd = videoEl.currentTime - 2.0;
+      if (trimEnd > start + 1.0) {
+        try {
+          sb.remove(start, trimEnd);
+          return;
+        } catch (_) {}
+      }
+    }
+
+    if (state.mseQueue.length === 0) return;
+    // Se a fila acumular (Wi-Fi oscilou), descarta fragmentos antigos para manter baixa latência
+    if (state.mseQueue.length > 32) {
+      state.mseQueue.splice(0, state.mseQueue.length - 4);
+    }
+    var chunk = state.mseQueue.shift();
+    try {
+      sb.appendBuffer(chunk);
+    } catch (_) {
+      state.mseQueue = [];
+    }
+  }
+
+  function setupH264Mse(codec) {
+    teardownMse();
+    var mime = 'video/mp4; codecs="' + (codec || "avc1.42402a") + '"';
+    if (!MediaSource.isTypeSupported(mime)) {
+      mime = 'video/mp4; codecs="avc1.42E01F"';
+    }
+    if (!MediaSource.isTypeSupported(mime)) {
+      return false;
+    }
+
+    var ms = new MediaSource();
+    state.mse = ms;
+    state.streamMode = "h264";
+    videoEl.classList.remove("hidden");
+    canvas.classList.add("hidden");
+    videoEl.muted = true; // áudio vem pelo WebAudio PCM sem latência
+
+    var opened = false;
+    var onSourceOpen = function () {
+      if (opened || state.mse !== ms) return;
+      opened = true;
+      try {
+        var sb = ms.addSourceBuffer(mime);
+        sb.mode = "segments";
+        sb.addEventListener("updateend", flushMseQueue);
+        state.sourceBuffer = sb;
+        state.mseReady = true;
+        flushMseQueue();
+        videoEl.play().catch(function () {});
+      } catch (_) {
+        teardownMse();
+      }
+    };
+
+    // IMPORTANTE no LG webOS: registrar `sourceopen` SEMPRE antes de atribuir `videoEl.src`
+    ms.addEventListener("sourceopen", onSourceOpen);
+    var blobUrl = URL.createObjectURL(ms);
+    state.mseBlobUrl = blobUrl;
+    videoEl.src = blobUrl;
+    if (ms.readyState === "open") {
+      onSourceOpen();
+    }
+
+    // Watchdog: se em 4,5 s o decodificador HW não renderizar nenhum quadro, cai para JPEG
+    state.mseWatchdogTimer = setTimeout(function () {
+      if (!state.playing || state.streamMode !== "h264") return;
+      var decoded = (videoEl && typeof videoEl.getVideoPlaybackQuality === "function")
+        ? (videoEl.getVideoPlaybackQuality().totalVideoFrames || 0)
+        : 0;
+      if (decoded === 0 && videoEl.readyState < 2) {
+        connectMediaStream("jpeg");
+      }
+    }, 4500);
+
+    // Perseguição suave de borda ao vivo sem dar seek agressivo:
+    // no decodificador HW da LG webOS (Starfish), cada seek limpa o pipeline
+    // e derruba o FPS esperando o próximo keyframe. Usamos ajuste suave de
+    // playbackRate e só fazemos seek no gap inicial ou se o atraso passar de 1,2 s.
+    state.mseChaseTimer = setInterval(function () {
+      if (!state.playing || state.streamMode !== "h264" || !videoEl) return;
+      if (videoEl.buffered && videoEl.buffered.length > 0) {
+        var start = videoEl.buffered.start(0);
+        var end = videoEl.buffered.end(videoEl.buffered.length - 1);
+        var lag = end - videoEl.currentTime;
+        if (videoEl.currentTime < start || lag > 1.5) {
+          videoEl.currentTime = Math.max(start, end - 0.15);
+          videoEl.playbackRate = 1.0;
+        } else if (lag > 0.35) {
+          videoEl.playbackRate = 1.25;
+        } else if (lag > 0.16) {
+          videoEl.playbackRate = 1.06;
+        } else {
+          videoEl.playbackRate = 1.0;
+        }
+      }
+      if (videoEl.paused && videoEl.readyState >= 2) {
+        videoEl.play().catch(function () {});
+      }
+    }, 200);
+
+    return true;
+  }
+
+  function startWebRtcVideo() {
+    if (!state.activeHost || !supportsWebRtc()) return false;
+    teardownMse();
+    recreateVideoElement();
+
+    var pc = new window.RTCPeerConnection({ iceServers: [] });
+    state.rtcPc = pc;
+    state.streamMode = "webrtc";
+    state.lastVideoFrames = 0;
+    videoEl.classList.remove("hidden");
+    canvas.classList.add("hidden");
+    videoEl.muted = true;
+
+    pc.ontrack = function (ev) {
+      if (state.rtcPc !== pc) return;
+      try {
+        // 16 ms (~1 quadro) de de-jitter absorve pequenas oscilações de pacotes UDP
+        // no Wi-Fi e elimina engasgos em scrolling horizontal sem adicionar lag perceptível.
+        if (ev.receiver && "playoutDelayHint" in ev.receiver) {
+          ev.receiver.playoutDelayHint = 0.016;
+        }
+        if (ev.receiver && "jitterBufferTarget" in ev.receiver) {
+          ev.receiver.jitterBufferTarget = 16;
+        }
+      } catch (_) {}
+      var stream = (ev.streams && ev.streams[0]) || new window.MediaStream([ev.track]);
+      videoEl.srcObject = stream;
+      videoEl.play().catch(function () {});
+    };
+
+    pc.onconnectionstatechange = function () {
+      if (state.rtcPc !== pc) return;
+      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+        if (state.playing) {
+          connectMediaStream("mse");
+        }
+      }
+    };
+
+    try {
+      pc.addTransceiver("video", { direction: "recvonly" });
+    } catch (_) {
+      connectMediaStream("mse");
+      return false;
+    }
+
+    var host = state.activeHost;
+    pc.createOffer()
+      .then(function (offer) { return pc.setLocalDescription(offer); })
+      .then(function () {
+        return new Promise(function (resolve) {
+          if (pc.iceGatheringState === "complete") { resolve(); return; }
+          var done = false;
+          var finish = function () {
+            if (done) return;
+            done = true;
+            pc.removeEventListener("icegatheringstatechange", onState);
+            resolve();
+          };
+          var onState = function () {
+            if (pc.iceGatheringState === "complete") finish();
+          };
+          pc.addEventListener("icegatheringstatechange", onState);
+          setTimeout(finish, 400);
+        });
+      })
+      .then(function () {
+        if (state.rtcPc !== pc || !pc.localDescription) return null;
+        return apiFetch(host, "/api/v1/webrtc/offer", {
+          method: "POST",
+          body: JSON.stringify({ sdp: pc.localDescription.sdp, kind: "webos_tv" })
+        });
+      })
+      .then(function (ans) {
+        if (!ans || !ans.sdp || state.rtcPc !== pc) return;
+        return pc.setRemoteDescription(new window.RTCSessionDescription({ type: "answer", sdp: ans.sdp }));
+      })
+      .catch(function () {
+        if (state.playing && state.rtcPc === pc) {
+          connectMediaStream("mse");
+        }
+      });
+
+    // Watchdog: se em 4,5 s o WebRTC não renderizar quadros (ex.: firewall UDP), cai para MSE/JPEG
+    state.rtcWatchdogTimer = setTimeout(function () {
+      if (!state.playing || state.rtcPc !== pc) return;
+      var decoded = (videoEl && typeof videoEl.getVideoPlaybackQuality === "function")
+        ? (videoEl.getVideoPlaybackQuality().totalVideoFrames || 0)
+        : 0;
+      if (decoded === 0 && pc.connectionState !== "connected") {
+        connectMediaStream("mse");
+      }
+    }, 4500);
+
+    return true;
+  }
+
+  function connectMediaStream(fallbackMode) {
     closeMediaStream();
     if (!state.activeHost) return;
-    var url = wsBaseUrl(state.activeHost) + "/ws/media?kind=webos_tv&token=" +
-      encodeURIComponent(state.activeHost.token);
+    requestWakeLock();
+
+    var useWebRtc = !fallbackMode && supportsWebRtc();
+    var codecParam;
+    if (useWebRtc) {
+      startWebRtcVideo();
+      codecParam = "&codec=audio";
+    } else if (fallbackMode !== "jpeg" && supportsH264Mse()) {
+      codecParam = "&codec=h264";
+    } else {
+      codecParam = "";
+    }
+    var url = wsBaseUrl(state.activeHost) + "/ws/media?kind=webos_tv" + codecParam +
+      "&token=" + encodeURIComponent(state.activeHost.token);
     var ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     state.mediaWs = ws;
 
     ws.onmessage = function (ev) {
+      if (typeof ev.data === "string") {
+        try {
+          var msg = JSON.parse(ev.data);
+          if (msg && msg.type === "h264_init") {
+            setupH264Mse(msg.codec);
+          }
+        } catch (_) {}
+        return;
+      }
       if (!(ev.data instanceof ArrayBuffer)) return;
       var bytes = new Uint8Array(ev.data);
       if (bytes.length > 8 && bytes[0] === 0x52 && bytes[1] === 0x41 &&
           bytes[2] === 0x55 && bytes[3] === 0x44) {
         playPcmPacket(ev.data);
-      } else {
-        drawJpegFrame(ev.data);
+        return;
       }
+      if (bytes.length > 5 && bytes[0] === 0x46 && bytes[1] === 0x4D &&
+          bytes[2] === 0x50 && bytes[3] === 0x34) {
+        // Pacote FMP4: byte 4 = 0 (init ftyp+moov) ou 1 (fragment moof+mdat)
+        var kind = bytes[4];
+        var payload = bytes.slice(5);
+        if (kind === 0) {
+          state.mseInitSegment = payload;
+          state.mseInitSent = false;
+        } else {
+          state.mseQueue.push(payload);
+        }
+        flushMseQueue();
+        return;
+      }
+      drawJpegFrame(ev.data);
     };
     ws.onclose = function () {
       if (state.playing && state.mediaWs === ws) {
@@ -683,6 +1082,8 @@
 
   function closeMediaStream() {
     clearTimeout(state.reconnectTimer);
+    teardownMse();
+    releaseWakeLock();
     if (state.mediaWs) { try { state.mediaWs.close(); } catch (_) {} state.mediaWs = null; }
   }
 
@@ -836,6 +1237,18 @@
       var pressed = function (idx) { return !!(gp.buttons[idx] && gp.buttons[idx].pressed); };
       var ax0 = gp.axes[0] || 0, ax1 = gp.axes[1] || 0;
       var ax2 = gp.axes[2] || 0, ax3 = gp.axes[3] || 0;
+
+      // Marca atividade do controle BT para impedir o screensaver da LG TV
+      if (Math.abs(ax0) > 0.35 || Math.abs(ax1) > 0.35 || Math.abs(ax2) > 0.35 || Math.abs(ax3) > 0.35) {
+        state.lastGamepadActivity = now;
+      } else {
+        for (var bi = 0; bi < gp.buttons.length; bi++) {
+          if (gp.buttons[bi] && gp.buttons[bi].pressed) {
+            state.lastGamepadActivity = now;
+            break;
+          }
+        }
+      }
 
       // Navegação nos menus (Controle 1)
       if (p === 0 && (!state.playing || state.overlayOpen || state.exitModalOpen)) {
@@ -1030,13 +1443,23 @@
   $("exitConfirmBtn").onclick = exitApp;
 
   // --- Boot ---
+  initWebOSScreenSaverBlocker();
   window.ReemuI18n.apply();
   updateClock();
   setInterval(updateClock, 15000);
   setInterval(pollGamepadsFast, 8); // 125 Hz independente do frame rate de vídeo
   setInterval(function () {
     if (state.playing) {
-      $("streamFpsBadge").textContent = state.fpsCount + " fps";
+      if ((state.streamMode === "webrtc" || state.streamMode === "h264") && videoEl &&
+          typeof videoEl.getVideoPlaybackQuality === "function") {
+        var total = videoEl.getVideoPlaybackQuality().totalVideoFrames || 0;
+        var delta = Math.max(0, total - state.lastVideoFrames);
+        state.lastVideoFrames = total;
+        var tag = state.streamMode === "webrtc" ? "WebRTC HW · " : "H.264 HW · ";
+        $("streamFpsBadge").textContent = tag + delta + " fps";
+      } else {
+        $("streamFpsBadge").textContent = "JPEG · " + state.fpsCount + " fps";
+      }
     }
     state.fpsCount = 0;
   }, 1000);

@@ -37,18 +37,18 @@ pub struct RemotePlayState {
 pub fn should_sample_video_frame() -> bool {
     GLOBAL_SERVICE
         .get()
-        .is_some_and(|svc| svc.media().should_sample_video())
+        .is_some_and(|svc| svc.should_sample_video())
 }
 
 pub fn push_video_frame(w: u32, h: u32, rgba: Vec<u8>) {
     if let Some(svc) = GLOBAL_SERVICE.get() {
-        svc.media().push_rgba_frame(w, h, rgba);
+        svc.push_rgba_frame_with_aspect(w, h, 0.0, rgba);
     }
 }
 
 pub fn push_video_frame_with_aspect(w: u32, h: u32, aspect: f32, rgba: Vec<u8>) {
     if let Some(svc) = GLOBAL_SERVICE.get() {
-        svc.media().push_rgba_frame_with_aspect(w, h, aspect, rgba);
+        svc.push_rgba_frame_with_aspect(w, h, aspect, rgba);
     }
 }
 
@@ -413,6 +413,7 @@ pub fn init(app: &AppHandle, base_dir: &Path) {
         Some(ctrl),
         Some(input),
     ));
+    service.set_ffmpeg_bin(crate::gamelog::discover_ffmpeg_bin(base_dir));
 
     let _ = GLOBAL_SERVICE.set(Arc::clone(&service));
 

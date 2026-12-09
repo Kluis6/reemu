@@ -13,6 +13,7 @@
   "disableBackHistoryAPI": true,
   "handlesRelaunch": true,
   "supportGamepad": true,
+  "enablePigScreenSaver": false,
   "requiredACG": [],
   "accessibility": {
     "supportsAudioGuidance": false

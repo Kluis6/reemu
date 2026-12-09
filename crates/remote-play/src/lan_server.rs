@@ -186,7 +186,14 @@ async fn handle_connection(
                         Some("chromecast") => ClientKind::Chromecast,
                         _ => ClientKind::GoogleTv,
                     };
-                    handle_ws_media(ws, core, peer_ip, kind).await;
+                    let codec_q = req.query.get("codec").map(String::as_str);
+                    if codec_q == Some("audio") {
+                        handle_ws_audio_only(ws, core).await;
+                    } else if codec_q == Some("h264") && core.h264.is_available() {
+                        handle_ws_media_h264(ws, core, peer_ip, kind).await;
+                    } else {
+                        handle_ws_media(ws, core, peer_ip, kind).await;
+                    }
                 }
                 "/ws/input" => {
                     let name = req
@@ -497,6 +504,67 @@ async fn handle_connection(
                 )
                 .await?;
             }
+            ("POST", "/api/v1/webrtc/offer") => {
+                #[derive(Deserialize)]
+                struct OfferBody {
+                    sdp: String,
+                    kind: Option<String>,
+                }
+                let Ok(payload) = serde_json::from_slice::<OfferBody>(&req.body) else {
+                    write_response(
+                        &mut stream,
+                        400,
+                        "application/json",
+                        br#"{"error":"invalid sdp offer"}"#,
+                        keep_alive,
+                        false,
+                    )
+                    .await?;
+                    continue;
+                };
+                let kind = match payload.kind.as_deref() {
+                    Some("webos_tv") => ClientKind::WebosTv,
+                    Some("chromecast") => ClientKind::Chromecast,
+                    _ => ClientKind::GoogleTv,
+                };
+                match crate::webrtc_stream::accept_webrtc_offer(
+                    Arc::clone(&core),
+                    payload.sdp,
+                    peer_ip.clone(),
+                    kind,
+                )
+                .await
+                {
+                    Ok(answer_sdp) => {
+                        let body = serde_json::json!({
+                            "type": "answer",
+                            "sdp": answer_sdp,
+                        })
+                        .to_string();
+                        write_response(
+                            &mut stream,
+                            200,
+                            "application/json",
+                            body.as_bytes(),
+                            keep_alive,
+                            false,
+                        )
+                        .await?;
+                    }
+                    Err(e) => {
+                        let body = serde_json::json!({ "error": e }).to_string();
+                        write_response(
+                            &mut stream,
+                            503,
+                            "application/json",
+                            body.as_bytes(),
+                            keep_alive,
+                            false,
+                        )
+                        .await?;
+                    }
+                }
+            }
             ("GET", "/stream/video.mjpg") => {
                 handle_mjpeg_stream(stream, core, peer_ip).await?;
                 return Ok(());
@@ -616,6 +684,138 @@ async fn write_mjpeg_part(stream: &mut TcpStream, jpeg: &[u8]) -> std::io::Resul
     stream.write_all(jpeg).await?;
     stream.write_all(b"\r\n").await?;
     stream.flush().await
+}
+
+async fn handle_ws_audio_only(ws: WebSocketStream<TcpStream>, core: Arc<SharedCore>) {
+    let _audio_viewer = core.media.add_h264_viewer();
+    let (mut sink, mut source) = ws.split();
+    let mut rx_a = core.media.subscribe_audio();
+
+    loop {
+        tokio::select! {
+            biased;
+            msg = source.next() => {
+                match msg {
+                    Some(Ok(Message::Ping(p))) => { let _ = sink.send(Message::Pong(p)).await; }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    _ => {}
+                }
+            }
+            af = rx_a.recv() => {
+                if let Ok(chunk) = af {
+                    if sink.send(Message::Binary(chunk.packet.as_ref().clone().into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn handle_ws_media_h264(
+    ws: WebSocketStream<TcpStream>,
+    core: Arc<SharedCore>,
+    peer_ip: String,
+    kind: ClientKind,
+) {
+    let h264_guard = match core.h264.add_viewer() {
+        Ok(g) => g,
+        Err(e) => {
+            log::warn!("remote-play: H.264 indisponível ({e}), caindo para JPEG");
+            handle_ws_media(ws, core, peer_ip, kind).await;
+            return;
+        }
+    };
+    let _audio_viewer = core.media.add_h264_viewer();
+    let label = match kind {
+        ClientKind::WebosTv => format!("LG webOS TV H.264 ({peer_ip})"),
+        ClientKind::Chromecast => format!("Chromecast H.264 ({peer_ip})"),
+        _ => format!("TV H.264 ({peer_ip})"),
+    };
+    let _sess = core.register_active_session(label, kind);
+
+    // Aguarda até 3 s pelo segmento inicial `ftyp+moov` do FFmpeg (geralmente < 150 ms).
+    let init = {
+        let mut found = core.h264.init_segment();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while found.is_none() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            found = core.h264.init_segment();
+        }
+        found
+    };
+    let Some(init_seg) = init else {
+        drop(h264_guard);
+        drop(_audio_viewer);
+        drop(_sess);
+        log::warn!("remote-play: timeout aguardando ftyp+moov do FFmpeg, caindo para JPEG");
+        handle_ws_media(ws, core, peer_ip, kind).await;
+        return;
+    };
+
+    let (mut sink, mut source) = ws.split();
+    let meta_json = serde_json::json!({
+        "type": "h264_init",
+        "codec": init_seg.codec,
+        "width": init_seg.width,
+        "height": init_seg.height,
+    })
+    .to_string();
+    if sink.send(Message::Text(meta_json.into())).await.is_err() {
+        return;
+    }
+    if sink
+        .send(Message::Binary(init_seg.packet.as_ref().clone().into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+
+    let mut rx_f = core.h264.subscribe();
+    let mut rx_a = core.media.subscribe_audio();
+    let mut synced_keyframe = false;
+
+    loop {
+        tokio::select! {
+            biased;
+            msg = source.next() => {
+                match msg {
+                    Some(Ok(Message::Ping(p))) => { let _ = sink.send(Message::Pong(p)).await; }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    _ => {}
+                }
+            }
+            af = rx_a.recv() => {
+                if let Ok(chunk) = af {
+                    if sink.send(Message::Binary(chunk.packet.as_ref().clone().into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            ff = rx_f.recv() => {
+                match ff {
+                    Ok(frag) => {
+                        if !synced_keyframe {
+                            if !frag.is_keyframe {
+                                continue;
+                            }
+                            synced_keyframe = true;
+                        }
+                        if sink.send(Message::Binary(frag.packet.as_ref().clone().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        // Aguarda próximo keyframe (~0,5s) para retomar limpo sem artefatos
+                        synced_keyframe = false;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+    drop(h264_guard);
 }
 
 async fn handle_ws_media(

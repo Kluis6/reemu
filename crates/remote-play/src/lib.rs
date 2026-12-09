@@ -9,11 +9,13 @@
 pub mod cast;
 pub mod cast_proto;
 pub mod config;
+pub mod h264;
 pub mod lan_server;
 pub mod mdns;
 pub mod media;
 pub mod moonlight;
 pub mod web_assets;
+pub mod webrtc_stream;
 
 pub use cast::ActiveCastSession;
 pub use config::{
@@ -133,6 +135,7 @@ pub struct SharedCore {
     pub data_dir: PathBuf,
     pub config: Mutex<RemotePlayConfig>,
     pub media: Arc<MediaHub>,
+    pub h264: Arc<h264::H264StreamHub>,
     pub library: Option<Arc<dyn RemoteLibraryProvider>>,
     pub session_ctrl: Option<Arc<dyn RemoteSessionController>>,
     pub input_sink: Option<Arc<dyn RemoteInputSink>>,
@@ -395,10 +398,17 @@ impl RemotePlayService {
             cfg.target_fps,
             cfg.jpeg_quality,
         ));
+        let h264 = Arc::new(h264::H264StreamHub::new(
+            cfg.resolution,
+            cfg.target_fps,
+            cfg.bitrate_kbps,
+            cfg.encoder,
+        ));
         let core = Arc::new(SharedCore {
             data_dir,
             config: Mutex::new(cfg),
             media,
+            h264,
             library,
             session_ctrl,
             input_sink,
@@ -428,6 +438,28 @@ impl RemotePlayService {
 
     pub fn media(&self) -> &Arc<MediaHub> {
         &self.core.media
+    }
+
+    pub fn set_ffmpeg_bin(&self, path: Option<PathBuf>) {
+        self.core.h264.set_ffmpeg_bin(path);
+    }
+
+    #[inline]
+    pub fn should_sample_video(&self) -> bool {
+        self.core.media.should_sample_video()
+    }
+
+    pub fn push_rgba_frame_with_aspect(&self, w: u32, h: u32, aspect: f32, rgba: Vec<u8>) {
+        let want_h264 = self.core.h264.has_viewers();
+        let want_jpeg = self.core.media.jpeg_viewer_count() > 0;
+        if want_h264 && want_jpeg {
+            self.core.h264.push_rgba_frame(w, h, aspect, rgba.clone());
+            self.core.media.push_rgba_frame_with_aspect(w, h, aspect, rgba);
+        } else if want_h264 {
+            self.core.h264.push_rgba_frame(w, h, aspect, rgba);
+        } else if want_jpeg {
+            self.core.media.push_rgba_frame_with_aspect(w, h, aspect, rgba);
+        }
     }
 
     pub fn config(&self) -> RemotePlayConfig {
@@ -553,6 +585,12 @@ impl RemotePlayService {
             new_cfg.resolution,
             new_cfg.target_fps,
             new_cfg.jpeg_quality,
+        );
+        self.core.h264.update_settings(
+            new_cfg.resolution,
+            new_cfg.target_fps,
+            new_cfg.bitrate_kbps,
+            new_cfg.encoder,
         );
         let should_run = new_cfg.enabled;
         *self.core.config.lock().unwrap_or_else(|p| p.into_inner()) = new_cfg;

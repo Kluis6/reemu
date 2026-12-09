@@ -13,10 +13,11 @@
 
 use crate::config::{EncoderPreference, VideoResolution};
 use jpeg_encoder::{ColorType, Encoder};
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, watch};
 
@@ -51,6 +52,7 @@ struct EncodeMailbox {
 
 pub struct MediaHub {
     active_viewers: AtomicUsize,
+    jpeg_viewers: AtomicUsize,
     streaming_enabled: AtomicBool,
     target_interval_ms: AtomicU64,
     last_frame_ms: AtomicU64,
@@ -133,6 +135,7 @@ impl MediaHub {
 
         Self {
             active_viewers: AtomicUsize::new(0),
+            jpeg_viewers: AtomicUsize::new(0),
             streaming_enabled: AtomicBool::new(false),
             target_interval_ms: AtomicU64::new((1000 / u64::from(fps)).max(16)),
             last_frame_ms: AtomicU64::new(0),
@@ -162,11 +165,29 @@ impl MediaHub {
 
     pub fn add_viewer(&self) -> ViewerGuard<'_> {
         self.active_viewers.fetch_add(1, Ordering::AcqRel);
-        ViewerGuard { hub: self }
+        self.jpeg_viewers.fetch_add(1, Ordering::AcqRel);
+        ViewerGuard {
+            hub: self,
+            counts_jpeg: true,
+        }
+    }
+
+    /// Viewer H.264: mantém captura de vídeo e áudio PCM ativos, sem desperdiçar
+    /// CPU codificando JPEG quando não há clientes MJPEG/JPEG conectados.
+    pub fn add_h264_viewer(&self) -> ViewerGuard<'_> {
+        self.active_viewers.fetch_add(1, Ordering::AcqRel);
+        ViewerGuard {
+            hub: self,
+            counts_jpeg: false,
+        }
     }
 
     pub fn viewer_count(&self) -> usize {
         self.active_viewers.load(Ordering::Acquire)
+    }
+
+    pub fn jpeg_viewer_count(&self) -> usize {
+        self.jpeg_viewers.load(Ordering::Acquire)
     }
 
     pub fn subscribe_video(&self) -> watch::Receiver<Option<EncodedVideoFrame>> {
@@ -261,11 +282,15 @@ impl Drop for MediaHub {
 
 pub struct ViewerGuard<'a> {
     hub: &'a MediaHub,
+    counts_jpeg: bool,
 }
 
 impl Drop for ViewerGuard<'_> {
     fn drop(&mut self) {
         self.hub.active_viewers.fetch_sub(1, Ordering::AcqRel);
+        if self.counts_jpeg {
+            self.hub.jpeg_viewers.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 
@@ -396,15 +421,32 @@ pub fn transcode_png_to_jpeg_thumb(png_bytes: &[u8], max_width: u32, quality: u8
     Some(jpeg)
 }
 
-/// Detecta o melhor encoder H.264 disponível no FFmpeg local (para streaming
-/// RTSP/Moonlight de baixa latência).
+/// Detecta o melhor encoder H.264 realmente funcional no hardware local.
+///
+/// Diferente de apenas listar `ffmpeg -encoders` (que mostra `h264_nvenc` mesmo
+/// em PCs sem GPU NVIDIA), faz um teste rápido de 1 quadro em memória (cacheado
+/// por processo) para garantir que PCs AMD (AMF), Intel N100/iGPU (QuickSync),
+/// NVIDIA (NVENC) e máquinas só com CPU (`libx264`) escolham sempre um encoder
+/// que funciona de verdade.
 pub fn detect_h264_encoder(ffmpeg_bin: &Path, pref: EncoderPreference) -> String {
-    let preferred = match pref {
-        EncoderPreference::Nvenc => return "h264_nvenc".to_owned(),
-        EncoderPreference::Amf => return "h264_amf".to_owned(),
-        EncoderPreference::Qsv => return "h264_qsv".to_owned(),
-        EncoderPreference::Vaapi => return "h264_vaapi".to_owned(),
-        EncoderPreference::Software => return "libx264".to_owned(),
+    static CACHE: OnceLock<Mutex<HashMap<(PathBuf, EncoderPreference), String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (ffmpeg_bin.to_path_buf(), pref);
+    if let Some(hit) = cache
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&key)
+        .cloned()
+    {
+        return hit;
+    }
+
+    let candidates: Vec<&'static str> = match pref {
+        EncoderPreference::Software => vec!["libx264"],
+        EncoderPreference::Nvenc => vec!["h264_nvenc", "h264_amf", "h264_qsv", "libx264"],
+        EncoderPreference::Amf => vec!["h264_amf", "h264_nvenc", "h264_qsv", "libx264"],
+        EncoderPreference::Qsv => vec!["h264_qsv", "h264_nvenc", "h264_amf", "libx264"],
+        EncoderPreference::Vaapi => vec!["h264_vaapi", "h264_nvenc", "h264_qsv", "libx264"],
         EncoderPreference::Auto => {
             if cfg!(target_os = "windows") {
                 vec!["h264_nvenc", "h264_amf", "h264_qsv", "libx264"]
@@ -414,28 +456,86 @@ pub fn detect_h264_encoder(ffmpeg_bin: &Path, pref: EncoderPreference) -> String
         }
     };
 
+    let listed = list_ffmpeg_encoders(ffmpeg_bin);
+    let mut chosen = "libx264".to_owned();
+    for cand in candidates {
+        if !listed.is_empty() && !listed.contains(cand) {
+            continue;
+        }
+        if cand == "libx264" || probe_h264_encoder(ffmpeg_bin, cand) {
+            chosen = cand.to_owned();
+            break;
+        }
+        log::debug!("remote-play: encoder '{cand}' listado no FFmpeg mas sem hardware ativo");
+    }
+
+    log::info!("remote-play: encoder H.264 selecionado após probe real = {chosen}");
+    cache
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(key, chosen.clone());
+    chosen
+}
+
+fn list_ffmpeg_encoders(ffmpeg_bin: &Path) -> String {
     let mut cmd = Command::new(ffmpeg_bin);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let Ok(out) = cmd
-        .args(["-hide_banner", "-encoders"])
+    cmd.args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
-    else {
-        return "libx264".to_owned();
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    for cand in preferred {
-        if text.contains(cand) {
-            return cand.to_owned();
-        }
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// Testa de fato se o encoder consegue inicializar a GPU/driver codificando
+/// 1 único quadro preto 256×256 para `-f null -` (~60–120 ms, rodado só 1×).
+fn probe_h264_encoder(ffmpeg_bin: &Path, encoder: &str) -> bool {
+    let mut cmd = Command::new(ffmpeg_bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
     }
-    "libx264".to_owned()
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=black:s=256x256:r=30",
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:v",
+        encoder,
+    ]);
+    match encoder {
+        "h264_amf" => {
+            cmd.args(["-usage", "ultralowlatency", "-profile:v", "constrained_baseline"]);
+        }
+        "h264_nvenc" => {
+            cmd.args(["-preset", "p1", "-tune", "ull", "-profile:v", "baseline"]);
+        }
+        "h264_qsv" => {
+            cmd.args(["-preset", "veryfast", "-async_depth", "1"]);
+        }
+        _ => {}
+    }
+    cmd.args(["-f", "null", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

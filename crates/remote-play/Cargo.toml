@@ -27,6 +27,8 @@ rand = "0.10"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 url = "2"
+webrtc = "0.17"
+bytes = "1"
 
 [dev-dependencies]
 tempfile = "3"
