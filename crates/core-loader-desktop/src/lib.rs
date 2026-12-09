@@ -39,6 +39,7 @@ mod raw;
 pub mod rewind;
 pub mod stage;
 mod sys;
+mod triforce;
 mod vfs;
 mod vk_context;
 mod vk_frame;

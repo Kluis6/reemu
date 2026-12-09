@@ -1209,6 +1209,7 @@ const es: Messages = {
     showing: '{{shown}} de {{total}} sistemas',
     noneFound: 'Ningún sistema con este filtro.',
     notes: {
+      segaboot_gcm: 'Abre el menú de servicio de Triforce. Importa segaboot.gcm o una ISO de Virtua Striker 4 que contenga el firmware.',
       pc98_font_bmp: 'Fuente para mostrar texto en np2kai',
       pc98_FONT_ROM: 'Alternativa a font.bmp',
       pc98_bios_rom: 'BIOS del PC-98; sin ella np2kai usa su propia BIOS',

@@ -1210,6 +1210,7 @@ const ptBR = {
     showing: '{{shown}} de {{total}} sistemas',
     noneFound: 'Nenhum sistema com esse filtro.',
     notes: {
+      segaboot_gcm: 'Abre o menu de serviço do Triforce. Importe o segaboot.gcm ou a ISO do Virtua Striker 4 que contém o firmware.',
       pc98_font_bmp: 'Fonte para exibir texto no np2kai',
       pc98_FONT_ROM: 'Fonte alternativa ao font.bmp',
       pc98_bios_rom: 'BIOS do PC-98; sem ela o np2kai usa a BIOS própria',

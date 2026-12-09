@@ -303,6 +303,31 @@ pub fn import_bios_file(
     src: &Path,
 ) -> io::Result<()> {
     let file = find_file(system_id, filename)?;
+    if system_id == "triforce" && filename == "segaboot.gcm" {
+        let mut dump = Vec::new();
+        std::fs::File::open(src)?
+            .take(2 * 1024 * 1024 + 1)
+            .read_to_end(&mut dump)?;
+        let firmware = if library_scan::is_segaboot(&dump) {
+            Some(dump)
+        } else {
+            library_scan::extract_segaboot(src)
+        };
+        let firmware = firmware.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Selecione segaboot.gcm de 2 MiB ou a ISO do Virtua Striker 4 com o firmware.",
+            )
+        })?;
+        let directory = dir_for(system_dir, &file);
+        std::fs::create_dir_all(&directory)?;
+        let mut staged = tempfile::NamedTempFile::new_in(&directory)?;
+        staged.write_all(&firmware)?;
+        staged
+            .persist(directory.join(filename))
+            .map_err(|error| error.error)?;
+        return Ok(());
+    }
     let dst = if file.any_of.is_empty() {
         path_for(system_dir, &file)
     } else {

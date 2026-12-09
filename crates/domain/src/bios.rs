@@ -364,6 +364,15 @@ const GAMECUBE: &[BiosFile] = &[
     },
 ];
 
+const TRIFORCE: &[BiosFile] = &[BiosFile {
+    filename: "segaboot.gcm",
+    subfolder: Some("dolphin-emu/Sys/Triforce"),
+    md5: &["e35756db213e6521cd72dbaa68202f42"],
+    required: false,
+    note: "Menu de serviço do Triforce. Importe o segaboot.gcm ou a ISO de Virtua Striker 4.",
+    any_of: &[],
+}];
+
 const AMIGA: &[BiosFile] = &[
     BiosFile {
         filename: "kick34005.A500",
@@ -1268,6 +1277,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "msx" => MSX,
         "nds" => NDS,
         "gamecube" => GAMECUBE,
+        "triforce" => TRIFORCE,
         "bbk" => BBK,
         "bk" => BK,
         "pc98" => PC98,
@@ -1327,6 +1337,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "nds",
     "snes",
     "gamecube",
+    "triforce",
 ];
 
 #[cfg(test)]

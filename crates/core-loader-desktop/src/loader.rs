@@ -590,6 +590,16 @@ impl DesktopCoreLoader {
             .as_ref()
             .and_then(|e| e.path().to_str())
             .unwrap_or(rom_path);
+        if path
+            .file_stem()
+            .is_some_and(|stem| stem == "dolphin_libretro")
+        {
+            if let Err(error) =
+                crate::triforce::prepare_dolphin(Path::new(rom_path), &self.save_dir)
+            {
+                log::warn!("Dolphin: não foi possível preparar o perfil Triforce: {error}");
+            }
+        }
 
         // `SET_CONTENT_INFO_OVERRIDE` (registrado no `retro_set_environment`):
         // troca o `need_fullpath` pela extensão do conteúdo (a de dentro do
