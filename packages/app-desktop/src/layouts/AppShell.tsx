@@ -24,9 +24,9 @@ import {
   mergeClasses,
   tokens,
 } from "@fluentui/react-components";
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate, useNavigation } from "react-router-dom";
 import { AnimatedBackground } from "../components/AnimatedBackground";
 import { Screensaver } from "../components/Screensaver";
 import { useScreensaver } from "../hooks/useScreensaver";
@@ -40,6 +40,7 @@ import { PowerMenuDialog } from "../components/PowerMenuDialog";
 import { ProfileDrawer } from "../components/ProfileDrawer";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { RouteTransition } from "../components/RouteTransition";
+import { LoadingState } from "../components/EmptyState";
 import { UpdateDialog } from "../components/UpdateDialog";
 import { ShaderFailureDialog } from "../components/ShaderFailureDialog";
 import { useCoreUpdates } from "../hooks/useCoreUpdates";
@@ -65,7 +66,7 @@ import { RailIconBadge } from "../components/RailIconBadge";
 import { useSettingsBadges } from "../hooks/useSettingsBadges";
 import { SETTINGS_SECTIONS } from "./settingsSections";
 import { useSearchStore } from "../stores/useSearchStore";
-import { RAIL_ICON } from "../styles/metrics";
+import { RAIL_ICON, TOPBAR_TOP } from "../styles/metrics";
 import { useShellStyles } from "../styles/xbox";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 
@@ -73,6 +74,18 @@ const useLocalStyles = makeStyles({
   // O desenho de People ocupa menos altura no SVG que os demais ícones.
   railNetworkIcon: { fontSize: `${RAIL_ICON + 4}px` },
   topbarControls: { display: "contents" },
+  settingsSurface: {
+    backgroundColor: "var(--reemuPage)",
+    "--reemuPageTop": `calc(${TOPBAR_TOP}px + var(--reemuInsetY, 0px))`,
+    "& [data-nav-topbar]": { display: "none" },
+  },
+  settingsLoading: {
+    position: "absolute",
+    inset: 0,
+    display: "grid",
+    placeItems: "center",
+  },
+  settingsLoadingContent: { display: "none" },
   // Voltar/Fullscreen: mesmo tom de fundo da sidebar (`rail`,
   // `colorNeutralBackground2`) no fundo E na borda — a borda fica sempre da
   // mesma cor do fundo (em repouso e no hover), então nunca aparece como uma
@@ -96,11 +109,13 @@ const useLocalStyles = makeStyles({
 // entram quando tivermos rede social. Por ora, sempre desligados.
 const SHOW_AVATAR_BADGE = false;
 const SHOW_AVATAR_RING = false;
+const SETTINGS_PATH = /^\/settings(?:\/|$)/;
 
 export type AppShellOutletContext = {
   scrollRef: RefObject<HTMLDivElement | null>;
   topbarRef: RefObject<HTMLDivElement | null>;
   topbarControlsRef: RefObject<HTMLDivElement | null>;
+  backButton: ReactNode;
 };
 
 // Ícone Regular normalmente, Filled quando a rota está ativa — mesma
@@ -162,6 +177,9 @@ export function AppShell() {
   const l = useLocalStyles();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const pendingPath = useNavigation().location?.pathname;
+  const loadingSettings = !!pendingPath && pendingPath !== pathname && SETTINGS_PATH.test(pendingPath);
+  const settingsSurface = loadingSettings || SETTINGS_PATH.test(pathname);
   const { on: fullscreen, toggle: toggleFullscreen } = useFullscreen();
   const atRoot = pathname === "/";
   const screensaver = useScreensaver(pathname);
@@ -218,15 +236,28 @@ export function AppShell() {
   useFocusMemory(scrollRef);
 
   const hints = useNavHints(() => scrollRef.current);
+  const backButton = (
+    <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
+      <Button
+        appearance="secondary"
+        className={mergeClasses("reemu-nav-back", l.navBtn, s.navIconBtn, s.navIconLg)}
+        icon={<ChevronLeftRegular />}
+        aria-label={t("hints.back")}
+        onClick={() => navigateBack(navigate)}
+      />
+    </Tooltip>
+  );
   return (
     <div className={mergeClasses("reemu-app", s.app)}>
       {/* Papel de parede: só na tela inicial ou em todas as telas (escolha em
           Aparência › Papel de parede); nunca na página do jogo, que tem a
           arte do jogo no hero. */}
       {screensaver ? <Screensaver /> : (
-        <AnimatedBackground
-          showWallpaper={wallpaperScope === "all" ? !pathname.startsWith("/rom/") : atRoot}
-        />
+        !settingsSurface && (
+          <AnimatedBackground
+            showWallpaper={wallpaperScope === "all" ? !pathname.startsWith("/rom/") : atRoot}
+          />
+        )
       )}
       <nav className={s.rail} data-nav-rail>
         {/* Avatar: abre o perfil num drawer à esquerda (era um menu suspenso;
@@ -309,20 +340,10 @@ export function AppShell() {
       <UpdateDialog />
       <ShaderFailureDialog />
 
-      <div className={s.main}>
+      <div className={mergeClasses(s.main, settingsSurface && l.settingsSurface)} data-settings-surface={settingsSurface ? "" : undefined}>
         <div className={s.topbar} ref={topbarRef} data-nav-topbar>
           <div className={l.topbarControls} ref={topbarControlsRef}>
-            {!atRoot && (
-              <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
-                <Button
-                  appearance="secondary"
-                  className={mergeClasses("reemu-nav-back", l.navBtn, s.navIconBtn, s.navIconLg)}
-                  icon={<ChevronLeftRegular />}
-                  aria-label={t("hints.back")}
-                  onClick={() => navigateBack(navigate)}
-                />
-              </Tooltip>
-            )}
+            {!settingsSurface && !atRoot && backButton}
             <SearchBox
               ref={searchRef}
               className={s.search}
@@ -376,16 +397,18 @@ export function AppShell() {
           </div>
         </div>
         <div
-          className={mergeClasses(s.scroll, hasPodcastDock && !scrollsInsidePagePanel && l.scrollWithPodcastDock)}
+          className={mergeClasses(s.scroll, hasPodcastDock && !settingsSurface && !scrollsInsidePagePanel && l.scrollWithPodcastDock)}
           ref={scrollRef}
           data-nav-content={pathname.startsWith("/rom/") ? "bleed" : ""}
         >
           <RouteTransition
-            routeKey={pathname.startsWith("/settings") ? "/settings" : pathname}
+            routeKey={SETTINGS_PATH.test(pathname) ? "/settings" : pathname}
+            className={loadingSettings ? l.settingsLoadingContent : undefined}
           >
-            <Outlet context={{ scrollRef, topbarRef, topbarControlsRef } satisfies AppShellOutletContext} />
+            <Outlet context={{ scrollRef, topbarRef, topbarControlsRef, backButton } satisfies AppShellOutletContext} />
           </RouteTransition>
         </div>
+        {loadingSettings && <div className={l.settingsLoading}><LoadingState /></div>}
       </div>
 
       <ButtonHints hints={search.keyboard ? [] : hints} />

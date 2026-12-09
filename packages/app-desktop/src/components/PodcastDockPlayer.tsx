@@ -47,6 +47,7 @@ const useStyles = makeStyles({
     bottom: '54px',
     zIndex: 900,
     display: 'grid',
+    ':global(body:has([data-settings-surface])) &': { display: 'none' },
     gridTemplateColumns: 'minmax(200px, 1.3fr) minmax(260px, 2fr) auto',
     alignItems: 'center',
     gap: tokens.spacingHorizontalL,
