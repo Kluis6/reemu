@@ -959,7 +959,7 @@ export const useHintStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     // A transparência fica na cor de fundo para manter os rótulos e
     // glifos opacos. O texto branco mantém contraste sobre fundos claros.
-    backgroundColor: "rgba(8, 8, 9, 0.57)",
+    backgroundColor: "rgba(8, 8, 9, 0.46)",
     border: "none",
     fontSize: "19px",
     fontWeight: tokens.fontWeightRegular,
@@ -999,12 +999,9 @@ export const useHintStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
     lineHeight: 1,
   },
-  // Ícones A, B, X e Y do `react-icons` (Tabler, licença MIT), com as cores dos
-  // botões do controle Xbox (Y e B medidas no print). A letra é um recorte no
-  // círculo; o fundo preto mantém a letra legível com a barra sobre tela clara.
+  // O contorno e a letra usam a cor do botão do controle.
   face: {
     paddingBottom: 0,
-    backgroundColor: "#000000",
     "& svg": { width: "26px", height: "26px" },
   },
   a: { color: "#16c60c" },
