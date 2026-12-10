@@ -14,8 +14,8 @@ continuam na fila.
 
 O [inventário por core](inventario-libretro.md) cruza o catálogo do ReEmu,
 os metadados oficiais e os índices do buildbot. No recorte de 2026-12-03 são
-**263 IDs publicados para Windows ou Linux x64**, com **193 no catálogo** e
-**70 faltando** (contagem atualizada em 2026-12-06). Há mais **94 IDs
+**263 IDs publicados para Windows ou Linux x64**, com **194 no catálogo** e
+**69 faltando** (contagem atualizada em 2026-12-10). Há mais **94 IDs
 oficiais** sem pacote nesses dois índices. Cada ID faltante tem uma
 tarefa inicial e a situação do pacote. A disponibilidade de um binário
 e a compatibilidade comprovada no ReEmu são verificações distintas.
@@ -85,8 +85,10 @@ acompanham a fila de integração.
      conteúdo em memória (o Retro8 lê o cartucho como string C), recusa o
      Numero sem ROM da TI-83 e ROM do Tamagotchi maior que 12 KiB.
      `wqxemu` e `mcsoftserve` só abrem sem conteúdo e entram no último grupo.
-   - Extensões compartilhadas com cores já integrados: `gam4980` (`.gam`, como
-     o BBKEmu) e `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
+   - Longman 4980, feito em 2026-12-10: `gam4980` usa a pasta da plataforma
+     para distinguir `.gam` do BBKEmu. Passaram GAM, ZIP e 7z com firmware
+     sintético no Windows x64.
+   - Próximo: `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
    - Alternativa só para Linux: `fsuae`. Bloqueado: `pcem`, que ignora o
      conteúdo em `retro_load_game`.
 2. **Cores com rota gráfica (etapas 3 e 4).** Validar o contexto e a

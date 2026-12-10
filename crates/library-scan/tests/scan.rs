@@ -447,46 +447,56 @@ async fn vice_machines_keep_shared_media_in_their_folders() {
 }
 
 #[tokio::test]
-async fn bbk_scan_prefers_gam_in_the_bbk_folder() {
+async fn shared_gam_files_follow_the_bbk_or_longman_folder() {
     let dir = scratch_dir();
     let game = b"test GAM";
     write(&dir, "BBK/Jogo.GAM", game);
     write(&dir, "Longman 4980/Jogo.gam", game);
     write(&dir, "Jogo.gam", game);
-    let options = zip::write::SimpleFileOptions::default();
-    let zip_path = dir.join("BBK/Compactado.zip");
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(zip_path).unwrap());
-    zip.start_file("auxiliar.gba", options).unwrap();
-    zip.write_all(b"outra plataforma").unwrap();
-    zip.start_file("interno.gam", options).unwrap();
-    zip.write_all(game).unwrap();
-    zip.finish().unwrap();
-
-    let mut sevenz = sevenz_rust2::ArchiveWriter::create(dir.join("BBK/Outro.7z")).unwrap();
-    for (name, bytes) in [
+    let entries = [
         ("auxiliar.gba", &b"outra plataforma"[..]),
-        ("disco.GAM", &game[..]),
-    ] {
-        sevenz
-            .push_archive_entry(
-                sevenz_rust2::ArchiveEntry::new_file(name),
-                Some(std::io::Cursor::new(bytes)),
-            )
-            .unwrap();
+        ("interno.GAM", &game[..]),
+    ];
+    for folder in ["BBK", "Longman 4980"] {
+        let zip_path = dir.join(folder).join("Compactado.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(zip_path).unwrap());
+        let sevenz_path = dir.join(folder).join("Outro.7z");
+        let mut sevenz = sevenz_rust2::ArchiveWriter::create(sevenz_path).unwrap();
+        for (name, bytes) in entries {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+            sevenz
+                .push_archive_entry(
+                    sevenz_rust2::ArchiveEntry::new_file(name),
+                    Some(std::io::Cursor::new(bytes)),
+                )
+                .unwrap();
+        }
+        zip.finish().unwrap();
+        sevenz.finish().unwrap();
     }
-    sevenz.finish().unwrap();
 
     let db = db::connect_in_memory().await.unwrap();
     let repo = db::RomsRepo::new(db);
     let report = scan_into(&repo, &dir, 0, |_| {}).await.unwrap();
-    assert_eq!((report.added, report.errors), (4, 0), "{report:?}");
-    let games = repo.list_by_system("bbk").await.unwrap();
-    assert_eq!(games.len(), 3);
-    assert!(games.iter().all(|game_row| game_row.crc32 == crc_of(game)));
-    assert!(games
-        .iter()
-        .any(|row| row.ident_name.as_deref() == Some("interno.gam")));
-    assert_eq!(repo.list_by_system("gam4980").await.unwrap().len(), 1);
+    assert_eq!((report.added, report.errors), (6, 0), "{report:?}");
+    for system in ["bbk", "gam4980"] {
+        let games = repo.list_by_system(system).await.unwrap();
+        assert_eq!(games.len(), 3, "{system}");
+        assert!(
+            games.iter().all(|row| row.crc32 == crc_of(game)),
+            "{system}"
+        );
+        assert_eq!(
+            games
+                .iter()
+                .filter(|row| row.ident_name.as_deref() == Some("interno.GAM"))
+                .count(),
+            2,
+            "{system}"
+        );
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

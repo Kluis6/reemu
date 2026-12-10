@@ -262,6 +262,8 @@ o card atual fica.
         No BBKEmu, executar `REEMU_SMOKE_ONLY=bbkemu_libretro` e repetir
         a abertura de GAM, ZIP e 7z. Com firmware próprio do A4980 ou A4988,
         validar controle, áudio, gravação e restauração de saves em jogos reais.
+        No GAM4980, executar `REEMU_SMOKE_ONLY=gam4980_libretro` e validar a
+        abertura de GAM, ZIP e 7z com firmware real em `system/gam4980/`.
         No Elektronika BK, executar `REEMU_SMOKE_ONLY=bk_libretro` e validar
         teclado, RetroPad, áudio e boot de disquete em um modelo com FDD
         usando seu firmware em `system/bk/`.
@@ -843,9 +845,11 @@ no `emu-session`, ver `docs/historico.md`).
         RetroArch), recusa o Numero sem ROM da TI-83 (sem ela o core cai no
         save state e ao fechar) e ROM do Tamagotchi maior que 12 KiB.
         `wqxemu` e `mcsoftserve` só abrem sem conteúdo e entram no último grupo.
-      - **Próximo nas plataformas clássicas:** extensões compartilhadas com cores já
-        integrados (`gam4980` com `.gam`, como o BBKEmu; `nicaiemu` com
-        `.cbe`, como o CoolbarEmu), escolhidos pela pasta.
+      - Longman 4980 integrado (2026-12-10): `gam4980` abre `.gam` avulso,
+        ZIP e 7z no Windows x64 com firmware e programa sintéticos. A pasta
+        identifica a plataforma sem disputar a extensão com o BBKEmu.
+      - **Próximo nas plataformas clássicas:** `nicaiemu` com `.cbe`, extensão
+        compartilhada com o CoolbarEmu e identificada pela pasta.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam
