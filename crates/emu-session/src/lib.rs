@@ -14,7 +14,7 @@ mod local_core;
 mod session;
 
 /// Imagem do anel do interop GL → Vulkan (B2) — o app monta o `InteropReply`.
-pub use core_ipc::InteropImage;
+pub use core_ipc::{InteropImage, NetplayEvent, RelayCredentials};
 pub use focus::FocusController;
 pub use session::{
     srm_path, D3d11InteropProvider, D3d11Share, EmuSession, InteropProvider, InteropReply,

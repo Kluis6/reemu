@@ -43,9 +43,12 @@
 //!
 //! Um período ([`NetplayHost::frame`]): o que ficou das chamadas sem core
 //! (`leave`, `set_paused`, `set_input_delay`, `start`), o que o portão do
-//! `start` segurava, o controle, os datagramas, os erros do link, o `tick` com
-//! o input local, o evento `Running` na entrada da partida e os `Stats` a cada
-//! 1 s. O relógio do motor é `started.elapsed()` em microssegundos.
+//! `start` segurava, o progresso das transferências do link (o último par
+//! `(recebidos, total)` vira `TransferProgress`, do estado inicial antes da
+//! partida e da ressinc depois), o controle, os datagramas, os erros do link,
+//! o `tick` com o input local, o evento `Running` na entrada da partida e os
+//! `Stats` a cada 1 s. O relógio do motor é `started.elapsed()` em
+//! microssegundos.
 //!
 //! Portão do `NetplayStart` ([`StartGate`]): o `new` já começa o handshake,
 //! mas a partida só entra depois do `start` deste lado. O host segura o
@@ -86,29 +89,30 @@
 //! pacote por 15 s, `PeerLost`). Sem a variável, nada muda; um valor que não é
 //! número de frame vira `Warn` ao pai e a partida segue sem corte.
 
-use core_ipc::NetplayEvent;
+mod wire;
+
+use core_ipc::{NetplayEvent, TransferWhat};
 use core_loader_desktop::DesktopCore;
 use domain::frame_source::{Frame as CoreFrame, FrameSource};
-use flate2::read::DeflateDecoder;
-use flate2::write::DeflateEncoder;
-use flate2::Compression;
-use library_scan::FileRomHasher;
 use netplay::checksum::{checksum_source, xxh32, ChecksumSource};
-use netplay::handshake::{Hello, Manifest};
+use netplay::handshake::Manifest;
 use netplay::proto::{decode_control, encode_control, Control, ProtoError};
 use netplay::{
-    Action, Config, EndReason, Frame, Input, Notice, Role, Session, State, MAX_PORTS, MAX_ROLLBACK,
-    PROTOCOL_VERSION,
+    Action, Config, EndReason, Frame, Input, Role, Session, State, MAX_PORTS, MAX_ROLLBACK,
 };
 use netplay_link::{Link, LinkError, MAX_CONTROL_BYTES};
 use std::collections::VecDeque;
-use std::io::{self, Read, Write};
-use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::TryRecvError;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+pub use wire::empty_manifest;
+use wire::{
+    event_for, frame_us, held_cost, hello_for, in_match, manifest_for, mask_input, pack_initial,
+    parse_drop_after, port_for, unpack_initial,
+};
 
 /// Intervalo dos `Stats` para o pai.
 const STATS_EVERY: Duration = Duration::from_secs(1);
@@ -116,12 +120,6 @@ const STATS_EVERY: Duration = Duration::from_secs(1);
 /// Mensagens lidas de cada canal por período: um par que inunda o link não
 /// prende o laço, e o resto fica no canal para o período seguinte.
 const MAX_DRAIN: usize = 64;
-
-/// Candidatos aceitos do outro jogador.
-const MAX_CANDIDATES: usize = 16;
-
-/// Período de frame usado quando o fps da config não serve (60 fps).
-const FALLBACK_FRAME_US: u32 = 16_667;
 
 /// Controles que o convidado segura antes do próprio `start`, fora os
 /// `InputDelay`. Um host de verdade manda o `State` e o `Ready`; mais que isso
@@ -132,7 +130,11 @@ const FALLBACK_FRAME_US: u32 = 16_667;
 const MAX_HELD: usize = 8;
 
 /// Teto, em bytes, de tudo o que o convidado segura antes do próprio `start`
-/// ([`held_cost`]): o de uma mensagem de controle.
+/// ([`held_cost`]): o de uma mensagem de controle. Igual a ele porque o único
+/// controle grande que o convidado segura é o `State` do host, que o link já
+/// limita a esse teto (e um estado de verdade fica muito abaixo dele), e o que
+/// vem depois (`Ready`, `InputDelay`) cabe em bytes; passar disso é um host
+/// enchendo a memória, não uma partida.
 const MAX_HELD_BYTES: usize = MAX_CONTROL_BYTES;
 
 /// Variável só de teste que corta o link depois de um frame ao vivo.
@@ -223,14 +225,6 @@ struct Progress {
     /// O frame ao vivo e o som dele.
     live: Option<(Option<CoreFrame>, Vec<i16>)>,
     slowdown: f32,
-}
-
-/// Custo de um controle guardado no portão: o tamanho dele no fio, nunca
-/// menos que o lugar que ele ocupa na fila. Sem o piso, um `InputDelay` (3 B
-/// no fio) contaria quase nada, e milhões deles passariam do teto em memória
-/// sem passar do teto em bytes.
-fn held_cost(wire_len: usize) -> usize {
-    wire_len.max(std::mem::size_of::<Control>())
 }
 
 /// Portão do `NetplayStart`: a partida espera o `NetplayStart` deste lado,
@@ -344,11 +338,6 @@ impl LinkCut {
     }
 }
 
-/// O frame de `REEMU_NETPLAY_TEST_DROP_AFTER`; espaços em volta não contam.
-fn parse_drop_after(raw: &str) -> Option<Frame> {
-    raw.trim().parse().ok()
-}
-
 /// A sessão de netplay deste lado, ligada ao core e ao link.
 pub struct NetplayHost {
     session: Session,
@@ -374,6 +363,9 @@ pub struct NetplayHost {
     unrestored_sram: Option<Vec<u8>>,
     /// Teste: corta o link depois de um frame ao vivo (`REEMU_NETPLAY_TEST_DROP_AFTER`).
     cut: Option<LinkCut>,
+    /// Progresso dos blobs de controle que o link recebe, quando o link o dá
+    /// ([`NetplayHost::watch_transfers`]).
+    transfers: Option<Receiver<(u64, u64)>>,
     running_sent: bool,
     finished: bool,
     /// Ações das chamadas sem core, para o próximo período.
@@ -442,6 +434,7 @@ impl NetplayHost {
             guest_sram_saved: false,
             unrestored_sram: None,
             cut,
+            transfers: None,
             running_sent: false,
             finished: false,
             pending: Vec::new(),
@@ -479,6 +472,13 @@ impl NetplayHost {
     /// do jogador, que entra no motor só com os botões verificados do core (R1).
     pub fn set_local_input(&mut self, mask: u16) {
         self.local_mask = mask_input(mask, self.cfg.buttons);
+    }
+
+    /// O progresso dos blobs de controle que o link recebe (`(recebidos,
+    /// total)`, o `transfers` do link QUIC): a cada período o último par vai
+    /// ao pai como `TransferProgress`.
+    pub fn watch_transfers(&mut self, transfers: Receiver<(u64, u64)>) {
+        self.transfers = Some(transfers);
     }
 
     /// `NetplaySetInputDelay`: no host vale na hora; no convidado é pedido ao host.
@@ -558,6 +558,7 @@ impl NetplayHost {
         self.run(core, emit, pending, &mut progress);
         self.apply_wanted_delay(core, emit, &mut progress);
         self.release_gate(core, emit, now, &mut progress);
+        self.report_transfers(emit);
         self.drain_control(core, emit, now, &mut progress);
         self.drain_datagrams(core, emit, now, &mut progress);
         self.drain_errors(core, emit, &mut progress);
@@ -643,6 +644,28 @@ impl NetplayHost {
             self.session.receive_control(msg, now, &mut out);
             self.run(core, emit, out, progress);
         }
+    }
+
+    /// O progresso das transferências desde o período anterior: só o último
+    /// par vai ao pai, do estado inicial antes da partida e da ressinc depois.
+    fn report_transfers(&mut self, emit: &mut dyn FnMut(NetplayEvent)) {
+        let Some((received, total)) = self
+            .transfers
+            .as_ref()
+            .and_then(|transfers| transfers.try_iter().last())
+        else {
+            return;
+        };
+        let what = if self.running_sent {
+            TransferWhat::ResyncState
+        } else {
+            TransferWhat::InitialState
+        };
+        emit(NetplayEvent::TransferProgress {
+            what,
+            received,
+            total,
+        });
     }
 
     fn drain_control(
@@ -999,223 +1022,17 @@ fn restore_options(before: &[(String, String)]) {
     }
 }
 
-/// Já passou do handshake e ainda não acabou.
-fn in_match(state: &State) -> bool {
-    matches!(
-        state,
-        State::Running | State::Stalled | State::Paused | State::Resyncing
-    )
-}
-
-/// D203: o host na porta 0 (a porta 1 do jogo), o convidado na 1.
-fn port_for(role: Role) -> usize {
-    match role {
-        Role::Host => 0,
-        Role::Guest => 1,
-    }
-}
-
-/// Período nominal do frame, em microssegundos.
-fn frame_us(fps: f64) -> u32 {
-    if fps.is_finite() && fps > 0.0 {
-        (1_000_000.0 / fps).round() as u32
-    } else {
-        FALLBACK_FRAME_US
-    }
-}
-
 /// Estado e SRAM do core agora, empacotados para cruzar o fio.
 fn pack_current(core: &mut DesktopCore) -> Result<Vec<u8>, Failure> {
     let state = core.serialize_state().ok_or(Failure::Serialize)?;
     Ok(pack_initial(&state, core.save_ram().as_deref()))
 }
 
-/// Aviso do motor → evento ao pai. `Unstable` e `Stable` não têm evento: o pai
-/// lê `silent_us` nos `Stats`. `InputDelay` também não: o atraso vai nos
-/// `Stats`. `VersionWarning` vai ao log (o lobby compara as versões antes).
-fn event_for(notice: Notice) -> Option<NetplayEvent> {
-    match notice {
-        Notice::Stalled => Some(NetplayEvent::Stalled(true)),
-        Notice::Resumed => Some(NetplayEvent::Stalled(false)),
-        Notice::Desync { frame } => Some(NetplayEvent::Desync { frame }),
-        Notice::Resynced { .. } => Some(NetplayEvent::Resynced),
-        Notice::PeerPaused { .. } => Some(NetplayEvent::PeerPaused(true)),
-        Notice::PeerResumed => Some(NetplayEvent::PeerPaused(false)),
-        Notice::Unstable { silent_us } => {
-            log::info!("netplay: {silent_us} µs sem pacote do outro jogador");
-            None
-        }
-        Notice::Stable => None,
-        Notice::InputDelay(frames) => {
-            log::info!("netplay: atraso de input em {frames} frames");
-            None
-        }
-        Notice::VersionWarning { local, remote } => {
-            log::warn!("netplay: versões do core diferentes (local {local}, outro {remote})");
-            None
-        }
-    }
-}
-
-/// O `Hello` deste lado: identidade do core e do app, timing e papel.
-pub fn hello_for(cfg: &NetplayConfig, state_size: u32) -> Hello {
-    Hello {
-        protocol_version: PROTOCOL_VERSION,
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
-        os: std::env::consts::OS.to_string(),
-        arch: std::env::consts::ARCH.to_string(),
-        core_id: cfg.core_id.clone(),
-        library_version: cfg.library_version.clone(),
-        serialization_quirks: cfg.quirks,
-        state_size,
-        fps: cfg.fps,
-        sample_rate: cfg.sample_rate,
-        role: cfg.role,
-    }
-}
-
-/// Manifesto do conteúdo aberto: hashes da ROM e as BIOS obrigatórias do
-/// sistema (`bios_files_for_system`, só `required`) presentes em `system_dir`,
-/// como (`[subpasta/]nome`, md5 do arquivo). BIOS obrigatória ausente fica de
-/// fora: se o outro lado tiver, o handshake recusa pelo nome dela. Entrada
-/// "qualquer um destes" vale pelo primeiro arquivo presente. Sem oferta de
-/// ROM (D221, plano 4).
-pub fn manifest_for(cfg: &NetplayConfig) -> io::Result<Manifest> {
-    let rom = FileRomHasher::hash_file(&cfg.rom_path)?;
-    let crc32 = u32::from_str_radix(&rom.crc32, 16)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let mut bios = Vec::new();
-    for file in domain::bios::bios_files_for_system(&cfg.system) {
-        if !file.required {
-            continue;
-        }
-        let dir = file
-            .subfolder
-            .map_or_else(|| cfg.system_dir.clone(), |sub| cfg.system_dir.join(sub));
-        let candidates: Vec<&str> = if file.any_of.is_empty() {
-            vec![file.filename]
-        } else {
-            file.any_of.iter().map(|(name, _)| *name).collect()
-        };
-        let Some(name) = candidates.into_iter().find(|name| dir.join(name).is_file()) else {
-            continue;
-        };
-        let label = file
-            .subfolder
-            .map_or_else(|| name.to_string(), |sub| format!("{sub}/{name}"));
-        bios.push((label, md5_of(&dir.join(name))?));
-    }
-    Ok(Manifest {
-        system: cfg.system.clone(),
-        rom_size: rom.size,
-        crc32,
-        md5: rom.md5,
-        sha1: Some(rom.sha1),
-        bios,
-        rom_offer: false,
-    })
-}
-
-/// Manifesto vazio do `NeedsLoad` que o filho manda quando o `NetplayPrepare`
-/// chega sem jogo aberto. O fluxo com oferta de ROM (plano 4) preenche.
-pub fn empty_manifest() -> Manifest {
-    Manifest {
-        system: String::new(),
-        rom_size: 0,
-        crc32: 0,
-        md5: String::new(),
-        sha1: None,
-        bios: Vec::new(),
-        rom_offer: false,
-    }
-}
-
-fn md5_of(path: &Path) -> io::Result<String> {
-    let path = path.to_str().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "caminho da BIOS não é UTF-8")
-    })?;
-    Ok(FileRomHasher::hash_file(path)?.md5)
-}
-
-/// `[u32 LE tamanho do estado][estado][SRAM]`, comprimido com Deflate (nível
-/// padrão). Sem SRAM, o pacote termina no estado.
-pub fn pack_initial(state: &[u8], sram: Option<&[u8]>) -> Vec<u8> {
-    let sram = sram.unwrap_or_default();
-    // Estado acima de 4 GiB não existe (o teto do controle é 64 MiB); se
-    // existisse, o tamanho errado faria o outro lado recusar o pacote.
-    let len = u32::try_from(state.len()).unwrap_or(u32::MAX);
-    let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-    let packed = enc
-        .write_all(&len.to_le_bytes())
-        .and_then(|()| enc.write_all(state))
-        .and_then(|()| enc.write_all(sram))
-        .and_then(|()| enc.finish());
-    match packed {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            // Escrever num `Vec` não falha; se falhasse, o pacote vazio seria
-            // recusado do outro lado com erro, nunca carregado.
-            log::error!("netplay: Deflate do estado falhou: {e}");
-            Vec::new()
-        }
-    }
-}
-
-/// Desfaz [`pack_initial`]. Recusa o que infla além de [`MAX_CONTROL_BYTES`],
-/// o Deflate corrompido ou cortado e o tamanho declarado maior que o que veio.
-pub fn unpack_initial(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
-    unpack_capped(bytes, MAX_CONTROL_BYTES)
-}
-
-fn unpack_capped(bytes: &[u8], cap: usize) -> Result<(Vec<u8>, Option<Vec<u8>>), String> {
-    let mut raw = Vec::new();
-    let limit = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
-    DeflateDecoder::new(bytes)
-        .take(limit)
-        .read_to_end(&mut raw)
-        .map_err(|e| format!("Deflate inválido: {e}"))?;
-    if raw.len() > cap {
-        return Err(format!("o estado inflado passa de {cap} bytes"));
-    }
-    let Some(&[a, b, c, d]) = raw.get(..4) else {
-        return Err("o estado não traz o tamanho".into());
-    };
-    let len = u32::from_le_bytes([a, b, c, d]) as usize;
-    let end = 4usize
-        .checked_add(len)
-        .filter(|&end| end <= raw.len())
-        .ok_or_else(|| format!("o estado declara {len} bytes e traz {}", raw.len() - 4))?;
-    let sram = raw.split_off(end);
-    raw.drain(..4);
-    Ok((raw, (!sram.is_empty()).then_some(sram)))
-}
-
-/// Input local para o motor: só os botões verificados do core (R1), com os
-/// bits 16 a 31 zerados (D203).
-pub fn mask_input(mask: u16, buttons: u16) -> u32 {
-    u32::from(mask & buttons)
-}
-
-/// Candidatos do outro jogador, na ordem: ignora o que não parseia como
-/// `SocketAddr`, endereço multicast, não especificado e porta 0, e fica com
-/// no máximo 16. Um IPv4 escrito como IPv6 (`[::ffff:224.0.0.1]`) é julgado
-/// como o IPv4 que é.
-pub fn parse_candidates(raw: &[String]) -> Vec<SocketAddr> {
-    raw.iter()
-        .filter_map(|s| s.parse::<SocketAddr>().ok())
-        .filter(|addr| {
-            let ip = addr.ip().to_canonical();
-            addr.port() != 0 && !ip.is_unspecified() && !ip.is_multicast()
-        })
-        .take(MAX_CANDIDATES)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cfg() -> NetplayConfig {
+    pub(super) fn cfg() -> NetplayConfig {
         NetplayConfig {
             role: Role::Guest,
             session_id: "s1".into(),
@@ -1229,105 +1046,6 @@ mod tests {
             sample_rate: 32_040.5,
             quirks: netplay::handshake::CORE_VARIABLE_SIZE,
             options: vec![("snes9x_region".into(), "auto".into())],
-        }
-    }
-
-    /// Deflate de bytes crus, para montar pacotes que o `pack_initial` não monta.
-    fn deflate(raw: &[u8]) -> Vec<u8> {
-        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(raw).unwrap();
-        enc.finish().unwrap()
-    }
-
-    #[test]
-    fn initial_state_packs_and_unpacks_with_and_without_sram() {
-        let state: Vec<u8> = (0..1_000u32).map(|i| (i * 7 % 251) as u8).collect();
-        let sram: Vec<u8> = (0..32u8).map(|i| i ^ 0x5a).collect();
-
-        let packed = pack_initial(&state, Some(&sram));
-        assert_eq!(
-            unpack_initial(&packed).unwrap(),
-            (state.clone(), Some(sram.clone()))
-        );
-        let packed = pack_initial(&state, None);
-        assert_eq!(unpack_initial(&packed).unwrap(), (state.clone(), None));
-
-        // Corrompidos: lixo que não é Deflate, stream sem o último byte (a
-        // SRAM sairia curta sem a checagem do fim do Deflate), tamanho
-        // declarado maior que o que veio e menos de 4 bytes.
-        assert!(unpack_initial(&[0xff; 32]).is_err());
-        let packed = pack_initial(&state, Some(&sram));
-        assert!(unpack_initial(&packed[..packed.len() - 1]).is_err());
-        let mut lying = 5_000u32.to_le_bytes().to_vec();
-        lying.extend_from_slice(&[1; 10]);
-        assert!(unpack_initial(&deflate(&lying)).is_err());
-        assert!(unpack_initial(&deflate(&[1, 2])).is_err());
-        // Passa do teto ao inflar: recusado sem ler o resto.
-        assert!(unpack_capped(&deflate(&[0; 4_096]), 1_024).is_err());
-        assert!(unpack_capped(&deflate(&[0; 1_024]), 1_024).is_ok());
-    }
-
-    #[test]
-    fn mask_input_drops_buttons_outside_the_verified_mask() {
-        assert_eq!(mask_input(0xffff, 0x0dfd), 0x0dfd);
-        assert_eq!(mask_input(0x0202, 0x0dfd), 0);
-        assert_eq!(mask_input(0x0101, 0x0dfd), 0x0101);
-    }
-
-    #[test]
-    fn hello_carries_the_core_identity_and_timing() {
-        let cfg = cfg();
-        let hello = hello_for(&cfg, 13_776);
-        assert_eq!(hello.protocol_version, PROTOCOL_VERSION);
-        assert_eq!(hello.core_id, "snes9x");
-        assert_eq!(hello.library_version, "1.62.3");
-        assert_eq!(hello.state_size, 13_776);
-        assert_eq!(hello.fps, 60.098_8);
-        assert_eq!(hello.sample_rate, 32_040.5);
-        assert_eq!(
-            hello.serialization_quirks,
-            netplay::handshake::CORE_VARIABLE_SIZE
-        );
-        assert_eq!(hello.role, Role::Guest);
-        assert_eq!(hello.app_version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(hello.os, std::env::consts::OS);
-        assert_eq!(hello.arch, std::env::consts::ARCH);
-    }
-
-    #[test]
-    fn candidates_parse_ignores_garbage_and_caps_at_16() {
-        let valid: Vec<String> = (0..30)
-            .map(|i| {
-                if i % 2 == 0 {
-                    format!("192.0.2.{}:{}", i + 1, 40_000 + i)
-                } else {
-                    format!("[2001:db8::{:x}]:{}", i + 1, 40_000 + i)
-                }
-            })
-            .collect();
-        let bad = [
-            "x",
-            "224.0.0.1:5",
-            "0.0.0.0:7",
-            "10.0.0.1:0",
-            // IPv4 escrito como IPv6: o mesmo multicast e o mesmo não especificado.
-            "[::ffff:224.0.0.1]:5",
-            "[::ffff:0.0.0.0]:7",
-        ];
-        // Os ruins antes e no meio dos válidos, para o teto não escondê-los.
-        let mut raw: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
-        raw.extend(valid[..5].iter().cloned());
-        raw.extend(bad.iter().map(|s| s.to_string()));
-        raw.extend(valid[5..].iter().cloned());
-
-        let parsed = parse_candidates(&raw);
-        assert_eq!(parsed.len(), 16);
-        let expected: Vec<SocketAddr> = valid[..16].iter().map(|s| s.parse().unwrap()).collect();
-        assert_eq!(parsed, expected);
-        for addr in &parsed {
-            assert_ne!(addr.port(), 0);
-            assert!(!addr.ip().to_canonical().is_multicast());
-            assert!(!addr.ip().to_canonical().is_unspecified());
         }
     }
 
@@ -1448,15 +1166,5 @@ mod tests {
         assert_eq!(held_cost(3), floor);
         assert_eq!(held_cost(1 << 20), 1 << 20);
         assert!(MAX_HELD_BYTES / floor < 1_000_000);
-    }
-
-    #[test]
-    fn drop_after_reads_a_frame_number_or_nothing() {
-        assert_eq!(parse_drop_after("300"), Some(300));
-        assert_eq!(parse_drop_after(" 42\n"), Some(42));
-        assert_eq!(parse_drop_after("0"), Some(0));
-        for bad in ["", "x", "-1", "1.5", "99999999999"] {
-            assert_eq!(parse_drop_after(bad), None, "{bad:?}");
-        }
     }
 }

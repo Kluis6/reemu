@@ -1,8 +1,9 @@
 //! Netplay pela `EmuSession`, de ponta a ponta: dois `reemu-core-host` de
 //! verdade, cada um na sua sessão, ligados pelo `LoopbackLink` (UDP em
-//! 127.0.0.1), com o core falso, que espelha frame e input na RAM (um
-//! rollback errado vira `Desync`). Os eventos chegam pelo sink e ficam
-//! guardados com a hora de chegada ([`Events`]). A suíte prova que:
+//! 127.0.0.1, escolhido por `REEMU_NETPLAY_LINK=loopback`), com o core falso,
+//! que espelha frame e input na RAM (um rollback errado vira `Desync`). Os
+//! eventos chegam pelo sink e ficam guardados com a hora de chegada
+//! ([`Events`]). A suíte prova que:
 //!
 //! - a partida entra, anda com input dos dois lados sem divergir, pausa e
 //!   retoma nos dois lados (o pai de cada um segue a pausa) e termina limpa
@@ -15,396 +16,70 @@
 //! - um link morto (o corte de teste do filho) segura os frames a 8 de
 //!   rollback, avisa o stall uma vez só, passa pela marca de instável e
 //!   encerra uma vez só por `PeerLost` depois dos 15 s de silêncio;
-//! - à mão (`#[ignore]`), um core real joga por minutos sem desync.
+//! - à mão (`#[ignore]`), um core real joga por minutos sem desync, pelo
+//!   transporte de verdade (QUIC), não pelo loopback.
 //!
 //! Os ajudantes `lock`, `rom`, `session` e `load` vêm de `common`, os mesmos
-//! de `session.rs`. O `lock()` serializa os testes que sobem filho, e isso
-//! deixa seguro o `REEMU_NETPLAY_TEST_DROP_AFTER`: a variável é do processo,
-//! e só o filho subido enquanto ela existe a herda. O teste sem jogo não sobe
-//! filho e não pega o `lock()`.
+//! de `session.rs`; os de netplay (eventos, lados, conexão, input sintético)
+//! vêm de `common::netplay`, os mesmos de `netplay_quic.rs`. O `lock()`
+//! serializa os testes que sobem filho, e isso deixa seguras as variáveis de
+//! teste do filho: elas são do processo, e só o filho subido enquanto existem
+//! as herda (`session.rs` do `emu-session` sobe o filho com o ambiente do
+//! pai). Os testes de loopback pegam o `lock()` por [`LoopbackLock`], que
+//! põe o `REEMU_NETPLAY_LINK=loopback`; o de core real pega o `lock()` puro.
+//! O teste sem jogo não sobe filho e não pega o `lock()`.
 //!
 //! Orçamento: uns 80 s somados no `cargo test -p emu-session`. A partida
 //! básica leva ~5 s; o `.srm`, ~16 s (segura a partida por mais que o flush de
 //! 10 s); o par que some (na partida e no handshake) e o link morto, ~20 s
 //! cada (os 15 s de silêncio do motor, `DISCONNECT_AFTER_US`).
 
-mod common;
+pub mod common;
 
-use common::{load, lock, rom, session};
-use core_ipc::{NetplayEvent, PortInput};
-use emu_session::{
-    srm_path, EmuSession, NetplayPrepareArgs, SessionConfig, SessionError, SessionState,
+use common::netplay::{
+    connect, prepare_args, start_match, Events, InputScript, Rules, Side, BUTTONS, FAKE, POLL,
 };
-use netplay::{EndReason, Role, Stats, UNSTABLE_AFTER_US};
+use common::{load, lock, rom, session};
+use core_ipc::NetplayEvent;
+use emu_session::{srm_path, EmuSession, SessionConfig, SessionError, SessionState};
+use netplay::{EndReason, Role, UNSTABLE_AFTER_US};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
-/// Prazo do `Connected` depois do `netplay_peer` e do `Running` depois do
-/// `netplay_start`.
-const CONNECT_WITHIN: Duration = Duration::from_secs(10);
-/// Intervalo entre duas olhadas nos eventos.
-const POLL: Duration = Duration::from_millis(50);
 /// Um período do core falso (60 fps).
 const FRAME: Duration = Duration::from_micros(16_667);
-/// Botões da partida com o core falso: a máscara das fichas verificadas.
-const BUTTONS: u16 = 0x0fff;
-/// Semente do input sintético (a padrão do harness de determinismo).
-const SEED: u64 = 1;
 /// Variável só de teste que o filho lê no `NetplayPeer` (`netplay.rs` do
 /// `core-host-desktop`): corta o link depois do frame ao vivo dado.
 const DROP_AFTER: &str = "REEMU_NETPLAY_TEST_DROP_AFTER";
+/// Variável só de teste que o filho lê no `NetplayPrepare` (`netplay_loop.rs`
+/// do `core-host-desktop`): `loopback` escolhe o `LoopbackLink` no lugar do
+/// transporte de verdade.
+const LINK: &str = "REEMU_NETPLAY_LINK";
 
-fn prepare_args(role: Role) -> NetplayPrepareArgs {
-    NetplayPrepareArgs {
-        session_id: "sessao-de-teste".into(),
-        role,
-        system: "nes".into(),
-        buttons: BUTTONS,
-        stun_servers: Vec::new(),
-        relay: None,
-        rom_offer: false,
-        relay_only: false,
+/// O [`lock`] dos testes de loopback, com `REEMU_NETPLAY_LINK=loopback` no
+/// processo enquanto vive: todo filho subido nesse meio-tempo herda a variável
+/// e liga pelo `LoopbackLink`. No `drop`, inclusive se o teste falhar no meio,
+/// a variável sai antes de o `lock` ser solto (o `drop` do tipo roda antes do
+/// dos campos), e o próximo teste a pegar o `lock` não a vê.
+struct LoopbackLock {
+    /// Só segurado: solto depois do `drop` do tipo.
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl LoopbackLock {
+    fn hold() -> Self {
+        let guard = lock();
+        std::env::set_var(LINK, "loopback");
+        Self { _lock: guard }
     }
 }
 
-/// O que muda de uma partida de teste para outra no preparo e no início.
-#[derive(Clone, Copy)]
-struct Rules {
-    /// `system_id` do preparo.
-    system: &'static str,
-    /// Botões verificados do core (`NetplayVerified::buttons`).
-    buttons: u16,
-    /// O `input_delay` do `netplay_start` do host; o convidado segue o host.
-    host_delay: Option<u8>,
-}
-
-/// O core falso, com o atraso escolhido pelo motor.
-const FAKE: Rules = Rules {
-    system: "nes",
-    buttons: BUTTONS,
-    host_delay: None,
-};
-
-/// Os eventos de netplay de um lado, cada um com a hora em que o sink o
-/// recebeu.
-#[derive(Clone, Default)]
-struct Events(Arc<Mutex<Vec<(Instant, NetplayEvent)>>>);
-
-impl Events {
-    /// Liga um sink novo à sessão.
-    fn attach(s: &EmuSession) -> Self {
-        let events = Self::default();
-        let seen = events.clone();
-        s.set_netplay_sink(Arc::new(move |ev| {
-            seen.0.lock().unwrap().push((Instant::now(), ev));
-        }));
-        events
-    }
-
-    fn len(&self) -> usize {
-        self.0.lock().unwrap().len()
-    }
-
-    fn get(&self, i: usize) -> NetplayEvent {
-        self.0.lock().unwrap()[i].1.clone()
-    }
-
-    /// A hora de chegada do evento `i`.
-    fn at(&self, i: usize) -> Instant {
-        self.0.lock().unwrap()[i].0
-    }
-
-    /// O primeiro evento a partir de `from` que casa com `pred`: índice e hora.
-    fn find(&self, from: usize, pred: impl Fn(&NetplayEvent) -> bool) -> Option<(usize, Instant)> {
-        let events = self.0.lock().unwrap();
-        (from..events.len())
-            .find(|&i| pred(&events[i].1))
-            .map(|i| (i, events[i].0))
-    }
-
-    /// Quantos eventos a partir de `from` casam com `pred`.
-    fn count(&self, from: usize, pred: impl Fn(&NetplayEvent) -> bool) -> usize {
-        let events = self.0.lock().unwrap();
-        events[from.min(events.len())..]
-            .iter()
-            .filter(|(_, e)| pred(e))
-            .count()
-    }
-
-    /// Espera, olhando a cada [`POLL`], um evento a partir de `from` que case
-    /// com `pred`; passado o `deadline`, falha com o que chegou.
-    fn wait_for(
-        &self,
-        from: usize,
-        deadline: Instant,
-        what: &str,
-        pred: impl Fn(&NetplayEvent) -> bool,
-    ) -> (usize, Instant) {
-        loop {
-            if let Some(found) = self.find(from, &pred) {
-                return found;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{what}: não chegou no prazo; chegou {}",
-                self.summary()
-            );
-            sleep(POLL);
-        }
-    }
-
-    /// Os `Stats` a partir de `from`, com a hora.
-    fn stats(&self, from: usize) -> Vec<(Instant, Stats)> {
-        let events = self.0.lock().unwrap();
-        events[from.min(events.len())..]
-            .iter()
-            .filter_map(|(t, e)| match e {
-                NetplayEvent::Stats(s) => Some((*t, *s)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// O último `Stats`.
-    fn last_stats(&self) -> Option<Stats> {
-        self.stats(0).last().map(|(_, s)| *s)
-    }
-
-    /// O `input_delay` do `Running`.
-    fn running_delay(&self) -> Option<u8> {
-        let events = self.0.lock().unwrap();
-        events.iter().find_map(|(_, e)| match e {
-            NetplayEvent::Running { input_delay } => Some(*input_delay),
-            _ => None,
-        })
-    }
-
-    /// Os eventos sem os `Stats`, mais o último `Stats`: o que a mensagem de
-    /// falha mostra.
-    fn summary(&self) -> String {
-        let events = self.0.lock().unwrap();
-        let mut out: Vec<String> = events
-            .iter()
-            .filter(|(_, e)| !matches!(e, NetplayEvent::Stats(_)))
-            .map(|(_, e)| format!("{e:?}"))
-            .collect();
-        if let Some((_, last)) = events
-            .iter()
-            .rev()
-            .find(|(_, e)| matches!(e, NetplayEvent::Stats(_)))
-        {
-            out.push(format!("último {last:?}"));
-        }
-        format!("[{}]", out.join(", "))
-    }
-
-    /// Nenhum `Desync` nem `Error` na partida inteira.
-    fn assert_clean(&self, side: &str) {
-        let bad = self.count(0, |e| {
-            matches!(e, NetplayEvent::Desync { .. } | NetplayEvent::Error(_))
-        });
-        assert_eq!(bad, 0, "{side}: {}", self.summary());
-    }
-}
-
-/// Um lado da partida: a sessão com o jogo aberto e o sink ligado. No `drop`
-/// fecha o jogo e apaga o que o teste criou para ele (`scratch`).
-struct Side {
-    s: EmuSession,
-    events: Events,
-    /// Arquivos e pastas do teste, apagados no `drop`.
-    scratch: Vec<PathBuf>,
-}
-
-impl Side {
-    /// Sessão nova, com o sink ligado, e o core falso aberto em `rom`.
-    fn fake(rom: PathBuf) -> Self {
-        let s = session();
-        let events = Events::attach(&s);
-        load(&s, &rom).expect("load");
-        let srm = srm_path(&std::env::temp_dir(), rom.to_str().unwrap());
-        Self {
-            s,
-            events,
-            scratch: vec![rom, srm],
-        }
-    }
-
-    /// O mesmo, numa ROM nova.
-    fn open() -> Self {
-        Self::fake(rom())
-    }
-}
-
-impl Drop for Side {
+impl Drop for LoopbackLock {
     fn drop(&mut self) {
-        // O `unload` grava o `.srm`; só depois os arquivos saem.
-        let _ = self.s.unload();
-        for path in &self.scratch {
-            if path.is_dir() {
-                let _ = std::fs::remove_dir_all(path);
-            } else {
-                let _ = std::fs::remove_file(path);
-            }
-        }
-    }
-}
-
-/// Leva host e convidado do jogo aberto ao `Connected`, na ordem do app:
-/// preparo dos dois e cada um recebe a impressão digital e os candidatos do
-/// outro. Os dois têm de ver o `Connected` em até 10 s do `netplay_peer`.
-/// Ninguém começou: o handshake corre até o portão do `netplay_start`.
-fn connect(host: &Side, guest: &Side, rules: Rules) {
-    let args = |role| NetplayPrepareArgs {
-        system: rules.system.into(),
-        buttons: rules.buttons,
-        ..prepare_args(role)
-    };
-    let (from_h, from_g) = (host.events.len(), guest.events.len());
-    let (fp_h, cand_h) = host
-        .s
-        .netplay_prepare(args(Role::Host))
-        .expect("preparo do host");
-    let (fp_g, cand_g) = guest
-        .s
-        .netplay_prepare(args(Role::Guest))
-        .expect("preparo do convidado");
-
-    let peered = Instant::now();
-    host.s.netplay_peer(fp_g, cand_g).unwrap();
-    guest.s.netplay_peer(fp_h, cand_h).unwrap();
-    let connected = |e: &NetplayEvent| matches!(e, NetplayEvent::Connected);
-    let deadline = peered + CONNECT_WITHIN;
-    let (_, conn_h) = host
-        .events
-        .wait_for(from_h, deadline, "Connected do host", connected);
-    let (_, conn_g) = guest
-        .events
-        .wait_for(from_g, deadline, "Connected do convidado", connected);
-    assert!(host.s.netplay_active() && guest.s.netplay_active());
-    println!(
-        "Connected {:?}/{:?} depois do peer",
-        conn_h - peered,
-        conn_g - peered
-    );
-}
-
-/// Leva host e convidado do jogo aberto à partida rodando: [`connect`], e os
-/// dois começam (host na porta 0, convidado na 1). Os dois têm de ver o
-/// `Running` em até 10 s do `netplay_start`. Devolve a hora do último dos dois
-/// `Running`.
-fn start_match(host: &Side, guest: &Side, rules: Rules) -> Instant {
-    let (from_h, from_g) = (host.events.len(), guest.events.len());
-    connect(host, guest, rules);
-
-    let started = Instant::now();
-    host.s.netplay_start(rules.host_delay, 0).unwrap();
-    guest.s.netplay_start(None, 1).unwrap();
-    let running = |e: &NetplayEvent| matches!(e, NetplayEvent::Running { .. });
-    let deadline = started + CONNECT_WITHIN;
-    let (_, run_h) = host
-        .events
-        .wait_for(from_h, deadline, "Running do host", running);
-    let (_, run_g) = guest
-        .events
-        .wait_for(from_g, deadline, "Running do convidado", running);
-    println!(
-        "Running {:?}/{:?} depois do start",
-        run_h - started,
-        run_g - started
-    );
-    run_h.max(run_g)
-}
-
-/// Gerador xorshift64*: determinístico e sem dependência. Cópia do harness de
-/// determinismo (`core-loader-desktop/tests/netplay_harness.rs`).
-fn xorshift(seed: u64) -> impl FnMut() -> u64 {
-    // estado zero travaria o gerador
-    let mut s = if seed == 0 {
-        0x9E37_79B9_7F4A_7C15
-    } else {
-        seed
-    };
-    move || {
-        s ^= s >> 12;
-        s ^= s << 25;
-        s ^= s >> 27;
-        s.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-}
-
-/// Máscaras do retropad de uma porta, uma por frame: a máscara muda a cada 8
-/// a 40 frames; só os ids 0 a 11 (nunca L2, R2, L3 nem R3), nunca Start e
-/// Select juntos, e só dentro de `buttons`. Cópia do harness.
-fn seeded_masks(seed: u64, frames: u32, buttons: u16) -> Vec<u16> {
-    const ALLOWED: u16 = 0x0fff;
-    const SELECT: u16 = 1 << 2;
-    const START: u16 = 1 << 3;
-    let mut next = xorshift(seed);
-    let mut out = Vec::with_capacity(frames as usize);
-    while out.len() < frames as usize {
-        let mut mask = (next() as u16) & ALLOWED & buttons;
-        if mask & SELECT != 0 && mask & START != 0 {
-            mask &= !SELECT;
-        }
-        let hold = 8 + (next() % 33) as usize; // 8..=40
-        for _ in 0..hold.min(frames as usize - out.len()) {
-            out.push(mask);
-        }
-    }
-    out
-}
-
-/// Input sintético dos dois lados, um valor por frame, com o gerador do
-/// harness: o host toca a sequência da porta 0 e o convidado a da porta 1
-/// (sementes por porta como no `seeded_inputs` do harness), cada um na porta
-/// 0 da própria sessão, que na partida é o input local nos dois papéis. O
-/// frame da vez sai do relógio desde a criação, não do frame da partida: quem
-/// leva o input de um lado ao outro é o motor.
-struct InputScript {
-    host: Vec<u16>,
-    guest: Vec<u16>,
-    fps: f64,
-    start: Instant,
-    pushed: Option<usize>,
-}
-
-impl InputScript {
-    fn new(frames: u32, buttons: u16, fps: f64) -> Self {
-        let port = |p: u64| {
-            seeded_masks(
-                SEED ^ p.wrapping_mul(0xD1B5_4A32_D192_ED03),
-                frames.max(1),
-                buttons,
-            )
-        };
-        Self {
-            host: port(0),
-            guest: port(1),
-            fps,
-            start: Instant::now(),
-            pushed: None,
-        }
-    }
-
-    /// Manda às duas sessões o input do frame da vez, se o frame mudou desde a
-    /// última chamada. Passado o fim do roteiro, segura o último valor.
-    fn push(&mut self, host: &EmuSession, guest: &EmuSession) {
-        let frame = (self.start.elapsed().as_secs_f64() * self.fps) as usize;
-        let i = frame.min(self.host.len() - 1);
-        if self.pushed == Some(i) {
-            return;
-        }
-        self.pushed = Some(i);
-        let pad = |mask| PortInput {
-            joypad_mask: mask,
-            ..PortInput::default()
-        };
-        host.push_test_input(0, pad(self.host[i]));
-        guest.push_test_input(0, pad(self.guest[i]));
+        std::env::remove_var(LINK);
     }
 }
 
@@ -522,7 +197,7 @@ fn netplay_commands_fail_cleanly_without_a_game() {
 /// state do host volta.
 #[test]
 fn two_children_play_a_match_over_loopback() {
-    let _g = lock();
+    let _g = LoopbackLock::hold();
     let host = Side::open();
     let guest = Side::open();
     let running = start_match(&host, &guest, FAKE);
@@ -646,7 +321,7 @@ fn two_children_play_a_match_over_loopback() {
 fn guest_save_file_is_never_written() {
     const HOLD: Duration = Duration::from_secs(12);
     const AFTER: Duration = Duration::from_secs(2);
-    let _g = lock();
+    let _g = LoopbackLock::hold();
     let (host, host_srm) = open_with_srm(0x22);
     let (guest, guest_srm) = open_with_srm(0x11);
     let (before, before_at) = file_now(&guest_srm);
@@ -726,7 +401,7 @@ fn guest_save_file_is_never_written() {
 #[test]
 fn peer_vanishing_ends_the_match_once() {
     const OBSERVE: Duration = Duration::from_secs(2);
-    let _g = lock();
+    let _g = LoopbackLock::hold();
     let host = Side::open();
     let guest = Side::open();
     let running = start_match(&host, &guest, FAKE);
@@ -838,7 +513,7 @@ fn peer_vanishing_during_handshake_ends_once() {
     // serve esse estado ao par morto. Sem a espera o teste segue valendo (o
     // host ainda está no handshake), só não passa pelo serviço do estado.
     const HANDSHAKE: Duration = Duration::from_secs(1);
-    let _g = lock();
+    let _g = LoopbackLock::hold();
     let host = Side::open();
     let guest = Side::open();
     connect(&host, &guest, FAKE);
@@ -942,7 +617,7 @@ fn peer_vanishing_during_handshake_ends_once() {
 #[test]
 fn a_dead_link_stalls_then_ends_without_running_frames() {
     const CUT_AFTER: u32 = 120;
-    let _g = lock();
+    let _g = LoopbackLock::hold();
     let host = Side::open();
     let guest = {
         let _cut = CutLinkEnv::set(CUT_AFTER);
@@ -1216,6 +891,9 @@ fn parse_buttons(v: &str) -> Option<u16> {
 /// Imprime os `Stats` do host a cada minuto e os finais dos dois. O
 /// `system_id` vai vazio: o manifesto sai sem BIOS, igual nos dois lados, e o
 /// handshake compara a ROM. Os `.srm` ficam numa pasta temporária por lado.
+/// Vai pelo transporte de verdade, não pelo loopback: sem
+/// `REEMU_NETPLAY_LINK`, os dois filhos se encontram pelos endereços roteados
+/// desta máquina, como em `netplay_quic.rs`.
 ///
 /// ```text
 /// REEMU_NETPLAY_CORE=<dll/so do core> REEMU_NETPLAY_ROM=<rom> \

@@ -5,7 +5,7 @@
 //! teste sobe/mata processos reais (evita competir por porta/socket entre
 //! testes paralelos).
 
-mod common;
+pub mod common;
 
 use common::{load, lock, rom, session};
 use domain::focus::{FocusManager, InputFocus};

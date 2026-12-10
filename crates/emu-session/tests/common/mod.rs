@@ -1,7 +1,10 @@
 //! Ajudantes dos testes de integração da `EmuSession` que sobem o
-//! `reemu-core-host` de verdade contra o core falso: `session.rs` e
-//! `netplay_loopback.rs` usam todos (cada arquivo de teste é um crate, e um
-//! ajudante sem uso num deles seria código morto).
+//! `reemu-core-host` de verdade contra o core falso: `session.rs`,
+//! `netplay_loopback.rs` e `netplay_quic.rs`. Os de netplay ficam em
+//! [`netplay`]. Cada arquivo de teste é um crate e declara `pub mod common`:
+//! um ajudante público que um deles não usa não vira código morto.
+
+pub mod netplay;
 
 use core_loader_desktop::testcore_path;
 use emu_session::{EmuSession, SessionConfig};

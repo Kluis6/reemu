@@ -1201,6 +1201,7 @@ dependencies = [
  "log",
  "netplay",
  "netplay-link",
+ "netplay-transport",
  "rustix 1.1.6",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
@@ -3907,6 +3908,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "netplay-transport"
+version = "0.1.21"
+dependencies = [
+ "bincode",
+ "bytes",
+ "core-ipc",
+ "crc32fast",
+ "hmac 0.12.1",
+ "log",
+ "md-5 0.10.6",
+ "netplay",
+ "netplay-link",
+ "quinn",
+ "rcgen",
+ "rustls",
+ "serde",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "socket2",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5973,6 +5998,7 @@ version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
