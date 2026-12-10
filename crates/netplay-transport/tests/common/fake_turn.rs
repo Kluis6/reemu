@@ -107,11 +107,12 @@ pub struct Report {
     pub stun_answers: u32,
 }
 
-/// Uma alocação: o socket de relay, o endereço dele e o canal ligado nela.
+/// Uma alocação: o socket de relay, o endereço dele e os canais ligados nela.
 struct Allocation {
     relay: Arc<UdpSocket>,
     relayed: SocketAddr,
-    channel: Option<(u16, SocketAddr)>,
+    /// Canais ligados, cada um ao seu par.
+    channels: HashMap<u16, SocketAddr>,
     reader: JoinHandle<()>,
 }
 
@@ -173,7 +174,7 @@ impl FakeTurn {
                 .allocations
                 .get(&origem)
                 .expect("ChannelData de quem não tem alocação");
-            let Some((_, par)) = alocacao.channel.filter(|(ligado, _)| *ligado == canal) else {
+            let Some(par) = alocacao.channels.get(&canal).copied() else {
                 panic!("ChannelData no canal {canal:#x}, que não passou por ChannelBind");
             };
             return Outcome::Forward {
@@ -286,7 +287,8 @@ impl FakeTurn {
                 self.allocations
                     .get_mut(&origem)
                     .expect("ChannelBind de quem não tem alocação")
-                    .channel = Some((canal, par));
+                    .channels
+                    .insert(canal, par);
                 sucesso
             }
             outro => panic!("método inesperado {outro:#x}"),
@@ -315,7 +317,7 @@ impl FakeTurn {
             Allocation {
                 relay,
                 relayed,
-                channel: None,
+                channels: HashMap::new(),
                 reader,
             },
         );
@@ -334,10 +336,11 @@ impl FakeTurn {
             .allocations
             .iter()
             .find(|(_, alocacao)| alocacao.relayed == relayed)?;
-        let (canal, par) = alocacao.channel?;
-        if par != origem {
-            return None;
-        }
+        let canal = alocacao
+            .channels
+            .iter()
+            .find(|(_, par)| **par == origem)
+            .map(|(canal, _)| *canal)?;
         let cliente = *cliente;
         self.report.relayed_in += 1;
         Some((cliente, channel_data(canal, dados)))

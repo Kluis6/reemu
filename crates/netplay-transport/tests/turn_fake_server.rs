@@ -349,3 +349,93 @@ async fn refresh_through_an_inbox_while_other_traffic_flows() {
     assert_eq!(relatorio.stun_answers, 3);
     assert_eq!(encaminhados, relatorio.stun_answers);
 }
+
+#[tokio::test]
+async fn channel_bind_on_liga_dois_pares_na_mesma_alocacao() {
+    let (resultado, relatorio) = with_fake_turn(HONEST, |servidor| async move {
+        let socket = client_socket().await;
+        let (caixa, mut outros, _) = spawn_socket_owner(Arc::clone(&socket), servidor);
+        let (mut cliente, alocacao) = TurnClient::allocate_with_inbox(
+            Arc::clone(&socket),
+            caixa,
+            servidor,
+            USERNAME,
+            PASSWORD,
+            DEADLINE,
+        )
+        .await
+        .unwrap();
+        let par_a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let par_b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        cliente
+            .channel_bind_on(par_a.local_addr().unwrap(), 0x4000)
+            .await
+            .unwrap();
+        cliente
+            .channel_bind_on(par_b.local_addr().unwrap(), 0x4001)
+            .await
+            .unwrap();
+        assert_eq!(
+            cliente.channel(),
+            None,
+            "channel_bind_on não toca em channel"
+        );
+
+        // Ida: o ChannelData no 0x4001 chega só a par_b, vindo do endereço de relay.
+        let mut quadro = Vec::new();
+        TurnClient::frame_channel_data_for(0x4001, b"para-b", &mut quadro);
+        socket.send_to(&quadro, servidor).await.unwrap();
+        let mut buf = [0u8; 1500];
+        let (n, origem) = tokio::time::timeout(DEADLINE, par_b.recv_from(&mut buf))
+            .await
+            .expect("a carga não chegou a par_b")
+            .unwrap();
+        let chegou_a_b = (origem, buf[..n].to_vec());
+        let a_ouviu = tokio::time::timeout(Duration::from_millis(300), par_a.recv_from(&mut buf))
+            .await
+            .is_ok();
+
+        // Volta: par_a manda ao endereço de relay e o cliente recebe ChannelData no 0x4000.
+        par_a.send_to(b"de-a", alocacao.relayed).await.unwrap();
+        let (_, dados) = tokio::time::timeout(DEADLINE, outros.recv())
+            .await
+            .expect("a carga de par_a não voltou ao cliente")
+            .unwrap();
+        let volta = TurnClient::unframe_channel_data(&dados).map(|(c, p)| (c, p.to_vec()));
+        (alocacao, chegou_a_b, a_ouviu, volta)
+    })
+    .await;
+    let (alocacao, chegou_a_b, a_ouviu, volta) = resultado;
+    assert_eq!(chegou_a_b, (alocacao.relayed, b"para-b".to_vec()));
+    assert!(!a_ouviu, "par_a não deve receber a carga do 0x4001");
+    assert_eq!(volta, Some((0x4000, b"de-a".to_vec())));
+    assert_eq!(relatorio.channels.len(), 2);
+}
+
+#[tokio::test]
+async fn channel_bind_on_recusa_canal_fora_da_faixa() {
+    let (resultados, relatorio) = with_fake_turn(HONEST, |servidor| async move {
+        let socket = client_socket().await;
+        let (mut cliente, _) =
+            TurnClient::allocate(Arc::clone(&socket), servidor, USERNAME, PASSWORD, DEADLINE)
+                .await
+                .unwrap();
+        let par: SocketAddr = "127.0.0.1:40000".parse().unwrap();
+        let abaixo = cliente.channel_bind_on(par, 0x3FFF).await;
+        let acima = cliente.channel_bind_on(par, 0x8000).await;
+        (abaixo, acima)
+    })
+    .await;
+    assert!(matches!(
+        resultados.0,
+        Err(TurnError::InvalidChannel(0x3FFF))
+    ));
+    assert!(matches!(
+        resultados.1,
+        Err(TurnError::InvalidChannel(0x8000))
+    ));
+    assert!(
+        relatorio.channels.is_empty(),
+        "nada foi mandado ao servidor"
+    );
+}

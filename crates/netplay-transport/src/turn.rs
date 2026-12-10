@@ -66,6 +66,9 @@ pub enum TurnError {
     Timeout,
     #[error("io: {0}")]
     Io(String),
+    /// Canal fora da faixa que a RFC 8656 reserva ao ChannelBind, sem pedido ao servidor.
+    #[error("canal {0:#x} fora da faixa 0x4000 a 0x7FFF")]
+    InvalidChannel(u16),
 }
 
 impl From<StunError> for TurnError {
@@ -251,6 +254,24 @@ impl TurnClient {
             .await?;
         self.channel = Some(canal);
         Ok(canal)
+    }
+
+    /// Liga `channel` a `peer` na mesma alocação, o que também abre a permissão, para ter vários
+    /// pares ao mesmo tempo. Chamar de novo com o mesmo par renova a ligação. Não toca no canal de
+    /// [`TurnClient::channel_bind`]. Um canal fora de `0x4000..=0x7FFF` volta como
+    /// [`TurnError::InvalidChannel`] sem mandar nada ao servidor.
+    pub async fn channel_bind_on(
+        &mut self,
+        peer: SocketAddr,
+        channel: u16,
+    ) -> Result<(), TurnError> {
+        if !(0x4000..=0x7FFF).contains(&channel) {
+            return Err(TurnError::InvalidChannel(channel));
+        }
+        let prazo = Instant::now() + self.timeout;
+        self.authenticated(Request::ChannelBind(channel, peer), prazo)
+            .await?;
+        Ok(())
     }
 
     /// Renova a alocação pedindo de novo 10 minutos; devolve o tempo de vida concedido.
