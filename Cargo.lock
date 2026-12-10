@@ -3935,6 +3935,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "live-seat"
+version = "0.1.21"
+dependencies = [
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

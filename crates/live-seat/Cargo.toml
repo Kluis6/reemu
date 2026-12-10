@@ -1,0 +1,10 @@
+[package]
+name = "live-seat"
+version.workspace = true
+edition.workspace = true
+description = "ReEmu: o canal de controle de um assento da live, por data channel WebRTC só por relay TURN."
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+log = "0.4"
