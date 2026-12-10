@@ -143,6 +143,8 @@ const GENERIC_FOLDER_NAMES: &[&str] = &[
     "gc",
     "ngc",
     "wii",
+    "triforce",
+    "sega triforce",
     "megadrive",
     "genesis",
     "mastersystem",

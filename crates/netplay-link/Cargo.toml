@@ -1,0 +1,13 @@
+[package]
+name = "netplay-link"
+description = "Os quatro canais do motor de netplay (datagramas e controle) e um link de loopback por UDP"
+version.workspace = true
+edition.workspace = true
+
+# Borda entre o motor de netplay e um transporte qualquer: canais `std::sync::mpsc`
+# e um link UDP com ARQ para os testes de dois filhos e o modo de desenvolvimento
+# no loopback de um PC (os links de rede local e de internet chegam no PR 4).
+# Sem tokio e sem o motor: quem consome os canais é o filho; quem os alimenta, o transporte.
+[dependencies]
+thiserror.workspace = true
+log = "0.4"

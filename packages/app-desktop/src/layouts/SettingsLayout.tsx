@@ -8,49 +8,47 @@ import {
 } from "@fluentui/react-components";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { RouteTransition } from "../components/RouteTransition";
 import { listCoreCatalog } from "../lib/tauri";
+import { PAGE_TOP, TARGET_MIN, TOPBAR_TOP } from "../styles/metrics";
 import { usePagePanelStyles } from "../styles/pagePanel";
+import type { AppShellOutletContext } from "./AppShell";
 import { SETTINGS_SECTIONS } from "./settingsSections";
 
-// Em `/settings` fica só o título e o hub de cards (`SettingsHome`); numa
-// categoria, o caminho "Configurações › Categoria" no topo (como nas
-// Configurações do Windows, com os níveis de cima clicáveis) e o conteúdo
-// dentro de um card que rola por dentro. A página ocupa exatamente a altura da
-// tela (do topo do conteúdo até a margem de baixo da `.scroll`), então ela
-// mesma não rola. `vh` já está em px da interface: o tamanho vem do zoom
-// nativo do webview (`uiScale.ts`).
 const useStyles = makeStyles({
-  // Caminho das configurações com o `Breadcrumb` do Fluent 2
-  // (nav + lista ordenada, divisores fora do foco, `aria-current` no último
-  // — fluent2.microsoft.design/components/web/react/core/breadcrumb/usage),
-  // no tamanho de título como nas Configurações do Windows 11 (o maior
-  // tamanho do Fluent é 16 px). O texto do 1º item começa na borda do card
-  // de baixo, como no Windows: o botão tem padding, então a lista volta o
-  // mesmo tanto (medido).
+  header: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    alignContent: "start",
+    alignItems: "center",
+    flexShrink: 0,
+    gap: tokens.spacingHorizontalM,
+    // O cabeçalho começa na altura da barra global. Somado ao espaço do
+    // painel, ele deixa os primeiros cards na altura do destaque da Início.
+    minHeight: `calc(${PAGE_TOP - TOPBAR_TOP}px - ${tokens.spacingVerticalXL} - var(--reemuInsetY, 0px))`,
+  },
+  back: { display: "flex" },
   crumbs: {
-    // 9 = 1 de borda + 8 de padding do botão (medido): o texto do 1º item
-    // fica na mesma coluna da borda dos cards (com 8 sobrava 1 px)
-    marginLeft: "-9px",
-    // sem o chevron do Fluent (pedido do usuário): os níveis se separam pelo
-    // espaço e pela cor, como no título das configurações do console
-    "& ol": { flexWrap: "nowrap", columnGap: tokens.spacingHorizontalS },
+    minWidth: 0,
+    "& ol": { flexWrap: "wrap", columnGap: tokens.spacingHorizontalS },
   },
   crumbButton: {
     fontSize: tokens.fontSizeHero700,
     // Título do console: seção em negrito e página em regular, na mesma cor.
     fontFamily: "var(--reemuFontDisplay)",
-    lineHeight: tokens.lineHeightHero700,
+    lineHeight: `${TARGET_MIN - 2}px`,
     fontWeight: tokens.fontWeightBold,
     height: "auto",
-    // sem o padding vertical do botão: a caixa tem a altura do texto e a
-    // distância até os cards é só o `rowGap` da página (20, XL) — com ele
-    // sobravam 9 px a mais embaixo do título (pedido do usuário)
     paddingTop: "0 !important",
     paddingBottom: "0 !important",
-    whiteSpace: "nowrap",
     color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
+    "@media (max-width: 640px)": {
+      fontSize: tokens.fontSizeBase600,
+      lineHeight: tokens.lineHeightBase600,
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    },
   },
   crumbButtonCompact: {
     "@media (max-width: 960px)": {
@@ -74,29 +72,10 @@ const useStyles = makeStyles({
     paddingRight: tokens.spacingHorizontalXXL,
     paddingBottom: 0,
   },
-  content: { minWidth: 0, maxWidth: "640px" },
-  // Abas de lista em grade (Aparência, Cores, BIOS…) usam a largura toda —
-  // 640 é bom pra formulário, mas deixava as colunas espremidas.
-  wide: { maxWidth: "none" },
   // Página que se ajusta à altura útil do card em vez de rolar (Shaders: a
   // lista e a prévia descem até o padding de baixo).
   fill: { height: "100%" },
 });
-
-const WIDE_TABS = new Set([
-  // Perfil em duas colunas (campos | avatares)
-  "perfil",
-  "audio",
-  "metadata",
-  "aparencia",
-  "cores",
-  "bios",
-  // Gerenciar biblioteca: lista em faixas, como Cores
-  "biblioteca",
-  "controllers",
-  // TV e Transmissão: blocos lado a lado na largura do card
-  "tv",
-]);
 
 /** Categorias que abrem numa grade de cards (subcategorias). */
 const HUB_SECTIONS = new Set(["aparencia", "sistema"]);
@@ -107,6 +86,7 @@ export function SettingsLayout() {
   const panel = usePagePanelStyles();
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const shell = useOutletContext<AppShellOutletContext | null>();
   // mesma condição da barra de dicas (`ButtonHints`)
   const [, , catKey, sub, detail] = pathname.split("/");
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
@@ -114,6 +94,8 @@ export function SettingsLayout() {
   const decorations = catKey === "aparencia" && sub === "decoracoes";
   const fixedCatalog = coreList || (decorations && detail === "molduras");
   const shadersPage = decorations && detail === "shaders";
+  const fillPane = fixedCatalog || shadersPage ||
+    (catKey === "aparencia" && (sub === "temas" || sub === "papel-de-parede"));
   const crumbButton = mergeClasses(styles.crumbButton, decorations && !!detail && styles.crumbButtonCompact);
   // nome do core no caminho de Configurações › Cores › core
   const catalog = useQuery({
@@ -177,38 +159,41 @@ export function SettingsLayout() {
   return (
     <div className={panel.root}>
       <div className={panel.page}>
-        <Breadcrumb
-          className={mergeClasses(styles.crumbs, "reemu-on-wallpaper")}
-          // Na raiz (`/settings`) o título é estático e o foco entra direto nos cards;
-          // dentro de uma subpágina o caminho continua alcançável também pelo controle.
-          data-nav-skip={!section ? "" : undefined}
-          size="large"
-          aria-label={t("settings.title")}
-        >
-          {crumbs.map((c, i) => (
-            <BreadcrumbItem key={i}>
-              {c.to ? (
-                <BreadcrumbButton
-                  className={crumbButton}
-                  onClick={() => navigate(c.to!)}
-                >
-                  {c.label}
-                </BreadcrumbButton>
-              ) : (
-                <BreadcrumbButton
-                  className={mergeClasses(
-                    crumbButton,
-                    styles.crumbCurrent,
-                    i > 0 && styles.crumbPage,
-                  )}
-                  current
-                >
-                  {c.label}
-                </BreadcrumbButton>
-              )}
-            </BreadcrumbItem>
-          ))}
-        </Breadcrumb>
+        <div className={styles.header}>
+          <div className={styles.back}>{shell?.backButton}</div>
+          <Breadcrumb
+            className={styles.crumbs}
+            // Na raiz (`/settings`) o título é estático e o foco entra direto nos cards;
+            // dentro de uma subpágina o caminho continua alcançável também pelo controle.
+            data-nav-skip={!section ? "" : undefined}
+            size="large"
+            aria-label={t("settings.title")}
+          >
+            {crumbs.map((c, i) => (
+              <BreadcrumbItem key={i}>
+                {c.to ? (
+                  <BreadcrumbButton
+                    className={crumbButton}
+                    onClick={() => navigate(c.to!)}
+                  >
+                    {c.label}
+                  </BreadcrumbButton>
+                ) : (
+                  <BreadcrumbButton
+                    className={mergeClasses(
+                      crumbButton,
+                      styles.crumbCurrent,
+                      i > 0 && styles.crumbPage,
+                    )}
+                    current
+                  >
+                    {c.label}
+                  </BreadcrumbButton>
+                )}
+              </BreadcrumbItem>
+            ))}
+          </Breadcrumb>
+        </div>
         {section ? (
           <>
             {/* Remonta a cada rota: a página nova entra com a transição do app
@@ -222,25 +207,7 @@ export function SettingsLayout() {
               ) : (
                 <div className={panel.card}>
                   <div className={mergeClasses(panel.pane, fixedCatalog && styles.paneFixed)}>
-                    <div
-                      className={mergeClasses(
-                        styles.content,
-                        WIDE_TABS.has(section.key) && styles.wide,
-                        // Sistema › Opções e › Informações e licenças: seções
-                        // em cards (largura toda, até os 1120 do próprio
-                        // SettingsSystem; as licenças viram duas colunas)
-                        section.key === "sistema" &&
-                        (sub === "opcoes" || sub === "sobre") &&
-                        styles.wide,
-                        (fixedCatalog || shadersPage) && styles.fill,
-                        // Temas e Plano de fundo: na altura útil do card, sem rolar
-                        section.key === "aparencia" &&
-                        (sub === "temas" || sub === "papel-de-parede") &&
-                        styles.fill,
-                      )}
-                    >
-                      <Outlet />
-                    </div>
+                    {fillPane ? <div className={styles.fill}><Outlet /></div> : <Outlet />}
                   </div>
                 </div>
               )}

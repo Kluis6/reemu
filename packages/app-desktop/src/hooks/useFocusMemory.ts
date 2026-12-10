@@ -14,7 +14,7 @@ const memory = new Map<string, Remembered>()
 
 /** Quanto esperar o conteúdo da tela aparecer (dados vêm do backend). */
 const WAIT_MS = 1500
-const INITIAL_SKIP = '.fui-CarouselButton, .fui-CarouselNav, .fui-CarouselNavButton'
+const INITIAL_SKIP = '.fui-CarouselButton, .fui-CarouselNav, .fui-CarouselNavButton, .reemu-nav-back'
 
 function findRemembered(root: HTMLElement, saved: Remembered): HTMLElement | null {
   const els = navCandidates(root)

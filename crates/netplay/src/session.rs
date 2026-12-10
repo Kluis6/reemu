@@ -256,7 +256,7 @@ pub enum Action {
 }
 
 /// Números da partida para o HUD.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
     pub frame: Frame,
     pub rtt_us: u32,

@@ -1,0 +1,13 @@
+{
+  "name": "reemu-webos",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cliente oficial ReEmu TV para LG webOS (.ipk)",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-ipk.mjs",
+    "pack:ares": "ares-package app -o dist",
+    "install:tv": "ares-install dist/com.reemu.tv_0.1.0_all.ipk",
+    "launch:tv": "ares-launch com.reemu.tv"
+  }
+}

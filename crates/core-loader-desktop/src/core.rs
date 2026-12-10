@@ -454,37 +454,48 @@ impl DesktopCore {
 
     /// Liga ou desliga o modo headless: sem vídeo nem áudio, e o core é avisado
     /// pelo ambiente `GET_AUDIO_VIDEO_ENABLE`. Fica ligado até ser desligado.
-    /// Não faz nada se não há estado de core carregado.
     ///
-    /// Só vale para core de software: devolve `false` e não muda nada quando o
-    /// core renderiza por GL, Vulkan ou Direct3D 11/12 (`renders_in_hardware`).
+    /// Devolve `true` quando mudou o flag. Devolve `false` e não muda nada
+    /// quando o core renderiza por GL, Vulkan ou Direct3D 11/12
+    /// (`renders_in_hardware`), que ainda não tem frame headless, e quando não
+    /// há estado de core carregado.
     pub fn set_headless(&mut self, on: bool) -> bool {
         if self.renders_in_hardware() {
             return false;
         }
-        if let Some(st) = ffi_state::lock().as_mut() {
-            st.headless = on;
+        match ffi_state::lock().as_mut() {
+            Some(st) => {
+                st.headless = on;
+                true
+            }
+            None => false,
         }
-        true
     }
 
     /// Roda um frame sem produzir vídeo nem áudio, com o `reference` no relógio
     /// do core (como o rewind), e devolve o flag headless ao valor anterior.
     ///
-    /// Só para core de software: em core GL, Vulkan ou Direct3D 11 devolve
-    /// `false` sem rodar frame (`renders_in_hardware`). Devolve `true` quando rodou.
+    /// Só para core de software: em core GL, Vulkan ou Direct3D 11/12 devolve
+    /// `false` sem rodar frame (`renders_in_hardware`), e também sem estado de
+    /// core carregado. Devolve `true` quando rodou.
     pub fn run_headless_frame(&mut self) -> bool {
         if self.renders_in_hardware() {
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| {
                 log::warn!(
-                    "frame headless ainda não é suportado para cores com HW render (GL, Vulkan ou D3D11)"
+                    "frame headless ainda não é suportado para cores com HW render (GL, Vulkan ou Direct3D)"
                 );
             });
             return false;
         }
         let prev = ffi_state::lock().as_ref().is_some_and(|st| st.headless);
-        self.set_headless(true);
+        if !self.set_headless(true) {
+            return false;
+        }
+        // O relógio do core recomeça aqui de propósito: o primeiro frame ao vivo
+        // depois da re-simulação recebe `reference` no callback de frame time,
+        // não o tempo medido, que levaria junto a duração do rollback. É o que
+        // o rewind já faz; os cinco cores verificados não dependem disso.
         self.reset_frame_time();
         let _ = self.run_frame(false);
         self.set_headless(prev);

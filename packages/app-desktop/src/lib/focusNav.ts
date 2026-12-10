@@ -71,8 +71,8 @@ function notifyNavState() {
   window.dispatchEvent(new Event(NAV_STATE_EVENT))
 }
 
-function visibleElements(selector: string): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+function visibleElements(selector: string, scope: ParentNode = document): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter((el) => {
     const r = el.getBoundingClientRect()
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
   })
@@ -254,24 +254,27 @@ export function toggleRailFocus() {
   if (target) focusFromNav(target)
 }
 
-/** Listas de abas de verdade: os pontinhos do carrossel também são `tablist`. */
-export function tabLists(scope: ParentNode = navScope()): HTMLElement[] {
-  return Array.from(scope.querySelectorAll<HTMLElement>('[role="tablist"]')).filter(
-    (l) => !l.closest('.fui-Carousel'),
-  )
+/** Abas que LB/RB podem alternar na lista em foco ou na primeira lista visível. */
+export function switchableTabs(scope: ParentNode = navScope()): HTMLElement[] {
+  const lists = visibleElements('[role="tablist"]', scope)
+    .filter((list) => !list.closest('.fui-Carousel, [aria-hidden="true"], [inert]'))
+    .map((list) => ({
+      list,
+      tabs: visibleElements('[role="tab"]', list).filter(
+        (tab) =>
+          tab.closest('[role="tablist"]') === list &&
+          !tab.matches('[disabled], [aria-disabled="true"], [aria-hidden="true"]'),
+      ),
+    }))
+    .filter(({ tabs }) => tabs.length > 1)
+  const focused = document.activeElement
+  return (lists.find(({ list }) => list.contains(focused)) ?? lists[0])?.tabs ?? []
 }
 
 /** LB/RB: troca a aba selecionada da lista de abas da camada aberta. */
 export function cycleTab(step: -1 | 1): boolean {
-  const lists = tabLists()
-  // a do item em foco ganha; senão, a primeira da tela (a principal)
-  const active = document.activeElement
-  const list = lists.find((l) => active && l.contains(active)) ?? lists[0]
-  if (!list) return false
-  const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]')).filter(
-    (t) => t.getAttribute('aria-disabled') !== 'true' && !t.hasAttribute('disabled'),
-  )
-  if (tabs.length < 2) return false
+  const tabs = switchableTabs()
+  if (tabs.length === 0) return false
   const cur = tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true')
   const next = tabs[(cur + step + tabs.length) % tabs.length]
   markNavFocus()
