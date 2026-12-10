@@ -121,6 +121,41 @@ pub enum ToChild {
         status_code: i32,
         body: Vec<u8>,
     },
+    /// Pai para filho: prepara a partida de netplay no core já carregado (o pai
+    /// manda depois do `Load`): papel, sistema, máscara de botões da ficha do
+    /// core, servidores STUN e relay opcional. `rom_offer` e `relay_only`
+    /// ajustam o fluxo de conexão.
+    NetplayPrepare {
+        session_id: String,
+        role: netplay::Role,
+        system: String,
+        buttons: u16,
+        stun_servers: Vec<String>,
+        relay: Option<RelayCredentials>,
+        rom_offer: bool,
+        relay_only: bool,
+    },
+    /// Pai para filho: impressão digital e candidatos de rede do outro jogador,
+    /// recebidos pelo código de conexão ou pelo servidor de sinalização.
+    NetplayPeer {
+        fingerprint: String,
+        candidates: Vec<String>,
+    },
+    /// Pai para filho: inicia a partida depois de `NetplayEvent::Connected`.
+    /// `input_delay` vazio deixa o motor escolher pelo RTT; `local_port` é a
+    /// porta do controle local (0 host, 1 convidado).
+    NetplayStart {
+        input_delay: Option<u8>,
+        local_port: u8,
+    },
+    /// Pai para filho: o jogador mudou o atraso de input durante a partida (0 a 4).
+    NetplaySetInputDelay(u8),
+    /// Pai para filho: o jogador pausou (`true`) ou retomou (`false`) a partida.
+    NetplayPause(bool),
+    /// Pai para filho: encerra a partida de netplay pelo motivo dado.
+    NetplayStop {
+        reason: netplay::EndReason,
+    },
     Shutdown,
 }
 
@@ -229,8 +264,107 @@ pub enum ToParent {
     RaGameLoaded(Box<achievements::RaLoadedSnapshot>),
     /// Evento em tempo real disparado pelo `rcheevos` (`AchievementTriggered`, etc.).
     RaEvent(Box<achievements::AchievementEvent>),
+    /// Filho para pai: impressão digital e candidatos locais, mandados depois de
+    /// `NetplayPrepare` para o pai entregar ao outro jogador.
+    NetplayLocal {
+        fingerprint: String,
+        candidates: Vec<String>,
+    },
+    /// Filho para pai: evento da partida de netplay (conexão, progresso, stats, fim).
+    NetplayEvent(NetplayEvent),
     /// Sessão de conquistas encerrada sem jogo ativo (`RC_NO_GAME_LOADED` ou erro).
     RaSessionInactive,
+}
+
+/// Credenciais TURN do relay, entregues pelo pai em `ToChild::NetplayPrepare`.
+///
+/// O `Debug` mostra só as `urls`: `username` e `credential` saem como
+/// `<redigido>`, para um `{:?}` do preparo ou de um comando nunca levar a
+/// senha (nem o usuário, que no TURN costuma carregar quem é o jogador) a um
+/// log.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct RelayCredentials {
+    /// URLs do servidor TURN (`turn:host:porta`), na ordem de tentativa.
+    pub urls: Vec<String>,
+    /// Usuário da autenticação de longo prazo do TURN.
+    pub username: String,
+    /// Senha temporária que acompanha o `username`.
+    pub credential: String,
+}
+
+impl std::fmt::Debug for RelayCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayCredentials")
+            .field("urls", &self.urls)
+            .field("username", &"<redigido>")
+            .field("credential", &"<redigido>")
+            .finish()
+    }
+}
+
+/// Caminho de rede escolhido para a partida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PathKind {
+    /// Direto entre os dois, por IPv6.
+    Direct6,
+    /// Direto entre os dois, por IPv4.
+    Direct4,
+    /// Pelo relay TURN.
+    Relay,
+    /// Link de loopback dos testes e do modo de desenvolvimento, sem cifra.
+    Loopback,
+}
+
+/// O que está sendo transferido entre os jogadores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransferWhat {
+    /// Estado do frame 0 do host, com a SRAM.
+    InitialState,
+    /// ROM oferecida pelo host.
+    Rom,
+    /// Estado da ressincronização depois de um desync.
+    ResyncState,
+}
+
+/// Eventos do filho sobre a partida de netplay (`ToParent::NetplayEvent`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum NetplayEvent {
+    /// O filho começou a sondar os caminhos de rede.
+    Probing,
+    /// O filho escolheu o caminho e mediu o RTT.
+    PathSelected { kind: PathKind, rtt_ms: u32 },
+    /// O filho conectou com o outro jogador e espera `NetplayStart`.
+    Connected,
+    /// O filho não tem o jogo carregado: o pai precisa abrir o conteúdo do manifesto.
+    NeedsLoad {
+        options: Vec<(String, String)>,
+        manifest: Box<netplay::handshake::Manifest>,
+        rom_bytes: Option<Vec<u8>>,
+    },
+    /// O filho informa o avanço de uma transferência (estado inicial, ROM, ressinc).
+    TransferProgress {
+        what: TransferWhat,
+        received: u64,
+        total: u64,
+    },
+    /// O filho entrou em partida com o atraso de input efetivo.
+    Running { input_delay: u8 },
+    /// O filho manda os números do HUD a cada segundo.
+    Stats(netplay::Stats),
+    /// O filho entrou (`true`) ou saiu (`false`) de stall por rollback fundo.
+    Stalled(bool),
+    /// O filho detectou divergência de checksum no frame dado.
+    Desync { frame: u32 },
+    /// O filho concluiu a ressincronização depois de um desync.
+    Resynced,
+    /// O outro jogador pausou (`true`) ou retomou (`false`).
+    PeerPaused(bool),
+    /// O outro jogador saiu da partida.
+    PeerLeft,
+    /// A partida terminou pelo motivo dado.
+    Ended { reason: netplay::EndReason },
+    /// Erro do filho no netplay, em texto para o pai mostrar.
+    Error(String),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -284,4 +418,146 @@ pub struct InteropImage {
     /// (VUID-VkMemoryAllocateInfo-allocationSize-01743).
     #[serde(default)]
     pub memory_type: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> T {
+        let cfg = bincode::config::standard();
+        let bytes = bincode::serde::encode_to_vec(value, cfg).unwrap();
+        let (back, read): (T, usize) = bincode::serde::decode_from_slice(&bytes, cfg).unwrap();
+        assert_eq!(read, bytes.len());
+        back
+    }
+
+    #[test]
+    fn relay_debug_hides_the_username_and_the_credential() {
+        let relay = RelayCredentials {
+            urls: vec!["turn:relay.exemplo:3478".into()],
+            username: "1700000000:jogador-secreto".into(),
+            credential: "senha-secreta".into(),
+        };
+        let msg = ToChild::NetplayPrepare {
+            session_id: "s1".into(),
+            role: netplay::Role::Host,
+            system: "snes".into(),
+            buttons: 0x0fff,
+            stun_servers: Vec::new(),
+            relay: Some(relay.clone()),
+            rom_offer: false,
+            relay_only: true,
+        };
+        for shown in [
+            format!("{relay:?}"),
+            format!("{msg:?}"),
+            format!("{msg:#?}"),
+        ] {
+            assert!(shown.contains("turn:relay.exemplo:3478"), "{shown}");
+            assert!(shown.contains("<redigido>"), "{shown}");
+            assert!(!shown.contains("secret"), "{shown}");
+        }
+        let back = round_trip(&relay);
+        assert_eq!(back.username, relay.username, "o fio leva o usuário");
+        assert_eq!(back.credential, relay.credential, "e a senha");
+    }
+
+    #[test]
+    fn netplay_messages_round_trip_through_bincode() {
+        let to_child = ToChild::NetplayPrepare {
+            session_id: "s1".into(),
+            role: netplay::Role::Guest,
+            system: "snes".into(),
+            buttons: 0x0fff,
+            stun_servers: vec![
+                "stun.cloudflare.com:3478".into(),
+                "stun.l.google.com:19302".into(),
+            ],
+            relay: None,
+            rom_offer: false,
+            relay_only: false,
+        };
+        let ToChild::NetplayPrepare {
+            session_id,
+            role,
+            system,
+            buttons,
+            stun_servers,
+            relay,
+            rom_offer,
+            relay_only,
+        } = round_trip(&to_child)
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(session_id, "s1");
+        assert_eq!(role, netplay::Role::Guest);
+        assert_eq!(system, "snes");
+        assert_eq!(buttons, 0x0fff);
+        assert_eq!(
+            stun_servers,
+            ["stun.cloudflare.com:3478", "stun.l.google.com:19302"]
+        );
+        assert!(relay.is_none());
+        assert!(!rom_offer && !relay_only);
+
+        let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
+            kind: PathKind::Direct6,
+            rtt_ms: 23,
+        });
+        assert!(matches!(
+            round_trip(&ev),
+            ToParent::NetplayEvent(NetplayEvent::PathSelected {
+                kind: PathKind::Direct6,
+                rtt_ms: 23
+            })
+        ));
+
+        // `NeedsLoad` leva o manifesto numa `Box`.
+        let manifest = netplay::handshake::Manifest {
+            system: "snes".into(),
+            rom_size: 1_048_576,
+            crc32: 0xdead_beef,
+            md5: "0123456789abcdef0123456789abcdef".into(),
+            sha1: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            bios: vec![("bios.bin".into(), "fedcba9876543210fedcba9876543210".into())],
+            rom_offer: true,
+        };
+        let ev = ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
+            options: vec![("snes9x_region".into(), "auto".into())],
+            manifest: Box::new(manifest.clone()),
+            rom_bytes: Some(vec![1, 2, 3]),
+        });
+        let ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
+            options,
+            manifest: back,
+            rom_bytes,
+        }) = round_trip(&ev)
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(options, [("snes9x_region".to_string(), "auto".to_string())]);
+        assert_eq!(*back, manifest);
+        assert_eq!(rom_bytes, Some(vec![1, 2, 3]));
+
+        let stats = netplay::Stats {
+            frame: 1_234,
+            rtt_us: 41_000,
+            rollback_frames_avg: 1.5,
+            rollback_max: 7,
+            stalls: 2,
+            resyncs: 1,
+            input_delay: 2,
+            drift_frames: -0.25,
+            silent_us: 16_667,
+            dropped_packets: 3,
+        };
+        let ToParent::NetplayEvent(NetplayEvent::Stats(back)) =
+            round_trip(&ToParent::NetplayEvent(NetplayEvent::Stats(stats)))
+        else {
+            panic!("variante trocada no caminho");
+        };
+        assert_eq!(back, stats);
+    }
 }

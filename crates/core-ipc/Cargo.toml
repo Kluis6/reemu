@@ -7,6 +7,7 @@ edition.workspace = true
 achievements = { path = "../achievements" }
 serde = { workspace = true }
 domain = { path = "../domain" }
+netplay = { path = "../netplay" }
 bincode = { version = "2", features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]

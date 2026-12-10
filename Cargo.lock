@@ -1196,8 +1196,13 @@ dependencies = [
  "core-loader-desktop",
  "domain",
  "env_logger",
+ "flate2",
+ "library-scan",
  "log",
+ "netplay",
+ "netplay-link",
  "rustix 1.1.6",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
 ]
 
@@ -1208,6 +1213,7 @@ dependencies = [
  "achievements",
  "bincode",
  "domain",
+ "netplay",
  "rustix 1.1.6",
  "serde",
  "windows-sys 0.61.2",
@@ -1844,6 +1850,7 @@ dependencies = [
  "domain",
  "input-desktop",
  "log",
+ "netplay",
  "rustix 1.1.6",
  "thiserror 2.0.21",
 ]
@@ -3892,6 +3899,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "netplay-link"
+version = "0.1.21"
+dependencies = [
+ "log",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5322,6 +5337,7 @@ dependencies = [
  "ash",
  "audio-desktop",
  "base64 0.22.1",
+ "bincode",
  "chrono",
  "core-catalog",
  "core-loader-desktop",
@@ -5335,6 +5351,7 @@ dependencies = [
  "log",
  "md-5 0.10.6",
  "net",
+ "netplay",
  "open",
  "png",
  "pollster",
