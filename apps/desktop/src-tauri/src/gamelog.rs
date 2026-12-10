@@ -957,7 +957,7 @@ async fn has_gamelog_scope(alva: &Alvanista) -> bool {
     st.connected && !st.ended && st.scopes.iter().any(|s| s == "gamelog")
 }
 
-async fn resolve_rom_mapping(
+pub(crate) async fn resolve_rom_mapping(
     pool: &db::Db,
     rom_id: &str,
 ) -> (Option<String>, Option<String>, Option<String>) {
@@ -1232,10 +1232,13 @@ async fn attach_item_to_active_session<R: tauri::Runtime>(
 /// Chamado em `load_game` quando qualquer ROM abre.
 pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
     let state = app.state::<AppState>();
-    let (game_id, game_title, system_id) = match (state.db.as_ref(), rom_id) {
+    let (mut game_id, game_title, system_id) = match (state.db.as_ref(), rom_id) {
         (Some(pool), Some(rid)) => resolve_rom_mapping(pool, rid).await,
         _ => (None, None, None),
     };
+    if let Some(host_gid) = crate::netplay::invited_guest_game_id(app, rom_id) {
+        game_id = Some(host_gid);
+    }
     let ra_hardcore = app
         .try_state::<crate::ra::RaState>()
         .is_some_and(|r| r.is_hardcore_active());
@@ -1277,6 +1280,73 @@ pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
             log::debug!("meu-log: sync inicial da sessao ignorado: {e}");
+        }
+    });
+}
+
+/// Chamado quando o convidado abre uma cópia temporária da ROM oferecida pelo
+/// host no netplay (`rom_id == None`), preservando presença, GAS, RetroAchievements
+/// em softcore e o check-in compartilhado ("Jogando online com") sem gravar o
+/// arquivo na biblioteca local.
+pub(crate) async fn on_ephemeral_netplay_game_launched(
+    app: &AppHandle,
+    game_id: Option<String>,
+    ra_game_id: u32,
+    game_title: Option<String>,
+    system_id: Option<String>,
+) {
+    let clean_game_id = game_id
+        .filter(|u| is_valid_uuid(u))
+        .map(|u| u.to_ascii_lowercase());
+    let clean_title = game_title.filter(|t| !t.trim().is_empty());
+    let clean_system = system_id.filter(|s| !s.trim().is_empty());
+
+    crate::gas::on_game_launched(
+        app,
+        None,
+        clean_game_id.clone(),
+        clean_system.clone(),
+        false,
+    );
+    crate::presence::on_game_launched(
+        app,
+        None,
+        clean_game_id.clone(),
+        clean_title.clone(),
+        clean_system.clone(),
+    );
+
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return;
+    };
+
+    let active_ra = app
+        .try_state::<crate::ra::RaState>()
+        .and_then(|r| r.active_game_id())
+        .unwrap_or(0);
+    {
+        let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
+        let resolved_ra = active_ra.max(s.ra_game_id).max(ra_game_id);
+        let resolved_title = clean_title.or_else(|| s.game_title.clone());
+        *s = ActivePlaySession {
+            rom_id: None,
+            game_id: clean_game_id,
+            game_title: resolved_title,
+            system_id: clean_system,
+            ra_game_id: resolved_ra,
+            hardcore: false,
+            session_id: None,
+            checkin_id: None,
+            post_id: None,
+            started_at: Some(Instant::now()),
+        };
+    }
+    emit_state(app);
+
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
+            log::debug!("meu-log: sync inicial da sessao efemera ignorado: {e}");
         }
     });
 }

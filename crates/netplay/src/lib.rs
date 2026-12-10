@@ -54,6 +54,9 @@ pub const MAX_RESYNCS_PER_MINUTE: u32 = 3;
 /// microssegundos. Passado o prazo, a partida encerra com erro.
 pub const RESYNC_TIMEOUT_US: u64 = 10_000_000;
 
+/// Teto da ROM transferida por oferta no handshake (64 MiB, D199 / seção 7.2).
+pub const MAX_ROM_OFFER_BYTES: u64 = 64 * 1024 * 1024;
+
 pub mod checksum;
 pub mod delay;
 pub mod drift;

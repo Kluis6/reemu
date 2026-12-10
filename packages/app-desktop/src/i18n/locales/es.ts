@@ -2560,6 +2560,9 @@ const es: Messages = {
   },
   netplay: {
     playOnline: 'Jugar en línea',
+    authorizeAction: 'Autorizar juego en línea',
+    connectAction: 'Entrar para jugar en línea',
+    authorizingCancel: 'Autorizando... (Cancelar)',
     playOnlineHint: {
       needsAccount: 'Conecta tu cuenta de Alvanista para jugar en línea.',
       needsScope: 'Autoriza "jugar en línea" en la conexión con Alvanista.',
@@ -2579,6 +2582,8 @@ const es: Messages = {
       cancel: 'Cancelar',
       waiting: 'Esperando a que {{name}} acepte',
       waitingLeft: '{{s}} s',
+      romOfferLabel: 'Enviar mi ROM si el invitado no tiene esta versión (hasta 64 MB)',
+      romOfferNotice: 'La copia viaja cifrada directo entre ustedes, dura solo esta partida y se borra al salir (nada pasa por Alvanista). Al activarlo, confirmas que puedes compartir este archivo con un Gamer de tu red.',
     },
     card: {
       core: '{{core}} {{version}}',
@@ -2598,6 +2603,11 @@ const es: Messages = {
       expiresIn: 'Expira en {{s}} s',
       closeRunning: 'Aceptar cierra el juego abierto ahora. ¿Continuar?',
       coreMissing: 'Instala el núcleo {{core}} para aceptar.',
+      hostOffersRom: 'Copia temporal ofrecida para esta partida.',
+      romOfferNotice: 'No tienes esta versión en tu biblioteca, pero {{name}} ofreció enviar una copia temporal solo para esta partida. No entra en tu biblioteca, no guarda partida (.srm) y se borra automáticamente al terminar.',
+      acceptWithRom: 'Aceptar y recibir para esta partida',
+      preparingReceive: 'Conectando para recibir el juego para esta partida...',
+      receivingProgress: 'Recibiendo juego para esta partida: {{received}} MB / {{total}} MB ({{pct}}%)',
     },
     pause: {
       inviteGamer: 'Invitar Gamer',
@@ -2613,6 +2623,7 @@ const es: Messages = {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Recibiendo el estado inicial: {{pct}}%',
+      transferRom: 'Recibiendo el juego: {{pct}}%',
     },
     toast: {
       connected: 'Conectado. La partida comenzó.',
@@ -2628,12 +2639,19 @@ const es: Messages = {
     },
     settings: {
       title: 'Juego en línea',
+      accountTitle: 'Permiso en Alvanista',
+      authorizedBadge: 'Juego en línea autorizado en la cuenta {{name}}',
+      authorizedAnonBadge: 'Juego en línea autorizado en Alvanista',
+      needsAccountDesc: 'Conecta tu cuenta de Alvanista para invitar Gamers de tu red y recibir invitaciones de partida.',
+      needsScopeDesc: 'Autoriza "jugar en línea" y la lectura de tu lista de Gamers en la conexión con Alvanista.',
       inputDelay: 'Retraso de entrada predeterminado',
       inputDelayDesc: 'Automático elige según el ping. Un valor fijo cambia fluidez por previsibilidad.',
       relayOnly: 'Nunca exponer mi IP (solo relay)',
       relayOnlyDesc: 'La partida siempre pasa por el relay. Más latencia, ninguna dirección tuya llega al otro jugador.',
       showHud: 'Mostrar HUD de conexión',
       showHudDesc: 'Ping y cuadros de rollback en la esquina de la pantalla durante la partida.',
+      romOfferDefault: 'Ofrecer mi ROM de forma predeterminada al invitar',
+      romOfferDefaultDesc: 'Abre la sala con el envío temporal activado para juegos de hasta 64 MB. Aún puedes desactivarlo en cada invitación.',
     },
     errors: {
       no_account: 'Conecta tu cuenta de Alvanista.',
@@ -2651,6 +2669,7 @@ const es: Messages = {
       unverified_core: 'Este núcleo no fue verificado para jugar en línea.',
       prepare_failed: 'No se pudo preparar la partida. Intenta de nuevo.',
       rom_missing: 'No tienes este juego en la biblioteca.',
+      rom_too_large: 'Este archivo supera el límite de 64 MB para el envío temporal.',
       core_missing: 'Instala el núcleo de la invitación para aceptar.',
       unsupported: 'Todavía no se puede cambiar de lado en una partida.',
       failed: 'Algo salió mal en la partida en línea.',

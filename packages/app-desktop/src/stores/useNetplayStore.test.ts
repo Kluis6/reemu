@@ -11,6 +11,7 @@ const sampleInvite: NetplayInviteDto = {
   coreVersion: '1.63',
   hasContent: true,
   romId: 'rom-1',
+  romOffer: false,
   expiresAt: '2026-12-09T23:00:00Z',
 }
 

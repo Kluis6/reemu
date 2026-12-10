@@ -2560,6 +2560,9 @@ const en: Messages = {
   },
   netplay: {
     playOnline: 'Play online',
+    authorizeAction: 'Allow online play',
+    connectAction: 'Sign in to play online',
+    authorizingCancel: 'Authorizing... (Cancel)',
     playOnlineHint: {
       needsAccount: 'Connect your Alvanista account to play online.',
       needsScope: 'Allow "play online" in your Alvanista connection.',
@@ -2579,6 +2582,8 @@ const en: Messages = {
       cancel: 'Cancel',
       waiting: 'Waiting for {{name}} to accept',
       waitingLeft: '{{s}} s',
+      romOfferLabel: 'Send my ROM if the guest does not have this version (up to 64 MB)',
+      romOfferNotice: 'The copy is sent encrypted directly between you two, lasts only for this match and is deleted on exit (nothing goes through Alvanista). By turning this on, you confirm you may share this file with a Gamer in your network.',
     },
     card: {
       core: '{{core}} {{version}}',
@@ -2598,6 +2603,11 @@ const en: Messages = {
       expiresIn: 'Expires in {{s}} s',
       closeRunning: 'Accepting closes the game currently running. Continue?',
       coreMissing: 'Install core {{core}} to accept.',
+      hostOffersRom: 'Temporary copy offered for this match.',
+      romOfferNotice: 'You do not have this version in your library, but {{name}} offered to send a temporary copy just for this match. It will not be added to your library, will not write a save (.srm), and is deleted automatically when the match ends.',
+      acceptWithRom: 'Accept and receive for this match',
+      preparingReceive: 'Connecting to receive the game for this match...',
+      receivingProgress: 'Receiving game for this match: {{received}} MB / {{total}} MB ({{pct}}%)',
     },
     pause: {
       inviteGamer: 'Invite Gamer',
@@ -2613,6 +2623,7 @@ const en: Messages = {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Receiving initial state: {{pct}}%',
+      transferRom: 'Receiving game: {{pct}}%',
     },
     toast: {
       connected: 'Connected. The match has started.',
@@ -2628,12 +2639,19 @@ const en: Messages = {
     },
     settings: {
       title: 'Online play',
+      accountTitle: 'Alvanista permission',
+      authorizedBadge: 'Online play authorized on {{name}}',
+      authorizedAnonBadge: 'Online play authorized on Alvanista',
+      needsAccountDesc: 'Connect your Alvanista account to invite Gamers in your network and receive match invites.',
+      needsScopeDesc: 'Allow "play online" and reading your Gamers list in your Alvanista connection.',
       inputDelay: 'Default input delay',
       inputDelayDesc: 'Automatic chooses from ping. A fixed value trades responsiveness for predictability.',
       relayOnly: 'Never expose my IP (relay only)',
       relayOnlyDesc: 'Matches always go through the relay. Higher latency, no IP address shared with the other player.',
       showHud: 'Show connection HUD',
       showHudDesc: 'Ping and rollback frames in the corner of the screen during a match.',
+      romOfferDefault: 'Offer my ROM by default when inviting',
+      romOfferDefaultDesc: 'Opens the lobby with temporary ROM sending turned on for games up to 64 MB. You can still toggle it per invite.',
     },
     errors: {
       no_account: 'Connect your Alvanista account.',
@@ -2651,6 +2669,7 @@ const en: Messages = {
       unverified_core: 'This core has not been verified for online play.',
       prepare_failed: 'Could not prepare the match. Try again.',
       rom_missing: 'You do not have this game in your library.',
+      rom_too_large: 'This file exceeds the 64 MB limit for temporary sending.',
       core_missing: 'Install the invited core to accept.',
       unsupported: 'Swapping sides during a match is not available yet.',
       failed: 'Something went wrong in the online match.',

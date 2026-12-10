@@ -141,6 +141,10 @@ pub enum ToChild {
         fingerprint: String,
         candidates: Vec<String>,
     },
+    /// Pai para filho: depois de `NeedsLoad` com a ROM oferecida pelo host e de
+    /// carregar o core neste mesmo filho (`Load`), liga o core aberto ao link
+    /// já conectado para concluir o handshake e entrar na partida.
+    NetplayAttachLoaded,
     /// Pai para filho: inicia a partida depois de `NetplayEvent::Connected`.
     /// `input_delay` vazio deixa o motor escolher pelo RTT; `local_port` é a
     /// porta do controle local (0 host, 1 convidado).
@@ -501,6 +505,10 @@ mod tests {
         );
         assert!(relay.is_none());
         assert!(!rom_offer && !relay_only);
+        assert!(matches!(
+            round_trip(&ToChild::NetplayAttachLoaded),
+            ToChild::NetplayAttachLoaded
+        ));
 
         let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
             kind: PathKind::Direct6,

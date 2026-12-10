@@ -40,15 +40,17 @@ pub struct Accepted {
     pub host: NetplayPeerDto,
 }
 
-/// Corpo enviado pelo host na criação da sessão (`rom_offer` é sempre `false`).
+/// Corpo enviado pelo host na criação da sessão.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateBody {
+    pub game_id: Option<String>,
     pub ra_game_id: u32,
     pub game_title: String,
     pub system: String,
     pub core_id: String,
     pub core_version: String,
     pub content_md5: String,
+    pub rom_offer: bool,
 }
 
 /// Abstração da sinalização para o `NetplayState` e testes futuros.
@@ -114,15 +116,25 @@ impl AlvanistaSignaling {
 impl Signaling for AlvanistaSignaling {
     fn create<'a>(&'a self, body: &'a CreateBody) -> BoxFuture<'a, Result<Created, String>> {
         Box::pin(async move {
-            let payload = json!({
+            let mut payload = json!({
                 "ra_game_id": body.ra_game_id,
                 "game_title": body.game_title,
                 "system": body.system,
                 "core_id": body.core_id,
                 "core_version": body.core_version,
                 "content_md5": body.content_md5,
-                "rom_offer": false,
+                "rom_offer": body.rom_offer,
             });
+            if let Some(gid) = body
+                .game_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("game_id".into(), Value::String(gid.to_owned()));
+                }
+            }
             let val = self
                 .send(
                     Method::POST,
@@ -331,12 +343,14 @@ mod tests {
 
     fn sample_body() -> CreateBody {
         CreateBody {
+            game_id: None,
             ra_game_id: 228,
             game_title: "Super Metroid".into(),
             system: "snes".into(),
             core_id: "snes9x".into(),
             core_version: "1.63".into(),
             content_md5: "0123456789abcdef0123456789abcdef".into(),
+            rom_offer: false,
         }
     }
 
@@ -384,6 +398,36 @@ mod tests {
         assert_eq!(c.session_id, "s1");
         assert!(!c.game_id_known);
         assert_eq!(c.relay.as_ref().unwrap().urls.len(), 2);
+        drop(srv);
+    }
+
+    #[tokio::test]
+    async fn create_forwards_rom_offer_when_enabled() {
+        let (srv, client) = fake_api(|req| match (req.method.as_str(), req.url.path()) {
+            ("POST", "/api/partner/v1/netplay/sessions") => {
+                let b: Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(b["rom_offer"], true);
+                assert_eq!(b["game_id"], "11111111-1111-1111-1111-111111111111");
+                (
+                    201,
+                    json!({
+                        "session_id": "s2",
+                        "expires_at": "2026-12-07T12:10:00Z",
+                        "game_id": "11111111-1111-1111-1111-111111111111",
+                        "relay": null
+                    }),
+                )
+            }
+            _ => (404, json!({})),
+        })
+        .await;
+        let s = AlvanistaSignaling::new(client);
+        let mut body = sample_body();
+        body.game_id = Some("11111111-1111-1111-1111-111111111111".into());
+        body.rom_offer = true;
+        let c = s.create(&body).await.unwrap();
+        assert_eq!(c.session_id, "s2");
+        assert!(c.game_id_known);
         drop(srv);
     }
 

@@ -106,7 +106,11 @@ export function NetplayHud() {
       aria-live="polite"
     >
       {transferPct !== null ? (
-        <span>{t('netplay.hud.transfer', { pct: transferPct })}</span>
+        <span>
+          {status.transferKind === 'rom'
+            ? t('netplay.hud.transferRom', { pct: transferPct })
+            : t('netplay.hud.transfer', { pct: transferPct })}
+        </span>
       ) : (
         <>
           <span>{t('netplay.hud.rtt', { ms: status.rttMs ?? 0 })}</span>

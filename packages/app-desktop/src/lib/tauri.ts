@@ -2437,8 +2437,16 @@ export type {
   NetplayVerifiedDto,
 }
 
-export const netplayInvite = (alvaId: string, romId: string) =>
-  invoke<NetplayStatusDto>('netplay_invite', { alvaId, romId })
+export const netplayInvite = (
+  alvaId: string,
+  romId: string,
+  romOffer?: boolean,
+) =>
+  invoke<NetplayStatusDto>('netplay_invite', {
+    alvaId,
+    romId,
+    romOffer: romOffer ?? null,
+  })
 export const netplayCancel = () => invoke<void>('netplay_cancel')
 export const netplayAccept = (sessionId: string) =>
   invoke<NetplayStatusDto>('netplay_accept', { sessionId })

@@ -8,7 +8,9 @@ use super::{
 };
 use core_ipc::{NetplayEvent, ToChild, ToParent};
 use domain::audio::AudioSink;
+use domain::core_loader::{CoreId, SystemAvInfo};
 use netplay::{EndReason, Role};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
@@ -72,6 +74,33 @@ impl EmuSession {
             input_delay,
             local_port,
         })
+    }
+
+    /// Convidado que recebeu `NeedsLoad` com a ROM oferecida pelo host: abre o
+    /// core no mesmo processo filho que já segura o link conectado, sem ler nem
+    /// gravar `.srm` na pasta de saves do usuário.
+    pub fn load_for_netplay_guest(
+        &self,
+        core_id: &str,
+        rom_path: &str,
+        initial_option_values: HashMap<String, String>,
+    ) -> Result<SystemAvInfo, SessionError> {
+        self.call(|reply| {
+            Command::Load(
+                CoreId(core_id.to_string()),
+                rom_path.to_string(),
+                initial_option_values,
+                true,
+                reply,
+            )
+        })?
+        .map_err(SessionError::from)
+    }
+
+    /// Depois de [`Self::load_for_netplay_guest`], liga o core carregado ao
+    /// link já aberto pelo filho para concluir o handshake e emitir `Connected`.
+    pub fn netplay_attach_loaded(&self) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplayAttachLoaded)
     }
 
     /// Muda o atraso de input da partida (0 a 4 frames).

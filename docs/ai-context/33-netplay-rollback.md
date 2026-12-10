@@ -1,6 +1,6 @@
 # 33 - Netplay por rollback
 
-**Status:** implementado no pai (PR 5); trocar lados e oferta de ROM pendentes.
+**Status:** implementado de ponta a ponta (PRs 1 a 7, incluindo oferta temporária de ROM); trocar lados pendente.
 
 ## 1. O que é e para quem
 
@@ -78,9 +78,9 @@ Por isso `RaState` guarda a última `RaSessionConfig` usada na abertura do jogo 
 
 ### Comandos Tauri
 
-- `netplay_invite(alvaId, romId) -> Result<NetplayStatusDto, String>`: valida core carregado e verificado, cria sessão, re-arma RA em softcore, prepara o filho, publica candidatos e envia o convite.
+- `netplay_invite(alvaId, romId, romOffer?) -> Result<NetplayStatusDto, String>`: valida core carregado e verificado e, se `romOffer` estiver ativo, confere o limite de 64 MiB da ROM (solta ou dentro de `.zip`/`.7z`); cria sessão, re-arma RA em softcore, prepara o filho, publica candidatos e envia o convite.
 - `netplay_cancel() -> Result<(), String>`: cancela um convite em `Hosting`, para o preparo no filho, restaura o RA e encerra a sessão no servidor.
-- `netplay_accept(sessionId) -> Result<NetplayStatusDto, String>`: valida convite ativo, presença da ROM (`rom_missing`), presença do core (`core_missing`) e validade do prazo (`expired`), prepara o filho, aceita no servidor e conecta ao host.
+- `netplay_accept(sessionId) -> Result<NetplayStatusDto, String>`: valida convite ativo, presença do core (`core_missing`) e validade do prazo (`expired`); quando `hasContent` é verdadeiro usa a ROM da biblioteca, e quando `!hasContent && romOffer` sobe o filho pré-jogo, recebe e valida os hashes da cópia temporária até 64 MiB em pasta exclusiva da sessão (`EphemeralRomDir`), carrega o core sem `.srm`, ativa RetroAchievements em softcore + check-in compartilhado e anexa o jogo à partida (`netplay_attach_loaded`).
 - `netplay_decline(sessionId) -> Result<(), String>`: limpa o convite local e avisa `POST /decline` (tolerando sessão já expirada).
 - `netplay_leave() -> Result<(), String>`: chama `netplay_stop()`; se a partida ainda não havia chegado a `Connected`, posta `end` imediatamente e volta a `Idle`.
 - `netplay_set_input_delay(frames) -> Result<(), String>`: ajusta o atraso (0 automático, 1 a 4 frames fixos), aplicando na hora quando em `Running`.
@@ -91,8 +91,8 @@ Por isso `RaState` guarda a última `RaSessionConfig` usada na abertura do jogo 
 
 ### Eventos emitidos pelo pai
 
-- `netplay-status` (`NetplayStatusDto`): emitido a cada transição de fase (`idle`, `hosting`, `invited`, `accepting`, `connecting`, `running`, `ended`) e atualização de estatísticas (`path`, `rttMs`, `rollbackAvg`, `rollbackMax`, `stalls`, `resyncs`, `inputDelay`, `stalled`, `transfer`, `endReason`, `swapSidesSupported`). Nunca contém credenciais do relay nem MD5 da ROM.
-- `netplay-invite` (`NetplayInviteDto`): emitido ao receber um convite quando o jogador está livre (`idle` ou `ended`), já com `hasContent` e `romId` resolvidos pelo SQLite local.
+- `netplay-status` (`NetplayStatusDto`): emitido a cada transição de fase (`idle`, `hosting`, `invited`, `accepting`, `connecting`, `running`, `ended`) e atualização de estatísticas (`path`, `rttMs`, `rollbackAvg`, `rollbackMax`, `stalls`, `resyncs`, `inputDelay`, `stalled`, `transfer`, `transferKind`, `endReason`, `swapSidesSupported`). Nunca contém credenciais do relay nem MD5 da ROM.
+- `netplay-invite` (`NetplayInviteDto`): emitido ao receber um convite quando o jogador está livre (`idle` ou `ended`), já com `hasContent`, `romId` e `romOffer` resolvidos pelo processo pai.
 - `netplay-toast` (`String` em `snake_case`): `connected`, `peer_paused`, `peer_resumed`, `peer_left`, `ended`, `desync`, `softcore`, `hardcore_back`, `invite_declined`, `invite_expired`. `useNetplayEvents` traduz em `netplay.toast.<kind>` respeitando as preferências de avisos em tempo real.
 - `netplay-settings-changed` (`NetplaySettings`): mantém o `NetplayHud` sincronizado ao alternar opções em Configurações > Jogo online.
 
@@ -102,7 +102,8 @@ Guardadas em `SystemPrefs` (`app-settings.json`) e editadas em Configurações >
 
 - `netplayInputDelay` (`0..=4`, padrão `0`): `0` escolhe automaticamente pelo ping; `1` a `4` fixam frames de atraso de entrada.
 - `netplayRelayOnly` (`bool`, padrão `false`): quando ligado, o filho não anuncia candidatos locais nem refletidos por STUN e trafega exclusivamente pelo relay TURN, sem expor o endereço IP ao outro jogador.
-- `netplayShowHud` (`bool`, padrão `true`): controla a pílula `NetplayHud` no canto superior esquerdo durante `connecting` e `running` (normal, âmbar em `stalled`, vermelha quando `rttMs > 200` ou após ressincronização recente, e porcentagem durante transferência de estado).
+- `netplayShowHud` (`bool`, padrão `true`): controla a pílula `NetplayHud` no canto superior esquerdo durante `connecting` e `running` (normal, âmbar em `stalled`, vermelha quando `rttMs > 200` ou após ressincronização recente, e porcentagem durante transferência de ROM ou de estado).
+- `netplayRomOfferDefault` (`bool`, padrão `false`): define se a chave de oferta temporária de ROM já nasce ligada ao abrir o lobby como host (ainda ajustável a cada convite).
 
 ## 8. Como depurar
 
@@ -119,7 +120,7 @@ O modo de desenvolvimento manual continua disponível atrás de `REEMU_NETPLAY_D
 - **Um controle por lado (D224):** o host joga sempre na porta 0 (controle 1) e o convidado na porta 1 (controle 2); o `NetplayGameCard` informa essa regra antes do convite.
 - **Relógio interno (D225):** cartuchos com RTC podem começar com horários diferentes entre as duas máquinas; o lobby exibe o aviso fixo e o motor ressincroniza caso o checksum divirja.
 - **Sem trocar lados nesta versão:** `netplay_swap_sides` devolve `unsupported` e `swapSidesSupported` é `false` até o filho implementar a troca coordenada de portas (`NetplaySwapSides`).
-- **Sem oferta de ROM (PR 7/7):** `rom_offer` é sempre `false`; os dois jogadores precisam ter a mesma ROM na biblioteca local (verificada por `content_md5` no SQLite) e um `NeedsLoad` encerra a partida.
+- **Oferta temporária de ROM limitada a 64 MiB e sem BIOS (D199):** desligada por padrão; trafega criptografada direto entre os dois ReEmus pelo canal QUIC/TURN (zero byte da ROM passa pelo Alvanista), valida CRC32/MD5/SHA-1 contra o manifesto, vive só em pasta temporária exclusiva da partida (`EphemeralRomDir`), nunca entra em `RomsRepo`, Cloud Save ou `.srm`, é apagada ao encerrar a partida ou fechar o app e nunca transfere arquivos de BIOS. Imagens acima de 64 MiB são recusadas com `rom_too_large`.
 - **Apenas cores de software verificados:** somente cores aprovados pelo harness de determinismo em `NETPLAY_VERIFIED` habilitam o botão "Jogar online".
 
 ## 10. Onde está cada decisão

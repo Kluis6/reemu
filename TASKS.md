@@ -67,7 +67,7 @@ RFC: issue #113, aberta em 2026-12-04.
   - Um `Bye` no caminho de erro de `NetplayHost::new` depois do connect: hoje o par termina por `PeerLost` aos 15 s.
   - `netplay_pause` local por `SetPaused` + `PausedAck` durante a partida: hoje o pai muda o estado de pausa sem esperar o filho, e numa janela de milissegundos a pausa pode ficar trocada até o próximo toggle.
 - [x] `done`: **Fase 6: docs** (2026-12-09) em [`docs/ai-context/33-netplay-rollback.md`](docs/ai-context/33-netplay-rollback.md), com ponteiro no doc 28, `TASKS.md`, `historico.md` e `decisoes.md`. Teste de campo entre duas máquinas com o servidor de produção segue pendente da subida de `feat/netplay-signaling`.
-- [ ] `todo` — **Fase 7: oferta de ROM**, PR próprio, desligada por padrão; depende da resposta à RFC.
+- [x] `done`: **Fase 7: oferta temporária de ROM** (2026-12-10, D199 e D207). Desligada por padrão (`netplayRomOfferDefault = false` em `SystemPrefs`, com chave direta no lobby + aviso de responsabilidade e botão `"Aceitar e receber para esta partida"` com barra de progresso no diálogo de convite). Transporte P2P/TURN TLS 1.3 via `Control::RequestRom` e `Control::Rom` limitado a 64 MiB (`MAX_ROM_OFFER_BYTES`, uma resposta por sessão, zero byte passando pelo Alvanista e zero BIOS transferida), verificação de CRC32/MD5/SHA-1 (com salto do cabeçalho iNES de 16 bytes), filho pré-jogo estacionado (`load_for_netplay_guest` + `netplay_attach_loaded` sem gravar `.srm`), pasta temporária `EphemeralRomDir` removida automaticamente ao encerrar a partida/descarregar/sair, sem registro em `RomsRepo` nem Cloud Save, mantendo RetroAchievements em softcore e o cartão `"Jogando online com"` no Alvanista.
 
 ### Presets de shader do usuário
 

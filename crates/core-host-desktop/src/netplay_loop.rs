@@ -18,19 +18,27 @@
 //! faz o preparo abrir o socket só em IPv4 e não publicar candidato IPv6;
 //! qualquer outro valor deixa o IPv6 como está.
 
-use crate::netplay::{empty_manifest, FrameOutcome, LinkCut, NetplayConfig, NetplayHost};
-use crate::{
-    forward_core_set_options, send_frame, FrameOut, MatchRequest, OpenGame, PinnedSram, Prepared,
+use crate::netplay::{
+    empty_manifest, verify_offered_rom, FrameOutcome, LinkCut, NetplayConfig, NetplayHost,
 };
-use ::netplay::EndReason;
-use core_ipc::{Channel, NetplayEvent, ToChild, ToParent};
+use crate::{
+    forward_core_set_options, send_frame, FrameOut, MatchRequest, OpenGame, ParkedGuest,
+    PinnedSram, Prepared,
+};
+use ::netplay::proto::{
+    decode as decode_dgram, decode_control, encode as encode_dgram, encode_control, Control,
+    InputPacket, PacketType, NO_ACK,
+};
+use ::netplay::{EndReason, Role, PROTOCOL_VERSION};
+use core_ipc::{Channel, NetplayEvent, ToChild, ToParent, TransferWhat};
 use core_loader_desktop::{DesktopCore, Pacer, RateMatch, RewindController};
 use domain::core_loader::LoadedCore;
-use netplay_link::{BoundLoopback, LoopbackLink};
+use netplay_link::{BoundLoopback, Link, LoopbackLink};
 use netplay_transport::candidates::{parse_candidates, Candidate, CandidateKind};
 use netplay_transport::link;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 /// Variável que escolhe o link de loopback no lugar do transporte de verdade.
 const LINK_ENV: &str = "REEMU_NETPLAY_LINK";
@@ -78,35 +86,53 @@ pub(super) fn netplay_prepare(
     game: Option<&OpenGame>,
     ask: MatchRequest,
 ) -> Option<Prepared> {
-    let (Some(core), Some(game)) = (core, game) else {
-        send_netplay_event(
-            channel,
-            NetplayEvent::NeedsLoad {
-                options: Vec::new(),
-                manifest: Box::new(empty_manifest()),
-                rom_bytes: None,
-            },
-        );
-        return None;
-    };
-    let prepared = prepare_link(channel, &ask);
-    let cfg = match_config(core, game, ask);
-    match prepared {
-        Ok((link, fingerprint, candidates)) => {
-            let _ = channel.send(
-                &ToParent::NetplayLocal {
-                    fingerprint,
-                    candidates,
-                },
-                &[],
-            );
-            Some(Prepared { link, cfg })
-        }
-        Err(e) => {
-            send_netplay_event(channel, NetplayEvent::Error(format!("netplay: {e}")));
-            None
-        }
+    if let (Some(core), Some(game)) = (core, game) {
+        let prepared = prepare_link(channel, &ask);
+        let cfg = match_config(core, game, ask);
+        return match prepared {
+            Ok((link, fingerprint, candidates)) => {
+                let _ = channel.send(
+                    &ToParent::NetplayLocal {
+                        fingerprint,
+                        candidates,
+                    },
+                    &[],
+                );
+                Some(Prepared::Ready { link, cfg })
+            }
+            Err(e) => {
+                send_netplay_event(channel, NetplayEvent::Error(format!("netplay: {e}")));
+                None
+            }
+        };
     }
+    if ask.role == Role::Guest && ask.rom_offer {
+        return match prepare_link(channel, &ask) {
+            Ok((link, fingerprint, candidates)) => {
+                let _ = channel.send(
+                    &ToParent::NetplayLocal {
+                        fingerprint,
+                        candidates,
+                    },
+                    &[],
+                );
+                Some(Prepared::GuestAwaitingRom { link, ask })
+            }
+            Err(e) => {
+                send_netplay_event(channel, NetplayEvent::Error(format!("netplay: {e}")));
+                None
+            }
+        };
+    }
+    send_netplay_event(
+        channel,
+        NetplayEvent::NeedsLoad {
+            options: Vec::new(),
+            manifest: Box::new(empty_manifest()),
+            rom_bytes: None,
+        },
+    );
+    None
 }
 
 /// O link pedido pelo ambiente ([`LINK_ENV`]), com a impressão digital e os
@@ -190,6 +216,7 @@ fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> Netpl
         sample_rate: timing.sample_rate,
         quirks: core_loader_desktop::serialization_quirks(),
         options: core_options_now(),
+        rom_offer: ask.rom_offer,
     }
 }
 
@@ -228,6 +255,7 @@ pub(super) fn netplay_connect(
     channel: &Channel,
     core: Option<&mut DesktopCore>,
     prepared: &mut Option<Prepared>,
+    parked_guest: &mut Option<ParkedGuest>,
     fingerprint: &str,
     candidates: &[String],
 ) -> Option<NetplayHost> {
@@ -239,14 +267,98 @@ pub(super) fn netplay_connect(
         );
         return None;
     }
-    let (Some(core), Some(Prepared { link, mut cfg })) = (core, prepared.take()) else {
-        send_netplay_event(
-            channel,
-            NetplayEvent::Error("netplay: NetplayPeer sem NetplayPrepare".into()),
-        );
-        return None;
-    };
-    let host = match link {
+    match prepared.take() {
+        Some(Prepared::Ready { link, mut cfg }) => {
+            let Some(core) = core else {
+                send_netplay_event(
+                    channel,
+                    NetplayEvent::Error("netplay: NetplayPeer sem core aberto".into()),
+                );
+                return None;
+            };
+            let host = connect_link(channel, link, cfg.role, &cfg.session_id, fingerprint, &peer)
+                .and_then(|(raw_link, transfers, cut)| {
+                    cfg.options = core_options_now();
+                    let mut h = NetplayHost::new(cfg, raw_link, cut, core)?;
+                    if let Some(t) = transfers {
+                        h.watch_transfers(t);
+                    }
+                    Ok(h)
+                });
+            match host {
+                Ok(host) => {
+                    send_netplay_event(channel, NetplayEvent::Connected);
+                    Some(host)
+                }
+                Err(e) => {
+                    send_netplay_event(channel, NetplayEvent::Error(e));
+                    None
+                }
+            }
+        }
+        Some(Prepared::GuestAwaitingRom { link, ask }) => {
+            match connect_link(channel, link, ask.role, &ask.session_id, fingerprint, &peer) {
+                Ok((mut raw_link, transfers, cut)) => {
+                    match fetch_offered_rom(channel, &mut raw_link, transfers.as_ref()) {
+                        Ok(RomFetchOutcome::Received(fetched)) => {
+                            let FetchedRom {
+                                host_hello,
+                                manifest,
+                                options,
+                                rom_bytes,
+                            } = *fetched;
+                            *parked_guest = Some(ParkedGuest {
+                                link: raw_link,
+                                transfers,
+                                cut,
+                                ask,
+                                host_hello,
+                            });
+                            send_netplay_event(
+                                channel,
+                                NetplayEvent::NeedsLoad {
+                                    options,
+                                    manifest: Box::new(manifest),
+                                    rom_bytes: Some(rom_bytes),
+                                },
+                            );
+                        }
+                        Ok(RomFetchOutcome::PeerBye(reason)) => {
+                            send_netplay_event(channel, NetplayEvent::Ended { reason });
+                        }
+                        Err(e) => {
+                            send_netplay_event(channel, NetplayEvent::Error(e));
+                        }
+                    }
+                    None
+                }
+                Err(e) => {
+                    send_netplay_event(channel, NetplayEvent::Error(e));
+                    None
+                }
+            }
+        }
+        None => {
+            send_netplay_event(
+                channel,
+                NetplayEvent::Error("netplay: NetplayPeer sem NetplayPrepare".into()),
+            );
+            None
+        }
+    }
+}
+
+type ConnectedLink = (Link, Option<Receiver<(u64, u64)>>, Option<LinkCut>);
+
+fn connect_link(
+    channel: &Channel,
+    link: PreparedLink,
+    role: Role,
+    session_id: &str,
+    fingerprint: &str,
+    peer: &[Candidate],
+) -> Result<ConnectedLink, String> {
+    match link {
         PreparedLink::Loopback(socket) => {
             let cut = LinkCut::from_env().unwrap_or_else(|why| {
                 log::warn!("netplay: {why}");
@@ -254,41 +366,225 @@ pub(super) fn netplay_connect(
                 None
             });
             let switch = cut.as_ref().map(LinkCut::switch);
-            cfg.options = core_options_now();
-            socket
+            let connected = socket
                 .connect(peer[0].addr, None, switch)
-                .map_err(|e| format!("netplay: {e}"))
-                .and_then(|link| NetplayHost::new(cfg, link, cut, core))
+                .map_err(|e| format!("netplay: {e}"))?;
+            Ok((connected, None, cut))
         }
         PreparedLink::Quic(prepared) => {
             send_netplay_event(channel, NetplayEvent::Probing);
-            let (role, session_id) = (cfg.role, cfg.session_id.clone());
-            link::connect(*prepared, role, fingerprint, &peer, &session_id)
-                .map_err(|e| format!("netplay: {e}"))
-                .and_then(|connected| {
-                    log::info!(
-                        "netplay: {:?}, RTT da sonda {:?}, do QUIC {:?}",
-                        connected.path,
-                        connected.probe_rtt,
-                        connected.rtt
-                    );
-                    let rtt_ms = u32::try_from(connected.probe_rtt.as_millis()).unwrap_or(u32::MAX);
-                    send_netplay_event(
-                        channel,
-                        NetplayEvent::PathSelected {
-                            kind: connected.path,
-                            rtt_ms,
-                        },
-                    );
-                    cfg.options = core_options_now();
-                    let mut host = NetplayHost::new(cfg, connected.link, None, core)?;
-                    host.watch_transfers(connected.transfers);
-                    Ok(host)
-                })
+            let connected = link::connect(*prepared, role, fingerprint, peer, session_id)
+                .map_err(|e| format!("netplay: {e}"))?;
+            log::info!(
+                "netplay: {:?}, RTT da sonda {:?}, do QUIC {:?}",
+                connected.path,
+                connected.probe_rtt,
+                connected.rtt
+            );
+            let rtt_ms = u32::try_from(connected.probe_rtt.as_millis()).unwrap_or(u32::MAX);
+            send_netplay_event(
+                channel,
+                NetplayEvent::PathSelected {
+                    kind: connected.path,
+                    rtt_ms,
+                },
+            );
+            Ok((connected.link, Some(connected.transfers), None))
         }
+    }
+}
+
+struct FetchedRom {
+    host_hello: ::netplay::handshake::Hello,
+    manifest: ::netplay::handshake::Manifest,
+    options: Vec<(String, String)>,
+    rom_bytes: Vec<u8>,
+}
+
+enum RomFetchOutcome {
+    Received(Box<FetchedRom>),
+    PeerBye(EndReason),
+}
+
+pub(super) fn pump_ping_keepalive(link: &Link) -> bool {
+    let mut heard = false;
+    while let Ok(dgram) = link.dgram_rx.try_recv() {
+        heard = true;
+        if let Ok(pkt) = decode_dgram(&dgram) {
+            if pkt.kind == PacketType::Ping {
+                if let Some(sent) = pkt.ping_us {
+                    let pong = InputPacket {
+                        kind: PacketType::Pong,
+                        current_frame: 0,
+                        ack_frame: NO_ACK,
+                        local_advantage: 0,
+                        inputs: Vec::new(),
+                        checksum: None,
+                        analog: None,
+                        ping_us: Some(sent),
+                    };
+                    let mut buf = Vec::with_capacity(24);
+                    encode_dgram(&pong, &mut buf);
+                    let _ = link.dgram_tx.send(buf);
+                }
+            }
+        }
+    }
+    heard
+}
+
+/// Convidado sem a ROM local: envia `RequestRom` assim que o link abre (no QUIC
+/// o `accept_bi` do host só acorda quando o convidado escreve o primeiro quadro
+/// no stream bidirecional), recebe `Hello`, `Manifest`, `Options` e `Rom`,
+/// acompanha o progresso em `TransferProgress { what: Rom }`, responde a `Ping`
+/// com `Pong` e confere tamanho + hashes contra o `Manifest` antes de devolver
+/// os bytes ao pai via `NeedsLoad`.
+fn fetch_offered_rom(
+    channel: &Channel,
+    link: &mut Link,
+    transfers: Option<&Receiver<(u64, u64)>>,
+) -> Result<RomFetchOutcome, String> {
+    const TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
+    const SILENCE_TIMEOUT: Duration = Duration::from_secs(15);
+
+    link.ctrl_tx
+        .send(encode_control(&Control::RequestRom))
+        .map_err(|_| "netplay: o link com o host caiu".to_string())?;
+
+    let started = Instant::now();
+    let mut last_heard = started;
+    let mut host_hello: Option<::netplay::handshake::Hello> = None;
+    let mut manifest: Option<::netplay::handshake::Manifest> = None;
+    let mut options: Vec<(String, String)> = Vec::new();
+    let mut rom_bytes: Option<Vec<u8>> = None;
+
+    while started.elapsed() < TOTAL_TIMEOUT {
+        if pump_ping_keepalive(link) {
+            last_heard = Instant::now();
+        }
+        if let Some(rx) = transfers {
+            if let Some((received, total)) = rx.try_iter().last() {
+                last_heard = Instant::now();
+                send_netplay_event(
+                    channel,
+                    NetplayEvent::TransferProgress {
+                        what: TransferWhat::Rom,
+                        received,
+                        total,
+                    },
+                );
+            }
+        }
+        if let Ok(err) = link.errors.try_recv() {
+            return Err(format!("netplay: link: {err}"));
+        }
+        loop {
+            match link.ctrl_rx.try_recv() {
+                Ok(bytes) => {
+                    last_heard = Instant::now();
+                    let msg =
+                        decode_control(&bytes).map_err(|e| format!("netplay: controle: {e}"))?;
+                    match msg {
+                        Control::Hello(remote) => {
+                            if remote.protocol_version != PROTOCOL_VERSION {
+                                return Err(format!(
+                                    "netplay: protocolo {} (local {PROTOCOL_VERSION})",
+                                    remote.protocol_version
+                                ));
+                            }
+                            if remote.role != Role::Host {
+                                return Err("netplay: o outro lado não é o host".into());
+                            }
+                            if remote.os != std::env::consts::OS {
+                                return Err(format!(
+                                    "netplay: sistemas diferentes ({} / {})",
+                                    std::env::consts::OS,
+                                    remote.os
+                                ));
+                            }
+                            if host_hello.is_none() {
+                                host_hello = Some(remote);
+                            }
+                        }
+                        Control::Manifest(m) => {
+                            if !m.rom_offer {
+                                return Err("netplay: o host não ofereceu a ROM".into());
+                            }
+                            manifest = Some(m);
+                        }
+                        Control::Options(opts) => {
+                            options = opts;
+                        }
+                        Control::Rom { bytes } => {
+                            rom_bytes = Some(bytes);
+                        }
+                        Control::Bye { reason } => {
+                            return Ok(RomFetchOutcome::PeerBye(reason));
+                        }
+                        _ => {}
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    return Err("netplay: o link com o host fechou durante o envio da ROM".into());
+                }
+            }
+        }
+
+        if let (Some(hello), Some(m), Some(bytes)) =
+            (host_hello.as_ref(), manifest.as_ref(), rom_bytes.as_ref())
+        {
+            verify_offered_rom(bytes, m).map_err(|e| format!("netplay: {e}"))?;
+            let total = bytes.len() as u64;
+            send_netplay_event(
+                channel,
+                NetplayEvent::TransferProgress {
+                    what: TransferWhat::Rom,
+                    received: total,
+                    total,
+                },
+            );
+            return Ok(RomFetchOutcome::Received(Box::new(FetchedRom {
+                host_hello: hello.clone(),
+                manifest: m.clone(),
+                options,
+                rom_bytes: rom_bytes.unwrap_or_default(),
+            })));
+        }
+
+        if last_heard.elapsed() >= SILENCE_TIMEOUT {
+            return Err("netplay: o host ficou em silêncio durante a transferência da ROM".into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Err("netplay: tempo esgotado ao receber a ROM do host".into())
+}
+
+/// `NetplayAttachLoaded`: liga o core recém-aberto com a ROM temporária ao link
+/// que já recebeu a ROM do host.
+pub(super) fn netplay_attach_loaded(
+    channel: &Channel,
+    core: Option<&mut DesktopCore>,
+    game: Option<&OpenGame>,
+    parked_guest: &mut Option<ParkedGuest>,
+) -> Option<NetplayHost> {
+    let (Some(core), Some(game), Some(parked)) = (core, game, parked_guest.take()) else {
+        send_netplay_event(
+            channel,
+            NetplayEvent::Error(
+                "netplay: NetplayAttachLoaded sem core carregado ou sem link".into(),
+            ),
+        );
+        return None;
     };
-    match host {
-        Ok(host) => {
+    let mut cfg = match_config(core, game, parked.ask);
+    cfg.options = core_options_now();
+    match NetplayHost::new(cfg, parked.link, parked.cut, core) {
+        Ok(mut host) => {
+            if let Some(t) = parked.transfers {
+                host.watch_transfers(t);
+            }
+            host.accept_early_hello(parked.host_hello);
             send_netplay_event(channel, NetplayEvent::Connected);
             Some(host)
         }

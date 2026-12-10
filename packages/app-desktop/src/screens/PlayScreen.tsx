@@ -27,7 +27,10 @@ import { PauseMenu } from "./play/PauseMenu";
 import { usePlayStyles } from "./play/styles";
 import { useCanvasVideo } from "./play/useCanvasVideo";
 import { useGameSession, useQuickStateToasts } from "./play/useGameSession";
-import { useLaunchInfo } from "./play/useLaunchInfo";
+import {
+  EPHEMERAL_NETPLAY_ROM_ID,
+  useLaunchInfo,
+} from "./play/useLaunchInfo";
 import { usePauseBackground } from "./play/usePauseBackground";
 
 /**
@@ -61,11 +64,12 @@ export function PlayScreen() {
       retry: false,
     }).data === true;
   const { romId = "" } = useParams();
+  const isEphemeral = romId === EPHEMERAL_NETPLAY_ROM_ID;
   // "Voltar" = tela anterior do histórico. Só cai num destino fixo se não
   // houver histórico (reload direto na URL /play/...).
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
-    else navigate(romId ? `/rom/${romId}` : "/");
+    else navigate(romId && !isEphemeral ? `/rom/${romId}` : "/");
   };
 
   useKeyboardInput();
@@ -100,6 +104,27 @@ export function PlayScreen() {
   }
 
   const acceptedSessionRef = useRef<string | null>(null);
+  const ephemeralActiveSeenRef = useRef(false);
+  useEffect(() => {
+    if (!isEphemeral) return;
+    if (
+      netplayPhase === "accepting" ||
+      netplayPhase === "connecting" ||
+      netplayPhase === "running"
+    ) {
+      ephemeralActiveSeenRef.current = true;
+      return;
+    }
+    if (
+      ephemeralActiveSeenRef.current &&
+      (netplayPhase === "ended" || netplayPhase === "idle")
+    ) {
+      ephemeralActiveSeenRef.current = false;
+      void unloadGame().catch(() => {});
+      if (window.history.length > 1) navigate(-1);
+      else navigate("/");
+    }
+  }, [isEphemeral, netplayPhase, navigate]);
   useEffect(() => {
     if (status !== "ready" || launch?.netplay?.kind !== "accept") return;
     const sid = launch.netplay.sessionId;
@@ -224,13 +249,13 @@ export function PlayScreen() {
       )}
       <PauseMenu
         open={menuOpen}
-        romId={romId}
+        romId={isEphemeral ? "" : romId}
         coreId={launch?.coreId}
-        onInviteGamer={() => setLobbyOpen(true)}
+        onInviteGamer={isEphemeral ? undefined : () => setLobbyOpen(true)}
         onResume={resume}
         onQuit={quit}
       />
-      {launch && (
+      {launch && !isEphemeral && (
         <NetplayLobby
           open={lobbyOpen}
           onClose={() => setLobbyOpen(false)}

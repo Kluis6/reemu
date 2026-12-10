@@ -40,7 +40,6 @@ import { SaveStateThumb } from "../../components/SaveStateThumb";
 import { SelectBlock } from "../../components/SettingBlock";
 import { LocalStateNote } from "../../components/sync/LocalStateNote";
 import { RemoteStateList } from "../../components/sync/RemoteStateList";
-import { useAlvanistaCachedStatus } from "../../hooks/useCreatorRadar";
 import { useFullscreen } from "../../hooks/useFullscreen";
 import { REEMU_TAB } from "../../hooks/useMenuNav";
 import { focusFromNav, moveFocus } from "../../lib/focusNav";
@@ -93,7 +92,6 @@ export function PauseMenu({
   const { on: fullscreen, toggle: toggleFullscreen } = useFullscreen();
   const netplayStatus = useNetplayStore((st) => st.status);
   const inMatch = useNetplayStore(selectInMatch);
-  const alvaStatus = useAlvanistaCachedStatus();
   const verifiedCore = useQuery({
     queryKey: ["netplay-core-verified", coreId ?? ""],
     queryFn: () => netplayCoreVerified(coreId!),
@@ -215,7 +213,7 @@ export function PauseMenu({
   const stateList = useQuery({
     queryKey: ["save-states", romId],
     queryFn: () => listSaveStates(romId),
-    enabled: open,
+    enabled: open && Boolean(romId),
     retry: false,
   });
   const loadAny = useMutation({
@@ -503,11 +501,6 @@ export function PauseMenu({
           { label: t("play.continue"), icon: <PlayRegular />, onClick: onResume },
           ...(netplayStatus.phase === "idle" &&
           onInviteGamer &&
-          Boolean(
-            alvaStatus.data?.connected &&
-              !alvaStatus.data?.ended &&
-              alvaStatus.data?.scopes?.includes("netplay"),
-          ) &&
           verifiedCore.data != null
             ? [
                 {

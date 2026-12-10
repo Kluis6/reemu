@@ -66,6 +66,28 @@ impl Session {
         }
     }
 
+    pub(super) fn on_request_rom(&mut self, out: &mut Vec<Action>) {
+        if self.cfg.role != Role::Host || self.state != State::Handshake || self.started {
+            return;
+        }
+        if !self.cfg.manifest.rom_offer
+            || self.cfg.manifest.rom_size == 0
+            || self.cfg.manifest.rom_size > crate::MAX_ROM_OFFER_BYTES
+        {
+            self.finish(
+                EndReason::Incompatible(crate::handshake::Incompatible::Content),
+                true,
+                out,
+            );
+            return;
+        }
+        if self.rom_served {
+            return;
+        }
+        self.rom_served = true;
+        out.push(Action::ServeRom);
+    }
+
     /// Convidado: o estado do primeiro frame da partida.
     pub(super) fn on_initial_state(&mut self, frame: Frame, bytes: Vec<u8>, out: &mut Vec<Action>) {
         if self.cfg.role != Role::Guest || self.state != State::Handshake || self.started {
@@ -242,5 +264,109 @@ mod tests {
             inputs: [0, 0],
             live: true,
         }));
+    }
+
+    #[test]
+    fn request_rom_is_refused_without_offer_or_over_limit_and_served_once_when_offered() {
+        // Sem oferta: termina com Incompatible(Content) e manda Bye.
+        let mut host_no_offer = Session::new(Config {
+            role: Role::Host,
+            local_port: 0,
+            ports: 2,
+            input_delay: None,
+            frame_us: 16_667,
+            state_size_hint: 12,
+            has_system_ram: true,
+            max_rollback: MAX_ROLLBACK,
+            manifest: manifest(),
+            options: vec![("k".into(), "v".into())],
+        });
+        let mut out = Vec::new();
+        host_no_offer.begin(hello(Role::Host), 0, &mut out);
+        out.clear();
+        host_no_offer.receive_control(Control::RequestRom, 10, &mut out);
+        assert_eq!(
+            out,
+            vec![
+                Action::SendControl(Control::Bye {
+                    reason: EndReason::Incompatible(crate::handshake::Incompatible::Content),
+                }),
+                Action::Ended(EndReason::Incompatible(
+                    crate::handshake::Incompatible::Content
+                )),
+            ]
+        );
+
+        // Com oferta acima de 64 MiB: também recusa.
+        let mut big = manifest();
+        big.rom_offer = true;
+        big.rom_size = crate::MAX_ROM_OFFER_BYTES + 1;
+        let mut host_big = Session::new(Config {
+            role: Role::Host,
+            local_port: 0,
+            ports: 2,
+            input_delay: None,
+            frame_us: 16_667,
+            state_size_hint: 12,
+            has_system_ram: true,
+            max_rollback: MAX_ROLLBACK,
+            manifest: big,
+            options: Vec::new(),
+        });
+        out.clear();
+        host_big.begin(hello(Role::Host), 0, &mut out);
+        out.clear();
+        host_big.receive_control(Control::RequestRom, 10, &mut out);
+        assert!(matches!(
+            host_big.state(),
+            State::Ended(EndReason::Incompatible(
+                crate::handshake::Incompatible::Content
+            ))
+        ));
+
+        // Com oferta válida: pede ServeRom uma única vez, envia Manifesto +
+        // Opções + Rom e conclui o handshake quando o convidado sobe com Hello.
+        let mut offered = manifest();
+        offered.rom_offer = true;
+        offered.rom_size = 4;
+        let mut host = Session::new(Config {
+            role: Role::Host,
+            local_port: 0,
+            ports: 2,
+            input_delay: None,
+            frame_us: 16_667,
+            state_size_hint: 12,
+            has_system_ram: true,
+            max_rollback: MAX_ROLLBACK,
+            manifest: offered.clone(),
+            options: vec![("opt".into(), "1".into())],
+        });
+        out.clear();
+        host.begin(hello(Role::Host), 0, &mut out);
+        out.clear();
+        host.receive_control(Control::RequestRom, 10, &mut out);
+        assert_eq!(out, vec![Action::ServeRom]);
+
+        // Pedido duplicado não amplifica.
+        out.clear();
+        host.receive_control(Control::RequestRom, 11, &mut out);
+        assert!(out.is_empty());
+
+        host.provide_rom(vec![1, 2, 3, 4], &mut out);
+        assert_eq!(
+            out,
+            vec![
+                Action::SendControl(Control::Manifest(offered)),
+                Action::SendControl(Control::Options(vec![("opt".into(), "1".into())])),
+                Action::SendControl(Control::Rom {
+                    bytes: vec![1, 2, 3, 4]
+                }),
+            ]
+        );
+
+        out.clear();
+        host.receive_control(Control::Hello(hello(Role::Guest)), 20, &mut out);
+        host.receive_control(Control::ContentOk, 25, &mut out);
+        assert!(out.contains(&Action::ServeInitialState));
     }
 }

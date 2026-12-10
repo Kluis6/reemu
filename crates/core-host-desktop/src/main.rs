@@ -14,8 +14,8 @@ mod netplay_loop;
 
 use crate::netplay::{NetplayConfig, NetplayHost};
 use crate::netplay_loop::{
-    close_match, handle_during_match, netplay_connect, netplay_prepare, netplay_start,
-    run_netplay_frame, warn_netplay, PreparedLink,
+    close_match, handle_during_match, netplay_attach_loaded, netplay_connect, netplay_prepare,
+    netplay_start, pump_ping_keepalive, run_netplay_frame, warn_netplay, PreparedLink,
 };
 use ::netplay::Role;
 #[cfg(unix)]
@@ -640,6 +640,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
     // `NetplayPrepare` à espera do par e, do `NetplayPeer` ao fim, a partida.
     let mut game: Option<OpenGame> = None;
     let mut prepared: Option<Prepared> = None;
+    let mut parked_guest: Option<ParkedGuest> = None;
     let mut netplay: Option<NetplayHost> = None;
     let mut pinned_sram = PinnedSram::default();
 
@@ -650,9 +651,20 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
         // mandar; sai em vez de girar pra sempre como órfão. Uma leitura só
         // por volta, para não engolir uma mensagem que chegue entre duas.
         let msg = if core.is_none() {
-            match rx.recv() {
-                Ok(m) => Some(m),
-                Err(_) => break,
+            if let Some(parked) = parked_guest.as_mut() {
+                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok(m) => Some(m),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let _ = pump_ping_keepalive(&parked.link);
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(m) => Some(m),
+                    Err(_) => break,
+                }
             }
         } else if netplay.is_some() {
             // A partida nunca bloqueia: o motor precisa do período inteiro,
@@ -708,6 +720,11 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         &mut pinned_sram,
                     );
                 }
+                continue;
+            }
+            if let Some(parked) = parked_guest.as_mut() {
+                let _ = pump_ping_keepalive(&parked.link);
+                std::thread::sleep(Duration::from_millis(16));
                 continue;
             }
             run_one_frame(
@@ -1076,12 +1093,13 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 buttons,
                 stun_servers,
                 relay,
+                rom_offer,
                 relay_only,
-                ..
             } => {
                 if netplay.is_some() {
                     warn_netplay(&channel, "NetplayPrepare com a partida já conectada");
                 } else {
+                    parked_guest = None;
                     let ask = MatchRequest {
                         session_id,
                         role,
@@ -1089,6 +1107,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         buttons,
                         stun_servers,
                         relay,
+                        rom_offer,
                         relay_only,
                     };
                     prepared = netplay_prepare(&channel, core.as_ref(), game.as_ref(), ask);
@@ -1105,11 +1124,27 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         &channel,
                         core.as_mut(),
                         &mut prepared,
+                        &mut parked_guest,
                         &fingerprint,
                         &candidates,
                     );
                     if netplay.is_some() {
                         // D216: do handshake ao fim, o período do core.
+                        pacer.set_period(rate.core_budget());
+                    }
+                }
+            }
+            ToChild::NetplayAttachLoaded => {
+                if netplay.is_some() {
+                    warn_netplay(&channel, "NetplayAttachLoaded com a partida já conectada");
+                } else {
+                    netplay = netplay_attach_loaded(
+                        &channel,
+                        core.as_mut(),
+                        game.as_ref(),
+                        &mut parked_guest,
+                    );
+                    if netplay.is_some() {
                         pacer.set_period(rate.core_budget());
                     }
                 }
@@ -1132,6 +1167,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             ToChild::NetplayStop { reason } => {
                 log::info!("netplay: o app encerrou a partida ({reason:?})");
                 prepared = None;
+                parked_guest = None;
                 close_match(
                     &mut netplay,
                     core.as_mut(),
@@ -1179,14 +1215,32 @@ struct MatchRequest {
     buttons: u16,
     stun_servers: Vec<String>,
     relay: Option<RelayCredentials>,
+    rom_offer: bool,
     relay_only: bool,
 }
 
-/// Do `NetplayPrepare` ao `NetplayPeer`: o link preparado, cujos candidatos já
-/// foram ao pai, e a config da partida.
-struct Prepared {
-    link: PreparedLink,
-    cfg: NetplayConfig,
+/// Do `NetplayPrepare` ao `NetplayPeer`: com core aberto (`Ready`) ou como
+/// convidado sem a ROM local aguardando a transferência do host.
+enum Prepared {
+    Ready {
+        link: PreparedLink,
+        cfg: NetplayConfig,
+    },
+    GuestAwaitingRom {
+        link: PreparedLink,
+        ask: MatchRequest,
+    },
+}
+
+/// Convidado que já conectou e recebeu a ROM do host (`NeedsLoad`): segura o
+/// link vivo enquanto o pai carrega o core neste mesmo filho e manda
+/// `NetplayAttachLoaded`.
+struct ParkedGuest {
+    link: netplay_link::Link,
+    transfers: Option<Receiver<(u64, u64)>>,
+    cut: Option<crate::netplay::LinkCut>,
+    ask: MatchRequest,
+    host_hello: ::netplay::handshake::Hello,
 }
 
 /// Para onde vão a imagem e o som do frame ao vivo da partida.

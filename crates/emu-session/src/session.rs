@@ -93,6 +93,7 @@ enum Command {
         CoreId,
         String,
         HashMap<String, String>,
+        bool,
         Sender<Result<SystemAvInfo, CoreLoadError>>,
     ),
     Unload(Sender<()>),
@@ -686,6 +687,7 @@ impl EmuSession {
                 CoreId(core_id.to_string()),
                 rom_path.to_string(),
                 initial_option_values,
+                false,
                 reply,
             )
         })?
@@ -2440,6 +2442,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
     let mut proc: Option<ChildProc> = None;
     let mut events: Option<Receiver<InboundEvent>> = None;
     let mut ring: Option<core_ipc::FrameRing> = None;
+    let mut pre_load_netplay = false;
     // Caminho in-process (etapa 12 B3b/D4): o `LocalCore` vive em
     // `shared.vk_local` e é DIRIGIDO pela thread do compositor
     // (`step_vk_local`). Este loop só carrega/descarrega e responde comandos.
@@ -2515,13 +2518,15 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     handle_event(ev, &shared, &mut sink, &mut ring);
                 }
             }
-            if let Some(p) = proc.as_ref() {
-                let _ = p.channel.send(
-                    &ToChild::Input {
-                        ports: session_input(&shared),
-                    },
-                    &[],
-                );
+            if !pre_load_netplay {
+                if let Some(p) = proc.as_ref() {
+                    let _ = p.channel.send(
+                        &ToChild::Input {
+                            ports: session_input(&shared),
+                        },
+                        &[],
+                    );
+                }
             }
             if let (Some(p), Some(erx), Some(path)) =
                 (proc.as_ref(), events.as_ref(), current_srm.as_ref())
@@ -2543,7 +2548,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
         };
 
         match cmd {
-            Command::Load(id, rom, initial_option_values, reply) => {
+            Command::Load(id, rom, initial_option_values, ephemeral_netplay, reply) => {
                 shared.rewinding.store(false, Ordering::Release);
                 shared.ra_gen.fetch_add(1, Ordering::AcqRel);
                 *shared
@@ -2556,39 +2561,57 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     .extracted_content_path
                     .lock()
                     .unwrap_or_else(|p| p.into_inner()) = None;
-                // Salva a save RAM do jogo anterior e mata o processo
-                // incondicionalmente — o novo `Load` SEMPRE sobe um processo
-                // novo, mesmo que o anterior fosse o mesmo core (é essa
-                // garantia que resolve os cores não re-entrantes).
-                if let (Some(p), Some(erx)) = (proc.as_ref(), events.as_ref()) {
-                    if let (Some(bytes), Some(path)) = (
-                        request_save_ram(p, erx, &shared, &mut sink, &mut ring),
-                        current_srm.as_ref(),
-                    ) {
-                        write_srm(path, &bytes);
+
+                let reuse_netplay_child =
+                    ephemeral_netplay && pre_load_netplay && proc.is_some() && events.is_some();
+                pre_load_netplay = false;
+
+                let reused = if reuse_netplay_child {
+                    teardown_vk_local(&shared, &mut sink, current_srm.as_deref());
+                    shared.set_state(SessionState::Idle);
+                    *shared
+                        .latest_frame
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = None;
+                    ring = None;
+                    current_srm = None;
+                    Some((proc.take().unwrap(), events.take().unwrap()))
+                } else {
+                    // Salva a save RAM do jogo anterior e mata o processo
+                    // incondicionalmente: o novo `Load` SEMPRE sobe um processo
+                    // novo, mesmo que o anterior fosse o mesmo core (é essa
+                    // garantia que resolve os cores não re-entrantes).
+                    if let (Some(p), Some(erx)) = (proc.as_ref(), events.as_ref()) {
+                        if let (Some(bytes), Some(path)) = (
+                            request_save_ram(p, erx, &shared, &mut sink, &mut ring),
+                            current_srm.as_ref(),
+                        ) {
+                            write_srm(path, &bytes);
+                        }
                     }
-                }
-                teardown_vk_local(&shared, &mut sink, current_srm.as_deref());
-                shared.set_state(SessionState::Idle);
-                *shared
-                    .latest_frame
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner()) = None;
-                if let Some(p) = proc.take() {
-                    p.kill();
-                }
-                end_netplay_with_child(&shared, &mut sink, events.take());
-                ring = None;
-                current_srm = None;
-                *shared.child_pid.lock().unwrap_or_else(|p| p.into_inner()) = None;
-                *shared
-                    .extracted_content_path
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner()) = None;
-                *shared
-                    .child_channel
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner()) = None;
+                    teardown_vk_local(&shared, &mut sink, current_srm.as_deref());
+                    shared.set_state(SessionState::Idle);
+                    *shared
+                        .latest_frame
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = None;
+                    if let Some(p) = proc.take() {
+                        p.kill();
+                    }
+                    end_netplay_with_child(&shared, &mut sink, events.take());
+                    ring = None;
+                    current_srm = None;
+                    *shared.child_pid.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                    *shared
+                        .extracted_content_path
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = None;
+                    *shared
+                        .child_channel
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = None;
+                    None
+                };
 
                 let legacy_srm = srm_path(&save_dir, &rom);
                 let is_arduous = id.0 == "arduous_libretro";
@@ -2599,16 +2622,20 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 } else {
                     legacy_srm.clone()
                 };
-                let initial_save_ram = match std::fs::read(&target_srm) {
-                    Ok(bytes) => Some(bytes),
-                    Err(err) if is_arduous && err.kind() == std::io::ErrorKind::NotFound => {
-                        std::fs::metadata(&legacy_srm)
-                            .ok()
-                            .filter(|meta| meta.is_file() && meta.len() == 1024)
-                            .and_then(|_| std::fs::read(&legacy_srm).ok())
-                            .filter(|bytes| bytes.len() == 1024)
+                let initial_save_ram = if ephemeral_netplay {
+                    None
+                } else {
+                    match std::fs::read(&target_srm) {
+                        Ok(bytes) => Some(bytes),
+                        Err(err) if is_arduous && err.kind() == std::io::ErrorKind::NotFound => {
+                            std::fs::metadata(&legacy_srm)
+                                .ok()
+                                .filter(|meta| meta.is_file() && meta.len() == 1024)
+                                .and_then(|_| std::fs::read(&legacy_srm).ok())
+                                .filter(|bytes| bytes.len() == 1024)
+                        }
+                        Err(_) => None,
                     }
-                    Err(_) => None,
                 };
                 // Jogo novo: volta a dobrar o stick como d-pad até o core
                 // mostrar que lê analógico (`AnalogUsed` / rota local).
@@ -2632,8 +2659,10 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 // cores não re-entrantes).
                 // C3: core Vulkan no processo filho em vez de in-process.
                 let vk_child = vk_in_child(&id.0, &initial_option_values);
-                let route = if vk_child {
-                    log::info!("C3: core {} → Vulkan no processo filho", id.0);
+                let route = if vk_child || ephemeral_netplay {
+                    if vk_child {
+                        log::info!("C3: core {} → Vulkan no processo filho", id.0);
+                    }
                     None
                 } else {
                     route_local_device(&shared, &id.0, &initial_option_values)
@@ -2699,7 +2728,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                                 shared.vk_local_paused.store(false, Ordering::Release);
                                 shared.vk_local_active.store(true, Ordering::Release);
                                 shared.set_state(SessionState::Running);
-                                current_srm = Some(target_srm);
+                                current_srm = (!ephemeral_netplay).then_some(target_srm);
                                 last_srm_flush = Instant::now();
                                 if let Some(s) = sink.as_mut() {
                                     // Jogo novo: nada do anterior na fila.
@@ -2734,7 +2763,11 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         id.0
                     );
                 }
-                match ChildProc::spawn(child_env) {
+                let child_ready = match reused {
+                    Some(pair) => Ok(pair),
+                    None => ChildProc::spawn(child_env),
+                };
+                match child_ready {
                     Ok((mut p, erx)) => {
                         let pid = p.child.id();
                         let sent = p.channel.send(
@@ -2829,7 +2862,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                                     .lock()
                                     .unwrap_or_else(|p| p.into_inner()) = Some(p.channel.clone());
                                 shared.set_state(SessionState::Running);
-                                current_srm = Some(target_srm);
+                                current_srm = (!ephemeral_netplay).then_some(target_srm);
                                 last_srm_flush = Instant::now();
                                 if let Some(s) = sink.as_mut() {
                                     // Jogo novo: nada do anterior na fila.
@@ -2876,6 +2909,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 }
             }
             Command::Unload(reply) => {
+                pre_load_netplay = false;
                 shared.rewinding.store(false, Ordering::Release);
                 shared.ra_gen.fetch_add(1, Ordering::AcqRel);
                 teardown_vk_local(&shared, &mut sink, current_srm.as_deref());
@@ -3220,6 +3254,29 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 let _ = reply.send(ok);
             }
             Command::NetplayPrepare(args, reply) => {
+                if proc.is_none()
+                    && !shared.vk_local_active.load(Ordering::Acquire)
+                    && args.role == Role::Guest
+                    && args.rom_offer
+                {
+                    match ChildProc::spawn(None) {
+                        Ok((p, erx)) => {
+                            let pid = p.child.id();
+                            *shared.child_pid.lock().unwrap_or_else(|l| l.into_inner()) = Some(pid);
+                            *shared
+                                .child_channel
+                                .lock()
+                                .unwrap_or_else(|l| l.into_inner()) = Some(p.channel.clone());
+                            proc = Some(p);
+                            events = Some(erx);
+                            pre_load_netplay = true;
+                        }
+                        Err(e) => {
+                            let _ = reply.send(Err(SessionError::Netplay(e)));
+                            continue;
+                        }
+                    }
+                }
                 let local = prepare_netplay(
                     args,
                     proc.as_ref().zip(events.as_ref()),
@@ -3227,6 +3284,18 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     &mut sink,
                     &mut ring,
                 );
+                if local.is_err() && pre_load_netplay {
+                    pre_load_netplay = false;
+                    if let Some(p) = proc.take() {
+                        p.kill();
+                    }
+                    events = None;
+                    *shared.child_pid.lock().unwrap_or_else(|l| l.into_inner()) = None;
+                    *shared
+                        .child_channel
+                        .lock()
+                        .unwrap_or_else(|l| l.into_inner()) = None;
+                }
                 let _ = reply.send(local);
             }
             Command::NetplaySend(msg, reply) => {

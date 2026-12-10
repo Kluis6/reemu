@@ -12,7 +12,7 @@
 //! filho fora de uma partida deste módulo (a do modo dev, por exemplo) não
 //! mudam nada.
 
-use emu_session::{NetplayEvent, PathKind, RelayCredentials};
+use emu_session::{NetplayEvent, PathKind, RelayCredentials, TransferWhat};
 use netplay::{EndReason, Stats};
 use serde_json::Value;
 
@@ -76,6 +76,16 @@ impl Peer {
     }
 }
 
+/// Metadados do jogo recebidos no convite, usados quando o convidado abre a
+/// cópia temporária sem registro em `RomsRepo`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InviteGameMeta {
+    pub game_id: Option<String>,
+    pub ra_game_id: u32,
+    pub game_title: String,
+    pub system: String,
+}
+
 /// O estado inteiro de uma partida. `Default` é `Idle`.
 #[derive(Debug, Clone, Default)]
 pub struct Match {
@@ -98,8 +108,10 @@ pub struct Match {
     /// Os números mais recentes do HUD.
     pub stats: Option<Stats>,
     pub stalled: bool,
-    /// Transferência em curso: (recebido, total) em bytes.
-    pub transfer: Option<(u64, u64)>,
+    /// Transferência em curso: (tipo, recebido, total) em bytes.
+    pub transfer: Option<(TransferWhat, u64, u64)>,
+    /// Metadados do jogo do convite atual, preservados para o aceite efêmero.
+    pub invite_game: Option<InviteGameMeta>,
     /// Atraso de input: até o `Running`, o pedido (0 é automático e vai como
     /// `None` no `StartMatch`); a partir dele, o efetivo que o filho informou.
     pub input_delay: u8,
@@ -184,12 +196,21 @@ impl Match {
                 vec![Effect::EmitStatus]
             }
             NetplayEvent::Connected => self.start(),
-            // A oferta de ROM fica para depois: sem o conteúdo, a partida não segue.
+            // Com `rom_bytes` no convidado durante a conexão, o `mod.rs` grava a
+            // ROM temporária e anexa o core; sem `rom_bytes`, falta conteúdo.
+            NetplayEvent::NeedsLoad {
+                rom_bytes: Some(_), ..
+            } if self.role == Some(Role::Guest) && self.is_connecting() => {
+                self.transfer = None;
+                vec![Effect::EmitStatus]
+            }
             NetplayEvent::NeedsLoad { .. } => self.fail(),
             NetplayEvent::TransferProgress {
-                received, total, ..
+                what,
+                received,
+                total,
             } => {
-                self.transfer = (received < total).then_some((*received, *total));
+                self.transfer = (received < total).then_some((*what, *received, *total));
                 vec![Effect::EmitStatus]
             }
             NetplayEvent::Running { input_delay } => self.enter_running(*input_delay),
@@ -302,7 +323,10 @@ impl Match {
             stalled: self.stalled,
             transfer: self
                 .transfer
-                .map(|(received, total)| NetplayTransferDto { received, total }),
+                .map(|(_, received, total)| NetplayTransferDto { received, total }),
+            transfer_kind: self
+                .transfer
+                .map(|(what, _, _)| transfer_what_wire(what).to_owned()),
             end_reason: self.end_reason.clone(),
             swap_sides_supported: false,
         }
@@ -446,6 +470,16 @@ impl Match {
         let Some(invite) = parse_invite(data, has_content, rom_id) else {
             return Vec::new();
         };
+        let invite_game = data.get("game").map(|game| InviteGameMeta {
+            game_id: text(game, "game_id").filter(|s| !s.is_empty()),
+            ra_game_id: game
+                .get("ra_game_id")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(0),
+            game_title: invite.game_title.clone(),
+            system: invite.system.clone(),
+        });
         *self = Match {
             phase: NetplayPhase::Invited,
             generation: self.generation.wrapping_add(1),
@@ -460,6 +494,7 @@ impl Match {
             }),
             relay: data.get("relay").and_then(relay_from),
             expires_at: Some(invite.expires_at.clone()),
+            invite_game,
             ..Match::default()
         };
         vec![Effect::EmitInvite(invite), Effect::EmitStatus]
@@ -630,6 +665,14 @@ pub fn path_wire(kind: PathKind) -> Option<&'static str> {
     }
 }
 
+pub fn transfer_what_wire(what: TransferWhat) -> &'static str {
+    match what {
+        TransferWhat::Rom => "rom",
+        TransferWhat::InitialState => "state",
+        TransferWhat::ResyncState => "resync",
+    }
+}
+
 /// O erro é o [`NO_USABLE_CANDIDATE`] do filho. A comparação é exata: um
 /// texto diferente encerra a partida com `error` em vez de esperar
 /// candidatos, o lado seguro.
@@ -682,6 +725,10 @@ fn parse_invite(
         core_version: text(game, "core_version").unwrap_or_default(),
         has_content,
         rom_id,
+        rom_offer: game
+            .get("rom_offer")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         expires_at: text(data, "expires_at")?,
     })
 }
@@ -981,6 +1028,7 @@ mod tests {
                 total: 2048
             })
         );
+        assert_eq!(st.transfer_kind.as_deref(), Some("resync"));
         assert!(!st.swap_sides_supported);
 
         m.on_child(&NetplayEvent::Stalled(false));
@@ -992,6 +1040,85 @@ mod tests {
         let st = m.status();
         assert!(!st.stalled);
         assert_eq!(st.transfer, None);
+        assert_eq!(st.transfer_kind, None);
         assert!(!st.swap_sides_supported);
+    }
+
+    #[test]
+    fn guest_rom_offer_invite_and_needs_load_keep_match_alive() {
+        let mut m = Match::default();
+        let data = json!({
+            "session_id": "s-offer",
+            "host": {"alva_id": "alva_h", "username": "toy", "avatar_url": null},
+            "game": {
+                "game_id": "22222222-2222-2222-2222-222222222222",
+                "ra_game_id": 1446,
+                "game_title": "Contra",
+                "system": "nes",
+                "core_id": "fceumm_libretro",
+                "core_version": "1.0",
+                "content_md5": "ab",
+                "rom_offer": true
+            },
+            "relay": null,
+            "expires_at": "2026-12-07T12:02:00Z"
+        });
+        let fx = m.on_frame("netplay_invite", &data, false, None);
+        assert!(matches!(
+            &fx[..],
+            [Effect::EmitInvite(inv), Effect::EmitStatus]
+                if !inv.has_content && inv.rom_offer && inv.rom_id.is_none()
+        ));
+        assert_eq!(
+            m.invite_game,
+            Some(InviteGameMeta {
+                game_id: Some("22222222-2222-2222-2222-222222222222".into()),
+                ra_game_id: 1446,
+                game_title: "Contra".into(),
+                system: "nes".into(),
+            })
+        );
+
+        m.phase = NetplayPhase::Connecting;
+        m.on_child(&NetplayEvent::TransferProgress {
+            what: TransferWhat::Rom,
+            received: 4096,
+            total: 16384,
+        });
+        assert_eq!(m.status().transfer_kind.as_deref(), Some("rom"));
+
+        let fx = m.on_child(&NetplayEvent::NeedsLoad {
+            options: Vec::new(),
+            manifest: Box::new(netplay::handshake::Manifest {
+                system: "nes".into(),
+                rom_size: 16384,
+                crc32: 1,
+                md5: "ab".into(),
+                sha1: None,
+                bios: Vec::new(),
+                rom_offer: true,
+            }),
+            rom_bytes: Some(vec![1, 2, 3]),
+        });
+        assert_eq!(fx, vec![Effect::EmitStatus]);
+        assert_eq!(m.phase, NetplayPhase::Connecting);
+        assert_eq!(m.status().transfer, None);
+
+        // Sem `rom_bytes`, `NeedsLoad` continua falhando.
+        let fx = m.on_child(&NetplayEvent::NeedsLoad {
+            options: Vec::new(),
+            manifest: Box::new(netplay::handshake::Manifest {
+                system: "nes".into(),
+                rom_size: 0,
+                crc32: 0,
+                md5: String::new(),
+                sha1: None,
+                bios: Vec::new(),
+                rom_offer: false,
+            }),
+            rom_bytes: None,
+        });
+        assert!(fx.contains(&Effect::StopChild));
+        assert_eq!(m.phase, NetplayPhase::Ended);
     }
 }

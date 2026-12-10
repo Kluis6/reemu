@@ -17,6 +17,7 @@ export const INITIAL_NETPLAY_STATUS: NetplayStatusDto = {
   inputDelay: null,
   stalled: false,
   transfer: null,
+  transferKind: null,
   endReason: null,
   swapSidesSupported: false,
 }

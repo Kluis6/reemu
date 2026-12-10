@@ -2561,6 +2561,9 @@ const ptBR = {
   },
   netplay: {
     playOnline: 'Jogar online',
+    authorizeAction: 'Autorizar jogar online',
+    connectAction: 'Entrar para jogar online',
+    authorizingCancel: 'Autorizando... (Cancelar)',
     playOnlineHint: {
       needsAccount: 'Conecte sua conta Alvanista para jogar online.',
       needsScope: 'Autorize "jogar online" na conexão com o Alvanista.',
@@ -2580,6 +2583,8 @@ const ptBR = {
       cancel: 'Cancelar',
       waiting: 'Esperando {{name}} aceitar',
       waitingLeft: '{{s}} s',
+      romOfferLabel: 'Enviar minha ROM se o convidado não tiver esta versão (até 64 MB)',
+      romOfferNotice: 'A cópia vai criptografada direto entre vocês, fica só nesta partida e é apagada ao sair (nada passa pelo Alvanista). Ao ligar, você confirma que pode compartilhar este arquivo com um Gamer da sua rede.',
     },
     card: {
       core: '{{core}} {{version}}',
@@ -2599,6 +2604,11 @@ const ptBR = {
       expiresIn: 'Expira em {{s}} s',
       closeRunning: 'Aceitar fecha o jogo aberto agora. Continuar?',
       coreMissing: 'Instale o core {{core}} para aceitar.',
+      hostOffersRom: 'Cópia temporária oferecida para esta partida.',
+      romOfferNotice: 'Você não tem esta versão na biblioteca, mas {{name}} ofereceu enviar uma cópia temporária só para esta partida. Ela não entra na sua biblioteca, não grava save (.srm) e é apagada automaticamente ao encerrar.',
+      acceptWithRom: 'Aceitar e receber para esta partida',
+      preparingReceive: 'Conectando para receber o jogo para esta partida...',
+      receivingProgress: 'Recebendo jogo para esta partida: {{received}} MB / {{total}} MB ({{pct}}%)',
     },
     pause: {
       inviteGamer: 'Convidar Gamer',
@@ -2614,6 +2624,7 @@ const ptBR = {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Recebendo o estado inicial: {{pct}}%',
+      transferRom: 'Recebendo o jogo: {{pct}}%',
     },
     toast: {
       connected: 'Conectado. A partida começou.',
@@ -2629,12 +2640,19 @@ const ptBR = {
     },
     settings: {
       title: 'Jogo online',
+      accountTitle: 'Permissão no Alvanista',
+      authorizedBadge: 'Jogo online autorizado na conta {{name}}',
+      authorizedAnonBadge: 'Jogo online autorizado no Alvanista',
+      needsAccountDesc: 'Conecte sua conta do Alvanista para convidar Gamers da sua rede e receber convites de partida.',
+      needsScopeDesc: 'Autorize "jogar online" e a leitura da sua lista de Gamers na conexão com o Alvanista.',
       inputDelay: 'Atraso de input padrão',
       inputDelayDesc: 'Automático escolhe pelo ping. Um valor fixo troca fluidez por previsibilidade.',
       relayOnly: 'Nunca expor meu IP (só relay)',
       relayOnlyDesc: 'A partida sempre passa pelo relay. Mais latência, nenhum endereço seu chega ao outro jogador.',
       showHud: 'Mostrar HUD de conexão',
       showHudDesc: 'Ping e frames de rollback no canto da tela durante a partida.',
+      romOfferDefault: 'Oferecer minha ROM por padrão ao convidar',
+      romOfferDefaultDesc: 'Já abre o lobby com a chave de envio temporário ligada para jogos de até 64 MB. Você ainda pode desligar a cada convite.',
     },
     errors: {
       no_account: 'Conecte sua conta Alvanista.',
@@ -2652,6 +2670,7 @@ const ptBR = {
       unverified_core: 'Este core não foi verificado para jogar online.',
       prepare_failed: 'Não deu para preparar a partida. Tente de novo.',
       rom_missing: 'Você não tem este jogo na biblioteca.',
+      rom_too_large: 'Este arquivo passa do limite de 64 MB para envio temporário.',
       core_missing: 'Instale o core do convite para aceitar.',
       unsupported: 'Ainda não dá para trocar de lado numa partida.',
       failed: 'Algo deu errado na partida online.',

@@ -568,6 +568,12 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-10 - Fase 7 do netplay: oferta e transferência temporária de ROM (D199, D207)**.
+  - **Protocolo e filho (`crates/netplay`, `crates/core-ipc`, `crates/core-host-desktop`, `crates/emu-session`):**
+    `MAX_ROM_OFFER_BYTES` (64 MiB), mensagens `Control::RequestRom` e `Control::Rom` no canal confiável com trava anti-amplificação (`rom_served`, uma única entrega por partida e recusa com `Incompatible::Content` + `Bye` se `!rom_offer` ou acima do teto). Quando o convidado entra sem jogo aberto com `rom_offer = true`, `EmuSession::netplay_prepare` sobe o filho pré-jogo, que conecta o link QUIC/TURN, envia `RequestRom`, mantém `Ping`/`Pong` vivos durante o download com `TransferProgress { what: TransferWhat::Rom }`, confere CRC32, MD5, SHA-1 e `rom_size` via `FileRomHasher` (respeitando o salto de 16 bytes do cabeçalho iNES) e estaciona o link em `ParkedGuest` emitindo `NeedsLoad { rom_bytes: Some(...) }`. Em seguida `load_for_netplay_guest` abre o core no mesmo processo filho com `current_srm = None` (zero leitura ou escrita de `.srm`) antes de `netplay_attach_loaded` retomar o handshake, permitindo que `InitAchievements` rode em softcore antes de a trava de partida entrar em vigor.
+  - **Processo pai e interface (`apps/desktop/src-tauri`, `packages/app-desktop`):**
+    `netplayRomOfferDefault` (padrão `false`) em `SystemPrefs` e `SettingsNetplay`, chave direta no `NetplayLobby` com aviso de responsabilidade e validação prévia de 64 MiB em arquivos soltos ou `.zip`/`.7z` (`rom_too_large`), botão `"Aceitar e receber para esta partida"` com barra de progresso em MB no `NetplayInviteDialog`, gravação em pasta exclusiva da sessão (`EphemeralRomDir`, apagada automaticamente em `Drop`, `unload_game`, fim da partida na rota `/play/__netplay_ephemeral__` e `ExitRequested`), sem registro em `RomsRepo` nem Cloud Save e preservando RetroAchievements em softcore e o check-in compartilhado no Alvanista (`on_ephemeral_netplay_game_launched`).
+
 - **2026-12-10 - Fase 1b do netplay: relógio de cartucho (RTC) no harness e detecção de cabeçalho**.
   `verify_rtc_core` em `crates/core-loader-desktop/tests/netplay_harness.rs`
   monta duas ROMs sintéticas sem marcas de terceiros que copiam o relógio do

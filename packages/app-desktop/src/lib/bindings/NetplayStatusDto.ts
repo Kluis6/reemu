@@ -34,6 +34,10 @@ rollbackAvg: number | null, rollbackMax: number | null, stalls: number | null, r
  */
 inputDelay: number | null, stalled: boolean, transfer: NetplayTransferDto | null, 
 /**
+ * `"rom"`, `"state"` ou `"resync"` enquanto há transferência em curso.
+ */
+transferKind: string | null, 
+/**
  * `host_left`, `guest_left`, `disconnected`, `desync`, `error`,
  * `expired`, `superseded` ou `declined`.
  */

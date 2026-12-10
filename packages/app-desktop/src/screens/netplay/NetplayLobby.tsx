@@ -7,14 +7,21 @@ import {
   Input,
   MessageBar,
   MessageBarBody,
+  Spinner,
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AlvanistaButton } from '../../components/AlvanistaButton'
 import { FullscreenDialog } from '../../components/FullscreenDialog'
-import { SelectBlock } from '../../components/SettingBlock'
+import { SelectBlock, ToggleBlock } from '../../components/SettingBlock'
+import { useAlvanistaCachedStatus } from '../../hooks/useCreatorRadar'
+import {
+  isNetplayAuthorized,
+  useNetplayConsent,
+} from '../../hooks/useNetplayConsent'
 import { errorText } from '../../lib/errors'
 import {
   alvanistaFriends,
@@ -92,6 +99,21 @@ const useStyles = makeStyles({
   muted: {
     color: tokens.colorNeutralForeground3,
   },
+  consentBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    rowGap: tokens.spacingVerticalM,
+    padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalL}`,
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorNeutralBackground2,
+  },
+  consentWaiting: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
+  },
 })
 
 function friendlyNetplayError(
@@ -105,6 +127,10 @@ function friendlyNetplayError(
   const localized = translate(key)
   if (localized && localized !== key) return localized
   return translate('netplay.errors.failed')
+}
+
+function friendsQueryErrorIsConsent(msg: string | null): boolean {
+  return Boolean(msg && msg.includes('jogar online'))
 }
 
 export function NetplayLobby({
@@ -126,14 +152,25 @@ export function NetplayLobby({
 
   const [search, setSearch] = useState('')
   const [delayOverride, setDelayOverride] = useState<number | null>(null)
+  const [romOfferOverride, setRomOfferOverride] = useState<boolean | null>(null)
   const [invitingId, setInvitingId] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
 
+  const alvaStatus = useAlvanistaCachedStatus()
+  const consent = useNetplayConsent()
+  const alvaLoaded = alvaStatus.isSuccess && alvaStatus.data !== undefined
+  const alvaConnected = Boolean(
+    alvaStatus.data?.connected && !alvaStatus.data?.ended,
+  )
+  const needsAuthInLobby =
+    (alvaLoaded && !isNetplayAuthorized(alvaStatus.data)) ||
+    (friendsQueryErrorIsConsent(errorMsg) && !isNetplayAuthorized(alvaStatus.data))
+
   const friendsQuery = useQuery({
     queryKey: ['alvanista-friends', 'netplay-lobby'],
     queryFn: alvanistaFriends,
-    enabled: open,
+    enabled: open && (!alvaLoaded || isNetplayAuthorized(alvaStatus.data)),
     retry: false,
   })
 
@@ -163,6 +200,8 @@ export function NetplayLobby({
   }, [open, isHosting])
 
   const selectedDelay = delayOverride ?? settingsQuery.data?.inputDelay ?? 0
+  const romOffer =
+    romOfferOverride ?? settingsQuery.data?.romOfferDefault ?? false
 
   const delayOptions = useMemo(
     () => [
@@ -197,7 +236,7 @@ export function NetplayLobby({
     setErrorMsg(null)
     setInvitingId(friend.id)
     setNowMs(Date.now())
-    void netplayInvite(friend.id, romId)
+    void netplayInvite(friend.id, romId, romOffer)
       .catch((err: unknown) => {
         const translate = t as unknown as (k: string) => string
         setErrorMsg(friendlyNetplayError(err, translate))
@@ -257,6 +296,38 @@ export function NetplayLobby({
               {t('netplay.lobby.cancel')}
             </Button>
           </div>
+        ) : needsAuthInLobby ||
+          errorText(friendsQuery.error).includes('needs_consent') ||
+          errorText(friendsQuery.error).includes('no_account') ? (
+          <div className={s.consentBox}>
+            <Body1>
+              {alvaConnected
+                ? t('netplay.settings.needsScopeDesc')
+                : t('netplay.settings.needsAccountDesc')}
+            </Body1>
+            {consent.connecting ? (
+              <div className={s.consentWaiting}>
+                <Spinner size="tiny" />
+                <Body1>{t('alvanista.waiting')}</Body1>
+                <Button appearance="secondary" onClick={consent.cancel}>
+                  {t('alvanista.cancel')}
+                </Button>
+              </div>
+            ) : alvaConnected ? (
+              <Button appearance="primary" onClick={consent.connect}>
+                {t('netplay.authorizeAction')}
+              </Button>
+            ) : (
+              <AlvanistaButton onClick={consent.connect} />
+            )}
+            {consent.outcome && (
+              <MessageBar intent="warning">
+                <MessageBarBody>
+                  {t(`alvanista.${consent.outcome}`)}
+                </MessageBarBody>
+              </MessageBar>
+            )}
+          </div>
         ) : (
           <>
             <div className={s.controls}>
@@ -274,6 +345,21 @@ export function NetplayLobby({
                 onChange={handleDelayChange}
               />
             </div>
+
+            <ToggleBlock
+              label={t('netplay.lobby.romOfferLabel')}
+              checked={romOffer}
+              busy={invitingId !== null}
+              onChange={setRomOfferOverride}
+            />
+
+            {romOffer && (
+              <MessageBar intent="info">
+                <MessageBarBody>
+                  {t('netplay.lobby.romOfferNotice')}
+                </MessageBarBody>
+              </MessageBar>
+            )}
 
             {friendsQuery.isSuccess && (friendsQuery.data?.length ?? 0) === 0 ? (
               <Caption1 className={s.muted}>{t('netplay.lobby.noFriends')}</Caption1>

@@ -2,8 +2,10 @@ import {
   Badge,
   Body1,
   Button,
+  Caption1,
   MessageBar,
   MessageBarBody,
+  ProgressBar,
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
@@ -18,11 +20,14 @@ import {
   listInstalledCores,
   netplayAccept,
   netplayDecline,
+  netplayLeave,
+  type NetplayInviteDto,
 } from '../../lib/tauri'
 import { sysToast } from '../../lib/toast'
 import { useNetplayStore } from '../../stores/useNetplayStore'
 import { useRealtimeStore } from '../../stores/useRealtimeStore'
 import { useToastStore } from '../../stores/useToastStore'
+import { EPHEMERAL_NETPLAY_ROM_ID } from '../play/useLaunchInfo'
 
 const useStyles = makeStyles({
   content: {
@@ -36,7 +41,16 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalM,
     flexWrap: 'wrap',
   },
+  progressBox: {
+    display: 'flex',
+    flexDirection: 'column',
+    rowGap: tokens.spacingVerticalXS,
+  },
 })
+
+function formatMb(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1)
+}
 
 export function NetplayInviteDialog() {
   const { t } = useTranslation()
@@ -45,17 +59,22 @@ export function NetplayInviteDialog() {
   const location = useLocation()
 
   const invite = useNetplayStore((st) => st.invite)
+  const status = useNetplayStore((st) => st.status)
   const setInvite = useNetplayStore((st) => st.setInvite)
   const pushToast = useToastStore((st) => st.push)
 
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const [ephemeralAccept, setEphemeralAccept] =
+    useState<NetplayInviteDto | null>(null)
   const toastedRef = useRef<string | null>(null)
+
+  const activeInvite = invite ?? ephemeralAccept
 
   const coresQuery = useQuery({
     queryKey: ['installed-cores'],
     queryFn: listInstalledCores,
-    enabled: invite !== null,
+    enabled: activeInvite !== null,
     retry: false,
   })
 
@@ -103,49 +122,105 @@ export function NetplayInviteDialog() {
   }, [invite])
 
   const secondsLeft = useMemo(() => {
-    if (!invite) return 0
-    const parsed = Date.parse(invite.expiresAt)
+    if (!activeInvite) return 0
+    const parsed = Date.parse(activeInvite.expiresAt)
     if (Number.isNaN(parsed)) return 0
     return Math.max(0, Math.round((parsed - nowMs) / 1000))
-  }, [invite, nowMs])
+  }, [activeInvite, nowMs])
 
-  if (!invite) return null
+  if (!activeInvite) return null
 
   const coreMissing =
     coresQuery.isSuccess &&
-    !coresQuery.data.some((c) => c.coreId === invite.coreId)
+    !coresQuery.data.some((c) => c.coreId === activeInvite.coreId)
+
+  const usesOfferedRom = !activeInvite.hasContent && activeInvite.romOffer
 
   const canAccept =
-    invite.hasContent && Boolean(invite.romId) && !coreMissing && !busy
+    (activeInvite.hasContent
+      ? Boolean(activeInvite.romId)
+      : activeInvite.romOffer) &&
+    !coreMissing &&
+    !busy
+
+  const showAcceptError = (err: unknown) => {
+    const code = errorText(err).replace(/^Error:\s*/i, '').trim()
+    if (code === 'guest_left') return
+    const translate = t as unknown as (k: string) => string
+    const key = `netplay.errors.${code}`
+    const msg = translate(key)
+    pushToast(
+      sysToast(
+        msg && msg !== key ? msg : t('netplay.errors.failed'),
+        'Error',
+      ),
+    )
+  }
 
   const handleDecline = () => {
-    const sid = invite.sessionId
+    const sid = activeInvite.sessionId
+    if (busy && ephemeralAccept) {
+      setEphemeralAccept(null)
+      setBusy(false)
+      setInvite(null)
+      void netplayLeave().catch(() => {})
+      return
+    }
+    setEphemeralAccept(null)
     setInvite(null)
     void netplayDecline(sid).catch(() => {})
   }
 
   const handleAccept = () => {
-    if (!invite.hasContent || !invite.romId || coreMissing) return
-    const targetPlayPath = `/play/${invite.romId}`
+    if (coreMissing || busy) return
+
+    if (usesOfferedRom) {
+      if (location.pathname.startsWith('/play/')) {
+        if (!window.confirm(t('netplay.invite.closeRunning'))) {
+          return
+        }
+      }
+      const snapshot = activeInvite
+      setEphemeralAccept(snapshot)
+      setBusy(true)
+      void netplayAccept(snapshot.sessionId)
+        .then(() => {
+          setEphemeralAccept(null)
+          setInvite(null)
+          navigate(
+            `/play/${EPHEMERAL_NETPLAY_ROM_ID}?core=${encodeURIComponent(snapshot.coreId)}`,
+            {
+              state: {
+                coreId: snapshot.coreId,
+                title: snapshot.gameTitle,
+                system: snapshot.system,
+                netplay: { kind: 'ephemeral', sessionId: snapshot.sessionId },
+              },
+            },
+          )
+        })
+        .catch((err: unknown) => {
+          setEphemeralAccept(null)
+          showAcceptError(err)
+        })
+        .finally(() => {
+          setBusy(false)
+        })
+      return
+    }
+
+    if (!activeInvite.hasContent || !activeInvite.romId) return
+    const targetPlayPath = `/play/${activeInvite.romId}`
 
     if (location.pathname === targetPlayPath) {
       setBusy(true)
-      const sid = invite.sessionId
+      const sid = activeInvite.sessionId
       void netplayAccept(sid)
         .then(() => {
           setInvite(null)
         })
         .catch((err: unknown) => {
-          const code = errorText(err).replace(/^Error:\s*/i, '').trim()
-          const translate = t as unknown as (k: string) => string
-          const key = `netplay.errors.${code}`
-          const msg = translate(key)
-          pushToast(
-            sysToast(
-              msg && msg !== key ? msg : t('netplay.errors.failed'),
-              'Error',
-            ),
-          )
+          showAcceptError(err)
         })
         .finally(() => {
           setBusy(false)
@@ -159,9 +234,9 @@ export function NetplayInviteDialog() {
       }
     }
 
-    const sid = invite.sessionId
-    const romId = invite.romId
-    const coreId = invite.coreId
+    const sid = activeInvite.sessionId
+    const romId = activeInvite.romId
+    const coreId = activeInvite.coreId
     setInvite(null)
     navigate(`/play/${romId}?core=${encodeURIComponent(coreId)}`, {
       state: {
@@ -169,6 +244,18 @@ export function NetplayInviteDialog() {
       },
     })
   }
+
+  const romTransfer =
+    busy &&
+    usesOfferedRom &&
+    status.transfer &&
+    status.transfer.total > 0 &&
+    (status.transferKind === 'rom' || status.transferKind === null)
+      ? status.transfer
+      : null
+  const romPct = romTransfer
+    ? Math.min(100, Math.round((romTransfer.received / romTransfer.total) * 100))
+    : null
 
   return (
     <FullscreenDialog
@@ -178,14 +265,16 @@ export function NetplayInviteDialog() {
       actions={
         <>
           <Button appearance="secondary" onClick={handleDecline}>
-            {t('netplay.invite.decline')}
+            {busy ? t('netplay.lobby.cancel') : t('netplay.invite.decline')}
           </Button>
           <Button
             appearance="primary"
             disabled={!canAccept}
             onClick={handleAccept}
           >
-            {t('netplay.invite.accept')}
+            {usesOfferedRom
+              ? t('netplay.invite.acceptWithRom')
+              : t('netplay.invite.accept')}
           </Button>
         </>
       }
@@ -193,30 +282,71 @@ export function NetplayInviteDialog() {
       <div className={s.content}>
         <Body1>
           {t('netplay.invite.body', {
-            name: invite.host.username,
-            game: invite.gameTitle,
-            system: invite.system,
+            name: activeInvite.host.username,
+            game: activeInvite.gameTitle,
+            system: activeInvite.system,
           })}
         </Body1>
 
         <div className={s.metaRow}>
           <Badge
             appearance="tint"
-            color={invite.hasContent ? 'success' : 'warning'}
+            color={
+              activeInvite.hasContent
+                ? 'success'
+                : usesOfferedRom
+                  ? 'informative'
+                  : 'warning'
+            }
           >
-            {invite.hasContent
+            {activeInvite.hasContent
               ? t('netplay.invite.haveGame')
-              : t('netplay.invite.missingGame')}
+              : usesOfferedRom
+                ? t('netplay.invite.hostOffersRom')
+                : t('netplay.invite.missingGame')}
           </Badge>
-          <Badge appearance="tint" color="informative">
-            {t('netplay.invite.expiresIn', { s: secondsLeft })}
-          </Badge>
+          {!busy && (
+            <Badge appearance="tint" color="informative">
+              {t('netplay.invite.expiresIn', { s: secondsLeft })}
+            </Badge>
+          )}
         </div>
+
+        {usesOfferedRom && (
+          <MessageBar intent="info">
+            <MessageBarBody>
+              {t('netplay.invite.romOfferNotice', {
+                name: activeInvite.host.username,
+              })}
+            </MessageBarBody>
+          </MessageBar>
+        )}
+
+        {busy && usesOfferedRom && (
+          <div className={s.progressBox} role="status" aria-live="polite">
+            <ProgressBar
+              value={
+                romTransfer
+                  ? Math.min(1, romTransfer.received / romTransfer.total)
+                  : undefined
+              }
+            />
+            <Caption1>
+              {romTransfer && romPct !== null
+                ? t('netplay.invite.receivingProgress', {
+                    received: formatMb(romTransfer.received),
+                    total: formatMb(romTransfer.total),
+                    pct: romPct,
+                  })
+                : t('netplay.invite.preparingReceive')}
+            </Caption1>
+          </div>
+        )}
 
         {coreMissing && (
           <MessageBar intent="warning">
             <MessageBarBody>
-              {t('netplay.invite.coreMissing', { core: invite.coreId })}
+              {t('netplay.invite.coreMissing', { core: activeInvite.coreId })}
             </MessageBarBody>
           </MessageBar>
         )}

@@ -132,6 +132,9 @@ pub fn manifest_for(cfg: &NetplayConfig) -> io::Result<Manifest> {
             .map_or_else(|| name.to_string(), |sub| format!("{sub}/{name}"));
         bios.push((label, md5_of(&dir.join(name))?));
     }
+    let file_len = std::fs::metadata(&cfg.rom_path)
+        .map(|m| m.len())
+        .unwrap_or(u64::MAX);
     Ok(Manifest {
         system: cfg.system.clone(),
         rom_size: rom.size,
@@ -139,8 +142,49 @@ pub fn manifest_for(cfg: &NetplayConfig) -> io::Result<Manifest> {
         md5: rom.md5,
         sha1: Some(rom.sha1),
         bios,
-        rom_offer: false,
+        rom_offer: cfg.rom_offer
+            && rom.size > 0
+            && rom.size <= netplay::MAX_ROM_OFFER_BYTES
+            && file_len <= netplay::MAX_ROM_OFFER_BYTES,
     })
+}
+
+/// Lê os bytes brutos da ROM do host para envio ao convidado, respeitando
+/// [`netplay::MAX_ROM_OFFER_BYTES`] e conferindo que os hashes batem com o
+/// `manifest` anunciado.
+pub fn read_offered_rom(path: &str, manifest: &Manifest) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("não deu para abrir a ROM: {e}"))?;
+    let limit = netplay::MAX_ROM_OFFER_BYTES.saturating_add(1);
+    let mut bytes = Vec::new();
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("não deu para ler a ROM: {e}"))?;
+    verify_offered_rom(&bytes, manifest)?;
+    Ok(bytes)
+}
+
+/// Confere tamanho bruto (<= 64 MiB) e os três hashes (`crc32`, `md5`, `sha1`,
+/// mais `rom_size` sem cabeçalho iNES) de uma ROM recebida contra o `manifest`.
+pub fn verify_offered_rom(bytes: &[u8], manifest: &Manifest) -> Result<(), String> {
+    if bytes.is_empty() || bytes.len() as u64 > netplay::MAX_ROM_OFFER_BYTES {
+        return Err("tamanho da ROM fora do limite de 64 MiB".into());
+    }
+    let hashes = FileRomHasher::hash_reader(io::Cursor::new(bytes), "rom")
+        .map_err(|e| format!("falha ao calcular hash da ROM: {e}"))?;
+    let crc32 =
+        u32::from_str_radix(&hashes.crc32, 16).map_err(|e| format!("CRC32 inválido: {e}"))?;
+    if hashes.size != manifest.rom_size
+        || crc32 != manifest.crc32
+        || !hashes.md5.eq_ignore_ascii_case(&manifest.md5)
+    {
+        return Err("a ROM recebida não confere com o manifesto do host".into());
+    }
+    if let Some(expected_sha1) = manifest.sha1.as_deref() {
+        if !hashes.sha1.eq_ignore_ascii_case(expected_sha1) {
+            return Err("o SHA-1 da ROM recebida não confere com o manifesto".into());
+        }
+    }
+    Ok(())
 }
 
 /// Manifesto vazio do `NeedsLoad` que o filho manda quando o `NetplayPrepare`
@@ -298,5 +342,28 @@ mod tests {
         for bad in ["", "x", "-1", "1.5", "99999999999"] {
             assert_eq!(parse_drop_after(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn offered_rom_verification_checks_hashes_and_ines_header_skip() {
+        let mut nes = b"NES\x1a".to_vec();
+        nes.resize(16 + 16_384, 0x42);
+        let hashes = FileRomHasher::hash_reader(io::Cursor::new(&nes), "rom.nes").unwrap();
+        let manifest = Manifest {
+            system: "nes".into(),
+            rom_size: hashes.size,
+            crc32: u32::from_str_radix(&hashes.crc32, 16).unwrap(),
+            md5: hashes.md5,
+            sha1: Some(hashes.sha1),
+            bios: Vec::new(),
+            rom_offer: true,
+        };
+        assert_eq!(manifest.rom_size, 16_384);
+        assert!(verify_offered_rom(&nes, &manifest).is_ok());
+
+        let mut tampered = nes.clone();
+        tampered[20] ^= 1;
+        assert!(verify_offered_rom(&tampered, &manifest).is_err());
+        assert!(verify_offered_rom(&[], &manifest).is_err());
     }
 }

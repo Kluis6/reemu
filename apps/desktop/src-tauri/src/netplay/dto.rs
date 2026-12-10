@@ -75,6 +75,8 @@ pub struct NetplayStatusDto {
     pub input_delay: Option<u8>,
     pub stalled: bool,
     pub transfer: Option<NetplayTransferDto>,
+    /// `"rom"`, `"state"` ou `"resync"` enquanto há transferência em curso.
+    pub transfer_kind: Option<String>,
     /// `host_left`, `guest_left`, `disconnected`, `desync`, `error`,
     /// `expired`, `superseded` ou `declined`.
     pub end_reason: Option<String>,
@@ -96,6 +98,8 @@ pub struct NetplayInviteDto {
     pub core_version: String,
     pub has_content: bool,
     pub rom_id: Option<String>,
+    /// O host ofereceu enviar uma cópia temporária da ROM para esta partida.
+    pub rom_offer: bool,
     /// RFC 3339 do servidor.
     pub expires_at: String,
 }
@@ -123,4 +127,7 @@ pub struct NetplaySettings {
     /// A partida sempre passa pelo relay; nenhum endereço deste lado sai.
     pub relay_only: bool,
     pub show_hud: bool,
+    /// Valor inicial da chave de oferta de ROM ao abrir o lobby como host.
+    #[serde(default)]
+    pub rom_offer_default: bool,
 }

@@ -746,6 +746,7 @@ pub fn run() {
                 presence::on_app_exit(app_handle).await;
             });
             let _ = app_handle.state::<AppState>().session.unload();
+            netplay::clear_ephemeral_rom(app_handle);
         }
         _ => {}
     });

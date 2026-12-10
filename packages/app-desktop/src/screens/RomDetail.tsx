@@ -109,6 +109,10 @@ import { conflictFor } from "../hooks/useSync";
 import { useCatalogStatus } from "../hooks/useCatalog";
 import { useAlvanistaCollectionItem } from "../hooks/useCollection";
 import { useAlvanistaCachedStatus } from "../hooks/useCreatorRadar";
+import {
+  isNetplayAuthorized,
+  useNetplayConsent,
+} from "../hooks/useNetplayConsent";
 import { useCompetitiveStatus } from "../hooks/useRankings";
 import type { NetplayLaunchIntent } from "./play/useLaunchInfo";
 import { formatPlayTime } from "../lib/playTime";
@@ -260,6 +264,11 @@ export function RomDetail() {
     retry: false,
   });
   const alvaStatus = useAlvanistaCachedStatus();
+  const netplayConsent = useNetplayConsent();
+  useEffect(() => {
+    if (!netplayConsent.outcome) return;
+    push(sysToast(t(`alvanista.${netplayConsent.outcome}`), "Warning"));
+  }, [netplayConsent.outcome, push, t]);
   const netplayVerified = useQuery({
     queryKey: ["netplay-core-verified", chosenCore],
     queryFn: () => netplayCoreVerified(chosenCore),
@@ -565,17 +574,37 @@ export function RomDetail() {
   const alvaConnected = Boolean(
     alvaStatus.data?.connected && !alvaStatus.data?.ended,
   );
-  const hasNetplayScope =
-    alvaConnected && Boolean(alvaStatus.data?.scopes?.includes("netplay"));
+  const hasNetplayScope = isNetplayAuthorized(alvaStatus.data);
   const isCoreVerified = Boolean(chosenCore && netplayVerified.data != null);
   const canPlayOnline = alvaConnected && hasNetplayScope && isCoreVerified;
-  const playOnlineReason = !alvaConnected
-    ? t("netplay.playOnlineHint.needsAccount")
-    : !hasNetplayScope
-      ? t("netplay.playOnlineHint.needsScope")
-      : !isCoreVerified
-        ? t("netplay.playOnlineHint.unverifiedCore")
+  const playOnlineReason = !isCoreVerified
+    ? t("netplay.playOnlineHint.unverifiedCore")
+    : !alvaConnected
+      ? t("netplay.playOnlineHint.needsAccount")
+      : !hasNetplayScope
+        ? t("netplay.playOnlineHint.needsScope")
         : undefined;
+  const playOnlineLabel = !isCoreVerified
+    ? t("netplay.playOnline")
+    : netplayConsent.connecting
+      ? t("netplay.authorizingCancel")
+      : !alvaConnected
+        ? t("netplay.connectAction")
+        : !hasNetplayScope
+          ? t("netplay.authorizeAction")
+          : t("netplay.playOnline");
+  const handlePlayOnlineClick = () => {
+    if (!isCoreVerified) return;
+    if (netplayConsent.connecting) {
+      netplayConsent.cancel();
+      return;
+    }
+    if (!alvaConnected || !hasNetplayScope) {
+      netplayConsent.connect();
+      return;
+    }
+    play(undefined, { kind: "host" });
+  };
 
   return (
     <div className={s.root} data-loading={meta.isPending ? "true" : "false"}>
@@ -654,13 +683,14 @@ export function RomDetail() {
               {hasQuick ? t("game.continue") : t("game.play")}
             </Button>
             <Button
-              appearance="secondary"
+              appearance={isCoreVerified && !canPlayOnline ? "primary" : "secondary"}
               size="large"
-              disabled={!canPlayOnline}
+              disabled={!isCoreVerified}
               title={playOnlineReason}
-              onClick={() => play(undefined, { kind: "host" })}
+              icon={netplayConsent.connecting ? <Spinner size="tiny" /> : undefined}
+              onClick={handlePlayOnlineClick}
             >
-              {t("netplay.playOnline")}
+              {playOnlineLabel}
             </Button>
             {/* Ações secundárias só com ícone (pedido do usuário); o nome vem
                 pelo tooltip e pelo aria-label. */}

@@ -3,9 +3,12 @@ import { useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { listRoms } from "../../lib/tauri";
 
+export const EPHEMERAL_NETPLAY_ROM_ID = "__netplay_ephemeral__";
+
 export type NetplayLaunchIntent =
   | { kind: "host" }
-  | { kind: "accept"; sessionId: string };
+  | { kind: "accept"; sessionId: string }
+  | { kind: "ephemeral"; sessionId: string };
 
 /** O que a tela de jogo precisa para abrir um jogo. */
 export interface LaunchInfo {
@@ -32,17 +35,20 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
   const stateSystem = locState.system;
   const stateNetplayKind = locState.netplay?.kind;
   const stateNetplaySession =
-    locState.netplay?.kind === "accept" ? locState.netplay.sessionId : undefined;
+    locState.netplay?.kind === "accept" || locState.netplay?.kind === "ephemeral"
+      ? locState.netplay.sessionId
+      : undefined;
+  const isEphemeral = romId === EPHEMERAL_NETPLAY_ROM_ID;
 
   const roms = useQuery({
     queryKey: ["roms"],
     queryFn: listRoms,
     retry: false,
-    enabled: !statePath,
+    enabled: !statePath && !isEphemeral,
   });
   const rom = roms.data?.find((r) => r.id === romId);
   const coreParam = params.get("core");
-  // Memoizado por primitivos — senão o objeto muda toda render e o efeito de
+  // Memoizado por primitivos: senão o objeto muda toda render e o efeito de
   // load/unload entra em loop.
   const launch: LaunchInfo | null = useMemo(() => {
     const netplay: NetplayLaunchIntent | undefined =
@@ -50,7 +56,21 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
         ? { kind: "host" }
         : stateNetplayKind === "accept" && stateNetplaySession
           ? { kind: "accept", sessionId: stateNetplaySession }
-          : undefined;
+          : isEphemeral || stateNetplayKind === "ephemeral"
+            ? { kind: "ephemeral", sessionId: stateNetplaySession ?? "" }
+            : undefined;
+    if (isEphemeral) {
+      const resolvedCore = stateCore ?? coreParam;
+      if (!resolvedCore) return null;
+      return {
+        coreId: resolvedCore,
+        romPath: EPHEMERAL_NETPLAY_ROM_ID,
+        title: stateTitle ?? "Netplay",
+        boxart: stateBoxart,
+        system: stateSystem,
+        netplay: { kind: "ephemeral", sessionId: stateNetplaySession ?? "" },
+      };
+    }
     if (stateCore && statePath) {
       return {
         coreId: stateCore,
@@ -83,7 +103,8 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
     rom,
     coreParam,
     romId,
+    isEphemeral,
   ]);
 
-  return { launch, loading: roms.isLoading };
+  return { launch, loading: !isEphemeral && roms.isLoading };
 }
