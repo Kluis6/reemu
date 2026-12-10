@@ -15,12 +15,13 @@
 //! vêm do filho.
 
 use crate::local_core::LocalCore;
-use core_ipc::{Channel, FrameKind, HwPlaneMeta, PortInput, ToChild, ToParent};
+use core_ipc::{Channel, FrameKind, HwPlaneMeta, NetplayEvent, PortInput, ToChild, ToParent};
 use core_loader_desktop::{AnalogState, RetroPadState};
 use domain::audio::AudioSink;
 use domain::core_loader::{CoreId, CoreLoadError, SystemAvInfo};
 use domain::core_options::CoreOptionDefinition;
 use domain::frame_source::{DmabufPlaneInfo, Frame, FrameOrigin, GpuTextureHandle};
+use netplay::{EndReason, Role};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -68,6 +69,19 @@ pub enum SessionError {
     Load(#[from] CoreLoadError),
     #[error("a thread de emulação não está respondendo")]
     ThreadDown,
+    /// Comando de netplay sem jogo aberto: não há processo filho.
+    #[error("nenhum jogo aberto")]
+    NoGame,
+    /// O filho não mandou o `NetplayLocal` no prazo do `netplay_prepare`.
+    #[error(
+        "o filho não respondeu ao preparo em {secs} s",
+        secs = NETPLAY_PREPARE_TIMEOUT.as_secs()
+    )]
+    NetplayPrepareTimeout,
+    /// O netplay recusou o pedido; o texto diz por quê (o do filho, quando é
+    /// dele).
+    #[error("{0}")]
+    Netplay(String),
 }
 
 enum Command {
@@ -89,6 +103,16 @@ enum Command {
     ConfigureRewind(bool, usize, u32, Sender<()>),
     SetRewinding(bool, Sender<()>),
     ClearRewind(Sender<()>),
+    // Netplay
+    /// `netplay_prepare`: manda o `NetplayPrepare` e espera o `NetplayLocal`.
+    NetplayPrepare(
+        NetplayPrepareArgs,
+        Sender<Result<(String, Vec<String>), SessionError>>,
+    ),
+    /// Os outros comandos de netplay: o filho não responde, o laço só repassa.
+    NetplaySend(Box<ToChild>, Sender<Result<(), SessionError>>),
+    /// `kill_child_for_test`: mata o filho sem `Shutdown`.
+    KillChildForTest(Sender<()>),
     Shutdown,
 }
 
@@ -217,6 +241,17 @@ struct Shared {
     ra_last_idle: Mutex<Option<Instant>>,
     /// `true` enquanto o atalho de rewind está segurado na partida atual.
     rewinding: AtomicBool,
+    /// Quem recebe os eventos da partida de netplay (`set_netplay_sink`).
+    netplay_sink: Mutex<Option<NetplaySink>>,
+    /// Há partida de netplay conectada: liga no `Connected`/`Running`, desliga
+    /// no `Ended`/`Error` e quando o filho acaba.
+    netplay_active: AtomicBool,
+    /// O papel do último preparo e o que volta ao filho no fim da partida.
+    netplay: Mutex<NetplayState>,
+    /// Input só de teste (`push_test_input`), por porta, mesclado ao snapshot
+    /// desta sessão. Fica na sessão, e não num estático como os pads: um teste
+    /// roda duas sessões no mesmo processo, uma por jogador.
+    test_input: Mutex<[PortInput; 4]>,
 }
 
 type VkJob = Box<dyn FnOnce() + Send>;
@@ -378,6 +413,10 @@ impl EmuSession {
             ra_gen: AtomicU64::new(0),
             ra_last_idle: Mutex::new(None),
             rewinding: AtomicBool::new(false),
+            netplay_sink: Mutex::new(None),
+            netplay_active: AtomicBool::new(false),
+            netplay: Mutex::new(NetplayState::default()),
+            test_input: Mutex::new([PortInput::default(); 4]),
         });
 
         let gamepad_thread = cfg.enable_gamepad.then(|| {
@@ -587,7 +626,7 @@ impl EmuSession {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let lc = guard.as_mut()?;
-        lc.apply_input(&snapshot_input());
+        lc.apply_input(&session_input(&self.shared));
         let tick = lc.run_frame();
         if let Some(drain) = tick.ra_drain {
             let gen = self.shared.ra_gen.load(Ordering::Acquire);
@@ -653,7 +692,9 @@ impl EmuSession {
         self.call(Command::Unload)
     }
 
-    /// Bloqueia até a thread aplicar (round-trip curto, <= 1 frame).
+    /// Bloqueia até a thread aplicar (round-trip curto, <= 1 frame). Com uma
+    /// partida de netplay conectada, o filho faz disto a pausa da partida, a
+    /// mesma do `netplay_pause`, que vale nos dois lados, e confirma na hora.
     pub fn set_paused(&self, paused: bool) {
         let _ = self.try_set_paused(paused);
     }
@@ -814,6 +855,133 @@ impl EmuSession {
 
     pub fn is_rewinding(&self) -> bool {
         self.shared.rewinding.load(Ordering::Acquire)
+    }
+
+    // --- netplay -----------------------------------------------------------
+
+    /// Registra quem recebe os eventos da partida de netplay. O sink é chamado
+    /// na thread da sessão que lê o filho, fora das travas dela, como o
+    /// `RaHostSink`: não pode esperar por uma chamada desta sessão. Trocar o
+    /// sink com a partida rodando vale a partir do próximo evento; sem sink,
+    /// os eventos só vão ao log.
+    pub fn set_netplay_sink(&self, sink: NetplaySink) {
+        *self
+            .shared
+            .netplay_sink
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(sink);
+    }
+
+    /// Prepara a partida no jogo aberto e devolve `(impressão digital,
+    /// candidatos)` do filho, para o outro jogador. Espera o `NetplayLocal`
+    /// por até 30 s (`NETPLAY_PREPARE_TIMEOUT`, e então
+    /// `NetplayPrepareTimeout`). Sem jogo aberto falha na hora (`NoGame`); com
+    /// uma partida já conectada, com um `Error` do filho no preparo (que
+    /// também vai ao sink) ou com o filho fechando no meio, devolve `Netplay`.
+    pub fn netplay_prepare(
+        &self,
+        args: NetplayPrepareArgs,
+    ) -> Result<(String, Vec<String>), SessionError> {
+        self.call(|reply| Command::NetplayPrepare(args, reply))?
+    }
+
+    /// Entrega ao filho a impressão digital e os candidatos do outro jogador.
+    /// O resultado chega pelo sink: `Connected`, ou `Error` se nenhum
+    /// candidato serve (o preparo segue valendo para outra tentativa).
+    pub fn netplay_peer(
+        &self,
+        fingerprint: String,
+        candidates: Vec<String>,
+    ) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplayPeer {
+            fingerprint,
+            candidates,
+        })
+    }
+
+    /// Começa a partida depois do `Connected`; ela entra quando os dois lados
+    /// começaram (`Running` no sink). `input_delay` vazio deixa o motor
+    /// escolher pelo RTT; `local_port` é 0 no host e 1 no convidado.
+    pub fn netplay_start(
+        &self,
+        input_delay: Option<u8>,
+        local_port: u8,
+    ) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplayStart {
+            input_delay,
+            local_port,
+        })
+    }
+
+    /// Muda o atraso de input da partida (0 a 4 frames).
+    pub fn netplay_set_input_delay(&self, frames: u8) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplaySetInputDelay(frames))
+    }
+
+    /// Pausa (`true`) ou retoma a partida, nos dois lados; sem resposta do
+    /// filho. Com a partida conectada, a sessão fica `Paused` ou `Running` (e
+    /// o áudio pausa ou volta) como no `set_paused`, e a do outro lado faz o
+    /// mesmo ao receber o `PeerPaused`. Antes do `Connected` o filho só avisa:
+    /// aí quem pausa o jogo é o `set_paused`.
+    pub fn netplay_pause(&self, on: bool) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplayPause(on))
+    }
+
+    /// Sai da partida (`EndReason::LocalLeft`) e volta assim que o pedido sai
+    /// para o filho, sem esperar o fim. Com a partida conectada, o `Ended`
+    /// chega depois pelo sink; com só o preparo feito (antes do `Connected`),
+    /// nenhum evento vem, e quem chama não deve esperar um. Sem jogo aberto,
+    /// não há o que encerrar: `Ok(())`.
+    pub fn netplay_stop(&self) -> Result<(), SessionError> {
+        match self.netplay_send(ToChild::NetplayStop {
+            reason: EndReason::LocalLeft,
+        }) {
+            Err(SessionError::NoGame) => Ok(()),
+            sent => sent,
+        }
+    }
+
+    /// Há partida de netplay conectada agora: do `Connected` ao `Ended` (ou a
+    /// um `Error`, ou ao fim do filho).
+    pub fn netplay_active(&self) -> bool {
+        self.shared.netplay_active.load(Ordering::Acquire)
+    }
+
+    /// Repassa ao filho um comando de netplay que ele não responde. `NoGame`
+    /// sem filho.
+    fn netplay_send(&self, msg: ToChild) -> Result<(), SessionError> {
+        self.call(|reply| Command::NetplaySend(Box::new(msg), reply))?
+    }
+
+    /// Só para testes. Troca o input de teste da `port` (0 a 3; fora disso,
+    /// nada) pelo `input` dado, até a próxima chamada: soltar é mandar
+    /// `PortInput::default()`. A sessão mescla esse input ao dos controles
+    /// reais (botões por OR, stick de teste fora do centro vence, gatilhos
+    /// pelo maior) em cada `Input` que manda ao filho. Na partida o filho usa
+    /// a porta 0 como o input local, em qualquer papel.
+    #[doc(hidden)]
+    pub fn push_test_input(&self, port: usize, input: PortInput) {
+        if let Some(slot) = self
+            .shared
+            .test_input
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(port)
+        {
+            *slot = input;
+        }
+    }
+
+    /// Só para testes. Mata o processo do filho sem `Shutdown` (logo sem
+    /// `Bye` na partida), como se ele tivesse caído, e volta depois que o
+    /// processo acabou. A sessão segue como segue com um filho que caiu: o
+    /// canal fechado não derruba o laço, uma partida em curso continua ativa
+    /// deste lado (`netplay_active`), e o próximo `load` ou `unload` limpa a
+    /// sessão e, se havia partida, entrega o `Ended { LocalLeft }` ao sink.
+    /// Sem filho, nada.
+    #[doc(hidden)]
+    pub fn kill_child_for_test(&self) {
+        let _ = self.call(Command::KillChildForTest);
     }
 
     pub fn state(&self) -> SessionState {
@@ -1128,6 +1296,33 @@ fn note_core_set_option(shared: &Shared, key: String, value: String) {
 fn collect_local_core_set_options(shared: &Shared) {
     for (key, value) in core_loader_desktop::take_core_set_options() {
         note_core_set_option(shared, key, value);
+    }
+}
+
+/// O snapshot dos pads do processo com o input de teste desta sessão por
+/// cima (`merge_test_input`).
+fn session_input(shared: &Shared) -> [PortInput; 4] {
+    let mut ports = snapshot_input();
+    let test = *shared.test_input.lock().unwrap_or_else(|p| p.into_inner());
+    merge_test_input(&mut ports, &test);
+    ports
+}
+
+/// Mescla o input de teste como o `snapshot_input` mescla os controles
+/// remotos: botões por OR, um stick de teste fora do centro vence, gatilhos
+/// pelo maior.
+fn merge_test_input(ports: &mut [PortInput; 4], test: &[PortInput; 4]) {
+    for (port, t) in ports.iter_mut().zip(test) {
+        port.joypad_mask |= t.joypad_mask;
+        for (stick, ts) in port.sticks.iter_mut().zip(t.sticks) {
+            if ts != (0, 0) {
+                *stick = ts;
+            }
+        }
+        port.triggers = (
+            port.triggers.0.max(t.triggers.0),
+            port.triggers.1.max(t.triggers.1),
+        );
     }
 }
 
@@ -1713,8 +1908,17 @@ fn handle_event(
         ),
         ToParent::AnalogUsed => PARENT_ANALOG.mark_used(),
         ToParent::CoreOptionSet { key, value } => {
-            log::info!("core trocou a opção '{key}' para '{value}'");
-            note_core_set_option(shared, key, value);
+            if shared.netplay_active.load(Ordering::Acquire) {
+                // Na partida o core roda com as opções do host (o convidado as
+                // recebe no handshake e volta às suas no fim): nada disto é
+                // escolha do jogador, e o app não guarda. Vale também no host,
+                // de propósito: o portão não olha o papel, e assim a partida
+                // não muda as opções guardadas de nenhum dos dois lados.
+                log::info!("core trocou a opção '{key}' para '{value}' na partida; não guardada");
+            } else {
+                log::info!("core trocou a opção '{key}' para '{value}'");
+                note_core_set_option(shared, key, value);
+            }
         }
         ToParent::SerializationQuirks(quirks) => {
             if quirks != 0 {
@@ -1763,6 +1967,10 @@ fn handle_event(
                 },
             );
         }
+        ToParent::NetplayLocal { .. } => {
+            log::warn!("netplay: NetplayLocal sem um netplay_prepare esperando; descartado");
+        }
+        ToParent::NetplayEvent(event) => on_netplay_event(shared, sink, event),
         other => log::debug!("evento do core-host fora de um round-trip: {other:?}"),
     }
 }
@@ -1821,6 +2029,301 @@ fn dispatch_ra_drain(shared: &Shared, session_gen: u64, drain: achievements::Run
     for req in drain.http_requests {
         emit_ra_message(shared, RaHostMessage::HttpRequest { session_gen, req });
     }
+}
+
+// --- netplay ---------------------------------------------------------------
+
+/// Quem recebe os eventos da partida de netplay
+/// (`EmuSession::set_netplay_sink`). Chamado na thread da sessão que lê o
+/// filho, fora das travas dela.
+pub type NetplaySink = Arc<dyn Fn(NetplayEvent) + Send + Sync>;
+
+/// O pedido de `EmuSession::netplay_prepare`, repassado ao filho no
+/// `NetplayPrepare`.
+#[derive(Debug, Clone)]
+pub struct NetplayPrepareArgs {
+    /// Identificador da sessão de netplay.
+    pub session_id: String,
+    /// Host (porta 0) ou convidado (porta 1).
+    pub role: netplay::Role,
+    /// `system_id` do catálogo: o manifesto e a tabela de BIOS.
+    pub system: String,
+    /// Botões verificados da ficha do core (`NetplayVerified::buttons`, R1).
+    pub buttons: u16,
+    /// Servidores STUN, `host:porta`, na ordem de tentativa.
+    pub stun_servers: Vec<String>,
+    /// Credenciais do relay TURN, se houver.
+    pub relay: Option<core_ipc::RelayCredentials>,
+    /// O host oferece a ROM a quem não tem o jogo.
+    pub rom_offer: bool,
+    /// Só pelo relay, sem tentar o caminho direto.
+    pub relay_only: bool,
+}
+
+/// Prazo do filho para responder o `NetplayPrepare` com o `NetplayLocal`.
+const NETPLAY_PREPARE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A partida de netplay do lado do pai, além do `netplay_active`.
+#[derive(Default)]
+struct NetplayState {
+    /// Papel do último `netplay_prepare` que o filho aceitou (respondeu com o
+    /// `NetplayLocal`). Gravado só aí, depois da espera: um `Ended` de partida
+    /// anterior ainda na fila, tratado durante a espera, não o apaga. Só vale
+    /// com o `netplay_active` ligado: um `Connected` sempre vem de um preparo,
+    /// e o último é o dele. Esquecido no `Ended` e quando o filho acaba; um
+    /// `Error` não o apaga, porque depois de "nenhum candidato serve" (que
+    /// vem depois do `NetplayLocal`) o filho guarda o preparo para outro
+    /// `NetplayPeer`.
+    role: Option<Role>,
+    /// Última lista de `set_cheats` dada ao filho atual. O filho zera os
+    /// cheats no início da partida e não os devolve: o pai reenvia no `Ended`.
+    cheats: Option<Vec<domain::cheats::CheatCode>>,
+    /// Últimos `(enabled, budget_bytes, stride)` de `configure_rewind` dados
+    /// ao filho atual; o filho desliga o rewind na partida, e o pai reenvia
+    /// no `Ended`.
+    rewind: Option<(bool, usize, u32)>,
+}
+
+/// A pausa (`true`) ou a retomada vista do pai, depois que o filho a aplicou:
+/// o rewind em curso para, o `AudioSink` pausa ou volta e o estado da sessão
+/// vira `Paused` ou `Running`. É o fim do `SetPaused`, depois do ack do filho;
+/// na partida, também o do `PeerPaused` e o do `netplay_pause` local, que o
+/// filho aplica sem resposta.
+fn apply_pause(shared: &Shared, audio: &mut Option<Box<dyn AudioSink>>, paused: bool) {
+    if paused {
+        shared.rewinding.store(false, Ordering::Release);
+    }
+    if let Some(s) = audio.as_mut() {
+        if paused {
+            s.pause();
+        } else {
+            s.resume();
+        }
+    }
+    shared.set_state(if paused {
+        SessionState::Paused
+    } else {
+        SessionState::Running
+    });
+}
+
+/// Evento de netplay do filho: atualiza a partida do lado do pai e repassa
+/// ao sink, já com o `netplay_active` novo. `Connected` e `Running` ligam,
+/// `Ended` e `Error` desligam; no `Ended`, o papel é esquecido e os cheats e o
+/// rewind voltam ao filho. O `PeerPaused` é também a pausa ou a retomada do
+/// pai ([`apply_pause`]), antes do sink: a pausa da partida é uma só para os
+/// dois jogadores, e o filho já parou ou voltou a rodar o jogo. Sem jogo
+/// aberto (`Idle`: o `Unload` põe o estado aí antes de pedir a SRAM, e o
+/// [`end_netplay_with_child`] vem depois do `Load` ou do `Unload`), um
+/// `PeerPaused` atrasado não mexe no estado.
+fn on_netplay_event(shared: &Shared, audio: &mut Option<Box<dyn AudioSink>>, event: NetplayEvent) {
+    match &event {
+        NetplayEvent::PeerPaused(on) => {
+            log::info!("netplay: {event:?}");
+            if shared.state() != SessionState::Idle {
+                apply_pause(shared, audio, *on);
+            }
+        }
+        NetplayEvent::Connected | NetplayEvent::Running { .. } => {
+            shared.netplay_active.store(true, Ordering::Release);
+            log::info!("netplay: {event:?}");
+        }
+        NetplayEvent::Error(why) => {
+            shared.netplay_active.store(false, Ordering::Release);
+            log::warn!("netplay: erro do filho: {why}");
+        }
+        NetplayEvent::Ended { .. } => {
+            shared.netplay_active.store(false, Ordering::Release);
+            log::info!("netplay: {event:?}");
+            restore_after_match(shared);
+        }
+        // O `rom_bytes` pode ser a ROM inteira: fora do log.
+        NetplayEvent::NeedsLoad { .. } => log::info!("netplay: o filho pede o jogo do manifesto"),
+        NetplayEvent::Stats(_) | NetplayEvent::TransferProgress { .. } => {
+            log::debug!("netplay: {event:?}")
+        }
+        _ => log::info!("netplay: {event:?}"),
+    }
+    let sink = shared
+        .netplay_sink
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    if let Some(sink) = sink {
+        sink(event);
+    }
+}
+
+/// Fim da partida: o filho deixou o rewind desligado e os cheats zerados, e o
+/// pai devolve os últimos que deu a ele (só os que deu). O papel é esquecido.
+fn restore_after_match(shared: &Shared) {
+    let (cheats, rewind) = {
+        let mut np = shared.netplay.lock().unwrap_or_else(|p| p.into_inner());
+        np.role = None;
+        (np.cheats.clone(), np.rewind)
+    };
+    let ch = shared
+        .child_channel
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let Some(ch) = ch else { return };
+    if let Some(cheats) = cheats {
+        let _ = ch.send(&ToChild::SetCheats(cheats), &[]);
+    }
+    if let Some((enabled, budget_bytes, stride)) = rewind {
+        let _ = ch.send(
+            &ToChild::ConfigureRewind {
+                enabled,
+                budget_bytes,
+                stride,
+            },
+            &[],
+        );
+    }
+}
+
+/// `netplay_prepare` na thread da sessão: manda o `NetplayPrepare` e espera o
+/// `NetplayLocal`, tratando no meio o que mais o filho mandar. Um `Error` ou
+/// um `NeedsLoad` do filho encerra a espera com `Err` e vai também ao sink.
+fn prepare_netplay(
+    args: NetplayPrepareArgs,
+    child: Option<(&ChildProc, &Receiver<InboundEvent>)>,
+    shared: &Shared,
+    sink: &mut Option<Box<dyn AudioSink>>,
+    ring: &mut Option<core_ipc::FrameRing>,
+) -> Result<(String, Vec<String>), SessionError> {
+    let Some((p, erx)) = child else {
+        if shared.vk_local_active.load(Ordering::Acquire) {
+            // Há jogo, mas o core roda no processo do app (rota Vulkan local).
+            return Err(SessionError::Netplay(
+                "netplay: o core deste jogo roda dentro do app e não joga online".into(),
+            ));
+        }
+        return Err(SessionError::NoGame);
+    };
+    if shared.netplay_active.load(Ordering::Acquire) {
+        // O filho só avisaria, e a espera iria até o prazo.
+        return Err(SessionError::Netplay(
+            "netplay: já há uma partida conectada".into(),
+        ));
+    }
+    let NetplayPrepareArgs {
+        session_id,
+        role,
+        system,
+        buttons,
+        stun_servers,
+        relay,
+        rom_offer,
+        relay_only,
+    } = args;
+    let msg = ToChild::NetplayPrepare {
+        session_id,
+        role,
+        system,
+        buttons,
+        stun_servers,
+        relay,
+        rom_offer,
+        relay_only,
+    };
+    p.channel.send(&msg, &[]).map_err(|e| {
+        SessionError::Netplay(format!(
+            "netplay: o preparo não chegou ao processo do jogo: {e}"
+        ))
+    })?;
+    let asked = Instant::now();
+    let outcome = wait_for_reply(
+        erx,
+        NETPLAY_PREPARE_TIMEOUT,
+        shared,
+        sink,
+        ring,
+        |ev| match ev.msg {
+            ToParent::NetplayLocal {
+                fingerprint,
+                candidates,
+            } => Ok(Ok((fingerprint, candidates))),
+            ToParent::NetplayEvent(
+                event @ (NetplayEvent::Error(_) | NetplayEvent::NeedsLoad { .. }),
+            ) => Ok(Err(event)),
+            _ => Err(ev),
+        },
+    );
+    match outcome {
+        Some(Ok(local)) => {
+            shared
+                .netplay
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .role = Some(role);
+            Ok(local)
+        }
+        Some(Err(event)) => {
+            let err = match &event {
+                NetplayEvent::Error(why) => SessionError::Netplay(why.clone()),
+                _ => SessionError::Netplay(
+                    "netplay: o processo do jogo está sem o jogo aberto".into(),
+                ),
+            };
+            on_netplay_event(shared, sink, event);
+            Err(err)
+        }
+        // `wait_for_reply` só desiste antes do prazo quando o canal fecha.
+        None if asked.elapsed() < NETPLAY_PREPARE_TIMEOUT => Err(SessionError::Netplay(
+            "netplay: o processo do jogo fechou durante o preparo".into(),
+        )),
+        None => Err(SessionError::NetplayPrepareTimeout),
+    }
+}
+
+/// O filho acabou (troca de jogo, `unload`): a partida era dele. O que ele
+/// mandou de netplay antes de sair (o `Ended` da partida que o `Shutdown`
+/// fechou) ainda vai ao sink; se a partida seguia sem `Ended` (o filho morto à
+/// força), o pai manda um `Ended { LocalLeft }`. Os cheats e o rewind
+/// guardados saem antes, para não voltarem a um filho que acabou: o jogo
+/// seguinte recebe os dele do app. O estado já é `Idle`: um `PeerPaused` que
+/// sobrou na fila não o muda.
+fn end_netplay_with_child(
+    shared: &Shared,
+    audio: &mut Option<Box<dyn AudioSink>>,
+    events: Option<Receiver<InboundEvent>>,
+) {
+    {
+        let mut np = shared.netplay.lock().unwrap_or_else(|p| p.into_inner());
+        np.cheats = None;
+        np.rewind = None;
+    }
+    if let Some(erx) = events {
+        for ev in erx.try_iter() {
+            if let ToParent::NetplayEvent(event) = ev.msg {
+                on_netplay_event(shared, audio, event);
+            }
+        }
+    }
+    if shared.netplay_active.load(Ordering::Acquire) {
+        on_netplay_event(
+            shared,
+            audio,
+            NetplayEvent::Ended {
+                reason: EndReason::LocalLeft,
+            },
+        );
+    }
+    *shared.netplay.lock().unwrap_or_else(|p| p.into_inner()) = NetplayState::default();
+}
+
+/// D214: partida conectada com este lado como convidado. Enquanto dura, o
+/// core joga com a SRAM do host, e o flush periódico não grava o `.srm`.
+fn guest_in_match(shared: &Shared) -> bool {
+    shared.netplay_active.load(Ordering::Acquire)
+        && shared
+            .netplay
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .role
+            == Some(Role::Guest)
 }
 
 /// B2: o filho pediu o anel do interop GL → Vulkan. O provedor do app aloca e
@@ -2360,7 +2863,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
             if let Some(p) = proc.as_ref() {
                 let _ = p.channel.send(
                     &ToChild::Input {
-                        ports: snapshot_input(),
+                        ports: session_input(&shared),
                     },
                     &[],
                 );
@@ -2369,8 +2872,13 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 (proc.as_ref(), events.as_ref(), current_srm.as_ref())
             {
                 if last_srm_flush.elapsed() >= SRM_FLUSH_INTERVAL {
-                    if let Some(bytes) = request_save_ram(p, erx, &shared, &mut sink, &mut ring) {
-                        let _ = srm_tx.send((path.clone(), bytes));
+                    // D214: o convidado joga com a SRAM do host; o `.srm` dele
+                    // fica como estava até o `Ended`.
+                    if !guest_in_match(&shared) {
+                        if let Some(bytes) = request_save_ram(p, erx, &shared, &mut sink, &mut ring)
+                        {
+                            let _ = srm_tx.send((path.clone(), bytes));
+                        }
                     }
                     last_srm_flush = Instant::now();
                 }
@@ -2414,7 +2922,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 if let Some(p) = proc.take() {
                     p.kill();
                 }
-                events = None;
+                end_netplay_with_child(&shared, &mut sink, events.take());
                 ring = None;
                 current_srm = None;
                 *shared.child_pid.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -2732,7 +3240,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 if let Some(p) = proc.take() {
                     p.kill();
                 }
-                events = None;
+                end_netplay_with_child(&shared, &mut sink, events.take());
                 ring = None;
                 current_srm = None;
                 *shared.loaded_core.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -2802,22 +3310,10 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     }
                 }
                 if pause_outcome.is_ok() {
-                    if want_paused {
-                        shared.rewinding.store(false, Ordering::Release);
-                    }
                     if have_core {
-                        if let Some(s) = sink.as_mut() {
-                            if want_paused {
-                                s.pause();
-                            } else {
-                                s.resume();
-                            }
-                        }
-                        shared.set_state(if want_paused {
-                            SessionState::Paused
-                        } else {
-                            SessionState::Running
-                        });
+                        apply_pause(&shared, &mut sink, want_paused);
+                    } else if want_paused {
+                        shared.rewinding.store(false, Ordering::Release);
                     }
                 }
                 let _ = reply.send(pause_outcome);
@@ -2946,6 +3442,11 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         }
                     });
                 } else if let Some(p) = proc.as_ref() {
+                    shared
+                        .netplay
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .cheats = Some(cheats.clone());
                     let _ = p.channel.send(&ToChild::SetCheats(cheats), &[]);
                 }
                 let _ = reply.send(());
@@ -2964,6 +3465,11 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         lc.configure_rewind(enabled, budget_bytes, stride);
                     }
                 } else if let Some(p) = proc.as_ref() {
+                    shared
+                        .netplay
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .rewind = Some((enabled, budget_bytes, stride));
                     let _ = p.channel.send(
                         &ToChild::ConfigureRewind {
                             enabled,
@@ -2973,6 +3479,12 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         &[],
                     );
                 }
+                let _ = reply.send(());
+            }
+            Command::SetRewinding(true, reply) if shared.netplay_active.load(Ordering::Acquire) => {
+                // Na partida o filho tranca o rewind; ligar o `rewinding` aqui
+                // calaria o áudio de uma partida que segue andando.
+                log::info!("rewind ignorado: indisponível durante a partida online");
                 let _ = reply.send(());
             }
             Command::SetRewinding(active, reply) => {
@@ -3051,6 +3563,44 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     }
                 };
                 let _ = reply.send(ok);
+            }
+            Command::NetplayPrepare(args, reply) => {
+                let local = prepare_netplay(
+                    args,
+                    proc.as_ref().zip(events.as_ref()),
+                    &shared,
+                    &mut sink,
+                    &mut ring,
+                );
+                let _ = reply.send(local);
+            }
+            Command::NetplaySend(msg, reply) => {
+                let sent = match proc.as_ref() {
+                    Some(p) => p.channel.send(&*msg, &[]).map_err(|e| {
+                        SessionError::Netplay(format!(
+                            "netplay: o comando não chegou ao processo do jogo: {e}"
+                        ))
+                    }),
+                    None => Err(SessionError::NoGame),
+                };
+                // A pausa local da partida: o filho a aplica sem resposta, e o
+                // pai a segue como a do `SetPaused`. Antes do `Connected` o
+                // filho só avisa, e o pai fica como está.
+                if let (Ok(()), ToChild::NetplayPause(on)) = (&sent, &*msg) {
+                    if shared.netplay_active.load(Ordering::Acquire) {
+                        apply_pause(&shared, &mut sink, *on);
+                    }
+                }
+                let _ = reply.send(sent);
+            }
+            Command::KillChildForTest(reply) => {
+                // O `proc` fica: o filho morto é tratado como o que caiu
+                // sozinho, e o próximo `Load`/`Unload` faz a limpeza.
+                if let Some(p) = proc.as_mut() {
+                    let _ = p.child.kill();
+                    let _ = p.child.wait();
+                }
+                let _ = reply.send(());
             }
             Command::Shutdown => {
                 *shared
@@ -3223,6 +3773,56 @@ mod input_merge_tests {
         );
         KEYBOARD_PAD.clear();
         PARENT_PAD.clear();
+    }
+
+    #[test]
+    fn test_input_merges_like_a_remote_pad() {
+        let real = PortInput {
+            joypad_mask: 0b0001,
+            sticks: [(100, 0), (0, 0)],
+            triggers: (10, 500),
+        };
+        let mut ports = [real; 4];
+        let mut test = [PortInput::default(); 4];
+        test[1] = PortInput {
+            joypad_mask: 0b0100,
+            sticks: [(0, 0), (-200, 300)],
+            triggers: (300, 20),
+        };
+        merge_test_input(&mut ports, &test);
+        assert_eq!(ports[1].joypad_mask, 0b0101, "botões por OR");
+        assert_eq!(
+            ports[1].sticks,
+            [(100, 0), (-200, 300)],
+            "stick de teste no centro não apaga o real; fora do centro vence"
+        );
+        assert_eq!(ports[1].triggers, (300, 500), "gatilhos pelo maior");
+        for p in [0, 2, 3] {
+            assert_eq!(ports[p].joypad_mask, real.joypad_mask, "porta {p}");
+            assert_eq!(ports[p].sticks, real.sticks, "porta {p}");
+            assert_eq!(ports[p].triggers, real.triggers, "porta {p}");
+        }
+    }
+
+    #[test]
+    fn pushed_test_input_reaches_only_its_session_snapshot() {
+        // porta 2: os outros testes deste módulo usam a 3
+        let cfg = || SessionConfig::new(PathBuf::new(), PathBuf::new(), PathBuf::new());
+        let a = EmuSession::spawn(cfg());
+        let b = EmuSession::spawn(cfg());
+        let bit = 1u16 << 15;
+        a.push_test_input(
+            2,
+            PortInput {
+                joypad_mask: bit,
+                ..PortInput::default()
+            },
+        );
+        a.push_test_input(9, PortInput::default()); // porta inexistente: nada
+        assert_ne!(session_input(&a.shared)[2].joypad_mask & bit, 0);
+        assert_eq!(session_input(&b.shared)[2].joypad_mask & bit, 0);
+        a.push_test_input(2, PortInput::default());
+        assert_eq!(session_input(&a.shared)[2].joypad_mask & bit, 0);
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod gpu;
 /// **Não verificado:** a validar no Windows. No Linux, a subsurface do
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
+mod netplay_dev;
 mod perf;
 mod play_clock;
 pub mod presence;
@@ -215,6 +216,7 @@ pub fn run() {
                 alvanista::refresh_on_start(app.handle());
             }
             remote_play::init(app.handle(), &base);
+            netplay_dev::init(app.handle());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -563,6 +565,11 @@ pub fn run() {
             remote_play::remote_play_scan_chromecasts,
             remote_play::remote_play_cast_to,
             remote_play::remote_play_stop_cast,
+            netplay_dev::netplay_dev_host,
+            netplay_dev::netplay_dev_join,
+            netplay_dev::netplay_dev_start,
+            netplay_dev::netplay_dev_state,
+            netplay_dev::netplay_dev_leave,
             realtime::alvanista_realtime_state,
             realtime::alvanista_set_realtime_prefs,
             realtime::alvanista_realtime_reconnect,

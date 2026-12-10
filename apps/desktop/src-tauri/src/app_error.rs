@@ -199,7 +199,11 @@ impl From<SessionError> for AppError {
             SessionError::Load(CoreLoadError::EmulatorAlreadyOpen(_)) => {
                 Some(ErrorCode::EmulatorAlreadyOpen)
             }
-            SessionError::Load(CoreLoadError::LoadFailed(_)) | SessionError::ThreadDown => None,
+            SessionError::Load(CoreLoadError::LoadFailed(_))
+            | SessionError::ThreadDown
+            | SessionError::NoGame
+            | SessionError::NetplayPrepareTimeout
+            | SessionError::Netplay(_) => None,
         };
         Self {
             code,
