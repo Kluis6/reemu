@@ -6,7 +6,9 @@
 
 use crate::alvanista::client::{partner_error_code, ClientError};
 use crate::alvanista::Alvanista;
+use domain::library::RomRepository;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tauri::{AppHandle, Manager};
 
 const MAX_BATCH_IDS: usize = 200;
@@ -255,6 +257,110 @@ fn alva_state(app: &AppHandle) -> Result<tauri::State<'_, Alvanista>, String> {
         .ok_or_else(|| "failed".to_owned())
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionSyncReportDto {
+    pub scanned: usize,
+    pub already_in_collection: usize,
+    pub added: usize,
+    pub updated_playtime: usize,
+    pub failed: usize,
+}
+
+pub async fn sync_library_collection(
+    alva: &Alvanista,
+    pool: &db::Db,
+) -> Result<CollectionSyncReportDto, String> {
+    let roms_repo = db::RomsRepo::new(pool.clone());
+    let meta_repo = db::MetadataRepo::new(pool.clone());
+    let roms = roms_repo.list().await.map_err(|_| "failed".to_owned())?;
+    let play_times = roms_repo
+        .play_times()
+        .await
+        .map_err(|_| "failed".to_owned())?;
+    let summaries = meta_repo
+        .library_summaries()
+        .await
+        .map_err(|_| "failed".to_owned())?;
+
+    // Agrupa por `game_uuid` valido, somando o tempo jogado entre cópias locais do mesmo jogo.
+    let mut local_games: BTreeMap<String, (String, u64)> = BTreeMap::new();
+    for rom in &roms {
+        let Some(uuid) = summaries
+            .get(&rom.id)
+            .and_then(|s| s.game_uuid.as_deref())
+            .map(str::trim)
+            .filter(|id| is_valid_uuid(id))
+            .map(str::to_ascii_lowercase)
+        else {
+            continue;
+        };
+        let secs = play_times.get(&rom.id).copied().unwrap_or(0);
+        let entry = local_games
+            .entry(uuid)
+            .or_insert_with(|| (rom.system_id.clone(), 0));
+        entry.1 = entry.1.saturating_add(secs);
+    }
+
+    if local_games.is_empty() {
+        return Ok(CollectionSyncReportDto::default());
+    }
+
+    let all_ids: Vec<String> = local_games.keys().cloned().collect();
+    let mut remote_map: BTreeMap<String, CollectionItemDto> = BTreeMap::new();
+    for chunk in all_ids.chunks(MAX_BATCH_IDS) {
+        let items = fetch_status(alva, chunk).await?;
+        for item in items {
+            remote_map.insert(item.game_id.to_ascii_lowercase(), item);
+        }
+    }
+
+    let mut report = CollectionSyncReportDto {
+        scanned: local_games.len(),
+        ..Default::default()
+    };
+
+    for (game_id, (system_id, total_secs)) in local_games {
+        let local_mins = i64::try_from(total_secs / 60).unwrap_or(i64::MAX);
+        let existing = remote_map.get(&game_id);
+        let was_in = existing.is_some_and(|e| e.in_collection);
+        let remote_mins = existing.map_or(0, |e| e.playtime_minutes);
+        let needs_add = !was_in;
+        let needs_time = local_mins > remote_mins && local_mins > 0;
+        if !needs_add && !needs_time {
+            report.already_in_collection += 1;
+            continue;
+        }
+        let patch = CollectionPatchDto {
+            system: Some(system_id),
+            in_collection: needs_add.then_some(true),
+            in_wishlist: None,
+            status: None,
+            playtime_minutes: needs_time.then_some(local_mins),
+        };
+        match update_item(alva, &game_id, &patch).await {
+            Ok(_) => {
+                if needs_add {
+                    report.added += 1;
+                } else {
+                    report.already_in_collection += 1;
+                }
+                if needs_time {
+                    report.updated_playtime += 1;
+                }
+            }
+            Err(code) if code == "no_account" || code == "needs_consent" => {
+                return Err(code);
+            }
+            Err(_) => {
+                report.failed += 1;
+            }
+        }
+    }
+
+    Ok(report)
+}
+
 #[tauri::command]
 pub async fn alvanista_collection_status(
     app: AppHandle,
@@ -274,11 +380,22 @@ pub async fn alvanista_collection_update(
     update_item(&alva, &game_id, &patch).await
 }
 
+#[tauri::command]
+pub async fn alvanista_collection_sync_library(
+    app: AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<CollectionSyncReportDto, String> {
+    let alva = alva_state(&app)?;
+    let pool = state.db.clone().ok_or_else(|| "failed".to_owned())?;
+    sync_library_collection(&alva, &pool).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::alvanista::client::Client;
     use crate::alvanista::store::test_support::{store_with, tokens, MemSecrets, SERIAL};
+    use domain::metadata::MetadataRepository;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -425,5 +542,74 @@ mod tests {
         assert!(payload.get("in_collection").is_none());
         assert_eq!(payload["status"], "finished");
         assert!(payload.get("playtime_minutes").is_none());
+    }
+
+    #[tokio::test]
+    async fn sync_library_collection_adds_missing_and_skips_existing() {
+        let _serial = SERIAL.lock().await;
+        let game_b = "22222222-3333-4444-5555-666666666666";
+        let (api, seen) = spawn_fake_partner(move |line, _body| {
+            if line.starts_with("POST /api/partner/v1/collection/status ") {
+                return (
+                    200,
+                    format!(
+                        r#"{{"items":[{{"game_id":"{GAME_A}","in_collection":true,"possessed":true,"ownership":"owned","in_wishlist":false,"interest":"none","status":"playing","playtime_minutes":30}}]}}"#
+                    ),
+                );
+            }
+            if line.starts_with(&format!("PUT /api/partner/v1/collection/{game_b} ")) {
+                return (
+                    200,
+                    format!(
+                        r#"{{"game_id":"{game_b}","in_collection":true,"possessed":true,"ownership":"owned","in_wishlist":false,"interest":"none","status":"unplayed","playtime_minutes":10}}"#
+                    ),
+                );
+            }
+            (404, r#"{"error":"game_not_found"}"#.into())
+        });
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let pool = store.db().clone();
+        let alva = Alvanista::new(Client::with_api(api, store));
+        alva.store()
+            .start_session(&tokens("col4"), &["profile:read", "collection"])
+            .await
+            .unwrap();
+
+        let roms = db::RomsRepo::new(pool.clone());
+        let meta = db::MetadataRepo::new(pool.clone());
+        for (id, sys, uuid, secs) in [
+            ("r1", "snes", GAME_A, 1200u64),
+            ("r2", "nes", game_b, 600u64),
+        ] {
+            roms.add(&domain::library::Rom {
+                id: id.into(),
+                file_path: format!("/roms/{id}.rom"),
+                crc32: id.into(),
+                md5: id.into(),
+                system_id: sys.into(),
+                added_at: 1,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            roms.add_play_time(id, secs).await.unwrap();
+            meta.upsert_metadata(&domain::metadata::GameMetadata {
+                rom_id: id.into(),
+                provider_source: Some("alvanista".into()),
+                title: id.into(),
+                game_uuid: Some(uuid.into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        }
+
+        let report = sync_library_collection(&alva, &pool).await.unwrap();
+        assert_eq!(report.scanned, 2);
+        assert_eq!(report.already_in_collection, 1);
+        assert_eq!(report.added, 1);
+        assert_eq!(report.updated_playtime, 1);
+        assert_eq!(report.failed, 0);
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 }

@@ -168,6 +168,31 @@ impl Client {
             .map_err(|err| ClientError::Transient(err.to_string()))
     }
 
+    pub(crate) async fn public_profile(&self, username: &str) -> Result<Option<serde_json::Value>> {
+        let mut target = url::Url::parse(&format!("{}/api/v1/public/profiles", self.api))
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        target
+            .path_segments_mut()
+            .map_err(|()| ClientError::Transient("url invalida".into()))?
+            .push(username);
+        let resp = self
+            .http
+            .get(target)
+            .send()
+            .await
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = resp
+            .error_for_status()
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        resp.json()
+            .await
+            .map(Some)
+            .map_err(|err| ClientError::Transient(err.to_string()))
+    }
+
     #[cfg(test)]
     /// Troca o `code` do callback pelos tokens. Não grava: quem chama grava
     /// com `store().save_tokens` quando for usar.

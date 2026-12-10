@@ -15,7 +15,7 @@ use crate::alvanista::{config, open_in_browser, Alvanista};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -1471,6 +1471,70 @@ pub async fn alvanista_chat_upload_image(
     Ok(ChatImageUploadDto { url })
 }
 
+static CHAT_PASTE_SEQ: AtomicU64 = AtomicU64::new(0);
+const CHAT_PASTE_MAX_AGE: Duration = Duration::from_secs(3600);
+
+fn stage_chat_image_bytes(bytes: &[u8], dir: &Path) -> Result<PathBuf, String> {
+    if bytes.is_empty() {
+        return Err("image_unreadable".into());
+    }
+    if bytes.len() as u64 > CHAT_IMAGE_MAX_BYTES {
+        return Err("image_too_large".into());
+    }
+    let (_, ext) = sniff_chat_image(bytes).ok_or_else(|| "image_unsupported".to_owned())?;
+    std::fs::create_dir_all(dir).map_err(|_| "image_unreadable".to_owned())?;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let now = std::time::SystemTime::now();
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                let stale = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| now.duration_since(m).ok())
+                    .is_some_and(|age| age > CHAT_PASTE_MAX_AGE);
+                if stale && meta.is_file() {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let seq = CHAT_PASTE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_path = dir.join(format!("colada-{ts}-{seq}.{ext}"));
+    std::fs::write(&file_path, bytes).map_err(|_| "image_unreadable".to_owned())?;
+    Ok(file_path)
+}
+
+/// Recebe uma imagem colada da área de transferência (Ctrl+V) em Base64,
+/// valida o formato e o limite de 10 MB e devolve um caminho temporário para o
+/// fluxo normal de anexo do chat.
+#[tauri::command]
+pub async fn alvanista_stage_chat_image(data_base64: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let clean = data_base64.trim();
+    if clean.is_empty() {
+        return Err("image_unreadable".into());
+    }
+    let max_b64 = ((CHAT_IMAGE_MAX_BYTES * 4) / 3) + 64;
+    if clean.len() as u64 > max_b64 {
+        return Err("image_too_large".into());
+    }
+    let clean_owned = clean.to_owned();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(clean_owned)
+            .map_err(|_| "image_unreadable".to_owned())?;
+        let dir = std::env::temp_dir().join("reemu-chat-paste");
+        stage_chat_image_bytes(&bytes, &dir)
+    })
+    .await
+    .map_err(|_| "image_unreadable".to_owned())??;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1530,6 +1594,13 @@ mod tests {
         // A extensão não decide: um texto chamado .jpg é recusado.
         let fake = dir.join("fake.jpg");
         std::fs::write(&fake, b"not a picture at all").unwrap();
+        assert_eq!(
+            stage_chat_image_bytes(b"not a picture at all", &dir).unwrap_err(),
+            "image_unsupported"
+        );
+        let staged = stage_chat_image_bytes(&bytes, &dir).unwrap();
+        assert!(staged.extension().is_some_and(|e| e == "png"));
+        assert_eq!(std::fs::read(&staged).unwrap(), bytes);
         assert_eq!(
             read_chat_image(&fake).err().as_deref(),
             Some("image_unsupported")

@@ -731,9 +731,13 @@ export interface AlvanistaTierColors {
 
 /** O cartão do perfil, como o servidor o manda: todo campo é opcional. */
 export interface AlvanistaCard {
+  state?: 'public' | 'restricted' | string
   /** O ano em que a conta começou (2010), não um instante Unix. */
   member_since?: number
   identity?: {
+    avatar_url?: string
+    hero_url?: string
+    bio?: string
     location?: string
     level?: number
     hero_position_x?: number
@@ -748,6 +752,7 @@ export interface AlvanistaCard {
   }
   ledger?: { hours?: number; finished?: number; checkins?: number; gamers?: number }
   badges?: { count: number; recent: { name: string; icon_url: string; names?: Record<string, string> }[] }
+  platforms?: { label: string; count: number }[]
   playing_now?: { title: string; cover_url?: string }
   competitive?: {
     participate_rankings?: boolean
@@ -974,6 +979,15 @@ export interface AlvanistaProfileCheckin {
 
 export const alvanistaProfileCheckins = (page: number) =>
   invoke<{ items: AlvanistaProfileCheckin[]; nextPage: number | null }>('alvanista_profile_checkins', { page })
+
+export const alvanistaContactCheckins = (authorId: string, page: number) =>
+  invoke<{ items: AlvanistaProfileCheckin[]; nextPage: number | null }>('alvanista_contact_checkins', {
+    authorId,
+    page,
+  })
+
+export const alvanistaContactProfile = (username: string) =>
+  invoke<AlvanistaCard | null>('alvanista_contact_profile', { username })
 /** Resultado da renovação que o app faz sozinho ao abrir (evento do Rust). */
 export async function onAlvanistaStatus(cb: (st: AlvanistaStatus) => void): Promise<() => void> {
   if (!inTauri) return () => {}
@@ -1100,6 +1114,17 @@ export const alvanistaCollectionStatus = (gameIds: string[]) =>
 
 export const alvanistaCollectionUpdate = (gameId: string, patch: CollectionPatch) =>
   invoke<CollectionItem>('alvanista_collection_update', { gameId, patch })
+
+export interface CollectionSyncReport {
+  scanned: number
+  alreadyInCollection: number
+  added: number
+  updatedPlaytime: number
+  failed: number
+}
+
+export const alvanistaCollectionSyncLibrary = () =>
+  invoke<CollectionSyncReport>('alvanista_collection_sync_library')
 
 // --- cloud save: esta máquina como aparelho da conta --------------------
 
@@ -2381,6 +2406,10 @@ export const alvanistaChatTyping = (recipientId: string) =>
  */
 export const alvanistaChatUploadImage = (path: string) =>
   invoke<{ url: string }>('alvanista_chat_upload_image', { path })
+
+/** Prepara uma imagem colada com Ctrl+V (Base64) num arquivo temporário validado. */
+export const alvanistaStageChatImage = (dataBase64: string) =>
+  invoke<string>('alvanista_stage_chat_image', { dataBase64 })
 
 /** Abre uma imagem do chat no navegador (só as do CDN do Alvanista). */
 export const alvanistaOpenChatImage = (url: string) =>

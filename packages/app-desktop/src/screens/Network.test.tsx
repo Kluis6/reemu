@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
-import type { AlvanistaStatus, PartnerFriend } from '../lib/tauri'
+import type { AlvanistaCard, AlvanistaProfileCheckin, AlvanistaStatus, PartnerFriend, RomEntry } from '../lib/tauri'
 import { ContactProfile } from './ContactProfile'
 import { Network } from './Network'
 
@@ -19,6 +19,10 @@ const tauriMocks = vi.hoisted(() => ({
   alvanistaCancel: vi.fn<() => Promise<void>>(),
   alvanistaFriends: vi.fn<() => Promise<PartnerFriend[]>>(),
   alvanistaOpenUser: vi.fn<(u: string) => Promise<void>>(),
+  alvanistaOpenGame: vi.fn<(id: string) => Promise<void>>(),
+  alvanistaContactProfile: vi.fn<(u: string) => Promise<AlvanistaCard | null>>(),
+  alvanistaContactCheckins: vi.fn<(authorId: string, page: number) => Promise<{ items: AlvanistaProfileCheckin[]; nextPage: number | null }>>(),
+  listRoms: vi.fn<() => Promise<RomEntry[]>>(),
 }))
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -67,6 +71,10 @@ describe('Network screen', () => {
     tauriMocks.alvanistaCachedStatus.mockResolvedValue(makeStatus(['profile:read', 'friends:read']))
     window.localStorage.removeItem('reemu.network.showOnline')
     tauriMocks.alvanistaOpenUser.mockResolvedValue()
+    tauriMocks.alvanistaOpenGame.mockResolvedValue()
+    tauriMocks.alvanistaContactProfile.mockResolvedValue(null)
+    tauriMocks.alvanistaContactCheckins.mockResolvedValue({ items: [], nextPage: null })
+    tauriMocks.listRoms.mockResolvedValue([])
   })
 
   it('keeps online presence hidden by default until the user turns the toggle on', async () => {
@@ -322,5 +330,126 @@ describe('Network screen', () => {
       visibilitySpy.mockRestore()
       vi.useRealTimers()
     }
+  })
+
+  it('starts a 1:1 message thread from Minha Rede and renders contact card, common games, and check-ins', async () => {
+    const sharedUuid = '020b5499-ccb5-48d6-b5c7-eb7fff60c502'
+    const remoteOnlyUuid = '99999999-1111-2222-3333-444444444444'
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read', 'friends:read', 'chat']))
+    tauriMocks.alvanistaFriends.mockResolvedValue([
+      {
+        id: 'alva_romulo',
+        username: 'romulo',
+        avatarUrl: null,
+        profileUrl: 'https://www.alvanista.com/users/romulo',
+        online: false,
+        playingNow: null,
+      },
+    ])
+    tauriMocks.alvanistaContactProfile.mockResolvedValue({
+      state: 'public',
+      member_since: 2014,
+      identity: {
+        bio: 'Colecionador de SNES',
+        level: 24,
+      },
+      proofs: {
+        collection: { games: 87 },
+        trophies: { count: 140, networks: ['retroachievements'] },
+      },
+      ledger: { finished: 31, hours: 420 },
+      badges: {
+        count: 1,
+        recent: [{ name: 'Pioneiro', icon_url: 'https://cdn.alvanista.com/b.png' }],
+      },
+      platforms: [{ label: 'SNES', count: 40 }],
+    })
+    tauriMocks.alvanistaContactCheckins.mockResolvedValue({
+      items: [
+        {
+          id: 'ck-1',
+          gameId: sharedUuid,
+          title: 'Super Mario Kart',
+          coverUrl: null,
+          status: 'finished',
+          createdAt: '2026-12-10T10:00:00Z',
+        },
+        {
+          id: 'ck-2',
+          gameId: remoteOnlyUuid,
+          title: 'Chrono Trigger',
+          coverUrl: null,
+          status: 'playing',
+          createdAt: '2026-12-09T10:00:00Z',
+        },
+      ],
+      nextPage: null,
+    })
+    tauriMocks.listRoms.mockResolvedValue([
+      {
+        id: 'rom-smk',
+        title: 'Super Mario Kart (USA)',
+        filePath: '/roms/smk.sfc',
+        systemId: 'snes',
+        crc32: '1',
+        md5: '2',
+        addedAt: 1,
+        lastPlayedAt: null,
+        playTimeSeconds: 0,
+        isFavorite: false,
+        boxart: null,
+        gameUuid: sharedUuid,
+        catalogStatus: 'found',
+      } as unknown as RomEntry,
+    ])
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <FluentProvider theme={webDarkTheme}>
+            <MemoryRouter initialEntries={['/rede']}>
+              <Routes>
+                <Route path="/rede" element={<Network />} />
+                <Route path="/rede/:contactId" element={<ContactProfile />} />
+                <Route path="/mensagens" element={<div data-testid="messages-dest">chat-open</div>} />
+                <Route path="/rom/:romId" element={<div data-testid="rom-dest">rom-open</div>} />
+              </Routes>
+            </MemoryRouter>
+          </FluentProvider>
+        </QueryClientProvider>,
+      )
+    })
+
+    await waitForView(() =>
+      expect(host.querySelector('[data-testid="gamer-message-romulo"]')).toBeTruthy(),
+    )
+
+    // Abre o perfil completo do contato primeiro
+    await act(async () => {
+      ;(host.querySelector('[data-testid="gamer-card-romulo"]') as HTMLButtonElement).click()
+    })
+    await waitForView(() => {
+      expect(host.textContent).toContain('Colecionador de SNES')
+      expect(host.querySelector('[data-testid="contact-alvanista-stats"]')).toBeTruthy()
+      expect(host.querySelector('[data-testid="contact-common-games"]')).toBeTruthy()
+      expect(host.querySelector('[data-testid="contact-alvanista-finished"]')).toBeTruthy()
+      expect(host.querySelector('[data-testid="contact-alvanista-checkins"]')).toBeTruthy()
+    })
+    expect(host.textContent).toContain('Chrono Trigger')
+
+    // Clica em Enviar mensagem direto do perfil do contato
+    const msgBtn = host.querySelector('[data-testid="contact-message-button"]') as HTMLButtonElement
+    expect(msgBtn).toBeTruthy()
+    await act(async () => {
+      msgBtn.click()
+    })
+    await waitForView(() => expect(host.querySelector('[data-testid="messages-dest"]')).toBeTruthy())
+
+    await act(async () => root.unmount())
+    host.remove()
   })
 })

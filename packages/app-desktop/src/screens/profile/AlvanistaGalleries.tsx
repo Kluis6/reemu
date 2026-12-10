@@ -1,5 +1,5 @@
 import { Button, makeStyles } from '@fluentui/react-components'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
@@ -9,10 +9,12 @@ import { useAlvanistaConnect } from '../../hooks/useAlvanistaConnect'
 import { collectionErrorCode } from '../../hooks/useCollection'
 import { socialErrorCode, useAlvanistaFriends } from '../../hooks/useSocial'
 import { platformLabel } from '../../lib/platform'
+import { sysToast } from '../../lib/toast'
 import {
-  alvanistaCollectionStatus, alvanistaOpenGame, alvanistaOpenSite, alvanistaOpenUser,
+  alvanistaCollectionStatus, alvanistaCollectionSyncLibrary, alvanistaOpenGame, alvanistaOpenSite, alvanistaOpenUser,
   alvanistaProfileCheckins, type AlvanistaStatus, type RomEntry,
 } from '../../lib/tauri'
+import { useToastStore } from '../../stores/useToastStore'
 import { ProfileGallery } from './ProfileGallery'
 import { pickText } from './profileData'
 
@@ -42,8 +44,31 @@ function ProfileGameGalleries({ status, roms }: { status: AlvanistaStatus; roms:
   const { t, i18n } = useTranslation()
   const s = useStyles()
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const push = useToastStore((st) => st.push)
   const [open, setOpen] = useState<'finished' | 'collection' | 'checkins' | null>(null)
   const hasScope = status.scopes?.includes('collection') === true
+  const syncLibrary = useMutation({
+    mutationFn: alvanistaCollectionSyncLibrary,
+    onSuccess: (report) => {
+      void qc.invalidateQueries({ queryKey: ['alvanista-collection'] })
+      if (report.scanned === 0) {
+        push(sysToast(t('collection.syncLibraryEmpty'), 'Info'))
+      } else if (report.added > 0 || report.updatedPlaytime > 0) {
+        push(
+          sysToast(
+            t('collection.syncLibraryDone', { added: report.added, total: report.scanned }),
+            'Success',
+          ),
+        )
+      } else {
+        push(sysToast(t('collection.syncLibraryUpToDate', { total: report.scanned }), 'Info'))
+      }
+    },
+    onError: () => {
+      push(sysToast(t('collection.updateFailed'), 'Error'))
+    },
+  })
   const { linked, ids } = useMemo(() => {
     const linked = new Map<string, RomEntry>()
     const ordered = [...roms].sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0))
@@ -160,6 +185,17 @@ function ProfileGameGalleries({ status, roms }: { status: AlvanistaStatus; roms:
             <Button onClick={() => void alvanistaOpenSite('collection').catch(() => {})}>
               {t('profilePage.openAlvanistaCollection')}
             </Button>
+            {hasScope && ids.length > 0 && (
+              <Button
+                data-testid="sync-library-collection"
+                disabled={syncLibrary.isPending}
+                onClick={() => syncLibrary.mutate()}
+              >
+                {syncLibrary.isPending
+                  ? t('collection.syncingLibrary')
+                  : t('collection.syncLibraryButton')}
+              </Button>
+            )}
             {collectionState ?? (!owned.length && noEntries)}
           </div>
         }

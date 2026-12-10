@@ -775,6 +775,56 @@ impl Alvanista {
             .map_err(|_| "offline")?;
         Ok((mirror.id, data))
     }
+
+    async fn require_friends_read(&self) -> Result<(), String> {
+        if !self.has_session().await {
+            return Err("no_account".into());
+        }
+        let scopes = self
+            .store()
+            .scopes()
+            .await
+            .map_err(|_| "failed".to_owned())?;
+        if !scopes.iter().any(|s| s == config::SCOPE_FRIENDS_READ) {
+            return Err("needs_consent".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn contact_checkins(
+        &self,
+        author_id: &str,
+        page: u32,
+    ) -> Result<serde_json::Value, String> {
+        self.require_friends_read().await?;
+        let clean = author_id.trim();
+        if clean.is_empty() {
+            return Err("invalid_request".into());
+        }
+        self.client
+            .public_checkins(clean, page)
+            .await
+            .map_err(|_| "offline".to_owned())
+    }
+
+    pub(crate) async fn contact_profile(
+        &self,
+        username: &str,
+    ) -> Result<Option<serde_json::Value>, String> {
+        self.require_friends_read().await?;
+        let clean = username.trim();
+        if clean.is_empty()
+            || clean.len() > 80
+            || clean.contains('/')
+            || clean.chars().any(char::is_control)
+        {
+            return Err("invalid_request".into());
+        }
+        self.client
+            .public_profile(clean)
+            .await
+            .map_err(|_| "offline".to_owned())
+    }
 }
 
 /// `true` só para uma página do site do Alvanista (mesmo esquema, host e

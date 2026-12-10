@@ -86,6 +86,7 @@ import {
   alvanistaChatUploadImage,
   alvanistaOpenChatImage,
   alvanistaOpenSite,
+  alvanistaStageChatImage,
   onWindowFileDrop,
   pickChatImage,
   type PartnerConversation,
@@ -105,6 +106,15 @@ const COMPOSER_CONTROL_SIZE = '40px'
  * uns 110 caracteres): com anexo, o texto tem esse tanto a menos de limite.
  */
 const IMAGE_MD_RESERVE = 200
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
 
 type ViewedImage = { url: string; alt: string }
 
@@ -975,6 +985,25 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
     if (path) attachPath(path)
   }
 
+  const handlePaste = (e: React.ClipboardEvent) => {
+    if (!canWrite || uploading) return
+    const items = Array.from(e.clipboardData?.items ?? [])
+    const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    const file =
+      imageItem?.getAsFile() ??
+      Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/')) ??
+      null
+    if (!file) return
+    e.preventDefault()
+    void file
+      .arrayBuffer()
+      .then((buf) => alvanistaStageChatImage(bytesToBase64(new Uint8Array(buf))))
+      .then((stagedPath) => setAttached(stagedPath))
+      .catch((err: unknown) => {
+        push(sysToast(t(realtimeErrorKey(err)), 'Warning'))
+      })
+  }
+
   // Arrastar um arquivo para a janela com a conversa aberta anexa a imagem
   // (não envia: dá para escrever junto antes). O Tauri entrega o caminho.
   const dropReadyRef = useRef(false)
@@ -1074,7 +1103,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const name = cache.otherUsername
 
   return (
-    <div className={s.threadPage}>
+    <div className={s.threadPage} onPaste={handlePaste}>
       {dragOver && (
         <div className={s.dropOverlay} data-testid="chat-drop-overlay">
           <ImageRegular aria-hidden />

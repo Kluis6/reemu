@@ -17,6 +17,7 @@ import {
 import {
   ArrowSortRegular,
   ArrowSyncRegular,
+  ChatRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   DismissRegular,
@@ -29,6 +30,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import { FilterSwitch } from '../components/FilterSwitch'
+import { messagesRouteFor } from '../hooks/useAlvanistaRealtime'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import {
@@ -43,6 +45,7 @@ import {
   type NetworkScopeFilter,
   type NetworkSortMode,
 } from '../lib/networkCatalog'
+import { isAlvaId } from '../lib/realtimeChat'
 import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
@@ -83,7 +86,21 @@ const useStyles = makeStyles({
   search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   pane: { minHeight: 0 },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
-  contactCard: { backgroundColor: 'var(--reemuSurface2)' },
+  contactRow: {
+    display: 'flex',
+    alignItems: 'stretch',
+    gap: tokens.spacingHorizontalXS,
+    minWidth: 0,
+  },
+  contactCard: {
+    backgroundColor: 'var(--reemuSurface2)',
+    flex: '1 1 0',
+    minWidth: 0,
+  },
+  messageBtn: {
+    alignSelf: 'center',
+    flexShrink: 0,
+  },
   avatarWrap: {
     position: 'relative',
     width: '52px',
@@ -166,10 +183,12 @@ function GamerCard({
   friend,
   showOnline,
   onSelect,
+  onMessage,
 }: {
   friend: PartnerFriend
   showOnline: boolean
   onSelect: (friend: PartnerFriend) => void
+  onMessage: (friend: PartnerFriend) => void
 }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
@@ -178,6 +197,7 @@ function GamerCard({
   const initial = (friend.username.trim()[0] ?? '?').toUpperCase()
   const visibleOnline = showOnline && friend.online
   const activityLine = formatFriendActivity(friend, showOnline)
+  const canMessage = isAlvaId(friend.id)
   const ariaLabel = activityLine
     ? t('network.cardAriaPlaying', { user: friend.username, game: activityLine })
     : visibleOnline
@@ -185,58 +205,71 @@ function GamerCard({
       : t('network.cardAriaOffline', { user: friend.username })
 
   return (
-    <button
-      type="button"
-      className={mergeClasses(hub.interactiveCard, s.contactCard)}
-      data-testid={`gamer-card-${friend.username}`}
-      aria-label={ariaLabel}
-      onClick={() => onSelect(friend)}
-    >
-      <span className={s.avatarWrap}>
-        {friend.avatarUrl ? (
-          <img
-            className={mergeClasses(s.avatar, visibleOnline && s.avatarOnlineRing)}
-            src={friend.avatarUrl}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <span
-            className={mergeClasses(s.avatarInitial, visibleOnline && s.avatarOnlineRing)}
-            aria-hidden
-          >
-            {initial}
-          </span>
-        )}
-        {visibleOnline && <span className={s.onlineDot} aria-hidden />}
-      </span>
+    <div className={s.contactRow}>
+      <button
+        type="button"
+        className={mergeClasses(hub.interactiveCard, s.contactCard)}
+        data-testid={`gamer-card-${friend.username}`}
+        aria-label={ariaLabel}
+        onClick={() => onSelect(friend)}
+      >
+        <span className={s.avatarWrap}>
+          {friend.avatarUrl ? (
+            <img
+              className={mergeClasses(s.avatar, visibleOnline && s.avatarOnlineRing)}
+              src={friend.avatarUrl}
+              alt=""
+              loading="lazy"
+            />
+          ) : (
+            <span
+              className={mergeClasses(s.avatarInitial, visibleOnline && s.avatarOnlineRing)}
+              aria-hidden
+            >
+              {initial}
+            </span>
+          )}
+          {visibleOnline && <span className={s.onlineDot} aria-hidden />}
+        </span>
 
-      <span className={s.cardBody}>
-        <span className={s.nameLine}>
-          <span className={s.username}>{friend.username}</span>
-          {visibleOnline && (
-            <Badge size="small" appearance="tint" color="success">
-              {t('network.onlineBadge')}
-            </Badge>
+        <span className={s.cardBody}>
+          <span className={s.nameLine}>
+            <span className={s.username}>{friend.username}</span>
+            {visibleOnline && (
+              <Badge size="small" appearance="tint" color="success">
+                {t('network.onlineBadge')}
+              </Badge>
+            )}
+          </span>
+
+          {activityLine ? (
+            <span className={hub.surfacePill}>
+              <GamesRegular className={s.activityPillIcon} aria-hidden />
+              <span className={s.activityText}>
+                {t('network.playingNow', { game: activityLine })}
+              </span>
+            </span>
+          ) : (
+            <Caption1 className={s.dim}>@{friend.username}</Caption1>
           )}
         </span>
 
-        {activityLine ? (
-          <span className={hub.surfacePill}>
-            <GamesRegular className={s.activityPillIcon} aria-hidden />
-            <span className={s.activityText}>
-              {t('network.playingNow', { game: activityLine })}
-            </span>
-          </span>
-        ) : (
-          <Caption1 className={s.dim}>@{friend.username}</Caption1>
-        )}
-      </span>
-
-      <span className={hub.cardTrailing} aria-hidden>
-        <ChevronRightRegular />
-      </span>
-    </button>
+        <span className={hub.cardTrailing} aria-hidden>
+          <ChevronRightRegular />
+        </span>
+      </button>
+      {canMessage && (
+        <Button
+          appearance="subtle"
+          className={s.messageBtn}
+          icon={<ChatRegular />}
+          data-testid={`gamer-message-${friend.username}`}
+          aria-label={t('network.messageAria', { user: friend.username })}
+          title={t('network.sendMessage')}
+          onClick={() => onMessage(friend)}
+        />
+      )}
+    </div>
   )
 }
 
@@ -266,6 +299,9 @@ function NetworkDirectory({ pane }: { pane: string }) {
   const navigate = useNavigate()
   const openContact = (friend: PartnerFriend) => {
     navigate(`/rede/${encodeURIComponent(friend.id)}`)
+  }
+  const messageContact = (friend: PartnerFriend) => {
+    navigate(messagesRouteFor(friend.id))
   }
   const [showOnline, setShowOnline] = useNetworkShowOnline()
   const [query, setQuery] = useState('')
@@ -544,7 +580,13 @@ function NetworkDirectory({ pane }: { pane: string }) {
         ) : (
           <div className={hub.grid}>
             {pageItems.map((friend) => (
-              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
+              <GamerCard
+                key={friend.id}
+                friend={friend}
+                showOnline={showOnline}
+                onSelect={openContact}
+                onMessage={messageContact}
+              />
             ))}
           </div>
         )}

@@ -39,6 +39,7 @@ const api = vi.hoisted(() => ({
   alvanistaFriends: vi.fn(),
   alvanistaOpenSite: vi.fn(),
   alvanistaChatUploadImage: vi.fn(),
+  alvanistaStageChatImage: vi.fn(),
   alvanistaOpenChatImage: vi.fn(),
   pickChatImage: vi.fn(),
   onWindowFileDrop: vi.fn((cb: (ev: FileDropEvent) => void) => {
@@ -514,5 +515,30 @@ describe('Messages', () => {
     const card = host.querySelector('[data-testid="conversation-alva_kess"]')!
     expect(card.textContent).toContain('\u{1F4F7} Imagem')
     expect(card.textContent).not.toContain('cdn.alvanista.com')
+  })
+
+  it('pastes an image from the clipboard via Ctrl+V and attaches it to the composer', async () => {
+    const stagedPath = 'C:\\Temp\\reemu-chat-paste\\colada-1.png'
+    api.alvanistaStageChatImage.mockResolvedValue(stagedPath)
+    await mount('/mensagens?c=alva_kess')
+
+    const textarea = host.querySelector('textarea')!
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const file = new File([pngBytes], 'clipboard.png', { type: 'image/png' })
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }],
+        files: [file],
+      },
+    })
+
+    await act(async () => {
+      textarea.dispatchEvent(pasteEvent)
+    })
+    await settle()
+
+    expect(api.alvanistaStageChatImage).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="chat-attachment"]')!.textContent).toContain('colada-1.png')
   })
 })

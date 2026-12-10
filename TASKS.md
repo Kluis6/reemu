@@ -1049,25 +1049,26 @@ no `emu-session`, ver `docs/historico.md`).
         guarda hero, logo, tela de título e capturas no cache local por `game_uuid`,
         permite escolher o jogo manualmente (`/games/search` + `/games/claims`) e
         mantém ScreenScraper, TheGamesDB e busca pública como cascata de reserva
-        e modo sem login (D129-D151). Depois, ligar a biblioteca à coleção do
-        Alvanista pelo ID em comum.
-- [ ] `todo` — **Completar o perfil dos contatos em Minha rede** (2026-12-08).
-      Reaproveitar o layout de Meu perfil e validar a leitura de check-ins
-      públicos por contato. Confirmar com a Tellurian o acesso ao cartão e às
-      demais seções por ID do Gamer. Escopo e critérios no
-      [plano de perfil dos contatos](docs/ai-context/32-perfil-contatos-alvanista.md).
+        e modo sem login (D129-D151). Vínculo em lote da biblioteca local com a
+        Coleção do Alvanista (`alvanista_collection_sync_library`) entregue em 2026-12-10.
+- [x] `done` - **Completar o perfil dos contatos em Minha rede** (2026-12-10).
+      Reaproveita `ProfileLayout`, `ProfileHero`, `ProfileGallery` e `AchievementSeal`,
+      consulta o cartão público (`/api/v1/public/profiles/:username`, respeitando
+      perfis restritos) e os check-ins públicos filtrados pelo autor
+      (`alvanista_contact_checkins`), exibindo bio, capa, nível, plano, selos,
+      resumo no Alvanista, plataformas principais, jogos em comum com a biblioteca
+      local, zerados e check-ins paginados, além de botão direto de mensagem.
 - [ ] `in-progress` — **Notificações e chat do Alvanista** (2026-11-30): sino com as
       notificações da conta, avisos na tela (também durante a partida, com opção de
       desligar), tela Mensagens com conversas ao vivo, imagens no chat (ver e enviar
-      pelo clipe ou arrastando) e Configurações › Perfil › Notificações e chat.
+      pelo clipe, arrastando ou colando com Ctrl+V), início direto de conversa 1:1 a
+      partir de Minha Rede e do perfil do contato, e Configurações › Perfil ›
+      Notificações e chat.
       Depende do Alvanista 2.203.0 (escopos `notifications` e `chat`, upload de
       imagem). Falta:
-      - começar uma conversa nova (hoje só se responde nas conversas que já existem);
-        ideia: botão "Mensagem" em cada Gamer de Minha Rede abrindo `/mensagens?c=<id>`;
       - títulos das notificações em espanhol (o Alvanista ainda manda em inglês);
       - conferir com a conta real depois do deploy do Alvanista, inclusive mandar
-        e receber uma imagem pelo ReEmu e ver a mesma imagem no site;
-      - colar imagem com Ctrl+V (hoje só clipe e arrastar).
+        e receber uma imagem pelo ReEmu e ver a mesma imagem no site.
 - [ ] `todo` — **Predefinições reais dos cores** (pesquisa iniciada em 2026-11-01). Hoje
       Desempenho, Normal e Qualidade não mudam nada.
       - **Encontrado:** não achei um conjunto de presets pronto e confiável. A comunidade

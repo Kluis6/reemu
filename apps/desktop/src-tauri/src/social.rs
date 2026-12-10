@@ -392,6 +392,33 @@ pub async fn alvanista_profile_checkins(
     profile_checkins_page(&author_id, page, payload)
 }
 
+#[tauri::command]
+pub async fn alvanista_contact_checkins(
+    app: AppHandle,
+    author_id: String,
+    page: u32,
+) -> Result<ProfileCheckinsPage, String> {
+    if page == 0 {
+        return Err("invalid_request".into());
+    }
+    let clean = author_id.trim();
+    if clean.is_empty() || clean.len() > 96 {
+        return Err("invalid_request".into());
+    }
+    let alva = alva_state(&app)?;
+    let payload = alva.contact_checkins(clean, page).await?;
+    profile_checkins_page(clean, page, payload)
+}
+
+#[tauri::command]
+pub async fn alvanista_contact_profile(
+    app: AppHandle,
+    username: String,
+) -> Result<Option<serde_json::Value>, String> {
+    let alva = alva_state(&app)?;
+    alva.contact_profile(&username).await
+}
+
 // --- Competitividade e Rankings (/api/partner/v1/rankings) -----------------
 
 const ALLOWED_RANKING_PLATFORMS: &[&str] =
