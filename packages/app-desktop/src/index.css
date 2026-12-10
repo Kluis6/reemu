@@ -471,7 +471,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
   html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
   :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus,
-  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):focus-within,
+  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):focus-within,
   .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus),
   :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
   html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
@@ -488,7 +488,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
   html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
   :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus,
-  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):focus-within,
+  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):focus-within,
   .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus),
   :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
   html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
@@ -651,8 +651,6 @@ html [data-nav-content="bleed"] {
 
 html .reemu-hints {
   transform: translate(calc(-1 * var(--reemuInsetX)), calc(-1 * var(--reemuInsetY)));
-  /* A barra é translúcida a pedido: sem o desfoque, o texto de trás se misturava ao dela. */
-  backdrop-filter: blur(16px);
 }
 
 /* Badge com ícone: na Segoe, o texto fica opticamente ~1 px abaixo do meio. Sobe o
@@ -689,6 +687,17 @@ html[data-nav-focus] .reemu-block :is(.fui-Switch, .fui-Slider):focus-within {
 
 .reemu-block .fui-Switch__indicator::after,
 .reemu-block .fui-Switch[data-fui-focus-within]::after {
+  display: none;
+}
+
+/* O botão Anexar fica dentro do campo e usa o anel na área clicável. */
+.fui-Button.reemu-chat-attach:not(:disabled):is(:hover, :focus-visible, [data-fui-focus-visible]),
+html[data-nav-focus] .fui-Button.reemu-chat-attach:not(:disabled):focus {
+  outline: 3px solid var(--colorBrandStroke1) !important;
+  outline-offset: -3px !important;
+}
+
+.reemu-chat-attach::before {
   display: none;
 }
 

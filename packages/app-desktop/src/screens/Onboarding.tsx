@@ -466,7 +466,7 @@ export function Onboarding() {
           ficava preso ao modal, e fora de um portal o modal cobria a barra. */}
       {!keyboard && (
         <Portal mountNode={{ className: s.hintsLayer }}>
-          <ButtonHints hints={hints} centered />
+          <ButtonHints hints={hints} placement="bottom-center" />
         </Portal>
       )}
     </>

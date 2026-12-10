@@ -1,14 +1,12 @@
 import { Body1, Switch, makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
 
-export const FILTER_SWITCH_MIN_HEIGHT = '48px'
-
 const useStyles = makeStyles({
   root: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     boxSizing: 'border-box',
-    minHeight: FILTER_SWITCH_MIN_HEIGHT,
+    minHeight: '48px',
     maxWidth: '100%',
     columnGap: tokens.spacingHorizontalM,
     padding: '6px 4px 6px 16px',

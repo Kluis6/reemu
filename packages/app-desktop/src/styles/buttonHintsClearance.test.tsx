@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FullscreenDialog } from '../components/FullscreenDialog'
 import indexCss from '../index.css?inline'
-import messagesSource from '../screens/Messages.tsx?raw'
 import appearanceSource from '../screens/settings/SettingsAppearance.tsx?raw'
 import { PAGE_PAD_B } from './metrics'
 import { useDetailStyles } from './xbox'
@@ -122,9 +121,7 @@ describe('folga inferior para ButtonHints (canto inferior direito)', () => {
     expect(body).toContain('scroll-padding-bottom: calc(var(--reemuScrollPadB) + var(--reemuInsetY))')
   })
 
-  it('seletores :global(.reemu-app:has(.reemu-hints)) não usam "&" final (que o Griffel duplica)', () => {
-    expect(messagesSource).not.toContain("':global(.reemu-app:has(.reemu-hints)) &'")
-    expect(messagesSource).toContain("':global(.reemu-app:has(.reemu-hints))'")
+  it('Aparência mantém o seletor de ancestral da barra inferior', () => {
     expect(appearanceSource).toContain('":global(.reemu-app:has(.reemu-hints))"')
   })
 })

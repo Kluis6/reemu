@@ -34,7 +34,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import {
   messagesRouteFor,
@@ -44,6 +44,7 @@ import {
 } from '../hooks/useAlvanistaRealtime'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { useAlvanistaFriends } from '../hooks/useSocial'
+import type { AppShellOutletContext } from '../layouts/AppShell'
 import {
   composeMessageBody,
   fileNameOf,
@@ -109,6 +110,13 @@ const IMAGE_MD_RESERVE = 200
 type ViewedImage = { url: string; alt: string }
 
 const useStyles = makeStyles({
+  pageHeader: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalM,
+  },
   columns: {
     display: 'grid',
     gridTemplateColumns: 'minmax(260px, 32%) minmax(0, 1fr)',
@@ -387,7 +395,6 @@ const useStyles = makeStyles({
     padding: tokens.spacingHorizontalM,
     backgroundColor: 'var(--reemuSurface1)',
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
-    ':global(.reemu-app:has(.reemu-hints))': { paddingBottom: '52px' },
   },
   composerBar: {
     display: 'flex',
@@ -1219,7 +1226,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
         <div className={s.composerBar}>
           <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.attachImage')} relationship="label">
             <Button
-              className={s.composerButton}
+              className={mergeClasses(s.composerButton, 'reemu-chat-attach')}
               appearance="subtle"
               size="large"
               icon={<AttachRegular />}
@@ -1334,6 +1341,7 @@ export function Messages() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
   const access = useRealtimeAccess()
+  const shell = useOutletContext<AppShellOutletContext | null>()
   const panel = usePagePanelStyles()
   const s = useStyles()
   const other = params.get('c')
@@ -1342,7 +1350,10 @@ export function Messages() {
   return (
     <div className={panel.root}>
       <div className={panel.page}>
-        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('chat.title')}</h1>
+        <header className={s.pageHeader}>
+          <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('chat.title')}</h1>
+          {shell?.messageHints}
+        </header>
         {!access.ready || !access.chat ? (
           <div className={panel.card}>
             {access.ready ? <AccessGate connected={access.connected} /> : <LoadingState />}
