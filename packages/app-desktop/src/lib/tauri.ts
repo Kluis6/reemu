@@ -1021,7 +1021,7 @@ export async function onAlvanistaStatus(cb: (st: AlvanistaStatus) => void): Prom
   return listen<AlvanistaStatus>('alvanista-status', (e) => cb(e.payload))
 }
 
-export type AlvanistaHomeItemKind = 'article' | 'review'
+export type AlvanistaHomeItemKind = 'article' | 'review' | 'event' | 'live'
 
 export interface AlvanistaHomeItem {
   id: string
@@ -1029,11 +1029,16 @@ export interface AlvanistaHomeItem {
   title: string
   summary: string
   imageUrl: string | null
+  startsAt?: string | null
 }
+
+export type AlvanistaHomeSection = 'articles' | 'coop' | 'communities' | 'home'
 
 export interface AlvanistaHomeView {
   enabled: boolean
   items: AlvanistaHomeItem[]
+  events?: AlvanistaHomeItem[]
+  lives?: AlvanistaHomeItem[]
 }
 
 export const alvanistaHomeHighlights = (lang: string = i18n.language) =>
@@ -1044,6 +1049,9 @@ export const alvanistaSetHomeHighlightsEnabled = (enabled: boolean) =>
 
 export const alvanistaOpenHomeItem = (id: string) =>
   invoke<void>('alvanista_open_home_item', { id })
+
+export const alvanistaOpenHomeSection = (section: AlvanistaHomeSection) =>
+  invoke<void>('alvanista_open_home_section', { section })
 
 export async function onAlvanistaHome(cb: (view: AlvanistaHomeView) => void): Promise<() => void> {
   if (!inTauri) return () => {}

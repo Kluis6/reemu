@@ -568,6 +568,15 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-10: Secao Em destaque da Home conectada a dados reais e controle**.
+  `HomeHighlights.tsx` deixa de ser estatico e passa a renderizar quatro
+  cartoes `<button>` navegaveis por controle (`focusNav`), alimentados por
+  `alvanista_home_highlights` (artigos, reviews, eventos cooperativos `event` e
+  lives publicas `live` do endpoint `/api/partner/v1/home`, com cache SQLite de
+  4 horas e abertura validada por `alvanista_open_home_item` /
+  `alvanista_open_home_section`) e por `useCreatorRadarFeed` (videos e lives de
+  criadores abrindo direto em `/radar?scope=...&focus=...`).
+
 - **2026-12-10: Emulação em jogo, shaders, Run-Ahead e polimento Dolphin**.
   Troca de disco no menu de pausa (`SET_DISK_CONTROL_INTERFACE` e
   `SET_DISK_CONTROL_EXT_INTERFACE` v1 com ejeção, troca de índice, fechamento

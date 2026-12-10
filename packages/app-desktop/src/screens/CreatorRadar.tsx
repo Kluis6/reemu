@@ -437,8 +437,18 @@ function RadarContent({ pane }: { pane: string }) {
   const feedQuery = useCreatorRadarFeed(hasScope)
   const items = feedQuery.data?.items ?? EMPTY_RADAR_ITEMS
 
+  const paramScope = searchParams.get('scope')
+  const requestedScope: RadarScope =
+    paramScope === 'video' || paramScope === 'live_stream' || paramScope === 'podcast_episode'
+      ? paramScope
+      : 'all'
   const [query, setQuery] = useState('')
-  const [scope, setScope] = useState<RadarScope>('all')
+  const [scope, setScope] = useState<RadarScope>(requestedScope)
+  const [prevParamScope, setPrevParamScope] = useState<string | null>(paramScope)
+  if (paramScope !== prevParamScope) {
+    setPrevParamScope(paramScope)
+    setScope(requestedScope)
+  }
   const [onlyUnseen, setOnlyUnseen] = useState(false)
   const [communityId, setCommunityId] = useState('all')
   const [page, setPage] = useState(1)
