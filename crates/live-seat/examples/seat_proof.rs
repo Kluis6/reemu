@@ -13,7 +13,7 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use live_seat::{CloseReason, RelayConfig, SeatEvent, SeatHost, SeatOptions, SeatStats};
+use live_seat::{CloseReason, RelayConfig, SeatError, SeatEvent, SeatHost, SeatOptions, SeatStats};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, watch};
@@ -119,7 +119,7 @@ fn veredito(r: &Relatorio, stats: &SeatStats, conectou_em_ms: Option<u128>) -> R
 }
 
 fn texto_do_veredito(
-    r: &Relatorio,
+    r: Option<&Relatorio>,
     stats: &SeatStats,
     conectou_em_ms: Option<u128>,
     resultado: &Result<(), String>,
@@ -129,19 +129,19 @@ fn texto_do_veredito(
         Err(motivo) => format!("veredito: falhou ({motivo})"),
     };
     let conectou = conectou_em_ms.map_or("nunca".to_string(), |m| m.to_string());
-    let rtt = r.rtt_ms.map_or("ausente".to_string(), |m| m.to_string());
+    let ausente = || "ausente".to_string();
+    let sent = r.map_or_else(ausente, |r| r.sent.to_string());
+    let rtt = r
+        .and_then(|r| r.rtt_ms)
+        .map_or_else(ausente, |m| m.to_string());
+    let local = r.map_or_else(ausente, |r| r.local.clone());
+    let remote = r.map_or_else(ausente, |r| r.remote.clone());
+    let encoder = r.map_or_else(ausente, |r| u8::from(r.encoder_ok).to_string());
     format!(
-        "{primeira}\nconectou_em_ms: {conectou}\nsent: {}\nreceived: {}\naccepted: {}\nstale: {}\n\
-         rate_dropped: {}\nmalformed: {}\nlocal: {}\nremote: {}\nrtt_ms: {rtt}\nencoder_ok: {}\n",
-        r.sent,
-        stats.received,
-        stats.accepted,
-        stats.stale,
-        stats.rate_dropped,
-        stats.malformed,
-        r.local,
-        r.remote,
-        u8::from(r.encoder_ok),
+        "{primeira}\nconectou_em_ms: {conectou}\nsent: {sent}\nreceived: {}\naccepted: {}\n\
+         stale: {}\nrate_dropped: {}\nmalformed: {}\nlocal: {local}\nremote: {remote}\n\
+         rtt_ms: {rtt}\nencoder_ok: {encoder}\n",
+        stats.received, stats.accepted, stats.stale, stats.rate_dropped, stats.malformed,
     )
 }
 
@@ -274,6 +274,56 @@ fn ler_ambiente() -> Result<RelayConfig, String> {
     })
 }
 
+/// Um rotulo fixo por variante: o texto interno do erro pode citar enderecos.
+fn rotulo_do_erro(erro: &SeatError) -> &'static str {
+    match erro {
+        SeatError::NoTurnUrl => "NoTurnUrl",
+        SeatError::Resolve => "Resolve",
+        SeatError::Io(_) => "Io",
+        SeatError::Turn(_) => "Turn",
+        SeatError::NoRelayCandidate => "NoRelayCandidate",
+        SeatError::Sdp => "Sdp",
+        SeatError::Rtc => "Rtc",
+    }
+}
+
+/// Fecha o assento e monta o texto final. Sem relatorio, os campos do navegador ficam ausentes e
+/// o veredito falha.
+async fn encerrar(vivo: Assento, relatorio: Option<&Relatorio>) -> (String, Result<(), String>) {
+    let conectou = *vivo.conectou.borrow();
+    let _ = vivo.fim.send(());
+    let stats = vivo.tarefa.await.unwrap_or_default();
+    let conectou_em = conectou.and_then(Result::ok);
+    let resultado = match relatorio {
+        Some(r) => veredito(r, &stats, conectou_em),
+        None => Err("nenhum relatorio em 120 s".to_string()),
+    };
+    let texto = texto_do_veredito(relatorio, &stats, conectou_em, &resultado);
+    (texto, resultado)
+}
+
+/// A decisao de rota, sem E/S.
+#[derive(Debug, PartialEq)]
+enum Rota {
+    Pagina,
+    Config,
+    Oferta,
+    Relatorio,
+    MetodoNaoPermitido,
+    NaoExiste,
+}
+
+fn rotear(metodo: &str, caminho: &str) -> Rota {
+    match (metodo, caminho) {
+        ("GET", "/") => Rota::Pagina,
+        ("GET", "/config") => Rota::Config,
+        ("POST", "/offer") => Rota::Oferta,
+        ("POST", "/report") => Rota::Relatorio,
+        (_, "/" | "/config" | "/offer" | "/report") => Rota::MetodoNaoPermitido,
+        _ => Rota::NaoExiste,
+    }
+}
+
 fn falhar(motivo: &str) -> ExitCode {
     println!("veredito: falhou ({motivo})");
     ExitCode::from(1)
@@ -302,11 +352,12 @@ async fn main() -> ExitCode {
     loop {
         let tempo = limite.saturating_duration_since(Instant::now());
         let Ok(Ok((mut stream, _))) = timeout(tempo, listener.accept()).await else {
-            return falhar(if assento.is_some() {
-                "nenhum relatorio em 120 s"
-            } else {
-                "a pagina nao abriu a prova a tempo"
-            });
+            let Some(vivo) = assento.take() else {
+                return falhar("a pagina nao abriu a prova a tempo");
+            };
+            let (texto, _) = encerrar(vivo, None).await;
+            print!("{texto}");
+            return ExitCode::from(1);
         };
         let requisicao = match timeout(PRAZO_REQUISICAO, ler_requisicao(&mut stream)).await {
             Ok(Ok(r)) => r,
@@ -316,12 +367,12 @@ async fn main() -> ExitCode {
             }
             Err(_) => continue,
         };
-        match (requisicao.metodo.as_str(), requisicao.caminho.as_str()) {
-            ("GET", "/") => responder(&mut stream, 200, "text/html; charset=utf-8", PAGINA).await,
-            ("GET", "/config") => {
+        match rotear(&requisicao.metodo, &requisicao.caminho) {
+            Rota::Pagina => responder(&mut stream, 200, "text/html; charset=utf-8", PAGINA).await,
+            Rota::Config => {
                 responder(&mut stream, 200, "application/json", &config_json(&relay)).await
             }
-            ("POST", "/offer") if assento.is_none() => {
+            Rota::Oferta if assento.is_none() => {
                 let oferta = String::from_utf8_lossy(&requisicao.corpo).to_string();
                 let inicio = Instant::now();
                 match SeatHost::accept(&oferta, &relay, SeatOptions::default()).await {
@@ -332,25 +383,21 @@ async fn main() -> ExitCode {
                     }
                     Err(erro) => {
                         responder(&mut stream, 400, "text/plain", "oferta recusada").await;
-                        return falhar(&format!("o host recusou a oferta: {erro}"));
+                        return falhar(&format!(
+                            "o host recusou a oferta: {}",
+                            rotulo_do_erro(&erro)
+                        ));
                     }
                 }
             }
-            ("POST", "/offer") => {
-                responder(&mut stream, 400, "text/plain", "ja existe um assento").await
-            }
-            ("POST", "/report") => {
+            Rota::Oferta => responder(&mut stream, 400, "text/plain", "ja existe um assento").await,
+            Rota::Relatorio => {
                 let Some(vivo) = assento.take() else {
                     responder(&mut stream, 400, "text/plain", "sem oferta").await;
                     continue;
                 };
                 let relatorio = ler_relatorio(&String::from_utf8_lossy(&requisicao.corpo));
-                let conectou = *vivo.conectou.borrow();
-                let _ = vivo.fim.send(());
-                let stats = vivo.tarefa.await.unwrap_or_default();
-                let conectou_em = conectou.and_then(Result::ok);
-                let resultado = veredito(&relatorio, &stats, conectou_em);
-                let texto = texto_do_veredito(&relatorio, &stats, conectou_em, &resultado);
+                let (texto, resultado) = encerrar(vivo, Some(&relatorio)).await;
                 responder(&mut stream, 200, "text/plain; charset=utf-8", &texto).await;
                 print!("{texto}");
                 return if resultado.is_ok() {
@@ -359,8 +406,10 @@ async fn main() -> ExitCode {
                     ExitCode::from(1)
                 };
             }
-            ("GET" | "POST", _) => responder(&mut stream, 404, "text/plain", "nao existe").await,
-            _ => responder(&mut stream, 405, "text/plain", "metodo nao permitido").await,
+            Rota::MetodoNaoPermitido => {
+                responder(&mut stream, 405, "text/plain", "metodo nao permitido").await
+            }
+            Rota::NaoExiste => responder(&mut stream, 404, "text/plain", "nao existe").await,
         }
     }
 }
@@ -415,6 +464,21 @@ mod testes {
             ..Relatorio::default()
         };
         assert!(veredito(&host, &bom, Some(1)).is_err());
+    }
+
+    #[test]
+    fn rotas_e_metodos() {
+        assert_eq!(rotear("GET", "/"), Rota::Pagina);
+        assert_eq!(rotear("POST", "/"), Rota::MetodoNaoPermitido);
+        assert_eq!(rotear("GET", "/offer"), Rota::MetodoNaoPermitido);
+        assert_eq!(rotear("POST", "/offer"), Rota::Oferta);
+        assert_eq!(rotear("GET", "/report"), Rota::MetodoNaoPermitido);
+        assert_eq!(rotear("POST", "/config"), Rota::MetodoNaoPermitido);
+        assert_eq!(rotear("GET", "/config"), Rota::Config);
+        assert_eq!(rotear("POST", "/report"), Rota::Relatorio);
+        assert_eq!(rotear("GET", "/nada"), Rota::NaoExiste);
+        assert_eq!(rotear("PUT", "/nada"), Rota::NaoExiste);
+        assert_eq!(rotear("HEAD", "/"), Rota::MetodoNaoPermitido);
     }
 
     #[test]

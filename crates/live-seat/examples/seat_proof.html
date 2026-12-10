@@ -170,7 +170,7 @@ async function principal() {
 }
 
 principal().catch((e) => {
-  estado.textContent = "falhou: " + (e && e.message ? e.message : "erro");
+  estado.textContent = "falhou: a prova nao completou" + (e && e.name ? " (" + e.name + ")" : "");
 });
 </script>
 </body>
