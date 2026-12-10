@@ -34,12 +34,14 @@ import {
   listInstalledCores,
   getVideoConfig,
   getRewindSettings,
+  getRunAheadSettings,
   getSystemSettings,
   raStatus,
   setAutostart,
   setCloseToTray,
   setMinimizeToTray,
   setRewindSettings,
+  setRunAheadSettings,
   setStartFullscreen,
   setStartInTray,
   type SystemSettings,
@@ -222,6 +224,16 @@ export function SettingsSystem({
       setRewindSettings(enabled, budgetMb),
     onSuccess: (next) => qc.setQueryData(["rewind-settings"], next),
     onError: (e) => push(errorToast(e, "saveRewindSettings")),
+  });
+  const runAhead = useQuery({
+    queryKey: ["run-ahead-settings"],
+    queryFn: getRunAheadSettings,
+    retry: false,
+  });
+  const saveRunAhead = useMutation({
+    mutationFn: (frames: number) => setRunAheadSettings(frames),
+    onSuccess: (next) => qc.setQueryData(["run-ahead-settings"], next),
+    onError: (e) => push(errorToast(e, "saveRunAheadSettings")),
   });
   const save = useMutation({
     mutationFn: ({ key, value }: { key: Key; value: boolean }) =>
@@ -419,6 +431,26 @@ export function SettingsSystem({
                   budgetMb: Number(value),
                 })
               }
+            />
+          </BlockGroup>
+
+          <BlockGroup title={t("system.runAhead.title")}>
+            {hardcoreOn && (
+              <MessageBar intent="warning" style={{ gridColumn: "1 / -1" }}>
+                <MessageBarBody>{t("system.runAhead.hardcoreNotice")}</MessageBarBody>
+              </MessageBar>
+            )}
+            <SelectBlock
+              label={t("system.runAhead.frames")}
+              description={t("system.runAhead.framesHint")}
+              value={String(hardcoreOn ? 0 : (runAhead.data?.frames ?? 0))}
+              options={[
+                { value: "0", label: t("system.runAhead.off") },
+                { value: "1", label: t("system.runAhead.oneFrame") },
+                { value: "2", label: t("system.runAhead.twoFrames") },
+              ]}
+              disabled={hardcoreOn || runAhead.isLoading || saveRunAhead.isPending}
+              onChange={(value) => saveRunAhead.mutate(Number(value))}
             />
           </BlockGroup>
         </div>

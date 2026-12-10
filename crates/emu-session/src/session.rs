@@ -23,7 +23,9 @@ use ::netplay::Role;
 use core_ipc::{Channel, FrameKind, HwPlaneMeta, PortInput, ToChild, ToParent};
 use core_loader_desktop::{AnalogState, RetroPadState};
 use domain::audio::AudioSink;
-use domain::core_loader::{CoreId, CoreLoadError, SystemAvInfo};
+use domain::core_loader::{
+    ControllerPortState, CoreId, CoreLoadError, DiskControlState, SystemAvInfo,
+};
 use domain::core_options::CoreOptionDefinition;
 use domain::frame_source::{DmabufPlaneInfo, Frame, FrameOrigin, GpuTextureHandle};
 use std::collections::{HashMap, HashSet};
@@ -118,6 +120,11 @@ enum Command {
     NetplaySend(Box<ToChild>, Sender<Result<(), SessionError>>),
     /// `kill_child_for_test`: mata o filho sem `Shutdown`.
     KillChildForTest(Sender<()>),
+    SetRunAhead(u8, Sender<()>),
+    GetDiskState(Sender<Option<DiskControlState>>),
+    SwitchDisk(u32, Sender<Result<DiskControlState, String>>),
+    GetControllerPorts(Sender<Vec<ControllerPortState>>),
+    SetControllerPortDevice(u32, u32, Sender<bool>),
     Shutdown,
 }
 
@@ -857,6 +864,33 @@ impl EmuSession {
     /// Descarta o histórico de rewind em RAM.
     pub fn clear_rewind(&self) {
         let _ = self.call(Command::ClearRewind);
+    }
+
+    /// Define quantos quadros especulativos de Run-Ahead (`0..=2`) rodar em cores de software.
+    pub fn set_run_ahead_frames(&self, frames: u8) {
+        let _ = self.call(|reply| Command::SetRunAhead(frames, reply));
+    }
+
+    /// Consulta o estado atual da bandeja e discos do core carregado.
+    pub fn disk_state(&self) -> Option<DiskControlState> {
+        self.call(Command::GetDiskState).ok().flatten()
+    }
+
+    /// Troca para o disco `index` (`0..num_images`) na thread do core.
+    pub fn switch_disk(&self, index: u32) -> Result<DiskControlState, String> {
+        self.call(|reply| Command::SwitchDisk(index, reply))
+            .map_err(|e| e.to_string())?
+    }
+
+    /// Lista as portas e subtipos de controle anunciados pelo core carregado.
+    pub fn controller_ports(&self) -> Vec<ControllerPortState> {
+        self.call(Command::GetControllerPorts).unwrap_or_default()
+    }
+
+    /// Altera o dispositivo emulado na porta `port` (`0..4`).
+    pub fn set_controller_port_device(&self, port: u32, device_id: u32) -> bool {
+        self.call(|reply| Command::SetControllerPortDevice(port, device_id, reply))
+            .unwrap_or(false)
     }
 
     pub fn is_rewinding(&self) -> bool {
@@ -3222,6 +3256,151 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     let _ = p.channel.send(&ToChild::ClearRewind, &[]);
                 }
                 let _ = reply.send(());
+            }
+            Command::SetRunAhead(frames, reply) => {
+                if shared.vk_local_active.load(Ordering::Acquire) {
+                    if let Some(lc) = shared
+                        .vk_local
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .as_mut()
+                    {
+                        lc.set_run_ahead_frames(frames);
+                    }
+                } else if let Some(p) = proc.as_ref() {
+                    let _ = p.channel.send(&ToChild::SetRunAhead(frames), &[]);
+                }
+                let _ = reply.send(());
+            }
+            Command::GetDiskState(reply) => {
+                let state = if shared.vk_local_active.load(Ordering::Acquire) {
+                    let sh = Arc::clone(&shared);
+                    on_vk_thread(&shared, move || {
+                        sh.vk_local
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .as_ref()
+                            .and_then(|lc| lc.disk_state())
+                    })
+                } else {
+                    match (proc.as_ref(), events.as_ref()) {
+                        (Some(p), Some(erx)) => {
+                            let _ = p.channel.send(&ToChild::GetDiskState, &[]);
+                            wait_for_reply(
+                                erx,
+                                Duration::from_secs(2),
+                                &shared,
+                                &mut sink,
+                                &mut ring,
+                                |ev| match ev.msg {
+                                    ToParent::DiskStateResult(s) => Ok(s),
+                                    _ => Err(ev),
+                                },
+                            )
+                            .flatten()
+                        }
+                        _ => None,
+                    }
+                };
+                let _ = reply.send(state);
+            }
+            Command::SwitchDisk(index, reply) => {
+                let res = if shared.vk_local_active.load(Ordering::Acquire) {
+                    let sh = Arc::clone(&shared);
+                    on_vk_thread(&shared, move || {
+                        sh.vk_local
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .as_mut()
+                            .ok_or_else(|| "nenhum core carregado".to_string())
+                            .and_then(|lc| lc.switch_disk(index))
+                    })
+                } else {
+                    match (proc.as_ref(), events.as_ref()) {
+                        (Some(p), Some(erx)) => {
+                            let _ = p.channel.send(&ToChild::SwitchDisk { index }, &[]);
+                            wait_for_reply(
+                                erx,
+                                Duration::from_secs(5),
+                                &shared,
+                                &mut sink,
+                                &mut ring,
+                                |ev| match ev.msg {
+                                    ToParent::SwitchDiskResult(r) => Ok(r),
+                                    _ => Err(ev),
+                                },
+                            )
+                            .unwrap_or_else(|| Err("o core não respondeu à troca de disco".into()))
+                        }
+                        _ => Err("nenhum jogo aberto".into()),
+                    }
+                };
+                let _ = reply.send(res);
+            }
+            Command::GetControllerPorts(reply) => {
+                let ports = if shared.vk_local_active.load(Ordering::Acquire) {
+                    shared
+                        .vk_local
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .as_ref()
+                        .map(|lc| lc.controller_ports())
+                        .unwrap_or_default()
+                } else {
+                    match (proc.as_ref(), events.as_ref()) {
+                        (Some(p), Some(erx)) => {
+                            let _ = p.channel.send(&ToChild::GetControllerPorts, &[]);
+                            wait_for_reply(
+                                erx,
+                                Duration::from_secs(2),
+                                &shared,
+                                &mut sink,
+                                &mut ring,
+                                |ev| match ev.msg {
+                                    ToParent::ControllerPortsResult(v) => Ok(v),
+                                    _ => Err(ev),
+                                },
+                            )
+                            .unwrap_or_default()
+                        }
+                        _ => Vec::new(),
+                    }
+                };
+                let _ = reply.send(ports);
+            }
+            Command::SetControllerPortDevice(port, device_id, reply) => {
+                let ok = if shared.vk_local_active.load(Ordering::Acquire) {
+                    let sh = Arc::clone(&shared);
+                    on_vk_thread(&shared, move || {
+                        sh.vk_local
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .as_mut()
+                            .is_some_and(|lc| lc.set_controller_port_device(port, device_id))
+                    })
+                } else {
+                    match (proc.as_ref(), events.as_ref()) {
+                        (Some(p), Some(erx)) => {
+                            let _ = p
+                                .channel
+                                .send(&ToChild::SetControllerPortDevice { port, device_id }, &[]);
+                            wait_for_reply(
+                                erx,
+                                Duration::from_secs(2),
+                                &shared,
+                                &mut sink,
+                                &mut ring,
+                                |ev| match ev.msg {
+                                    ToParent::SetControllerPortDeviceResult(ok) => Ok(ok),
+                                    _ => Err(ev),
+                                },
+                            )
+                            .unwrap_or(false)
+                        }
+                        _ => false,
+                    }
+                };
+                let _ = reply.send(ok);
             }
             Command::SetCoreOption(key, value, reply) => {
                 let ok = if shared.vk_local_active.load(Ordering::Acquire) {

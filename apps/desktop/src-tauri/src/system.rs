@@ -55,6 +55,9 @@ pub struct SystemPrefs {
     pub netplay_show_hud: bool,
     /// Marca por padrão a opção de enviar a ROM no lobby de jogo online.
     pub netplay_rom_offer_default: bool,
+    /// Quadros especulativos de Run-Ahead (`0` = desligado, `1` ou `2` quadros)
+    /// para reduzir latência de entrada em cores de software.
+    pub run_ahead_frames: u8,
 }
 
 impl Default for SystemPrefs {
@@ -72,6 +75,7 @@ impl Default for SystemPrefs {
             netplay_relay_only: false,
             netplay_show_hud: true,
             netplay_rom_offer_default: false,
+            run_ahead_frames: 0,
         }
     }
 }
@@ -140,6 +144,10 @@ impl SystemState {
     pub fn rewind_prefs(&self) -> (bool, u32) {
         let p = self.prefs();
         (p.rewind_enabled, p.effective_rewind_budget_mb())
+    }
+
+    pub fn run_ahead_frames(&self) -> u8 {
+        self.prefs().run_ahead_frames.min(2)
     }
 
     fn update(&self, f: impl FnOnce(&mut SystemPrefs)) -> Result<(), String> {
@@ -349,6 +357,35 @@ pub fn set_netplay_settings(
     })?;
     let _ = app.emit("netplay-settings-changed", &settings);
     Ok(settings)
+}
+
+/// Preferências de redução de latência por Run-Ahead (`0..=2` quadros).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RunAheadSettings"))]
+pub struct RunAheadSettings {
+    pub frames: u8,
+}
+
+#[tauri::command]
+pub fn get_run_ahead_settings(state: State<'_, SystemState>) -> RunAheadSettings {
+    RunAheadSettings {
+        frames: state.run_ahead_frames(),
+    }
+}
+
+#[tauri::command]
+pub async fn set_run_ahead_settings(
+    app: AppHandle,
+    state: State<'_, SystemState>,
+    frames: u8,
+) -> Result<RunAheadSettings, String> {
+    let clamped = frames.min(2);
+    state.update(|p| {
+        p.run_ahead_frames = clamped;
+    })?;
+    crate::commands::reapply_run_ahead_if_running(&app).await;
+    Ok(RunAheadSettings { frames: clamped })
 }
 
 /// Semeia uma única vez o atalho padrão `Backspace` para `SystemAction::Rewind`

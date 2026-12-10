@@ -13,7 +13,7 @@
 use crate::coreopts::{self, CoreOption};
 use crate::sys;
 use crate::vk_sys;
-use domain::core_loader::CoreLoadError;
+use domain::core_loader::{ControllerTypeChoice, CoreLoadError};
 use domain::frame_source::SoftwarePixelFormat;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -125,6 +125,12 @@ pub(crate) struct FrontendState {
     /// declarou). O loader liga um `RETRO_DEVICE_JOYPAD` em cada uma depois
     /// do `retro_load_game`, como o RetroArch.
     pub controller_ports: u32,
+    /// Subtipos anunciados por porta (até 4 portas) em `SET_CONTROLLER_INFO`.
+    pub controller_types: Vec<Vec<ControllerTypeChoice>>,
+    /// Dispositivo selecionado atualmente em cada porta (`0..4`).
+    pub port_devices: [u32; 4],
+    /// Callbacks de controle multidisco (`SET_DISK_CONTROL_INTERFACE` / `_EXT_INTERFACE`).
+    pub disk_control: Option<sys::retro_disk_control_ext_callback>,
     pub last_frame: Option<RawFrame>,
     /// Buffer de um frame já consumido, devolvido por
     /// `DesktopCore::recycle_frame_buffer` — o próximo `video_refresh_cb`
@@ -191,6 +197,9 @@ impl FrontendState {
             audio_callback: None,
             load_message: None,
             controller_ports: 0,
+            controller_types: Vec::new(),
+            port_devices: [sys::RETRO_DEVICE_JOYPAD; 4],
+            disk_control: None,
             last_frame: None,
             spare_frame: Vec::new(),
             had_new_frame: false,
@@ -901,10 +910,70 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             if !data.is_null() {
                 let arr = data as *const sys::retro_controller_info;
                 let mut n = 0u32;
+                let mut per_port = Vec::new();
                 while n < 16 && !(*arr.add(n as usize)).types.is_null() {
+                    if n < 4 {
+                        let info = &*arr.add(n as usize);
+                        let count = (info.num_types as usize).min(32);
+                        let slice = std::slice::from_raw_parts(info.types, count);
+                        let mut choices = Vec::with_capacity(count);
+                        for item in slice {
+                            if item.desc.is_null() {
+                                continue;
+                            }
+                            let label = std::ffi::CStr::from_ptr(item.desc)
+                                .to_string_lossy()
+                                .trim()
+                                .to_string();
+                            if label.is_empty()
+                                || choices
+                                    .iter()
+                                    .any(|c: &ControllerTypeChoice| c.id == item.id)
+                            {
+                                continue;
+                            }
+                            choices.push(ControllerTypeChoice { id: item.id, label });
+                        }
+                        per_port.push(choices);
+                    }
                     n += 1;
                 }
                 st.controller_ports = n;
+                st.controller_types = per_port;
+            }
+            true
+        }
+        sys::RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION => {
+            if !data.is_null() {
+                *(data as *mut c_uint) = 1;
+            }
+            true
+        }
+        sys::RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE => {
+            if data.is_null() {
+                st.disk_control = None;
+            } else {
+                let basic = *(data as *const sys::retro_disk_control_callback);
+                st.disk_control = Some(sys::retro_disk_control_ext_callback {
+                    set_eject_state: basic.set_eject_state,
+                    get_eject_state: basic.get_eject_state,
+                    get_image_index: basic.get_image_index,
+                    set_image_index: basic.set_image_index,
+                    get_num_images: basic.get_num_images,
+                    replace_image_index: basic.replace_image_index,
+                    add_image_index: basic.add_image_index,
+                    set_initial_image: None,
+                    get_image_path: None,
+                    get_image_label: None,
+                });
+            }
+            true
+        }
+        sys::RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE => {
+            if data.is_null() {
+                st.disk_control = None;
+            } else {
+                st.disk_control = Some(*(data as *const sys::retro_disk_control_ext_callback));
             }
             true
         }

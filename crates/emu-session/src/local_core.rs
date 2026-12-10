@@ -16,7 +16,10 @@
 
 use core_ipc::PortInput;
 use core_loader_desktop::{DesktopCore, DesktopCoreLoader, Pacer, RewindController};
-use domain::core_loader::{CoreId, CoreLoadError, LoadedCore, RenderBackend, SystemAvInfo};
+use domain::core_loader::{
+    ControllerPortState, CoreId, CoreLoadError, DiskControlState, LoadedCore, RenderBackend,
+    SystemAvInfo,
+};
 use domain::core_options::CoreOptionDefinition;
 use domain::frame_source::Frame;
 use std::collections::HashMap;
@@ -312,6 +315,30 @@ impl LocalCore {
 
     pub(crate) fn clear_rewind(&mut self) {
         self.rewind.clear();
+    }
+
+    pub(crate) fn set_run_ahead_frames(&mut self, frames: u8) {
+        self.rewind.set_run_ahead_frames(frames);
+    }
+
+    pub(crate) fn disk_state(&self) -> Option<DiskControlState> {
+        self.core.disk_state()
+    }
+
+    pub(crate) fn switch_disk(&mut self, index: u32) -> Result<DiskControlState, String> {
+        let res = self.core.switch_disk(index);
+        if res.is_ok() {
+            self.rewind.clear();
+        }
+        res
+    }
+
+    pub(crate) fn controller_ports(&self) -> Vec<ControllerPortState> {
+        self.core.controller_ports()
+    }
+
+    pub(crate) fn set_controller_port_device(&mut self, port: u32, device_id: u32) -> bool {
+        self.core.set_controller_port_device(port, device_id)
     }
 
     pub(crate) fn set_cheats(&mut self, cheats: &[domain::cheats::CheatCode]) {

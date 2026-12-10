@@ -270,6 +270,34 @@ pub(crate) async fn reapply_rewind_if_running(app: &AppHandle) {
     apply_rewind_for_session(app, hardcore, rom_id.as_deref(), &core_id).await;
 }
 
+pub(crate) async fn apply_run_ahead_for_session(app: &AppHandle, hardcore_active: bool) {
+    let state = app.state::<AppState>();
+    let frames = if hardcore_active {
+        0
+    } else {
+        app.try_state::<crate::system::SystemState>()
+            .map(|s| s.run_ahead_frames())
+            .unwrap_or(0)
+    };
+    let session = Arc::clone(&state.session);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        session.set_run_ahead_frames(frames);
+    })
+    .await;
+}
+
+pub(crate) async fn reapply_run_ahead_if_running(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.session.loaded_core().is_none() {
+        return;
+    }
+    let hardcore = app
+        .try_state::<crate::ra::RaState>()
+        .map(|r| r.is_hardcore_active())
+        .unwrap_or(false);
+    apply_run_ahead_for_session(app, hardcore).await;
+}
+
 /// Reaplica em tempo de execucao os bloqueios de cheats e rewind da partida atual
 /// quando a sessao do RetroAchievements sai do modo Hardcore (ex.: jogo sem conjunto
 /// de conquistas, dump incompativel ou core restrito a Softcore).
@@ -285,6 +313,7 @@ pub(crate) async fn reapply_session_hardcore_locks(app: &AppHandle, hardcore_act
         .clone();
     cheats::apply_cheats(&state, hardcore_active, rom_id.as_deref()).await;
     apply_rewind_for_session(app, hardcore_active, rom_id.as_deref(), &core_id).await;
+    apply_run_ahead_for_session(app, hardcore_active).await;
 }
 
 /// Resolve as hotkeys de sistema a partir do conjunto segurado (teclado +

@@ -939,6 +939,39 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             ToChild::ClearRewind => {
                 rewind.clear();
             }
+            ToChild::SetRunAhead(frames) => {
+                rewind.set_run_ahead_frames(frames);
+            }
+            ToChild::GetDiskState => {
+                let state = core.as_ref().and_then(|c| c.disk_state());
+                let _ = channel.send(&ToParent::DiskStateResult(state), &[]);
+            }
+            ToChild::SwitchDisk { index } => {
+                let res = match core.as_mut() {
+                    Some(c) => {
+                        let r = c.switch_disk(index);
+                        if r.is_ok() {
+                            rewind.clear();
+                        }
+                        r
+                    }
+                    None => Err("nenhum core carregado".into()),
+                };
+                let _ = channel.send(&ToParent::SwitchDiskResult(res), &[]);
+            }
+            ToChild::GetControllerPorts => {
+                let ports = core
+                    .as_ref()
+                    .map(|c| c.controller_ports())
+                    .unwrap_or_default();
+                let _ = channel.send(&ToParent::ControllerPortsResult(ports), &[]);
+            }
+            ToChild::SetControllerPortDevice { port, device_id } => {
+                let ok = core
+                    .as_mut()
+                    .is_some_and(|c| c.set_controller_port_device(port, device_id));
+                let _ = channel.send(&ToParent::SetControllerPortDeviceResult(ok), &[]);
+            }
             ToChild::SaveState => {
                 let bytes =
                     core.as_mut()

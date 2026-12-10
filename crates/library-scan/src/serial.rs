@@ -18,6 +18,7 @@ pub const SERIAL_SYSTEMS: &[&str] = &[
     "segacd",
     "dreamcast",
     "gamecube",
+    "wii",
     "triforce",
 ];
 
@@ -39,8 +40,8 @@ pub(crate) fn read_serial_with(path: &Path, system: &str, open: Opener) -> Optio
     if !SERIAL_SYSTEMS.contains(&system) {
         return None;
     }
-    if matches!(system, "gamecube" | "triforce") {
-        return read_gamecube_serial(path, open);
+    if matches!(system, "gamecube" | "wii" | "triforce") {
+        return read_nintendo_disc_serial(path, system, open);
     }
     let mut reader = SectorReader::open(path, Area::for_system(system), open)?;
     let serial = serial_from(&mut reader, system);
@@ -57,13 +58,16 @@ pub(crate) fn read_serial_with(path: &Path, system: &str, open: Opener) -> Optio
     serial
 }
 
-fn read_gamecube_serial(path: &Path, open: Opener) -> Option<String> {
+fn read_nintendo_disc_serial(path: &Path, system: &str, open: Opener) -> Option<String> {
     let ext = crate::sector::ext_of(path);
-    if !matches!(ext.as_str(), "iso" | "gcm" | "rvz" | "wia") {
-        return None;
-    }
+    let max_read = match ext.as_str() {
+        "iso" | "gcm" | "rvz" | "wia" => crate::disc_sniff::RVZ_HEADER_MIN,
+        "ciso" => crate::disc_sniff::CISO_HEADER_SIZE + 0x80,
+        "wbfs" if system == "wii" => (1usize << 16) + 0x80,
+        _ => return None,
+    };
     let mut src = open(path).ok()?;
-    let mut buf = [0u8; crate::disc_sniff::RVZ_HEADER_MIN];
+    let mut buf = vec![0u8; max_read];
     let mut n = 0usize;
     while n < buf.len() {
         match std::io::Read::read(&mut src, &mut buf[n..]) {
@@ -72,7 +76,11 @@ fn read_gamecube_serial(path: &Path, open: Opener) -> Option<String> {
             Err(_) => return None,
         }
     }
-    let dhead = crate::disc_sniff::gc_disc_header(&buf[..n])?;
+    let dhead = if system == "wii" {
+        crate::disc_sniff::wii_disc_header(&buf[..n])?
+    } else {
+        crate::disc_sniff::gc_disc_header(&buf[..n])?
+    };
     let id_bytes = dhead.get(0..6)?;
     if !id_bytes.iter().all(u8::is_ascii_alphanumeric) {
         return None;
@@ -1164,5 +1172,40 @@ mod tests {
     fn layout_from_cue_modes() {
         assert_eq!(Layout::from_mode("AUDIO"), None);
         assert_eq!(Layout::from_mode("MODE1/2048"), Some(Layout::Cooked));
+    }
+
+    #[test]
+    fn reads_wii_and_gamecube_serials_from_iso_wbfs_rvz_and_ciso() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let mut wbfs = vec![0u8; 0x300];
+        wbfs[0..4].copy_from_slice(b"WBFS");
+        wbfs[8] = 9;
+        wbfs[0x200..0x206].copy_from_slice(b"rmce01");
+        wbfs[0x218..0x21C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+        let wbfs_path = dir.path().join("Mario Kart Wii.wbfs");
+        std::fs::write(&wbfs_path, &wbfs).unwrap();
+        assert_eq!(read_serial(&wbfs_path, "wii").as_deref(), Some("RMCE01"));
+
+        let mut rvz = vec![0u8; crate::disc_sniff::RVZ_HEADER_MIN];
+        rvz[0..4].copy_from_slice(b"RVZ\x01");
+        rvz[0x48..0x4C].copy_from_slice(&2u32.to_be_bytes());
+        rvz[0x58..0x5E].copy_from_slice(b"SMNE01");
+        rvz[0x58 + 0x18..0x58 + 0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+        let rvz_path = dir.path().join("New Super Mario Bros Wii.rvz");
+        std::fs::write(&rvz_path, &rvz).unwrap();
+        assert_eq!(read_serial(&rvz_path, "wii").as_deref(), Some("SMNE01"));
+
+        let mut ciso = vec![0u8; crate::disc_sniff::CISO_HEADER_SIZE + 0x80];
+        ciso[0..4].copy_from_slice(b"CISO");
+        ciso[4..8].copy_from_slice(&0x8000u32.to_le_bytes());
+        ciso[0x8000..0x8006].copy_from_slice(b"gzle01");
+        ciso[0x801C..0x8020].copy_from_slice(&[0xC2, 0x33, 0x9F, 0x3D]);
+        let ciso_path = dir.path().join("Wind Waker.ciso");
+        std::fs::write(&ciso_path, &ciso).unwrap();
+        assert_eq!(
+            read_serial(&ciso_path, "gamecube").as_deref(),
+            Some("GZLE01")
+        );
     }
 }

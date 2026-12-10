@@ -143,6 +143,33 @@ pub struct SystemAvInfo {
     pub timing: SystemTiming,
 }
 
+/// Estado atual das mídias multidisco expostas pelo core via
+/// `RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE` / `_EXT_INTERFACE`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskControlState {
+    pub ejected: bool,
+    pub num_images: u32,
+    /// Índice do disco inserido (`0..num_images`), ou `None` sem disco na bandeja.
+    pub current_index: Option<u32>,
+    /// Rótulo amigável por disco (`get_image_label` ou nome do arquivo em `get_image_path`).
+    pub labels: Vec<String>,
+}
+
+/// Subtipo de controle anunciado pelo core em `RETRO_ENVIRONMENT_SET_CONTROLLER_INFO`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControllerTypeChoice {
+    pub id: u32,
+    pub label: String,
+}
+
+/// Dispositivo ativo e opções anunciadas para uma porta de controle (`0..4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControllerPortState {
+    pub port: u32,
+    pub current_id: u32,
+    pub choices: Vec<ControllerTypeChoice>,
+}
+
 /// Bits de `RETRO_SERIALIZATION_QUIRK_*` (libretro.h), que o core informa por
 /// `RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS`. Os comentários citam o
 /// `libretro.h`.

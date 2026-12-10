@@ -20,10 +20,13 @@ import type { BiosStatus } from './bindings/BiosStatus'
 import type { BiosScanResult } from './bindings/BiosScanResult'
 import type { Cheat } from './bindings/Cheat'
 import type { ControllerDriverSettings } from './bindings/ControllerDriverSettings'
+import type { ControllerPortState } from './bindings/ControllerPortState'
+import type { ControllerTypeChoice } from './bindings/ControllerTypeChoice'
 import type { CoreOption } from './bindings/CoreOption'
 import type { CuratedPreset } from './bindings/CuratedPreset'
 import type { DevicePort } from './bindings/DevicePort'
 import type { DirListing } from './bindings/DirListing'
+import type { DiskControlState } from './bindings/DiskControlState'
 import type { GameMetadata } from './bindings/GameMetadata'
 import type { Gamepad } from './bindings/Gamepad'
 import type { HardwareInfo } from './bindings/HardwareInfo'
@@ -69,6 +72,7 @@ import type { ShaderParam } from './bindings/ShaderParam'
 import type { UserShaderPreset } from './bindings/UserShaderPreset'
 import type { SlangpEntry } from './bindings/SlangpEntry'
 import type { RewindSettings } from './bindings/RewindSettings'
+import type { RunAheadSettings } from './bindings/RunAheadSettings'
 import type { SystemSettings } from './bindings/SystemSettings'
 import type { BackgroundStatus } from './bindings/BackgroundStatus'
 import type { BackgroundWorkload } from './bindings/BackgroundWorkload'
@@ -145,6 +149,14 @@ export const loadGame = (coreId: string, romPath: string, romId?: string, decide
   invoke<LoadedGame>('load_game', { coreId, romPath, romId: romId ?? null, decideLater })
 export const unloadGame = () => invoke<void>('unload_game')
 
+export type { ControllerPortState, ControllerTypeChoice, DiskControlState }
+
+export const getDiskState = () => invoke<DiskControlState | null>('get_disk_state')
+export const switchDisk = (index: number) => invoke<DiskControlState>('switch_disk', { index })
+export const getControllerPorts = () => invoke<ControllerPortState[]>('get_controller_ports')
+export const setControllerPortDevice = (port: number, deviceId: number) =>
+  invoke<boolean>('set_controller_port_device', { port, deviceId })
+
 /** Quadro do jogo: cabeçalho de `FRAME_HEADER` bytes (`[w][h][decoGen]
  *  [cx cy hw hh f32][proporção f32][zoom da moldura f32]`, LE) + RGBA8.
  *  Vazio = sem quadro novo. */
@@ -168,7 +180,13 @@ export const nativeVideoActive = () => invoke<boolean>('native_video_active')
 export const nativeVideoOverlay = () => invoke<boolean>('native_video_overlay')
 
 // Configurações › Sistema (src-tauri/src/system.rs) e segundo plano (`background.rs`).
-export type { BackgroundStatus, BackgroundWorkload, RewindSettings, SystemSettings }
+export type {
+  BackgroundStatus,
+  BackgroundWorkload,
+  RewindSettings,
+  RunAheadSettings,
+  SystemSettings,
+}
 export const getSystemSettings = () => invoke<SystemSettings>('get_system_settings')
 export const getBackgroundStatus = () => invoke<BackgroundStatus>('background_status')
 export async function onBackgroundState(
@@ -181,6 +199,9 @@ export async function onBackgroundState(
 export const getRewindSettings = () => invoke<RewindSettings>('get_rewind_settings')
 export const setRewindSettings = (enabled: boolean, budgetMb: number) =>
   invoke<RewindSettings>('set_rewind_settings', { enabled, budgetMb })
+export const getRunAheadSettings = () => invoke<RunAheadSettings>('get_run_ahead_settings')
+export const setRunAheadSettings = (frames: number) =>
+  invoke<RunAheadSettings>('set_run_ahead_settings', { frames })
 export async function onRewindState(cb: (active: boolean) => void): Promise<() => void> {
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
@@ -386,6 +407,10 @@ export const duplicateUserShaderPreset = (id: string, name: string) =>
  *  Devolve quantos lugares foram convertidos. */
 export const deleteUserShaderPreset = (id: string) =>
   invoke<number>('delete_shader_user_preset', { id })
+export const exportUserShaderPreset = (id: string, destDir: string) =>
+  invoke<string>('export_shader_user_preset', { id, destDir })
+export const importUserShaderPreset = (srcPath: string, name?: string) =>
+  invoke<UserShaderPreset>('import_shader_user_preset', { srcPath, name: name ?? null })
 
 /** Importa uma pasta de bezels (formato Bezel Project/RetroBat). Devolve
  *  quantas atribuições foram gravadas. */

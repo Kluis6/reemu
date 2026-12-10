@@ -665,6 +665,14 @@ pub(super) fn handle_during_match(
             let _ = channel.send(&ToParent::Warn(MATCH_LOCK.into()), &[]);
             ToParent::SetCoreOptionResult(false)
         }
+        ToChild::SwitchDisk { .. } => {
+            let _ = channel.send(&ToParent::Warn(MATCH_LOCK.into()), &[]);
+            ToParent::SwitchDiskResult(Err(MATCH_LOCK.into()))
+        }
+        ToChild::SetControllerPortDevice { .. } => {
+            let _ = channel.send(&ToParent::Warn(MATCH_LOCK.into()), &[]);
+            ToParent::SetControllerPortDeviceResult(false)
+        }
         ToChild::SetCheats(_)
         | ToChild::ConfigureRewind { .. }
         | ToChild::SetRewinding(_)

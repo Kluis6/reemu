@@ -568,6 +568,22 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-10: Emulação em jogo, shaders, Run-Ahead e polimento Dolphin**.
+  Troca de disco no menu de pausa (`SET_DISK_CONTROL_INTERFACE` e
+  `SET_DISK_CONTROL_EXT_INTERFACE` v1 com ejeção, troca de índice, fechamento
+  de bandeja e limpeza do buffer de rewind), seletor rápido de presets salvos
+  de shader no menu de pausa e exportação/importação de Simple Presets
+  `.slangp` (`#reference`) na seção de presets salvos. Run-Ahead de instância
+  única (`0..=2` quadros, contexto `RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE`,
+  áudio preservado do quadro real e desativado automaticamente em cores 3D com
+  renderização por hardware ou quando o modo Hardcore do RetroAchievements está
+  ativo). Busca instantânea para listas grandes de cheats `.cht` e polimento da
+  família Dolphin (Wii/GameCube/Triforce): detecção e extração de serial em
+  `.wbfs` e `.ciso` (sem colisão com `.cso` de PSP), capas `Nintendo - Wii`,
+  exibição de `dolphin-emu/Sys/` na tela de BIOS para os três sistemas e troca
+  de subtipo de controle por porta (`SET_CONTROLLER_INFO` /
+  `retro_set_controller_port_device`) ao vivo no menu de pausa.
+
 - **2026-12-10 - Fase 7 do netplay: oferta e transferência temporária de ROM (D199, D207)**.
   - **Protocolo e filho (`crates/netplay`, `crates/core-ipc`, `crates/core-host-desktop`, `crates/emu-session`):**
     `MAX_ROM_OFFER_BYTES` (64 MiB), mensagens `Control::RequestRom` e `Control::Rom` no canal confiável com trava anti-amplificação (`rom_served`, uma única entrega por partida e recusa com `Incompatible::Content` + `Bye` se `!rom_offer` ou acima do teto). Quando o convidado entra sem jogo aberto com `rom_offer = true`, `EmuSession::netplay_prepare` sobe o filho pré-jogo, que conecta o link QUIC/TURN, envia `RequestRom`, mantém `Ping`/`Pong` vivos durante o download com `TransferProgress { what: TransferWhat::Rom }`, confere CRC32, MD5, SHA-1 e `rom_size` via `FileRomHasher` (respeitando o salto de 16 bytes do cabeçalho iNES) e estaciona o link em `ParkedGuest` emitindo `NeedsLoad { rom_bytes: Some(...) }`. Em seguida `load_for_netplay_guest` abre o core no mesmo processo filho com `current_srm = None` (zero leitura ou escrita de `.srm`) antes de `netplay_attach_loaded` retomar o handshake, permitindo que `InitAchievements` rode em softcore antes de a trava de partida entrar em vigor.

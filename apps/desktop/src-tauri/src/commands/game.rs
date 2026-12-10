@@ -235,6 +235,9 @@ pub async fn load_game(
     // Rewind em tempo real (doc 17, fase 3): configurado conforme sistema/core e Hardcore.
     super::apply_rewind_for_session(&app, hardcore_ra, rom_id.as_deref(), &core_id).await;
 
+    // Run-Ahead especulativo (0..=2 quadros em cores de software; desligado em Hardcore).
+    super::apply_run_ahead_for_session(&app, hardcore_ra).await;
+
     // Proporção da imagem (rom → sistema → todos, ou a do core).
     apply_resolved_aspect(&state, rom_id.as_deref()).await;
     // Shader atribuído (rom → sistema → default, ou `plain`); depois a
@@ -1207,4 +1210,108 @@ pub fn session_state(state: State<'_, AppState>) -> &'static str {
         SessionState::Running => "Running",
         SessionState::Paused => "Paused",
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "DiskControlState"))]
+pub struct DiskControlStateDto {
+    pub ejected: bool,
+    pub num_images: u32,
+    pub current_index: Option<u32>,
+    pub labels: Vec<String>,
+}
+
+impl From<domain::core_loader::DiskControlState> for DiskControlStateDto {
+    fn from(s: domain::core_loader::DiskControlState) -> Self {
+        Self {
+            ejected: s.ejected,
+            num_images: s.num_images,
+            current_index: s.current_index,
+            labels: s.labels,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_disk_state(
+    state: State<'_, AppState>,
+) -> Result<Option<DiskControlStateDto>, AppError> {
+    let session = Arc::clone(&state.session);
+    let res = tauri::async_runtime::spawn_blocking(move || session.disk_state())
+        .await
+        .map_err(AppError::from)?;
+    Ok(res.map(Into::into))
+}
+
+#[tauri::command]
+pub async fn switch_disk(
+    state: State<'_, AppState>,
+    index: u32,
+) -> Result<DiskControlStateDto, AppError> {
+    let session = Arc::clone(&state.session);
+    let res = tauri::async_runtime::spawn_blocking(move || session.switch_disk(index))
+        .await
+        .map_err(AppError::from)?
+        .map_err(AppError::from)?;
+    Ok(res.into())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "ControllerTypeChoice"))]
+pub struct ControllerTypeChoiceDto {
+    pub id: u32,
+    pub label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "ControllerPortState"))]
+pub struct ControllerPortStateDto {
+    pub port: u32,
+    pub current_id: u32,
+    pub choices: Vec<ControllerTypeChoiceDto>,
+}
+
+impl From<domain::core_loader::ControllerPortState> for ControllerPortStateDto {
+    fn from(p: domain::core_loader::ControllerPortState) -> Self {
+        Self {
+            port: p.port,
+            current_id: p.current_id,
+            choices: p
+                .choices
+                .into_iter()
+                .map(|c| ControllerTypeChoiceDto {
+                    id: c.id,
+                    label: c.label,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_controller_ports(
+    state: State<'_, AppState>,
+) -> Result<Vec<ControllerPortStateDto>, AppError> {
+    let session = Arc::clone(&state.session);
+    let ports = tauri::async_runtime::spawn_blocking(move || session.controller_ports())
+        .await
+        .map_err(AppError::from)?;
+    Ok(ports.into_iter().map(Into::into).collect())
+}
+
+#[tauri::command]
+pub async fn set_controller_port_device(
+    state: State<'_, AppState>,
+    port: u32,
+    device_id: u32,
+) -> Result<bool, AppError> {
+    let session = Arc::clone(&state.session);
+    tauri::async_runtime::spawn_blocking(move || {
+        session.set_controller_port_device(port, device_id)
+    })
+    .await
+    .map_err(AppError::from)
 }

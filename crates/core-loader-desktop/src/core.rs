@@ -7,7 +7,9 @@ use crate::gl_context::GlContext;
 use crate::raw::RawCore;
 use crate::sys;
 use crate::vk_frame::VkFrameBridge;
-use domain::core_loader::{CoreRenderRequirements, LoadedCore, SystemAvInfo};
+use domain::core_loader::{
+    ControllerPortState, CoreRenderRequirements, DiskControlState, LoadedCore, SystemAvInfo,
+};
 use domain::frame_source::{Frame, FrameMetadata, FrameOrigin, FrameSource, SoftwarePixelFormat};
 
 pub struct DesktopCore {
@@ -276,6 +278,72 @@ impl DesktopCore {
         unsafe { (self.raw.reset)() };
     }
 
+    /// Estado atual da bandeja e dos discos registrados pelo core (`None` quando
+    /// o core não registrou `SET_DISK_CONTROL_*` ou reportou 0 imagens).
+    pub fn disk_state(&self) -> Option<DiskControlState> {
+        let cb = ffi_state::lock().as_ref().and_then(|st| st.disk_control)?;
+        read_disk_state_from_callbacks(&cb)
+    }
+
+    /// Troca para o disco `index` (`0..num_images`) na thread do core seguindo a
+    /// sequência oficial do `libretro.h`: abre a bandeja (se fechada), seleciona
+    /// `index` e fecha a bandeja.
+    pub fn switch_disk(&mut self, index: u32) -> Result<DiskControlState, String> {
+        let cb = ffi_state::lock()
+            .as_ref()
+            .and_then(|st| st.disk_control)
+            .ok_or_else(|| "este core não expõe controle de troca de disco".to_string())?;
+        switch_disk_with_callbacks(&cb, index)
+    }
+
+    /// Portas de controle anunciadas pelo core em `SET_CONTROLLER_INFO` (até 4).
+    pub fn controller_ports(&self) -> Vec<ControllerPortState> {
+        let guard = ffi_state::lock();
+        let Some(st) = guard.as_ref() else {
+            return Vec::new();
+        };
+        st.controller_types
+            .iter()
+            .enumerate()
+            .map(|(idx, choices)| ControllerPortState {
+                port: idx as u32,
+                current_id: st.port_devices[idx],
+                choices: choices.clone(),
+            })
+            .collect()
+    }
+
+    /// Altera o dispositivo emulado na porta `port` (`0..4`) via
+    /// `retro_set_controller_port_device`.
+    pub fn set_controller_port_device(&mut self, port: u32, device_id: u32) -> bool {
+        if port >= 4 {
+            return false;
+        }
+        let allowed = {
+            let mut guard = ffi_state::lock();
+            let Some(st) = guard.as_mut() else {
+                return false;
+            };
+            let ok = match st.controller_types.get(port as usize) {
+                Some(choices) if !choices.is_empty() => {
+                    choices.iter().any(|c| c.id == device_id)
+                        || device_id == sys::RETRO_DEVICE_NONE
+                        || device_id == sys::RETRO_DEVICE_JOYPAD
+                }
+                _ => device_id == sys::RETRO_DEVICE_NONE || device_id == sys::RETRO_DEVICE_JOYPAD,
+            };
+            if ok {
+                st.port_devices[port as usize] = device_id;
+            }
+            ok
+        };
+        if !allowed {
+            return false;
+        }
+        unsafe { (self.raw.set_controller_port_device)(port, device_id) };
+        true
+    }
+
     /// Cópia da save RAM (SRAM de cartucho / battery save) do core. `None` se
     /// o jogo não tem — muitos jogos salvam só via save state.
     pub fn save_ram(&self) -> Option<Vec<u8>> {
@@ -448,7 +516,7 @@ impl DesktopCore {
     /// Core com HW render (GL, Vulkan ou Direct3D 11/12). Os anéis desses
     /// esperam que todo frame iniciado seja consumido por `next_hw_frame`,
     /// `next_vk_frame` ou `next_d3d_frame`, então o frame headless não vale.
-    fn renders_in_hardware(&self) -> bool {
+    pub fn renders_in_hardware(&self) -> bool {
         self.gl.is_some() || self.vk.is_some() || self.is_d3d()
     }
 
@@ -876,5 +944,214 @@ impl Drop for DesktopCore {
             }
             self.vk = None;
         }
+    }
+}
+
+fn call_disk_str(
+    f: Option<unsafe extern "C" fn(std::os::raw::c_uint, *mut std::os::raw::c_char, usize) -> bool>,
+    index: u32,
+) -> Option<String> {
+    let f = f?;
+    let mut buf = [0u8; 512];
+    let ok = unsafe { f(index, buf.as_mut_ptr().cast(), buf.len()) };
+    if !ok {
+        return None;
+    }
+    let nul = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let text = String::from_utf8_lossy(&buf[..nul]).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+pub(crate) fn read_disk_state_from_callbacks(
+    cb: &sys::retro_disk_control_ext_callback,
+) -> Option<DiskControlState> {
+    let get_num = cb.get_num_images?;
+    let num_images = unsafe { get_num() }.min(64);
+    if num_images == 0 {
+        return None;
+    }
+    let ejected = cb.get_eject_state.is_some_and(|f| unsafe { f() });
+    let raw_index = cb.get_image_index.map_or(num_images, |f| unsafe { f() });
+    let current_index = (raw_index < num_images).then_some(raw_index);
+    let mut labels = Vec::with_capacity(num_images as usize);
+    for idx in 0..num_images {
+        let label = call_disk_str(cb.get_image_label, idx)
+            .or_else(|| {
+                call_disk_str(cb.get_image_path, idx).and_then(|p| {
+                    std::path::Path::new(&p)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                })
+            })
+            .unwrap_or_default();
+        labels.push(label);
+    }
+    Some(DiskControlState {
+        ejected,
+        num_images,
+        current_index,
+        labels,
+    })
+}
+
+pub(crate) fn switch_disk_with_callbacks(
+    cb: &sys::retro_disk_control_ext_callback,
+    index: u32,
+) -> Result<DiskControlState, String> {
+    let (Some(get_num), Some(get_eject), Some(set_eject), Some(set_index)) = (
+        cb.get_num_images,
+        cb.get_eject_state,
+        cb.set_eject_state,
+        cb.set_image_index,
+    ) else {
+        return Err("callbacks incompletos de controle de disco no core".into());
+    };
+    let num = unsafe { get_num() };
+    if num == 0 {
+        return Err("nenhuma imagem de disco carregada na sessão".into());
+    }
+    if index >= num {
+        return Err(format!(
+            "disco {} fora do intervalo (total: {num})",
+            index + 1
+        ));
+    }
+    let was_ejected = unsafe { get_eject() };
+    if !was_ejected && !unsafe { set_eject(true) } {
+        return Err("o core recusou abrir a bandeja virtual do disco".into());
+    }
+    if !unsafe { set_index(index) } {
+        if !was_ejected {
+            let _ = unsafe { set_eject(false) };
+        }
+        return Err(format!("o core recusou selecionar o disco {}", index + 1));
+    }
+    if !unsafe { set_eject(false) } {
+        return Err("o core recusou fechar a bandeja virtual do disco".into());
+    }
+    read_disk_state_from_callbacks(cb)
+        .ok_or_else(|| "estado de discos indisponível após a troca".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::raw::{c_char, c_uint};
+    use std::sync::Mutex;
+
+    struct MockTray {
+        ejected: bool,
+        index: u32,
+        num: u32,
+        fail_set_index: Option<u32>,
+    }
+
+    static TRAY: Mutex<MockTray> = Mutex::new(MockTray {
+        ejected: false,
+        index: 0,
+        num: 3,
+        fail_set_index: None,
+    });
+
+    unsafe extern "C" fn mock_set_eject(ejected: bool) -> bool {
+        TRAY.lock().unwrap().ejected = ejected;
+        true
+    }
+
+    unsafe extern "C" fn mock_get_eject() -> bool {
+        TRAY.lock().unwrap().ejected
+    }
+
+    unsafe extern "C" fn mock_get_index() -> c_uint {
+        TRAY.lock().unwrap().index
+    }
+
+    unsafe extern "C" fn mock_set_index(index: c_uint) -> bool {
+        let mut t = TRAY.lock().unwrap();
+        // libretro.h exige bandeja aberta para trocar o índice.
+        if !t.ejected || t.fail_set_index == Some(index) {
+            return false;
+        }
+        t.index = index;
+        true
+    }
+
+    unsafe extern "C" fn mock_get_num() -> c_uint {
+        TRAY.lock().unwrap().num
+    }
+
+    unsafe extern "C" fn mock_get_label(index: c_uint, out: *mut c_char, len: usize) -> bool {
+        if index != 0 || len < 16 {
+            return false;
+        }
+        let s = b"Final Fantasy VII (Disc 1)\0";
+        if len < s.len() {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(s.as_ptr().cast(), out, s.len());
+        true
+    }
+
+    unsafe extern "C" fn mock_get_path(index: c_uint, out: *mut c_char, len: usize) -> bool {
+        if index != 1 {
+            return false;
+        }
+        let s = b"/roms/psx/FF7 - Disc 2.chd\0";
+        if len < s.len() {
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(s.as_ptr().cast(), out, s.len());
+        true
+    }
+
+    fn mock_callbacks() -> sys::retro_disk_control_ext_callback {
+        sys::retro_disk_control_ext_callback {
+            set_eject_state: Some(mock_set_eject),
+            get_eject_state: Some(mock_get_eject),
+            get_image_index: Some(mock_get_index),
+            set_image_index: Some(mock_set_index),
+            get_num_images: Some(mock_get_num),
+            replace_image_index: None,
+            add_image_index: None,
+            set_initial_image: None,
+            get_image_path: Some(mock_get_path),
+            get_image_label: Some(mock_get_label),
+        }
+    }
+
+    #[test]
+    fn disk_control_reads_labels_and_switches_via_eject_sequence() {
+        {
+            let mut t = TRAY.lock().unwrap();
+            t.ejected = false;
+            t.index = 0;
+            t.num = 3;
+            t.fail_set_index = Some(2);
+        }
+        let cb = mock_callbacks();
+        let initial = read_disk_state_from_callbacks(&cb).expect("estado inicial");
+        assert_eq!(initial.num_images, 3);
+        assert_eq!(initial.current_index, Some(0));
+        assert!(!initial.ejected);
+        assert_eq!(
+            initial.labels,
+            vec![
+                "Final Fantasy VII (Disc 1)".to_string(),
+                "FF7 - Disc 2".to_string(),
+                String::new(),
+            ]
+        );
+
+        let after = switch_disk_with_callbacks(&cb, 1).expect("troca para disco 2");
+        assert_eq!(after.current_index, Some(1));
+        assert!(!after.ejected);
+
+        // Falha no índice fecha a bandeja de volta e propaga erro.
+        let err = switch_disk_with_callbacks(&cb, 2).expect_err("disco 3 deve falhar");
+        assert!(err.contains("disco 3"));
+        assert!(!TRAY.lock().unwrap().ejected);
+        assert!(switch_disk_with_callbacks(&cb, 9).is_err());
     }
 }

@@ -21,6 +21,8 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
+  ArrowDownloadRegular,
+  ArrowUploadRegular,
   CopyRegular,
   DeleteRegular,
   MoreHorizontalRegular,
@@ -36,8 +38,12 @@ import { errorToast, sysToast } from '../lib/toast'
 import {
   deleteUserShaderPreset,
   duplicateUserShaderPreset,
+  exportUserShaderPreset,
   getShaderParams,
+  importUserShaderPreset,
   listUserShaderPresets,
+  pickFolder,
+  pickSlangp,
   renameUserShaderPreset,
   saveUserShaderPreset,
   updateUserShaderPreset,
@@ -323,10 +329,54 @@ export function UserPresetList({
     },
     onError: (e) => push(errorToast(e, 'deleteShaderPreset')),
   })
+  const exportPreset = useMutation({
+    mutationFn: async (p: UserShaderPreset) => {
+      const folder = await pickFolder(t('shaders.userPresets.pickExportFolder'))
+      if (!folder) return null
+      return exportUserShaderPreset(p.id, folder)
+    },
+    onSuccess: (savedPath) => {
+      if (!savedPath) return
+      push(sysToast(t('shaders.userPresets.exported', { path: savedPath }), 'Success'))
+    },
+    onError: (e) => push(errorToast(e, 'exportShaderPreset')),
+  })
+  const importPreset = useMutation({
+    mutationFn: async () => {
+      const path = await pickSlangp()
+      if (!path) return null
+      return importUserShaderPreset(path)
+    },
+    onSuccess: (imported) => {
+      if (!imported) return
+      invalidateShaders(qc)
+      if (imported.baseAvailable) {
+        push(sysToast(t('shaders.userPresets.imported', { name: imported.name }), 'Success'))
+      } else {
+        push(
+          sysToast(
+            t('shaders.userPresets.importedMissingBase', { name: imported.name }),
+            'Warning',
+          ),
+        )
+      }
+    },
+    onError: (e) => push(errorToast(e, 'importShaderPreset')),
+  })
 
   const off = busy || !info.gpu
   return (
     <div className={className}>
+      <div className={s.bar} style={{ marginTop: 0, marginBottom: tokens.spacingVerticalS }}>
+        <Button
+          appearance="secondary"
+          icon={<ArrowUploadRegular />}
+          disabled={importPreset.isPending}
+          onClick={() => importPreset.mutate()}
+        >
+          {t('shaders.userPresets.importSlangp')}
+        </Button>
+      </div>
       {presets.isSuccess && list.length === 0 && (
         <Body1 className={s.empty}>{t('shaders.userPresets.empty')}</Body1>
       )}
@@ -380,6 +430,17 @@ export function UserPresetList({
                       onClick={() => setEditing({ mode: 'duplicate', preset: p })}
                     >
                       {t('shaders.userPresets.duplicate')}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<ArrowDownloadRegular />}
+                      disabled={
+                        exportPreset.isPending ||
+                        !p.baseAvailable ||
+                        info.available.includes(p.baseSource)
+                      }
+                      onClick={() => exportPreset.mutate(p)}
+                    >
+                      {t('shaders.userPresets.exportSlangp')}
                     </MenuItem>
                     {/* o que apaga fica por último (Fluent 2 › Menu) */}
                     <MenuDivider />

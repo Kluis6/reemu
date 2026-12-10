@@ -38,6 +38,7 @@ import { GameAchievementsPanel } from "../../components/GameAchievementsPanel";
 import { GameLogPanel } from "../../components/GameLogPanel";
 import { SaveStateThumb } from "../../components/SaveStateThumb";
 import { SelectBlock } from "../../components/SettingBlock";
+import { isUserPreset, useUserShaderPresets } from "../../components/UserShaderPresets";
 import { LocalStateNote } from "../../components/sync/LocalStateNote";
 import { RemoteStateList } from "../../components/sync/RemoteStateList";
 import { useFullscreen } from "../../hooks/useFullscreen";
@@ -48,6 +49,9 @@ import { errorToast, sysToast } from "../../lib/toast";
 import { TOOLTIP_POSITION } from "../../lib/tooltip";
 import {
   deleteSaveState,
+  getControllerPorts,
+  getDiskState,
+  getRomShader,
   listSaveStates,
   loadSaveState,
   netplayCoreVerified,
@@ -55,6 +59,9 @@ import {
   netplaySetInputDelay,
   netplaySwapSides,
   saveState,
+  setControllerPortDevice,
+  setShader,
+  switchDisk,
 } from "../../lib/tauri";
 import { useGamepadStore } from "../../stores/useGamepadStore";
 import { selectInMatch, useNetplayStore } from "../../stores/useNetplayStore";
@@ -252,6 +259,93 @@ export function PauseMenu({
     onError: (e) => push(errorToast(e, "deleteSaveState")),
   });
 
+  // Troca de disco (.m3u / jogos multidisco com SET_DISK_CONTROL_*).
+  const diskState = useQuery({
+    queryKey: ["disk-state"],
+    queryFn: getDiskState,
+    enabled: open && !inMatch,
+    retry: false,
+  });
+  const changeDisk = useMutation({
+    mutationFn: (index: number) => switchDisk(index),
+    onSuccess: (next) => {
+      qc.setQueryData(["disk-state"], next);
+      push(sysToast(t("play.diskSwitched", { n: (next.currentIndex ?? 0) + 1 }), "Success"));
+    },
+    onError: (e) => push(errorToast(e, "switchDisk")),
+  });
+
+  // Subtipos de controle por porta (ex.: Dolphin Wii Wiimote / Classic Controller, PS1 DualShock).
+  const controllerPorts = useQuery({
+    queryKey: ["controller-ports"],
+    queryFn: getControllerPorts,
+    enabled: open && !inMatch,
+    retry: false,
+  });
+  const changeControllerType = useMutation({
+    mutationFn: ({ port, deviceId }: { port: number; deviceId: number; label: string }) =>
+      setControllerPortDevice(port, deviceId),
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: ["controller-ports"] });
+      push(
+        sysToast(
+          t("play.controllerTypeChanged", { n: vars.port + 1, label: vars.label }),
+          "Success",
+        ),
+      );
+    },
+    onError: (e) => push(errorToast(e, "setControllerType")),
+  });
+
+  // Escolha rápida de preset de shader salvo pelo usuário (sem editar parâmetros).
+  const userPresets = useUserShaderPresets(open && Boolean(romId));
+  const romShader = useQuery({
+    queryKey: ["rom-shader", romId],
+    queryFn: () => getRomShader(romId),
+    enabled: open && Boolean(romId),
+    retry: false,
+  });
+  const availableUserPresets = useMemo(
+    () => (userPresets.data ?? []).filter((p) => p.baseAvailable),
+    [userPresets.data],
+  );
+  const activeUserPresetValue = useMemo(() => {
+    const atRom = romShader.data?.atRom;
+    if (atRom && isUserPreset(atRom)) return atRom;
+    if (!atRom) {
+      const resolved = romShader.data?.sourcePath;
+      if (resolved && isUserPreset(resolved)) return resolved;
+      return "";
+    }
+    return "__custom__";
+  }, [romShader.data]);
+  const applyShaderPreset = useMutation({
+    mutationFn: async (presetId: string) => {
+      await setShader(presetId, "rom", romId);
+      return presetId;
+    },
+    onSuccess: (presetId) => {
+      for (const queryKey of [
+        ["rom-shader"],
+        ["shader-info"],
+        ["shader-assignments"],
+        ["shader-user-presets"],
+      ]) {
+        void qc.invalidateQueries({ queryKey });
+      }
+      const picked = availableUserPresets.find((p) => p.id === presetId);
+      if (picked) {
+        push(sysToast(t("play.shaderPresetApplied", { name: picked.name }), "Success"));
+      }
+    },
+    onError: (e) => push(errorToast(e, "changeGameShader")),
+  });
+
+  const multiChoicePorts = useMemo(
+    () => (controllerPorts.data ?? []).filter((p) => p.choices.length > 1),
+    [controllerPorts.data],
+  );
+
   return (
     <OverlayDrawer
       open={open}
@@ -404,6 +498,78 @@ export function PauseMenu({
               >
                 {t("play.saveNewSlot")}
               </Button>
+              {((diskState.data?.numImages ?? 0) > 1 ||
+                multiChoicePorts.length > 0 ||
+                (Boolean(romId) && availableUserPresets.length > 0)) && (
+                <div style={{ display: "flex", flexDirection: "column", rowGap: "8px" }}>
+                  {(diskState.data?.numImages ?? 0) > 1 && diskState.data && (
+                    <SelectBlock
+                      compact
+                      label={t("play.diskLabel")}
+                      value={String(diskState.data.currentIndex ?? 0)}
+                      disabled={changeDisk.isPending}
+                      options={Array.from({ length: diskState.data.numImages }, (_, idx) => {
+                        const rawLabel = diskState.data?.labels[idx]?.trim() ?? "";
+                        return {
+                          value: String(idx),
+                          label: rawLabel
+                            ? t("play.diskOptionNamed", { n: idx + 1, label: rawLabel })
+                            : t("play.diskOption", { n: idx + 1 }),
+                        };
+                      })}
+                      onChange={(val) => {
+                        const nextIdx = Number(val);
+                        if (nextIdx !== diskState.data?.currentIndex) {
+                          changeDisk.mutate(nextIdx);
+                        }
+                      }}
+                    />
+                  )}
+                  {multiChoicePorts.map((p) => (
+                    <SelectBlock
+                      key={p.port}
+                      compact
+                      label={t("play.controllerTypePort", { n: p.port + 1 })}
+                      value={String(p.currentId)}
+                      disabled={changeControllerType.isPending}
+                      options={p.choices.map((c) => ({
+                        value: String(c.id),
+                        label: c.label,
+                      }))}
+                      onChange={(val) => {
+                        const deviceId = Number(val);
+                        const chosen = p.choices.find((c) => c.id === deviceId);
+                        if (chosen && deviceId !== p.currentId) {
+                          changeControllerType.mutate({
+                            port: p.port,
+                            deviceId,
+                            label: chosen.label,
+                          });
+                        }
+                      }}
+                    />
+                  ))}
+                  {Boolean(romId) && availableUserPresets.length > 0 && (
+                    <SelectBlock
+                      compact
+                      label={t("play.shaderPresetLabel")}
+                      value={activeUserPresetValue}
+                      disabled={applyShaderPreset.isPending}
+                      options={[
+                        ...(activeUserPresetValue === "__custom__"
+                          ? [{ value: "__custom__", label: t("play.shaderPresetKeep") }]
+                          : []),
+                        { value: "", label: t("play.shaderPresetInherited") },
+                        ...availableUserPresets.map((p) => ({ value: p.id, label: p.name })),
+                      ]}
+                      onChange={(val) => {
+                        if (val === "__custom__" || val === activeUserPresetValue) return;
+                        applyShaderPreset.mutate(val);
+                      }}
+                    />
+                  )}
+                </div>
+              )}
               {(stateList.data?.length ?? 0) > 0 && (
                 <div className={pause.states}>
                   {stateList.data!.map((st) => (

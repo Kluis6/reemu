@@ -2,7 +2,7 @@
 //! Corpo serializado com `bincode`; fds (memfd do anel de frame, dma_buf de
 //! interop) viajam FORA de banda como `SCM_RIGHTS` — nunca inline aqui.
 
-use domain::core_loader::SystemAvInfo;
+use domain::core_loader::{ControllerPortState, DiskControlState, SystemAvInfo};
 use domain::core_options::CoreOptionDefinition;
 use domain::frame_source::{FrameMetadata, SoftwarePixelFormat};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,21 @@ pub enum ToChild {
     SetRewinding(bool),
     /// Descarta todo o histórico de rewind em RAM.
     ClearRewind,
+    /// Define quantos quadros especulativos de Run-Ahead (`0..=2`) rodar em cores de software.
+    SetRunAhead(u8),
+    /// Consulta o estado atual da bandeja e dos discos registrados pelo core.
+    GetDiskState,
+    /// Troca para o disco `index` (`0..num_images`) na thread do core.
+    SwitchDisk {
+        index: u32,
+    },
+    /// Consulta as portas e subtipos de controle anunciados em `SET_CONTROLLER_INFO`.
+    GetControllerPorts,
+    /// Altera o dispositivo emulado na porta `port` (`0..4`).
+    SetControllerPortDevice {
+        port: u32,
+        device_id: u32,
+    },
     SaveState,
     RestoreState(Vec<u8>),
     /// Lista de cheats do jogo (doc 17): o filho troca a do core.
@@ -211,6 +226,10 @@ pub enum ToParent {
         values: HashMap<String, String>,
     },
     SetCoreOptionResult(bool),
+    DiskStateResult(Option<DiskControlState>),
+    SwitchDiskResult(Result<DiskControlState, String>),
+    ControllerPortsResult(Vec<ControllerPortState>),
+    SetControllerPortDeviceResult(bool),
     /// Confirmação do `SetPaused`, mandada DEPOIS de aplicar. Tudo que o
     /// filho mandou antes (um `FrameReady` do frame que estava rodando) chega
     /// antes dela no canal — o pai espera por ela, então quando o

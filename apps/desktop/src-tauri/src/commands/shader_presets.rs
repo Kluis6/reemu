@@ -318,6 +318,322 @@ pub async fn delete_shader_user_preset(
         .map_err(AppError::from)
 }
 
+fn resolve_export_base_path(base_source: &str) -> Result<std::path::PathBuf, AppError> {
+    if crate::gpu::builtin_preset_names()
+        .iter()
+        .any(|n| n == base_source)
+    {
+        return Err("presets embutidos WGSL não possuem arquivo .slangp para exportar".into());
+    }
+    if let Some(c) = crate::gpu::curated_by_wire(base_source) {
+        return crate::gpu::curated_slangp(c)
+            .ok_or_else(|| AppError::from("o pacote de shaders deste preset não está instalado"));
+    }
+    if base_source.ends_with(".slangp") {
+        let p = std::path::PathBuf::from(base_source);
+        if p.is_file() {
+            return Ok(p);
+        }
+        return Err("o shader-base deste preset não foi encontrado nesta máquina".into());
+    }
+    Err("shader-base incompatível com exportação .slangp".into())
+}
+
+fn sanitize_preset_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "preset".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn unique_slangp_dest(dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
+    let first = dir.join(format!("{stem}.slangp"));
+    if !first.exists() {
+        return first;
+    }
+    for n in 2..1000u32 {
+        let candidate = dir.join(format!("{stem} ({n}).slangp"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(format!("{stem}-{}.slangp", uuid::Uuid::new_v4()))
+}
+
+fn relative_or_slash_path(from_dir: &std::path::Path, target: &std::path::Path) -> String {
+    let from_canon = from_dir
+        .canonicalize()
+        .unwrap_or_else(|_| from_dir.to_path_buf());
+    let target_canon = target
+        .canonicalize()
+        .unwrap_or_else(|_| target.to_path_buf());
+    let from_comps: Vec<_> = from_canon.components().collect();
+    let target_comps: Vec<_> = target_canon.components().collect();
+    if !from_comps.is_empty() && !target_comps.is_empty() && from_comps[0] == target_comps[0] {
+        let common = from_comps
+            .iter()
+            .zip(target_comps.iter())
+            .take_while(|(a, b)| a == b)
+            .count();
+        if common > 0 {
+            let mut parts: Vec<String> = Vec::new();
+            for _ in common..from_comps.len() {
+                parts.push("..".to_string());
+            }
+            for comp in &target_comps[common..] {
+                parts.push(comp.as_os_str().to_string_lossy().into_owned());
+            }
+            if !parts.is_empty() {
+                return parts.join("/");
+            }
+        }
+    }
+    target.to_string_lossy().replace('\\', "/")
+}
+
+fn format_simple_slangp(reference: &str, params: &BTreeMap<String, String>) -> String {
+    let mut out = format!("#reference \"{reference}\"\n");
+    for (k, v) in params {
+        out.push_str(&format!("{k} = \"{v}\"\n"));
+    }
+    out
+}
+
+fn strip_slangp_comment(v: &str) -> &str {
+    let mut in_quotes = false;
+    let bytes = v.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => in_quotes = !in_quotes,
+            b'#' if !in_quotes => return &v[..i],
+            b'/' if !in_quotes && i + 1 < bytes.len() && bytes[i + 1] == b'/' => return &v[..i],
+            _ => {}
+        }
+        i += 1;
+    }
+    v
+}
+
+fn is_slangp_structural_key(k: &str) -> bool {
+    const EXACT: &[&str] = &["shaders", "parameters", "textures", "#reference"];
+    const PREFIXES: &[&str] = &[
+        "shader",
+        "filter_linear",
+        "scale_type",
+        "scale",
+        "alias",
+        "wrap_mode",
+        "float_framebuffer",
+        "srgb_framebuffer",
+        "mipmap_input",
+        "frame_count_mod",
+        "feedback_pass",
+    ];
+    EXACT.contains(&k) || PREFIXES.iter().any(|p| k.starts_with(p))
+}
+
+fn parse_simple_slangp_text(text: &str) -> Result<(String, BTreeMap<String, String>), AppError> {
+    let mut first_ref: Option<String> = None;
+    let mut params = BTreeMap::new();
+    for raw in text.lines() {
+        let line = raw.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("#reference") {
+            let cleaned = strip_slangp_comment(rest.trim())
+                .trim()
+                .trim_matches('"')
+                .trim();
+            if !cleaned.is_empty() && first_ref.is_none() {
+                first_ref = Some(cleaned.to_string());
+            }
+            continue;
+        }
+        if line.starts_with('#') || line.starts_with("//") {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        if key.is_empty() || is_slangp_structural_key(key) {
+            continue;
+        }
+        let val = strip_slangp_comment(v.trim())
+            .trim()
+            .trim_matches('"')
+            .trim();
+        if val.parse::<f32>().is_ok() {
+            params.insert(key.to_string(), val.to_string());
+        }
+    }
+    let reference = first_ref
+        .ok_or_else(|| AppError::from("este arquivo .slangp não contém uma diretiva #reference"))?;
+    Ok((reference, params))
+}
+
+fn resolve_imported_reference(
+    src_file: &std::path::Path,
+    raw_ref: &str,
+    shaders_dir: Option<&std::path::Path>,
+) -> (String, String) {
+    let normalized = raw_ref.replace('\\', "/");
+    let ref_path = std::path::Path::new(raw_ref);
+    let base_dir = src_file
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+
+    let mut candidate = if ref_path.is_absolute() {
+        ref_path.to_path_buf()
+    } else {
+        base_dir.join(ref_path)
+    };
+
+    if !candidate.is_file() && !ref_path.is_absolute() {
+        let stripped = normalized
+            .trim_start_matches("../")
+            .trim_start_matches("./");
+        if let Some(sdir) = shaders_dir {
+            let in_pack = crate::shader_pack::install_dir(sdir).join(stripped);
+            let in_bundled = crate::bundled_shaders::dir(sdir).join(stripped);
+            if in_pack.is_file() {
+                candidate = in_pack;
+            } else if in_bundled.is_file() {
+                candidate = in_bundled;
+            }
+        }
+    }
+
+    let canon_candidate = candidate.canonicalize().ok();
+    for c in crate::gpu::CURATED {
+        if let Some(cp) = crate::gpu::curated_slangp(c) {
+            if canon_candidate.is_some() && cp.canonicalize().ok() == canon_candidate {
+                return (format!("curated:{}", c.id), c.label.to_string());
+            }
+        }
+        if normalized.ends_with(c.relpath) {
+            return (format!("curated:{}", c.id), c.label.to_string());
+        }
+    }
+
+    let resolved = canon_candidate.unwrap_or(candidate);
+    let stem = resolved
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("preset")
+        .to_string();
+    (resolved.to_string_lossy().into_owned(), stem)
+}
+
+fn unique_preset_name(desired: &str, existing: &[UserShaderPreset]) -> String {
+    let base: String = desired.trim().chars().take(MAX_NAME).collect();
+    let base = if base.is_empty() {
+        "Preset importado".to_string()
+    } else {
+        base
+    };
+    let taken = |candidate: &str| {
+        existing
+            .iter()
+            .any(|p| p.name.to_lowercase() == candidate.to_lowercase())
+    };
+    if !taken(&base) {
+        return base;
+    }
+    for n in 2..1000u32 {
+        let suffix = format!(" ({n})");
+        let max_stem = MAX_NAME.saturating_sub(suffix.chars().count());
+        let stem: String = base.chars().take(max_stem).collect();
+        let candidate = format!("{stem}{suffix}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    format!("Preset {}", &uuid::Uuid::new_v4().to_string()[..8])
+}
+
+/// Exporta um preset salvo do usuário como Simple Preset `.slangp` (`#reference`
+/// + overrides) dentro da pasta `dest_dir` e devolve o caminho completo gravado.
+#[tauri::command]
+pub async fn export_shader_user_preset(
+    state: State<'_, AppState>,
+    id: String,
+    dest_dir: String,
+) -> Result<String, AppError> {
+    let dest = std::path::Path::new(&dest_dir);
+    if !dest.is_dir() {
+        return Err("escolha uma pasta válida para exportar o preset".into());
+    }
+    let sc = db::ShaderChainRepo::new(pool(&state)?);
+    let preset = sc
+        .get_user_preset(key_of(&id))
+        .await
+        .map_err(AppError::from)?
+        .ok_or("o preset não existe mais")?;
+    let base_path = resolve_export_base_path(&preset.base_source)?;
+    let stem = sanitize_preset_filename(&preset.name);
+    let out_path = unique_slangp_dest(dest, &stem);
+    let reference = relative_or_slash_path(dest, &base_path);
+    let content = format_simple_slangp(&reference, &preset.params);
+    std::fs::write(&out_path, content).map_err(AppError::from)?;
+    Ok(out_path.to_string_lossy().into_owned())
+}
+
+/// Importa um Simple Preset `.slangp` (`#reference` + overrides) como preset
+/// do usuário. Quando o shader-base não existe nesta máquina, `base_available`
+/// volta `false` no DTO para a interface avisar.
+#[tauri::command]
+pub async fn import_shader_user_preset(
+    state: State<'_, AppState>,
+    src_path: String,
+    name: Option<String>,
+) -> Result<UserShaderPresetDto, AppError> {
+    let path = std::path::Path::new(&src_path);
+    let bytes = std::fs::read(path).map_err(AppError::from)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let (raw_ref, params) = parse_simple_slangp_text(&text)?;
+    let (base_source, base_name) =
+        resolve_imported_reference(path, &raw_ref, Some(&state.shaders_dir));
+    let sc = db::ShaderChainRepo::new(pool(&state)?);
+    let existing = sc.list_user_presets().await.map_err(AppError::from)?;
+    let raw_name = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| path.file_stem().and_then(|s| s.to_str()))
+        .unwrap_or("Preset importado");
+    let final_name = unique_preset_name(raw_name, &existing);
+    let preset = UserShaderPreset {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: final_name,
+        description: String::new(),
+        base_source,
+        base_name,
+        params,
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    sc.create_user_preset(&preset)
+        .await
+        .map_err(AppError::from)?;
+    dto_of(&sc, &preset.id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,5 +831,35 @@ mod tests {
         assert_eq!(checked_name("  CRT da sala ").unwrap(), "CRT da sala");
         assert_eq!(key_of("user:abc"), "abc");
         assert_eq!(key_of("abc"), "abc");
+    }
+
+    #[test]
+    fn simple_slangp_format_and_parse_roundtrip_and_curated_detection() {
+        assert!(resolve_export_base_path("crt").is_err());
+        assert!(resolve_export_base_path("plain").is_err());
+
+        let mut params = BTreeMap::new();
+        params.insert("CURVATURE".to_string(), "0.35".to_string());
+        params.insert("SCANLINE".to_string(), "1.25".to_string());
+        let formatted = format_simple_slangp("../crt/shaders/crt-easymode.slangp", &params);
+        let (parsed_ref, parsed_params) = parse_simple_slangp_text(&formatted).unwrap();
+        assert_eq!(parsed_ref, "../crt/shaders/crt-easymode.slangp");
+        assert_eq!(parsed_params, params);
+
+        // Arquivo sem #reference é recusado.
+        assert!(parse_simple_slangp_text("shaders = 1\nshader0 = foo.slang\n").is_err());
+
+        // Mapeia sufixo conhecido de volta para `curated:<id>`.
+        let (src, label) = resolve_imported_reference(
+            std::path::Path::new("presets/meu.slangp"),
+            "../edge-smoothing/xbr/other presets/xbr-lv2-standalone.slangp",
+            None,
+        );
+        assert_eq!(src, "curated:xbr");
+        assert!(!label.is_empty());
+
+        // Deduplicação sem diferenciar maiúsculas.
+        let existing = vec![preset("1", "Meu CRT", "crt", &[])];
+        assert_eq!(unique_preset_name("meu crt", &existing), "meu crt (2)");
     }
 }

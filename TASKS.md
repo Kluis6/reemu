@@ -76,8 +76,8 @@ aplicar em qualquer escopo (padrão, plataforma ou jogo) de qualquer core.
 Plano e decisões em [`docs/ai-context/31-presets-de-shader.md`](docs/ai-context/31-presets-de-shader.md).
 
 - [x] `done` — **Fases 1 a 4: banco, comandos, interface e sincronização** (2026-12-06). Preset por referência (`user:<id>` em `shader_presets`), aba "Meus presets", "Salvar como preset…" e "Salvar no preset" abaixo dos parâmetros, Renomear, Duplicar e Excluir (excluir mantém o visual de quem usava). Testado pelo dono no app em 2026-12-06.
-- [ ] `todo` — **Menu de pausa:** escolher um preset salvo durante o jogo, se o dono quiser.
-- [ ] `todo` — **Fase 5 (opcional):** exportar e importar Simple Preset `.slangp` (`#reference`).
+- [x] `done` - **Menu de pausa:** escolher um preset salvo durante o jogo (2026-12-10).
+- [x] `done` - **Fase 5 (opcional):** exportar e importar Simple Preset `.slangp` (`#reference`) (2026-12-10).
 
 ### Depende do dono do projeto
 
@@ -970,11 +970,10 @@ no `emu-session`, ver `docs/historico.md`).
         tempo de jogo pelo GAS. Depois, hero e logo de jogos já identificados
         para o carrossel e a página do jogo. ScreenScraper e TheGamesDB
         continuam como fontes principais, e o app funciona sem a GameKave.
-- [ ] `todo` — **Shader e proporção gerais nas Configurações:** a página do jogo só
-      edita o próprio jogo (pedido do dono do projeto, 2026-10-31), então os valores
-      por plataforma e para todos os jogos continuam valendo, mas precisam de um
-      lugar para serem alterados. As opções por core já têm tela em Configurações ›
-      Cores › Configurações.
+- [x] `done` - **Shader e proporção gerais nas Configurações:** a página do jogo só
+      edita o próprio jogo (pedido do dono do projeto, 2026-10-31), e os valores
+      por plataforma e para todos os jogos são editados em Configurações > Decorações > Shaders e Sistema > Opções. As opções por core já têm tela em Configurações >
+      Cores > Configurações.
 - [ ] `todo` — **Novas telas para a rede social** (pedido do dono do projeto,
       2026-10-31): a Alvanista será a rede social do ReEmu, então virão mais rotas
       como `/conquistas`, sem ícone na barra lateral e abertas pelo drawer de
