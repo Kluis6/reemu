@@ -113,6 +113,14 @@ export function NetplayHud() {
         </span>
       ) : (
         <>
+          {status.localPort !== null && (
+            <>
+              <span>{t('netplay.hud.port', { port: status.localPort + 1 })}</span>
+              <span className={s.dot} aria-hidden>
+                ·
+              </span>
+            </>
+          )}
           <span>{t('netplay.hud.rtt', { ms: status.rttMs ?? 0 })}</span>
           <span className={s.dot} aria-hidden>
             ·

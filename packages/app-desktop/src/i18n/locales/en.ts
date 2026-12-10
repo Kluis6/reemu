@@ -2618,12 +2618,14 @@ const en: Messages = {
       pathDirect6: 'direct (IPv6)',
       pathDirect4: 'direct (IPv4)',
       pathRelay: 'relay',
+      swapSides: 'Swap controller (you: P{{port}})',
     },
     hud: {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Receiving initial state: {{pct}}%',
       transferRom: 'Receiving game: {{pct}}%',
+      port: 'P{{port}}',
     },
     toast: {
       connected: 'Connected. The match has started.',
@@ -2636,6 +2638,8 @@ const en: Messages = {
       hardcore_back: 'Hardcore mode restored.',
       invite_declined: 'The invite was declined.',
       invite_expired: 'The invite expired.',
+      sides_swapped_p1: 'Controllers swapped: you are now Player 1 (P1).',
+      sides_swapped_p2: 'Controllers swapped: you are now Player 2 (P2).',
     },
     settings: {
       title: 'Online play',

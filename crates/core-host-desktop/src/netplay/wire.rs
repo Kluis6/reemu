@@ -68,6 +68,7 @@ pub(super) fn event_for(notice: Notice) -> Option<NetplayEvent> {
         Notice::Resynced { .. } => Some(NetplayEvent::Resynced),
         Notice::PeerPaused { .. } => Some(NetplayEvent::PeerPaused(true)),
         Notice::PeerResumed => Some(NetplayEvent::PeerPaused(false)),
+        Notice::SidesSwapped { local_port } => Some(NetplayEvent::SidesSwapped { local_port }),
         Notice::Unstable { silent_us } => {
             log::info!("netplay: {silent_us} µs sem pacote do outro jogador");
             None

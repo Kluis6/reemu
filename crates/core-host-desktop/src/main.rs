@@ -1162,6 +1162,10 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 Some(host) => host.set_input_delay(frames),
                 None => warn_netplay(&channel, "NetplaySetInputDelay sem partida"),
             },
+            ToChild::NetplaySwapSides => match netplay.as_mut() {
+                Some(host) => host.swap_sides(),
+                None => warn_netplay(&channel, "NetplaySwapSides sem partida"),
+            },
             // Com a partida conectada, o `handle_during_match` já tratou.
             ToChild::NetplayPause(_) => warn_netplay(&channel, "NetplayPause sem partida"),
             ToChild::NetplayStop { reason } => {

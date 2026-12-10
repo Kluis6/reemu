@@ -118,6 +118,13 @@ pub enum Control {
         frame: Frame,
         bytes: Vec<u8>,
     },
+    /// Convidado para host: pedido para inverter as portas 0 e 1 na partida.
+    SwapSidesReq,
+    /// Host para convidado: estado da inversão de portas a partir de `effective_frame`.
+    SwapSides {
+        effective_frame: Frame,
+        swapped: bool,
+    },
     Bye {
         reason: EndReason,
     },

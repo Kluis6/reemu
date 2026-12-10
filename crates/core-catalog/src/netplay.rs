@@ -64,7 +64,28 @@ pub struct NetplayVerified {
 ///   depois de um único restore, até sem botão apertado. blastem passou
 ///   inteiro com uma ROM e divergiu com outra no frame 6.180, também com
 ///   rollback: um core cujo veredito depende da ROM não entra.
+///
+/// Fora da lista nas rodadas de 2026-12-10:
+///
+/// - snes9x2005 passa nos gêmeos com rollback, mas falha na fidelidade de 8
+///   frames (hash de RAM diverge após salvar, restaurar e re-simular); a
+///   variante snes9x2005_plus passa nos gêmeos, na fidelidade e no orçamento
+///   em múltiplas ROMs.
+/// - mednafen_supafaust, smsplus e fuse divergem nos gêmeos com rollback.
 pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
+    NetplayVerified {
+        core_id: "clownmdemu_libretro",
+        library_version: "v1.6.13.1 a4e557c",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x60,
+        state_bytes: 1_132_072,
+        rollback_us: 3_759,
+        budget_us: 16_683,
+        notes: "Validado em duas ROMs distintas de Mega Drive (Streets of Rage 2 e Sonic & \
+                Knuckles). Declara quirks 0x60 (CORE_VARIABLE_SIZE e PLATFORM_DEPENDENT).",
+    },
     NetplayVerified {
         core_id: "fceumm_libretro",
         library_version: "(SVN) fb919fb",
@@ -78,6 +99,31 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         notes: "",
     },
     NetplayVerified {
+        core_id: "gearsystem_libretro",
+        library_version: "3.9.27-14-g82c7ed2",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 169_134,
+        rollback_us: 983,
+        budget_us: 16_688,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "gpsp_libretro",
+        library_version: "v1.1.0-5819380",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0dfd,
+        quirks: 0x0,
+        state_bytes: 425_984,
+        rollback_us: 130,
+        budget_us: 16_743,
+        notes: "Sem X e Y, que o GBA não tem (0x0dfd). Sistema portátil de uma porta local \
+                (revezamento por troca de controle ou assistir junto).",
+    },
+    NetplayVerified {
         core_id: "mesen_libretro",
         library_version: "0.9.9",
         tested_on: "2026-12-04",
@@ -87,6 +133,30 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         state_bytes: 19456,
         rollback_us: 6136,
         budget_us: 16639,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "nestopia_libretro",
+        library_version: "2.0.0 42058b8",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 5_448,
+        rollback_us: 3_278,
+        budget_us: 16_639,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "quicknes_libretro",
+        library_version: "1.0-WIP 26bb785",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 12_807,
+        rollback_us: 129,
+        budget_us: 16_667,
         notes: "",
     },
     NetplayVerified {
@@ -117,6 +187,55 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         rollback_us: 1541,
         budget_us: 16639,
         notes: "",
+    },
+    NetplayVerified {
+        core_id: "snes9x2005_plus_libretro",
+        library_version: "v1.36 a79dfe9",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 564_520,
+        rollback_us: 1_103,
+        budget_us: 16_688,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "snes9x2010_libretro",
+        library_version: "1.52.4 82904a9",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 827_918,
+        rollback_us: 4_099,
+        budget_us: 16_639,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "stella2014_libretro",
+        library_version: "3.9.3 7d1361e",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0fff,
+        quirks: 0x0,
+        state_bytes: 549,
+        rollback_us: 853,
+        budget_us: 16_689,
+        notes: "",
+    },
+    NetplayVerified {
+        core_id: "vba_next_libretro",
+        library_version: "v1.0.2",
+        tested_on: "2026-12-10",
+        machine: "windows-x86_64",
+        buttons: 0x0dfd,
+        quirks: 0x0,
+        state_bytes: 569_336,
+        rollback_us: 3_639,
+        budget_us: 16_743,
+        notes: "Sem X e Y, que o GBA não tem (0x0dfd). Sistema portátil de uma porta local \
+                (revezamento por troca de controle ou assistir junto).",
     },
     NetplayVerified {
         core_id: "vbam_libretro",
@@ -271,13 +390,26 @@ mod tests {
     fn single_port_classification_matches_handheld_cores() {
         assert!(core_is_single_port("sameboy_libretro"));
         assert!(core_is_single_port("vbam_libretro"));
+        assert!(core_is_single_port("vba_next_libretro"));
+        assert!(core_is_single_port("gpsp_libretro"));
         assert!(!core_is_single_port("snes9x_libretro"));
+        assert!(!core_is_single_port("snes9x2005_plus_libretro"));
+        assert!(!core_is_single_port("snes9x2010_libretro"));
         assert!(!core_is_single_port("fceumm_libretro"));
         assert!(!core_is_single_port("mesen_libretro"));
+        assert!(!core_is_single_port("nestopia_libretro"));
+        assert!(!core_is_single_port("quicknes_libretro"));
+        assert!(!core_is_single_port("clownmdemu_libretro"));
+        assert!(!core_is_single_port("gearsystem_libretro"));
+        assert!(!core_is_single_port("stella2014_libretro"));
         assert!(!core_is_single_port("DoubleCherryGB_libretro"));
         assert!(is_single_port_system("gb"));
         assert!(is_single_port_system("gbc"));
         assert!(is_single_port_system("gba"));
+        assert!(is_single_port_system("gamegear"));
+        assert!(!is_single_port_system("mastersystem"));
+        assert!(!is_single_port_system("megadrive"));
+        assert!(!is_single_port_system("atari2600"));
         assert!(!is_single_port_system("snes"));
         assert!(!is_single_port_system("nes"));
     }

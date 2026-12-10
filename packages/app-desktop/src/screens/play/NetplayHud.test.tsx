@@ -84,12 +84,14 @@ describe('NetplayHud', () => {
         phase: 'running',
         rttMs: 42,
         rollbackAvg: 1.5,
+        localPort: 1,
       },
     })
     await mountHud()
 
     const hud = host.querySelector<HTMLElement>('[data-testid="netplay-hud"]')
     expect(hud).toBeTruthy()
+    expect(hud!.textContent).toContain('P2')
     expect(hud!.textContent).toContain('42 ms')
     expect(hud!.textContent).toContain('1.5 fr')
     expect(hud!.getAttribute('data-tone')).toBe('normal')

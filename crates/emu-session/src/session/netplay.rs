@@ -108,6 +108,11 @@ impl EmuSession {
         self.netplay_send(ToChild::NetplaySetInputDelay(frames))
     }
 
+    /// Inverte as portas 0 e 1 entre os dois jogadores durante a partida.
+    pub fn netplay_swap_sides(&self) -> Result<(), SessionError> {
+        self.netplay_send(ToChild::NetplaySwapSides)
+    }
+
     /// Pausa (`true`) ou retoma a partida, nos dois lados; sem resposta do
     /// filho. Com a partida conectada, a sessão fica `Paused` ou `Running` (e
     /// o áudio pausa ou volta) como no `set_paused`, e a do outro lado faz o

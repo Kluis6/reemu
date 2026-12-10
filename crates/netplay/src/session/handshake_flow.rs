@@ -137,6 +137,7 @@ impl Session {
         self.remote_frontier = frame;
         self.segment_turn = 0;
         self.last_local = None;
+        self.swaps.clear();
     }
 
     /// Os primeiros `input_delay` frames da porta local saem confirmados com 0:

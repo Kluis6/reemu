@@ -2619,12 +2619,14 @@ const ptBR = {
       pathDirect6: 'direta (IPv6)',
       pathDirect4: 'direta (IPv4)',
       pathRelay: 'relay',
+      swapSides: 'Trocar controle (você: P{{port}})',
     },
     hud: {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Recebendo o estado inicial: {{pct}}%',
       transferRom: 'Recebendo o jogo: {{pct}}%',
+      port: 'P{{port}}',
     },
     toast: {
       connected: 'Conectado. A partida começou.',
@@ -2637,6 +2639,8 @@ const ptBR = {
       hardcore_back: 'Modo hardcore restaurado.',
       invite_declined: 'O convite foi recusado.',
       invite_expired: 'O convite expirou.',
+      sides_swapped_p1: 'Controles trocados: agora você joga no controle 1 (P1).',
+      sides_swapped_p2: 'Controles trocados: agora você joga no controle 2 (P2).',
     },
     settings: {
       title: 'Jogo online',

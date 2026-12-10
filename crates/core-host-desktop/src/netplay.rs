@@ -502,6 +502,13 @@ impl NetplayHost {
         self.run_detached(out);
     }
 
+    /// `NetplaySwapSides`: no host agenda a troca das portas 0 e 1; no convidado pede ao host.
+    pub fn swap_sides(&mut self) {
+        let mut out = Vec::new();
+        self.session.swap_sides(&mut out);
+        self.run_detached(out);
+    }
+
     /// `NetplayPause`: pausa ou retoma a partida dos dois lados.
     pub fn set_paused(&mut self, on: bool) {
         let mut out = Vec::new();

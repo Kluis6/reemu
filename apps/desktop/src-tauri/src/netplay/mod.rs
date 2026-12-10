@@ -459,6 +459,8 @@ fn toast_wire(kind: &ToastKind) -> &'static str {
         ToastKind::HardcoreBack => "hardcore_back",
         ToastKind::InviteDeclined => "invite_declined",
         ToastKind::InviteExpired => "invite_expired",
+        ToastKind::SidesSwappedP1 => "sides_swapped_p1",
+        ToastKind::SidesSwappedP2 => "sides_swapped_p2",
         ToastKind::Ended(reason) if reason == "desync" => "desync",
         ToastKind::Ended(_) => "ended",
     }
@@ -1301,8 +1303,14 @@ pub async fn netplay_set_input_delay(app: AppHandle, frames: u8) -> Result<(), S
 }
 
 #[tauri::command]
-pub async fn netplay_swap_sides(_app: AppHandle) -> Result<(), String> {
-    Err("unsupported".into())
+pub async fn netplay_swap_sides(app: AppHandle) -> Result<(), String> {
+    let running = app.state::<NetplayState>().lock_match().phase == NetplayPhase::Running;
+    if !running {
+        return Err("not_running".into());
+    }
+    crate::netplay_dev::blocking(&app.state::<AppState>().session, |s| s.netplay_swap_sides())
+        .await
+        .map_err(|_| "failed".to_owned())
 }
 
 #[tauri::command]

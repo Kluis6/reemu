@@ -53,6 +53,7 @@ import {
   netplayCoreVerified,
   netplayLeave,
   netplaySetInputDelay,
+  netplaySwapSides,
   saveState,
 } from "../../lib/tauri";
 import { useGamepadStore } from "../../stores/useGamepadStore";
@@ -347,13 +348,29 @@ export function PauseMenu({
                 ]}
                 onChange={(v) => {
                   const frames = Number(v);
-                  if (!Number.isNaN(frames)) {
-                    void netplaySetInputDelay(frames).catch(() => {});
-                  }
-                }}
-              />
-            </div>
-          )}
+                    if (!Number.isNaN(frames)) {
+                      void netplaySetInputDelay(frames).catch(() => {});
+                    }
+                  }}
+                />
+                {netplayStatus.swapSidesSupported && (
+                  <Button
+                    size="large"
+                    appearance="subtle"
+                    className={pause.item}
+                    icon={<PeopleRegular />}
+                    data-testid="netplay-swap-sides"
+                    onClick={() => {
+                      void netplaySwapSides().catch(() => {});
+                    }}
+                  >
+                    {t("netplay.pause.swapSides", {
+                      port: (netplayStatus.localPort ?? 0) + 1,
+                    })}
+                  </Button>
+                )}
+              </div>
+            )}
 
           {tab === "states" && !inMatch && (
             <>

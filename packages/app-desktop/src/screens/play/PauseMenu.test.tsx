@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   netplayLeave: vi.fn(),
   netplayCoreVerified: vi.fn(),
   netplaySetInputDelay: vi.fn(),
+  netplaySwapSides: vi.fn(),
   alvanistaCachedStatus: vi.fn(),
   listSaveStates: vi.fn(),
   isFullscreen: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     netplayLeave: mocks.netplayLeave,
     netplayCoreVerified: mocks.netplayCoreVerified,
     netplaySetInputDelay: mocks.netplaySetInputDelay,
+    netplaySwapSides: mocks.netplaySwapSides,
     alvanistaCachedStatus: mocks.alvanistaCachedStatus,
     listSaveStates: mocks.listSaveStates,
     isFullscreen: mocks.isFullscreen,
@@ -63,6 +65,7 @@ describe('PauseMenu netplay integration', () => {
     })
     mocks.netplayLeave.mockResolvedValue(undefined)
     mocks.netplaySetInputDelay.mockResolvedValue(undefined)
+    mocks.netplaySwapSides.mockResolvedValue(undefined)
     mocks.netplayCoreVerified.mockResolvedValue({
       coreId: 'snes9x_libretro',
       libraryVersion: '1.63',
@@ -137,6 +140,8 @@ describe('PauseMenu netplay integration', () => {
         rttMs: 38,
         rollbackAvg: 1.2,
         inputDelay: 2,
+        localPort: 0,
+        swapSidesSupported: true,
       },
     })
 
@@ -159,6 +164,16 @@ describe('PauseMenu netplay integration', () => {
     expect(document.body.textContent).toContain(
       'Conexão direta (IPv6), 38 ms, rollback médio 1.2',
     )
+
+    const swapBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="netplay-swap-sides"]',
+    )
+    expect(swapBtn).toBeTruthy()
+    expect(swapBtn!.textContent).toContain('Trocar controle (você: P1)')
+    await act(async () => {
+      swapBtn!.click()
+    })
+    expect(mocks.netplaySwapSides).toHaveBeenCalledTimes(1)
 
     const leaveBtn = document.body.querySelector<HTMLButtonElement>(
       'button[aria-label="Sair da partida"]',

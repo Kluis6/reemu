@@ -154,6 +154,8 @@ pub enum ToChild {
     },
     /// Pai para filho: o jogador mudou o atraso de input durante a partida (0 a 4).
     NetplaySetInputDelay(u8),
+    /// Pai para filho: inverte as portas de controle 0 e 1 entre host e convidado.
+    NetplaySwapSides,
     /// Pai para filho: o jogador pausou (`true`) ou retomou (`false`) a partida.
     NetplayPause(bool),
     /// Pai para filho: encerra a partida de netplay pelo motivo dado.
@@ -363,6 +365,8 @@ pub enum NetplayEvent {
     Resynced,
     /// O outro jogador pausou (`true`) ou retomou (`false`).
     PeerPaused(bool),
+    /// As portas 0 e 1 foram trocadas; `local_port` é a nova porta deste lado (0 = P1, 1 = P2).
+    SidesSwapped { local_port: u8 },
     /// O outro jogador saiu da partida.
     PeerLeft,
     /// A partida terminou pelo motivo dado.

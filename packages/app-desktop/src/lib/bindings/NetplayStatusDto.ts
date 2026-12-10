@@ -43,6 +43,10 @@ transferKind: string | null,
  */
 endReason: string | null, 
 /**
- * Sempre `false` nesta versão: o filho ainda não troca de lado.
+ * Porta atual do controle deste lado (`0` = P1, `1` = P2) quando em partida.
+ */
+localPort: number | null, 
+/**
+ * `true` quando a partida está em `Running` e aceita inverter as portas P1 e P2.
  */
 swapSidesSupported: boolean, };

@@ -1,6 +1,6 @@
 # 33 - Netplay por rollback
 
-**Status:** implementado de ponta a ponta (PRs 1 a 7, incluindo oferta temporária de ROM); trocar lados pendente.
+**Status:** implementado de ponta a ponta (PRs 1 a 8, incluindo oferta temporária de ROM, troca coordenada de controles P1/P2 e 14 cores verificados).
 
 ## 1. O que é e para quem
 
@@ -84,16 +84,16 @@ Por isso `RaState` guarda a última `RaSessionConfig` usada na abertura do jogo 
 - `netplay_decline(sessionId) -> Result<(), String>`: limpa o convite local e avisa `POST /decline` (tolerando sessão já expirada).
 - `netplay_leave() -> Result<(), String>`: chama `netplay_stop()`; se a partida ainda não havia chegado a `Connected`, posta `end` imediatamente e volta a `Idle`.
 - `netplay_set_input_delay(frames) -> Result<(), String>`: ajusta o atraso (0 automático, 1 a 4 frames fixos), aplicando na hora quando em `Running`.
-- `netplay_swap_sides() -> Result<(), String>`: reservado na assinatura pública; nesta versão devolve `Err("unsupported")`.
+- `netplay_swap_sides() -> Result<(), String>`: inverte de forma coordenada as portas de controle 0 (P1) e 1 (P2) entre host e convidado (no host agenda `Control::SwapSides` num frame futuro determinístico; no convidado envia `Control::SwapSidesReq` ao host).
 - `netplay_state() -> NetplayStatusDto`: retrato atual da máquina de estados para hidratação inicial do `useNetplayStore`.
 - `netplay_core_verified(coreId) -> Option<NetplayVerifiedDto>`: consulta `NETPLAY_VERIFIED` para habilitar "Jogar online" e preencher o `NetplayGameCard`.
 - `get_netplay_settings() -> NetplaySettings` e `set_netplay_settings(settings) -> Result<NetplaySettings, String>`: lê e grava as preferências em `app-settings.json`.
 
 ### Eventos emitidos pelo pai
 
-- `netplay-status` (`NetplayStatusDto`): emitido a cada transição de fase (`idle`, `hosting`, `invited`, `accepting`, `connecting`, `running`, `ended`) e atualização de estatísticas (`path`, `rttMs`, `rollbackAvg`, `rollbackMax`, `stalls`, `resyncs`, `inputDelay`, `stalled`, `transfer`, `transferKind`, `endReason`, `swapSidesSupported`). Nunca contém credenciais do relay nem MD5 da ROM.
+- `netplay-status` (`NetplayStatusDto`): emitido a cada transição de fase (`idle`, `hosting`, `invited`, `accepting`, `connecting`, `running`, `ended`) e atualização de estatísticas (`path`, `rttMs`, `rollbackAvg`, `rollbackMax`, `stalls`, `resyncs`, `inputDelay`, `stalled`, `transfer`, `transferKind`, `endReason`, `localPort`, `swapSidesSupported`). Nunca contém credenciais do relay nem MD5 da ROM.
 - `netplay-invite` (`NetplayInviteDto`): emitido ao receber um convite quando o jogador está livre (`idle` ou `ended`), já com `hasContent`, `romId` e `romOffer` resolvidos pelo processo pai.
-- `netplay-toast` (`String` em `snake_case`): `connected`, `peer_paused`, `peer_resumed`, `peer_left`, `ended`, `desync`, `softcore`, `hardcore_back`, `invite_declined`, `invite_expired`. `useNetplayEvents` traduz em `netplay.toast.<kind>` respeitando as preferências de avisos em tempo real.
+- `netplay-toast` (`String` em `snake_case`): `connected`, `peer_paused`, `peer_resumed`, `peer_left`, `ended`, `desync`, `softcore`, `hardcore_back`, `invite_declined`, `invite_expired`, `sides_swapped_p1`, `sides_swapped_p2`. `useNetplayEvents` traduz em `netplay.toast.<kind>` respeitando as preferências de avisos em tempo real.
 - `netplay-settings-changed` (`NetplaySettings`): mantém o `NetplayHud` sincronizado ao alternar opções em Configurações > Jogo online.
 
 ## 7. Configurações
@@ -117,9 +117,8 @@ O modo de desenvolvimento manual continua disponível atrás de `REEMU_NETPLAY_D
 
 ## 9. Limites conhecidos
 
-- **Um controle por lado (D224):** o host joga sempre na porta 0 (controle 1) e o convidado na porta 1 (controle 2); o `NetplayGameCard` informa essa regra antes do convite.
+- **Um controle por lado e troca P1/P2 (D224):** por padrão o host começa na porta 0 (P1) e o convidado na porta 1 (P2), podendo inverter os lados a qualquer momento pelo menu de pausa (`netplay_swap_sides`), inclusive para revezamento em portáteis de porta única.
 - **Relógio interno (D225):** cartuchos com RTC podem começar com horários diferentes entre as duas máquinas; o lobby exibe o aviso fixo e o motor ressincroniza caso o checksum divirja.
-- **Sem trocar lados nesta versão:** `netplay_swap_sides` devolve `unsupported` e `swapSidesSupported` é `false` até o filho implementar a troca coordenada de portas (`NetplaySwapSides`).
 - **Oferta temporária de ROM limitada a 64 MiB e sem BIOS (D199):** desligada por padrão; trafega criptografada direto entre os dois ReEmus pelo canal QUIC/TURN (zero byte da ROM passa pelo Alvanista), valida CRC32/MD5/SHA-1 contra o manifesto, vive só em pasta temporária exclusiva da partida (`EphemeralRomDir`), nunca entra em `RomsRepo`, Cloud Save ou `.srm`, é apagada ao encerrar a partida ou fechar o app e nunca transfere arquivos de BIOS. Imagens acima de 64 MiB são recusadas com `rom_too_large`.
 - **Apenas cores de software verificados:** somente cores aprovados pelo harness de determinismo em `NETPLAY_VERIFIED` habilitam o botão "Jogar online".
 

@@ -2618,12 +2618,14 @@ const es: Messages = {
       pathDirect6: 'directa (IPv6)',
       pathDirect4: 'directa (IPv4)',
       pathRelay: 'relay',
+      swapSides: 'Cambiar mando (tú: P{{port}})',
     },
     hud: {
       rtt: '{{ms}} ms',
       rollback: '{{frames}} fr',
       transfer: 'Recibiendo el estado inicial: {{pct}}%',
       transferRom: 'Recibiendo el juego: {{pct}}%',
+      port: 'P{{port}}',
     },
     toast: {
       connected: 'Conectado. La partida comenzó.',
@@ -2636,6 +2638,8 @@ const es: Messages = {
       hardcore_back: 'Modo hardcore restaurado.',
       invite_declined: 'La invitación fue rechazada.',
       invite_expired: 'La invitación expiró.',
+      sides_swapped_p1: 'Mandos cambiados: ahora juegas en el mando 1 (P1).',
+      sides_swapped_p2: 'Mandos cambiados: ahora juegas en el mando 2 (P2).',
     },
     settings: {
       title: 'Juego en línea',

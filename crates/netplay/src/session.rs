@@ -202,6 +202,10 @@ pub enum Notice {
         remote: String,
     },
     InputDelay(u8),
+    /// As portas 0 e 1 foram invertidas; `local_port` é a nova porta deste lado.
+    SidesSwapped {
+        local_port: u8,
+    },
 }
 
 /// O que o filho faz a seguir, na ordem em que as ações vêm.
@@ -371,6 +375,8 @@ pub struct Session {
     last_sent_checksum: Option<Frame>,
     resync_times: VecDeque<u64>,
     rom_served: bool,
+    /// Histórico monotônico `(effective_frame, swapped)` das inversões de porta.
+    swaps: VecDeque<(Frame, bool)>,
 
     counters: Counters,
 }
@@ -428,6 +434,7 @@ impl Session {
             last_sent_checksum: None,
             resync_times: VecDeque::new(),
             rom_served: false,
+            swaps: VecDeque::new(),
             counters: Counters::default(),
             cfg,
         }
@@ -571,6 +578,11 @@ impl Session {
             Control::Pause { on, by } => self.on_pause(on, by, out),
             Control::ResyncReq { .. } => self.on_resync_request(out),
             Control::ResyncState { frame, bytes } => self.on_resync_state(frame, bytes, out),
+            Control::SwapSidesReq => self.on_swap_sides_req(out),
+            Control::SwapSides {
+                effective_frame,
+                swapped,
+            } => self.on_swap_sides(effective_frame, swapped, out),
             Control::Bye { reason } => self.finish(peer_reason(reason), false, out),
         }
     }
@@ -709,13 +721,36 @@ impl Session {
         }
         out.push(Action::SendControl(Control::Pause {
             on,
-            by: self.local_port as u8,
+            by: self.active_local_port(),
         }));
         if on {
             self.state = State::Paused;
         } else {
             self.resume();
         }
+    }
+
+    /// Inverte as portas 0 e 1 entre os dois jogadores. O host agenda o frame
+    /// futuro em que a troca vale e manda ao convidado; no convidado vira um
+    /// pedido ao host, evitando divergência em cliques simultâneos.
+    pub fn swap_sides(&mut self, out: &mut Vec<Action>) {
+        if !self.in_match() {
+            return;
+        }
+        match self.cfg.role {
+            Role::Host => self.apply_host_swap(out),
+            Role::Guest => out.push(Action::SendControl(Control::SwapSidesReq)),
+        }
+    }
+
+    /// Porta do controle deste lado após a última troca agendada (0 = P1, 1 = P2).
+    pub fn active_local_port(&self) -> u8 {
+        let port = if self.latest_swapped() {
+            self.remote_port
+        } else {
+            self.local_port
+        };
+        port as u8
     }
 
     /// Sai da partida.
@@ -864,8 +899,38 @@ impl Session {
         self.last_local = Some((target, input));
     }
 
+    fn swapped_at(&self, frame: Frame) -> bool {
+        self.swaps
+            .iter()
+            .rev()
+            .find(|&&(eff, _)| frame >= eff)
+            .is_some_and(|&(_, s)| s)
+    }
+
+    fn latest_swapped(&self) -> bool {
+        self.swaps.back().is_some_and(|&(_, s)| s)
+    }
+
+    pub(super) fn local_port_at(&self, frame: Frame) -> usize {
+        if self.swapped_at(frame) {
+            self.remote_port
+        } else {
+            self.local_port
+        }
+    }
+
+    pub(super) fn remote_port_at(&self, frame: Frame) -> usize {
+        MAX_PORTS - 1 - self.local_port_at(frame)
+    }
+
     fn inputs_for(&self, frame: Frame) -> [Input; MAX_PORTS] {
-        std::array::from_fn(|port| self.queue.input_for(port, frame).0)
+        let local = self.queue.input_for(self.local_port, frame).0;
+        let remote = self.queue.input_for(self.remote_port, frame).0;
+        let lp = self.local_port_at(frame);
+        let mut inputs = [0; MAX_PORTS];
+        inputs[lp] = local;
+        inputs[MAX_PORTS - 1 - lp] = remote;
+        inputs
     }
 
     fn record_used(&mut self, frame: Frame, inputs: [Input; MAX_PORTS]) {
@@ -994,6 +1059,9 @@ impl Session {
         if floor > self.discard_floor && self.awaiting_resync.is_none() {
             self.queue.discard_before(floor);
             self.discard_floor = floor;
+            while self.swaps.len() >= 2 && self.swaps[1].0 <= self.discard_floor {
+                self.swaps.pop_front();
+            }
         }
     }
 
@@ -1043,6 +1111,65 @@ impl Session {
             self.resume();
             out.push(Action::Notify(Notice::PeerResumed));
         }
+    }
+
+    fn apply_host_swap(&mut self, out: &mut Vec<Action>) {
+        let horizon = self
+            .current
+            .max(self.remote_current)
+            .saturating_add(Frame::from(self.input_delay))
+            .saturating_add(self.max_rollback)
+            .saturating_add(2);
+        let min_next = self
+            .swaps
+            .back()
+            .map_or(self.start, |&(f, _)| f.saturating_add(1));
+        let effective_frame = horizon.max(min_next);
+        let swapped = !self.latest_swapped();
+        self.swaps.push_back((effective_frame, swapped));
+        out.push(Action::SendControl(Control::SwapSides {
+            effective_frame,
+            swapped,
+        }));
+        out.push(Action::Notify(Notice::SidesSwapped {
+            local_port: self.active_local_port(),
+        }));
+    }
+
+    fn on_swap_sides_req(&mut self, out: &mut Vec<Action>) {
+        if self.cfg.role == Role::Host && self.in_match() {
+            self.apply_host_swap(out);
+        }
+    }
+
+    fn on_swap_sides(&mut self, effective_frame: Frame, swapped: bool, out: &mut Vec<Action>) {
+        if self.cfg.role != Role::Guest || !self.in_match() || effective_frame > MAX_START_FRAME {
+            return;
+        }
+        if self
+            .swaps
+            .back()
+            .is_some_and(|&(f, _)| effective_frame <= f)
+        {
+            return;
+        }
+        self.swaps.push_back((effective_frame, swapped));
+        if effective_frame < self.current {
+            if self.ring.get(effective_frame).is_some() {
+                self.schedule_rollback(effective_frame);
+            } else if self.awaiting_resync.is_none() {
+                out.push(Action::SendControl(Control::ResyncReq {
+                    frame: self.first_unconfirmed,
+                }));
+                self.awaiting_resync = Some(self.now_us);
+                if self.state != State::Paused {
+                    self.state = State::Resyncing;
+                }
+            }
+        }
+        out.push(Action::Notify(Notice::SidesSwapped {
+            local_port: self.active_local_port(),
+        }));
     }
 
     /// Conta uma ressinc agora e devolve `true` se ela é a que encerra a

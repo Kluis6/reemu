@@ -115,6 +115,8 @@ pub struct Match {
     /// Atraso de input: até o `Running`, o pedido (0 é automático e vai como
     /// `None` no `StartMatch`); a partir dele, o efetivo que o filho informou.
     pub input_delay: u8,
+    /// Porta local atual no motor (`0` = P1, `1` = P2) quando em partida.
+    pub local_port: Option<u8>,
     /// Candidatos do outro lado que chegaram depois do `netplay_peer` e ainda
     /// não foram ao filho.
     pub pending_candidates: Vec<String>,
@@ -176,6 +178,8 @@ pub enum ToastKind {
     HardcoreBack,
     InviteDeclined,
     InviteExpired,
+    SidesSwappedP1,
+    SidesSwappedP2,
 }
 
 impl Match {
@@ -227,6 +231,15 @@ impl Match {
                     ToastKind::PeerPaused
                 } else {
                     ToastKind::PeerResumed
+                };
+                vec![Effect::Toast(kind), Effect::EmitStatus]
+            }
+            NetplayEvent::SidesSwapped { local_port } => {
+                self.local_port = Some(*local_port);
+                let kind = if *local_port == 0 {
+                    ToastKind::SidesSwappedP1
+                } else {
+                    ToastKind::SidesSwappedP2
                 };
                 vec![Effect::Toast(kind), Effect::EmitStatus]
             }
@@ -328,7 +341,13 @@ impl Match {
                 .transfer
                 .map(|(what, _, _)| transfer_what_wire(what).to_owned()),
             end_reason: self.end_reason.clone(),
-            swap_sides_supported: false,
+            local_port: matches!(self.phase, NetplayPhase::Connecting | NetplayPhase::Running)
+                .then(|| {
+                    self.local_port
+                        .or_else(|| self.role.map(RoleExt::local_port))
+                })
+                .flatten(),
+            swap_sides_supported: self.phase == NetplayPhase::Running,
         }
     }
 
@@ -361,10 +380,12 @@ impl Match {
         let Some(role) = self.role.filter(|_| self.is_connecting()) else {
             return Vec::new();
         };
+        let port = role.local_port();
+        self.local_port = Some(port);
         vec![
             Effect::StartMatch {
                 input_delay: (self.input_delay != 0).then_some(self.input_delay),
-                local_port: role.local_port(),
+                local_port: port,
             },
             Effect::EmitStatus,
         ]
@@ -379,6 +400,9 @@ impl Match {
         }
         if !self.is_connecting() {
             return Vec::new();
+        }
+        if self.local_port.is_none() {
+            self.local_port = self.role.map(RoleExt::local_port);
         }
         self.phase = NetplayPhase::Running;
         self.input_delay = input_delay;
@@ -1029,7 +1053,15 @@ mod tests {
             })
         );
         assert_eq!(st.transfer_kind.as_deref(), Some("resync"));
-        assert!(!st.swap_sides_supported);
+        assert!(st.swap_sides_supported);
+        assert_eq!(st.local_port, Some(0));
+
+        let fx = m.on_child(&NetplayEvent::SidesSwapped { local_port: 1 });
+        assert_eq!(
+            fx,
+            vec![Effect::Toast(ToastKind::SidesSwappedP2), Effect::EmitStatus]
+        );
+        assert_eq!(m.status().local_port, Some(1));
 
         m.on_child(&NetplayEvent::Stalled(false));
         m.on_child(&NetplayEvent::TransferProgress {
@@ -1041,7 +1073,7 @@ mod tests {
         assert!(!st.stalled);
         assert_eq!(st.transfer, None);
         assert_eq!(st.transfer_kind, None);
-        assert!(!st.swap_sides_supported);
+        assert!(st.swap_sides_supported);
     }
 
     #[test]
