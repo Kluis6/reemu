@@ -81,6 +81,7 @@ export const router = createHashRouter([
                   { path: 'hotkeys', lazy: page(() => import('./screens/settings/SettingsHotkeys'), (m) => m.SettingsHotkeys) },
                   { path: 'controllers', lazy: page(() => import('./screens/settings/SettingsControllers'), (m) => m.SettingsControllers) },
                   { path: 'tv', lazy: page(() => import('./screens/settings/SettingsRemotePlay'), (m) => m.SettingsRemotePlay) },
+                  { path: 'jogo-online', lazy: page(() => import('./screens/settings/SettingsNetplay'), (m) => m.SettingsNetplay) },
                   { path: 'cores', lazy: page(() => import('./screens/settings/SettingsCores'), (m) => m.SettingsCores) },
                   { path: 'cores/:coreId', lazy: page(() => import('./screens/settings/SettingsCoreDetail'), (m) => m.SettingsCoreDetail) },
                   { path: 'bios', lazy: page(() => import('./screens/settings/SettingsBios'), (m) => m.SettingsBios) },

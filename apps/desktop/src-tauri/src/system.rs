@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tauri_plugin_autostart::ManagerExt;
 
 const FILE: &str = "app-settings.json";
@@ -29,7 +29,7 @@ const TRAY_ID: &str = "reemu-tray";
 pub const SYNC_TRAY_ACTION_ID: &str = "sync.run_now";
 
 /// O que fica no `app-settings.json`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SystemPrefs {
     pub start_fullscreen: bool,
@@ -47,6 +47,30 @@ pub struct SystemPrefs {
     pub rewind_budget_mb: u32,
     /// Atalho padrão (`Backspace`) do rewind já semeado uma vez no banco?
     pub rewind_hotkey_seeded: bool,
+    /// Atraso de input padrão da partida online (`0` = automático, `1..=4` frames).
+    pub netplay_input_delay: u8,
+    /// Força a partida online a usar somente o relay TURN (sem expor IP).
+    pub netplay_relay_only: bool,
+    /// Mostra o HUD de conexão (ping e rollback) durante a partida online.
+    pub netplay_show_hud: bool,
+}
+
+impl Default for SystemPrefs {
+    fn default() -> Self {
+        Self {
+            start_fullscreen: false,
+            minimize_to_tray: false,
+            close_to_tray: false,
+            start_in_tray: false,
+            controller_driver: String::new(),
+            rewind_enabled: false,
+            rewind_budget_mb: 0,
+            rewind_hotkey_seeded: false,
+            netplay_input_delay: 0,
+            netplay_relay_only: false,
+            netplay_show_hud: true,
+        }
+    }
 }
 
 impl SystemPrefs {
@@ -289,6 +313,37 @@ pub async fn set_rewind_settings(
         enabled,
         budget_mb: clamped,
     })
+}
+
+pub(crate) fn netplay_settings_of(p: &SystemPrefs) -> crate::netplay::dto::NetplaySettings {
+    crate::netplay::dto::NetplaySettings {
+        input_delay: p.netplay_input_delay.min(4),
+        relay_only: p.netplay_relay_only,
+        show_hud: p.netplay_show_hud,
+    }
+}
+
+#[tauri::command]
+pub fn get_netplay_settings(state: State<'_, SystemState>) -> crate::netplay::dto::NetplaySettings {
+    netplay_settings_of(&state.prefs())
+}
+
+#[tauri::command]
+pub fn set_netplay_settings(
+    app: AppHandle,
+    state: State<'_, SystemState>,
+    settings: crate::netplay::dto::NetplaySettings,
+) -> Result<crate::netplay::dto::NetplaySettings, String> {
+    if settings.input_delay > 4 {
+        return Err("invalid_request".into());
+    }
+    state.update(|p| {
+        p.netplay_input_delay = settings.input_delay;
+        p.netplay_relay_only = settings.relay_only;
+        p.netplay_show_hud = settings.show_hud;
+    })?;
+    let _ = app.emit("netplay-settings-changed", &settings);
+    Ok(settings)
 }
 
 /// Semeia uma única vez o atalho padrão `Backspace` para `SystemAction::Rewind`
@@ -665,6 +720,41 @@ mod tests {
         assert!(parsed.minimize_to_tray);
         assert!(!parsed.close_to_tray);
         assert!(!parsed.start_in_tray);
+        assert!(parsed.netplay_show_hud);
+        assert_eq!(parsed.netplay_input_delay, 0);
+        assert!(!parsed.netplay_relay_only);
+    }
+
+    #[test]
+    fn netplay_settings_round_trip_and_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let st = SystemState {
+            prefs: Mutex::new(SystemPrefs::default()),
+            labels: Mutex::new(TrayLabels::default()),
+            restore_fullscreen: AtomicBool::new(false),
+            explicit_exit: AtomicBool::new(false),
+            path: path.clone(),
+        };
+        let d = netplay_settings_of(&st.prefs());
+        assert_eq!((d.input_delay, d.relay_only, d.show_hud), (0, false, true));
+
+        st.update(|p| {
+            p.netplay_input_delay = 3;
+            p.netplay_relay_only = true;
+            p.netplay_show_hud = false;
+        })
+        .unwrap();
+        let d = netplay_settings_of(&st.prefs());
+        assert_eq!((d.input_delay, d.relay_only, d.show_hud), (3, true, false));
+
+        let reloaded: SystemPrefs =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let d2 = netplay_settings_of(&reloaded);
+        assert_eq!(
+            (d2.input_delay, d2.relay_only, d2.show_hud),
+            (3, true, false)
+        );
     }
 
     #[test]

@@ -8,10 +8,12 @@ import { Splash, SPLASH_EXIT_MS } from '../components/Splash'
 import { FilePicker } from '../components/FilePicker'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
+import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
 import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
 import { useFullscreenSync } from '../hooks/useFullscreen'
 import { useGamepadStatus } from '../hooks/useGamepadStatus'
 import { useMenuNav } from '../hooks/useMenuNav'
+import { useNetplayEvents } from '../hooks/useNetplayEvents'
 import { useRaEvents } from '../hooks/useRetroAchievements'
 import { useUiActivitySync } from '../hooks/useUiActivitySync'
 import { getProfile, setTrayLabels } from '../lib/tauri'
@@ -34,6 +36,7 @@ export function RootLayout() {
   // Notificações e chat do Alvanista: aqui, e não no `AppShell`, porque
   // `/play/` fica fora da casca e "avisos durante o jogo" precisa do ouvinte.
   useAlvanistaRealtimeEvents()
+  useNetplayEvents()
 
   const { pathname } = useLocation()
 
@@ -76,6 +79,7 @@ export function RootLayout() {
 
       <BindingCapture />
       <PodcastDockPlayer />
+      <NetplayInviteDialog />
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />

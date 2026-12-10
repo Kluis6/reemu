@@ -355,7 +355,6 @@ impl Client {
     /// `rom_resolve_disabled` e 404 `game_not_found`, devolvidos com status e
     /// corpo para quem chamou tratar como regra de negócio, assim como os
     /// demais 4xx).
-    #[cfg(test)]
     pub(crate) async fn authed_json(
         &self,
         method: reqwest::Method,
@@ -609,12 +608,16 @@ impl Client {
         }
         let parsed = resp.json::<serde_json::Value>().await.ok();
         let code = parsed.as_ref().and_then(partner_error_code);
-        if (status == StatusCode::SERVICE_UNAVAILABLE && code == Some("rom_resolve_disabled"))
+        if (status == StatusCode::SERVICE_UNAVAILABLE
+            && matches!(code, Some("rom_resolve_disabled" | "netplay_unavailable")))
             || (status == StatusCode::NOT_FOUND
                 && matches!(
                     code,
-                    Some("game_not_found" | "not_found" | "session_not_found")
+                    Some(
+                        "game_not_found" | "not_found" | "session_not_found" | "netplay_not_found"
+                    )
                 ))
+            || (status == StatusCode::TOO_MANY_REQUESTS && code == Some("rate_limited"))
             || (status.as_u16() == 507 && code == Some("quota_exceeded"))
         {
             return Ok((status.as_u16(), parsed.unwrap_or(serde_json::Value::Null)));

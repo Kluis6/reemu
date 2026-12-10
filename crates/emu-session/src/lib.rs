@@ -15,6 +15,9 @@ mod session;
 
 /// Imagem do anel do interop GL → Vulkan (B2) — o app monta o `InteropReply`.
 pub use core_ipc::{InteropImage, NetplayEvent, RelayCredentials};
+/// Campos de `NetplayEvent` que o pai lê na máquina de estados da partida
+/// (`apps/desktop/src-tauri/src/netplay/flow.rs`).
+pub use core_ipc::{PathKind, TransferWhat};
 pub use focus::FocusController;
 pub use session::{
     srm_path, D3d11InteropProvider, D3d11Share, EmuSession, InteropProvider, InteropReply,

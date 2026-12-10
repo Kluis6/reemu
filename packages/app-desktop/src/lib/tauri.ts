@@ -109,6 +109,13 @@ import type { PartnerGameRankingYourPosition } from './bindings/PartnerGameRanki
 import type { PartnerRankingEntry } from './bindings/PartnerRankingEntry'
 import type { PartnerRankingsPage } from './bindings/PartnerRankingsPage'
 import type { PartnerRankingYourPosition } from './bindings/PartnerRankingYourPosition'
+import type { NetplayInviteDto } from './bindings/NetplayInviteDto'
+import type { NetplayPeerDto } from './bindings/NetplayPeerDto'
+import type { NetplayPhase } from './bindings/NetplayPhase'
+import type { NetplaySettings } from './bindings/NetplaySettings'
+import type { NetplayStatusDto } from './bindings/NetplayStatusDto'
+import type { NetplayTransferDto } from './bindings/NetplayTransferDto'
+import type { NetplayVerifiedDto } from './bindings/NetplayVerifiedDto'
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -2418,4 +2425,72 @@ export async function onAlvanistaRealtimeEvent(
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
   return listen<RealtimeEvent>('alvanista-realtime-event', (e) => cb(e.payload))
+}
+
+export type {
+  NetplayInviteDto,
+  NetplayPeerDto,
+  NetplayPhase,
+  NetplaySettings,
+  NetplayStatusDto,
+  NetplayTransferDto,
+  NetplayVerifiedDto,
+}
+
+export const netplayInvite = (alvaId: string, romId: string) =>
+  invoke<NetplayStatusDto>('netplay_invite', { alvaId, romId })
+export const netplayCancel = () => invoke<void>('netplay_cancel')
+export const netplayAccept = (sessionId: string) =>
+  invoke<NetplayStatusDto>('netplay_accept', { sessionId })
+export const netplayDecline = (sessionId: string) =>
+  invoke<void>('netplay_decline', { sessionId })
+export const netplayLeave = () => invoke<void>('netplay_leave')
+export const netplaySetInputDelay = (frames: number) =>
+  invoke<void>('netplay_set_input_delay', { frames })
+export const netplaySwapSides = () => invoke<void>('netplay_swap_sides')
+export const netplayState = () => invoke<NetplayStatusDto>('netplay_state')
+export const netplayCoreVerified = (coreId: string, romId?: string | null) =>
+  invoke<NetplayVerifiedDto | null>('netplay_core_verified', {
+    coreId,
+    romId: romId ?? null,
+  })
+export const getNetplaySettings = () => invoke<NetplaySettings>('get_netplay_settings')
+export const setNetplaySettings = (settings: NetplaySettings) =>
+  invoke<NetplaySettings>('set_netplay_settings', { settings })
+
+function listenNetplayEvent<T>(eventName: string, cb: (payload: T) => void): () => void {
+  if (!inTauri) return () => {}
+  let cancelled = false
+  let off: (() => void) | null = null
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) =>
+      listen<T>(eventName, (e) => {
+        if (!cancelled) cb(e.payload)
+      }),
+    )
+    .then((fn) => {
+      if (cancelled) fn()
+      else off = fn
+    })
+    .catch(() => {})
+  return () => {
+    cancelled = true
+    off?.()
+  }
+}
+
+export function onNetplayStatus(cb: (s: NetplayStatusDto) => void): () => void {
+  return listenNetplayEvent<NetplayStatusDto>('netplay-status', cb)
+}
+
+export function onNetplayInvite(cb: (i: NetplayInviteDto) => void): () => void {
+  return listenNetplayEvent<NetplayInviteDto>('netplay-invite', cb)
+}
+
+export function onNetplayToast(cb: (kind: string) => void): () => void {
+  return listenNetplayEvent<string>('netplay-toast', cb)
+}
+
+export function onNetplaySettingsChanged(cb: (s: NetplaySettings) => void): () => void {
+  return listenNetplayEvent<NetplaySettings>('netplay-settings-changed', cb)
 }

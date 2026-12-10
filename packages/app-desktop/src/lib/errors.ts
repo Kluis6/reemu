@@ -55,6 +55,24 @@ interface Rule {
 
 // Ordem importa: a primeira regra que casa vence (as mais específicas antes).
 const RULES: Rule[] = [
+  { test: /^no_account$/, id: 'netplayNoAccount' },
+  { test: /^offline$/, id: 'netplayOffline' },
+  { test: /^needs_consent$/, id: 'netplayNeedsConsent' },
+  { test: /^not_friends$/, id: 'netplayNotFriends' },
+  { test: /^invitee_busy$/, id: 'netplayInviteeBusy' },
+  { test: /^already_invited$/, id: 'netplayAlreadyInvited' },
+  { test: /^expired$/, id: 'netplayExpired' },
+  { test: /^invalid_state$/, id: 'netplayInvalidState' },
+  { test: /^rate_limited$/, id: 'netplayRateLimited' },
+  { test: /^netplay_not_found$/, id: 'netplayNotFound' },
+  { test: /^netplay_unavailable$/, id: 'netplayUnavailable' },
+  { test: /^no_game$/, id: 'netplayNoGame' },
+  { test: /^unverified_core$/, id: 'netplayUnverifiedCore' },
+  { test: /^prepare_failed$/, id: 'netplayPrepareFailed' },
+  { test: /^rom_missing$/, id: 'netplayRomMissing' },
+  { test: /^core_missing$/, id: 'netplayCoreMissing', fix: 'cores' },
+  { test: /^unsupported$/, id: 'netplayUnsupported' },
+  { test: /^failed$/, id: 'netplayFailed' },
   {
     // código `emulatorAlreadyOpen`; o texto cobre um backend sem o código
     test: /outro PPSSPP já está aberto/i,

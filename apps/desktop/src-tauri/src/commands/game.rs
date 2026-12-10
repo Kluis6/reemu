@@ -60,6 +60,7 @@ pub async fn load_game(
     *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) = VideoMenu::Playing;
     *state.pause_bg.lock().unwrap_or_else(|p| p.into_inner()) = None;
     crate::gamelog::on_game_unloaded(&app).await;
+    crate::netplay::on_game_unloaded(&app);
     crate::ra::on_game_unloaded(&app);
 
     // Valores de opção salvos — o filho os aplica já durante o load (ele
@@ -723,6 +724,7 @@ pub async fn unload_game(app: AppHandle) -> Result<(), AppError> {
     *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) = VideoMenu::Playing;
     *state.pause_bg.lock().unwrap_or_else(|p| p.into_inner()) = None;
     crate::gamelog::on_game_unloaded(&app).await;
+    crate::netplay::on_game_unloaded(&app);
     crate::ra::on_game_unloaded(&app);
     // A subsurface é escondida pelo `reemu-video-pump` assim que a sessão fica
     // `Idle` (que `Command::Unload` marca antes do teardown bloqueante). Tocar

@@ -1,20 +1,28 @@
 import { RewindRegular } from "@fluentui/react-icons";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { ConflictDialog } from "../components/sync/ConflictDialog";
 import { useFocusBridge } from "../hooks/useFocusBridge";
 import { useKeyboardInput } from "../hooks/useKeyboardInput";
+import { errorText } from "../lib/errors";
 import {
+  listInstalledCores,
   nativeVideoActive,
   nativeVideoOverlay,
+  netplayAccept,
   onRewindState,
   toggleFocus,
   unloadGame,
 } from "../lib/tauri";
+import { sysToast } from "../lib/toast";
 import { useFocusStore } from "../stores/useFocusStore";
+import { useNetplayStore } from "../stores/useNetplayStore";
+import { useToastStore } from "../stores/useToastStore";
+import { NetplayLobby } from "./netplay/NetplayLobby";
 import { LaunchError, LaunchSplash, NoTarget } from "./play/LaunchScreens";
+import { NetplayHud } from "./play/NetplayHud";
 import { PauseMenu } from "./play/PauseMenu";
 import { usePlayStyles } from "./play/styles";
 import { useCanvasVideo } from "./play/useCanvasVideo";
@@ -67,6 +75,50 @@ export function PlayScreen() {
 
   const { launch, loading: launchLoading } = useLaunchInfo(romId);
   const { status, aspect, setAspect, declaredAspect, answerConflict } = useGameSession(launch, romId);
+  const pushToast = useToastStore((s) => s.push);
+  const netplayPhase = useNetplayStore((s) => s.status.phase);
+  const installedCores = useQuery({
+    queryKey: ["installed-cores"],
+    queryFn: listInstalledCores,
+    retry: false,
+  });
+  const activeCoreVersion =
+    installedCores.data?.find((c) => c.coreId === launch?.coreId)?.version ?? null;
+
+  const [lobbyOpen, setLobbyOpen] = useState(false);
+  const [hostIntentHandledFor, setHostIntentHandledFor] = useState<string | null>(null);
+  if (
+    status === "ready" &&
+    launch?.netplay?.kind === "host" &&
+    hostIntentHandledFor !== romId
+  ) {
+    setHostIntentHandledFor(romId);
+    setLobbyOpen(true);
+  }
+  if (lobbyOpen && (netplayPhase === "connecting" || netplayPhase === "running")) {
+    setLobbyOpen(false);
+  }
+
+  const acceptedSessionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== "ready" || launch?.netplay?.kind !== "accept") return;
+    const sid = launch.netplay.sessionId;
+    if (acceptedSessionRef.current === sid) return;
+    acceptedSessionRef.current = sid;
+    void netplayAccept(sid).catch((err: unknown) => {
+      const code = errorText(err).replace(/^Error:\s*/i, "").trim();
+      const translate = t as unknown as (key: string) => string;
+      const key = `netplay.errors.${code}`;
+      const msg = translate(key);
+      pushToast(
+        sysToast(
+          msg && msg !== key ? msg : t("netplay.errors.failed"),
+          "Error",
+        ),
+      );
+    });
+  }, [status, launch?.netplay, pushToast, t]);
+
   useQuickStateToasts(romId);
   const { canvasRef, decoCanvasRef, deco } = useCanvasVideo({
     running: status === "ready",
@@ -163,13 +215,30 @@ export function PlayScreen() {
           {pauseBg.bg && <img className={styles.pauseBg} src={pauseBg.bg} alt="" />}
         </div>
       )}
+      {!menuOpen && <NetplayHud />}
       {rewinding && !menuOpen && (
         <div className={styles.rewindBadge} role="status" aria-live="polite">
           <RewindRegular />
           <span>{t("play.rewinding")}</span>
         </div>
       )}
-      <PauseMenu open={menuOpen} romId={romId} onResume={resume} onQuit={quit} />
+      <PauseMenu
+        open={menuOpen}
+        romId={romId}
+        coreId={launch?.coreId}
+        onInviteGamer={() => setLobbyOpen(true)}
+        onResume={resume}
+        onQuit={quit}
+      />
+      {launch && (
+        <NetplayLobby
+          open={lobbyOpen}
+          onClose={() => setLobbyOpen(false)}
+          romId={romId}
+          coreId={launch.coreId}
+          coreVersion={activeCoreVersion}
+        />
+      )}
     </div>
   );
 }

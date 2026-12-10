@@ -13,7 +13,8 @@
 //!    que só apareça depois: a comparação segue pela partida inteira, não só
 //!    alguns frames depois. O B começa 1,5 s depois do A: um core que lê o
 //!    relógio de parede vê horas diferentes nos dois e diverge, se a hora
-//!    chegar à RAM. Jogos com relógio de cartucho (RTC) não foram verificados.
+//!    chegar à RAM. Cartuchos com relógio (RTC) têm a rodada própria em
+//!    `verify_rtc_core` (Fase 1b, D225).
 //!    Depois do primeiro frame, o B carrega o estado do A (contexto normal,
 //!    como o convidado carrega o estado do host no handshake, D204): um core
 //!    que sorteia RAM ou registradores no boot só passa se o savestate levar
@@ -71,7 +72,8 @@
 #![cfg(feature = "test-fixtures")]
 
 use core_loader_desktop::{
-    core_version, retropad, serialization_quirks, testcore_path, DesktopCore, DesktopCoreLoader,
+    core_options, core_version, retropad, serialization_quirks, set_pending_core_option_values,
+    testcore_path, DesktopCore, DesktopCoreLoader,
 };
 use domain::core_loader::{serialization_quirk, CoreId, LoadedCore};
 use domain::frame_source::FrameSource;
@@ -271,6 +273,13 @@ fn open_at(core: &Path, rom: &Path, system: Option<&Path>) -> DesktopCore {
     let tmp = tmp_dir();
     let cores_dir = core.parent().map_or_else(|| tmp.clone(), Path::to_path_buf);
     let system = system.map_or_else(|| tmp.clone(), Path::to_path_buf);
+    if let Ok(raw) = std::env::var("REEMU_NETPLAY_OPTIONS") {
+        let opts = parse_options(&raw)
+            .unwrap_or_else(|| panic!("REEMU_NETPLAY_OPTIONS={raw:?} é inválido"));
+        if !opts.is_empty() {
+            set_pending_core_option_values(opts);
+        }
+    }
     let loader = DesktopCoreLoader::new(cores_dir, system, tmp);
     loader
         .open_core(
@@ -707,7 +716,12 @@ fn run_twins(
             state_out: Some(&state),
         },
     );
-    std::thread::sleep(TWIN_B_DELAY);
+    let delay = env_or(
+        "REEMU_NETPLAY_TWIN_DELAY_MS",
+        TWIN_B_DELAY.as_millis() as u64,
+        |v| v.parse().ok(),
+    );
+    std::thread::sleep(Duration::from_millis(delay));
     let b = spawn_twin(
         core,
         rom,
@@ -1312,4 +1326,354 @@ fn generator_never_presses_buttons_outside_the_allowed_mask() {
         .all(|i| i.iter().all(|m| m & 0b1100 != 0b1100)));
     let gb = seeded_inputs(1, 10_000, 0x01fd);
     assert!(gb.iter().all(|i| i.iter().all(|m| m & !0x01fd == 0)));
+}
+
+// ---------------------------------------------------------------------------
+// Fase 1b: rodada de relógio de cartucho (RTC, D225)
+// ---------------------------------------------------------------------------
+
+/// `chave=valor;chave2=valor2` para `REEMU_NETPLAY_OPTIONS`. Vazio devolve mapa
+/// vazio; entrada sem `=` ou com chave vazia devolve `None`.
+fn parse_options(raw: &str) -> Option<std::collections::HashMap<String, String>> {
+    let mut map = std::collections::HashMap::new();
+    for part in raw.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let (k, v) = part.split_once('=')?;
+        let k = k.trim();
+        let v = v.trim();
+        if k.is_empty() || v.is_empty() {
+            return None;
+        }
+        map.insert(k.to_string(), v.to_string());
+    }
+    Some(map)
+}
+
+/// ROM sintética de Game Boy (32 KiB, sem marca/logo de terceiros) com tipo
+/// `0x10` (`MBC3+TIMER+RAM+BATTERY`). Habilita o RTC do MBC3, faz o latch
+/// (`0 -> $6000`, `1 -> $6000`) e copia os cinco registradores (`$08..=$0C`:
+/// segundos, minutos, horas, dias baixo e alto) para a WRAM `$C001..=$C005` a
+/// cada volta, além das duas linhas do joypad (`$C006`, `$C007`) e de um
+/// contador de voltas (`$C008`). `$C000` recebe `0xA5` para o teste confirmar
+/// que o código rodou e que os segundos avançaram na RAM hasheada.
+fn gb_rtc_rom() -> Vec<u8> {
+    let mut rom = vec![0u8; 32 * 1024];
+    rom[0x0100..0x0104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]); // NOP; JP $0150
+    rom[0x0134..0x013F].copy_from_slice(b"REEMURTCGB\0");
+    rom[0x0143] = 0x00; // DMG
+    rom[0x0147] = 0x10; // MBC3+TIMER+RAM+BATTERY
+    rom[0x0148] = 0x00; // 32 KiB
+    rom[0x0149] = 0x02; // 8 KiB SRAM
+    let chk = rom[0x0134..=0x014C]
+        .iter()
+        .fold(0u8, |x, &b| x.wrapping_sub(b).wrapping_sub(1));
+    rom[0x014D] = chk;
+    #[rustfmt::skip]
+    let code: &[u8] = &[
+        0xF3,             // $0150 DI
+        0x31, 0xFE, 0xFF, //       LD SP, $FFFE
+        0x3E, 0xA5,       //       LD A, $A5
+        0xEA, 0x00, 0xC0, //       LD ($C000), A
+        0x3E, 0x0A,       //       LD A, $0A
+        0xEA, 0x00, 0x00, //       LD ($0000), A  ; habilita RAM/RTC
+        // laço ($015E):
+        0xAF,             //       XOR A
+        0xEA, 0x00, 0x60, //       LD ($6000), A
+        0x3C,             //       INC A
+        0xEA, 0x00, 0x60, //       LD ($6000), A  ; latch do RTC
+        0x21, 0x01, 0xC0, //       LD HL, $C001
+        0x06, 0x08,       //       LD B, $08
+        // laço_rtc ($016B):
+        0x78,             //       LD A, B
+        0xEA, 0x00, 0x40, //       LD ($4000), A
+        0xFA, 0x00, 0xA0, //       LD A, ($A000)
+        0x22,             //       LD (HL+), A
+        0x04,             //       INC B
+        0x78,             //       LD A, B
+        0xFE, 0x0D,       //       CP $0D
+        0x20, 0xF2,       //       JR NZ, $016B
+        // joypad + contador:
+        0x3E, 0x20,       //       LD A, $20
+        0xE0, 0x00,       //       LDH ($00), A
+        0xF0, 0x00,       //       LDH A, ($00)
+        0xF0, 0x00,       //       LDH A, ($00)
+        0x22,             //       LD (HL+), A    ; $C006
+        0x3E, 0x10,       //       LD A, $10
+        0xE0, 0x00,       //       LDH ($00), A
+        0xF0, 0x00,       //       LDH A, ($00)
+        0xF0, 0x00,       //       LDH A, ($00)
+        0x22,             //       LD (HL+), A    ; $C007
+        0x34,             //       INC (HL)       ; $C008
+        0xC3, 0x5E, 0x01, //       JP $015E
+    ];
+    rom[0x0150..0x0150 + code.len()].copy_from_slice(code);
+    rom
+}
+
+/// ROM sintética de GBA (ARM32, sem marca/logo de terceiros) com código `AXVE`
+/// para o core ligar o chip S-3511A no GPIO (`$080000C4..$080000C8`). Salta
+/// para `$0100` (fora da janela do GPIO), envia o comando `0x65` (leitura de
+/// data/hora, 7 bytes BCD: ano, mês, dia, dia da semana, hora, minuto, segundo)
+/// em MSB-first e lê a resposta em LSB-first para a EWRAM `$02000001..=$02000007`
+/// (`RETRO_MEMORY_SYSTEM_RAM` no VBA-M), mais `KEYINPUT` em `$02000008` e um
+/// contador de voltas em `$0200000C`.
+fn gba_rtc_rom() -> Vec<u8> {
+    let mut rom = vec![0u8; 1024];
+    rom[0x00..0x04].copy_from_slice(&0xEA00_003Eu32.to_le_bytes()); // B $0100
+    rom[0xA0..0xAC].copy_from_slice(b"REEMURTCGBA\0");
+    rom[0xAC..0xB2].copy_from_slice(b"AXVE00");
+    rom[0xB2] = 0x96;
+    let chk = rom[0xA0..=0xBC]
+        .iter()
+        .fold(0u8, |a, &b| a.wrapping_sub(b))
+        .wrapping_sub(0x19);
+    rom[0xBD] = chk;
+
+    // Monta o programa ARM32 em $0100 e calcula os desvios dos 4 ramos pelo
+    // índice da instrução, sem conta manual de deslocamento.
+    let mut words: Vec<u32> = vec![
+        0xE3A0_4302, // 0:  MOV  r4, #0x08000000
+        0xE384_40C4, // 1:  ORR  r4, r4, #0xC4        ; GPIO_DATA
+        0xE3A0_5402, // 2:  MOV  r5, #0x02000000      ; EWRAM (system_ram)
+        0xE3A0_6404, // 3:  MOV  r6, #0x04000000
+        0xE386_6F4C, // 4:  ORR  r6, r6, #0x130       ; KEYINPUT
+        0xE3A0_0405, // 5:  MOV  r0, #0x05000000      ; paleta
+        0xE3A0_101F, // 6:  MOV  r1, #0x1F
+        0xE1C0_10B0, // 7:  STRH r1, [r0]
+        0xE3A0_0404, // 8:  MOV  r0, #0x04000000      ; DISPCNT
+        0xE3A0_1000, // 9:  MOV  r1, #0
+        0xE1C0_10B0, // 10: STRH r1, [r0]
+        0xE3A0_00A5, // 11: MOV  r0, #0xA5
+        0xE5C5_0000, // 12: STRB r0, [r5, #0]         ; marcador
+        0xE3A0_0001, // 13: MOV  r0, #1
+        0xE1C4_00B4, // 14: STRH r0, [r4, #4]         ; GPIO_CTRL = 1
+    ];
+    let l_outer = words.len();
+    words.extend_from_slice(&[
+        0xE3A0_0007, // MOV  r0, #7
+        0xE1C4_00B2, // STRH r0, [r4, #2]             ; GPIO_DIR = 7
+        0xE3A0_0001, // MOV  r0, #1
+        0xE1C4_00B0, // STRH r0, [r4, #0]             ; CS=0, SCK=1
+        0xE3A0_0005, // MOV  r0, #5
+        0xE1C4_00B0, // STRH r0, [r4, #0]             ; CS=1, SCK=1
+        0xE3A0_1065, // MOV  r1, #0x65                ; leitura data/hora
+        0xE3A0_2080, // MOV  r2, #0x80
+    ]);
+    let l_cmd = words.len();
+    words.extend_from_slice(&[
+        0xE111_0002, // TST   r1, r2
+        0xE3A0_0004, // MOV   r0, #4
+        0x1380_0002, // ORRNE r0, r0, #2
+        0xE1C4_00B0, // STRH  r0, [r4, #0]
+        0xE380_0001, // ORR   r0, r0, #1
+        0xE1C4_00B0, // STRH  r0, [r4, #0]
+        0xE1B0_20A2, // MOVS  r2, r2, LSR #1
+    ]);
+    let bne_cmd =
+        0x1A00_0000 | (((l_cmd as isize - (words.len() as isize + 2)) as u32) & 0x00FF_FFFF);
+    words.push(bne_cmd);
+
+    words.extend_from_slice(&[
+        0xE3A0_0005, // MOV  r0, #5
+        0xE1C4_00B2, // STRH r0, [r4, #2]             ; SIO como entrada
+        0xE3A0_3001, // MOV  r3, #1
+    ]);
+    let l_byte = words.len();
+    words.extend_from_slice(&[
+        0xE3A0_7000, // MOV  r7, #0
+        0xE3A0_2001, // MOV  r2, #1
+    ]);
+    let l_bit = words.len();
+    words.extend_from_slice(&[
+        0xE3A0_0004, // MOV   r0, #4
+        0xE1C4_00B0, // STRH  r0, [r4, #0]
+        0xE3A0_0005, // MOV   r0, #5
+        0xE1C4_00B0, // STRH  r0, [r4, #0]
+        0xE1D4_00B0, // LDRH  r0, [r4, #0]
+        0xE310_0002, // TST   r0, #2
+        0x1187_7002, // ORRNE r7, r7, r2
+        0xE1A0_2082, // MOV   r2, r2, LSL #1
+        0xE312_0F40, // TST   r2, #0x100
+    ]);
+    let beq_bit =
+        0x0A00_0000 | (((l_bit as isize - (words.len() as isize + 2)) as u32) & 0x00FF_FFFF);
+    words.push(beq_bit);
+
+    words.extend_from_slice(&[
+        0xE7C5_7003, // STRB r7, [r5, r3]
+        0xE283_3001, // ADD  r3, r3, #1
+        0xE353_0008, // CMP  r3, #8
+    ]);
+    let bne_byte =
+        0x1A00_0000 | (((l_byte as isize - (words.len() as isize + 2)) as u32) & 0x00FF_FFFF);
+    words.push(bne_byte);
+
+    words.extend_from_slice(&[
+        0xE3A0_0007, // MOV  r0, #7
+        0xE1C4_00B2, // STRH r0, [r4, #2]
+        0xE3A0_0001, // MOV  r0, #1
+        0xE1C4_00B0, // STRH r0, [r4, #0]             ; CS=0, SCK=1
+        0xE1D6_00B0, // LDRH r0, [r6, #0]             ; KEYINPUT
+        0xE1C5_00B8, // STRH r0, [r5, #8]
+        0xE595_000C, // LDR  r0, [r5, #12]
+        0xE280_0001, // ADD  r0, r0, #1
+        0xE585_000C, // STR  r0, [r5, #12]
+    ]);
+    let b_outer =
+        0xEA00_0000 | (((l_outer as isize - (words.len() as isize + 2)) as u32) & 0x00FF_FFFF);
+    words.push(b_outer);
+
+    for (i, w) in words.iter().enumerate() {
+        let at = 0x100 + i * 4;
+        rom[at..at + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    rom
+}
+
+/// Rodada de relógio de cartucho (Fase 1b, D225): gera a ROM sintética com RTC
+/// (`REEMU_NETPLAY_RTC=gb` ou `gba`), confirma num controle positivo que o core
+/// ligou o RTC e que o registrador de segundos copiado para a RAM do sistema
+/// avança de fato ao longo de ~3 s, e então roda os gêmeos com rollback (com
+/// atraso padrão de 2,5 s entre A e B para o relógio do sistema não coincidir)
+/// e a fidelidade de 50 pontos.
+///
+/// ```text
+/// REEMU_NETPLAY_CORE=<dll/so> REEMU_NETPLAY_RTC=gb \
+///   [REEMU_NETPLAY_BUTTONS=0x0fff] [REEMU_NETPLAY_OPTIONS="sameboy_rtc=sync to system clock"] \
+///   cargo test -p core-loader-desktop --features test-fixtures \
+///     --test netplay_harness -- --ignored --nocapture verify_rtc_core
+/// ```
+#[test]
+#[ignore = "precisa de core real (REEMU_NETPLAY_CORE e REEMU_NETPLAY_RTC=gb|gba)"]
+fn verify_rtc_core() {
+    let (core, kind) = match (
+        std::env::var_os("REEMU_NETPLAY_CORE"),
+        std::env::var("REEMU_NETPLAY_RTC").ok(),
+    ) {
+        (Some(c), Some(k)) => (PathBuf::from(c), k),
+        (None, None) => {
+            eprintln!("defina REEMU_NETPLAY_CORE e REEMU_NETPLAY_RTC=gb|gba");
+            return;
+        }
+        (Some(_), None) => panic!("REEMU_NETPLAY_CORE definida sem REEMU_NETPLAY_RTC"),
+        (None, Some(_)) => panic!("REEMU_NETPLAY_RTC definida sem REEMU_NETPLAY_CORE"),
+    };
+    let (ext, rom_bytes, sec_idx, default_buttons) = match kind.trim() {
+        "gb" => ("gb", gb_rtc_rom(), 1usize, 0x0fff_u16),
+        "gba" => ("gba", gba_rtc_rom(), 7usize, 0x0dfd_u16),
+        other => panic!("REEMU_NETPLAY_RTC={other:?}: esperado gb ou gba"),
+    };
+    let system = std::env::var_os("REEMU_NETPLAY_SYSTEM").map(PathBuf::from);
+    let frames = env_or("REEMU_NETPLAY_FRAMES", 1_800, parse_frames);
+    let seed = env_or("REEMU_NETPLAY_SEED", DEFAULT_SEED, |v| v.parse().ok());
+    let buttons = env_or("REEMU_NETPLAY_BUTTONS", default_buttons, parse_buttons);
+
+    let rom = tmp_dir().join(format!("rtc-probe.{ext}"));
+    std::fs::write(&rom, &rom_bytes).expect("escreve a ROM de RTC");
+
+    // 1. Controle positivo + fidelidade neste processo: o código da ROM tem de
+    // rodar (`ram[0] == 0xA5`), os segundos do RTC têm de mudar na RAM em ~3 s
+    // (180 frames) e a fidelidade de 50 pontos tem de bater.
+    let stem = stem_of(&core);
+    let fidelity = {
+        let _g = serial();
+        let mut c = open_at(&core, &rom, system.as_deref());
+        let rtc_opts: Vec<String> = core_options()
+            .into_iter()
+            .filter(|o| {
+                let k = o.option_key.to_ascii_lowercase();
+                let d = o.display_name.to_ascii_lowercase();
+                k.contains("rtc") || d.contains("rtc") || d.contains("clock")
+            })
+            .map(|o| format!("{}={:?} {:?}", o.option_key, o.default_value, o.option_type))
+            .collect();
+        println!("RTC_OPTIONS core={stem} opts=[{}]", rtc_opts.join("; "));
+
+        let mut seen_seconds = Vec::new();
+        // Aquecimento de WARMUP_FRAMES (sai da boot ROM interna do SameBoy) +
+        // ~3,5 s (210 frames) amostrando os segundos do RTC na RAM do sistema.
+        for f in 0..(WARMUP_FRAMES + 210) {
+            step(&mut c, [0, 0]);
+            if f >= WARMUP_FRAMES && (f - WARMUP_FRAMES).is_multiple_of(30) {
+                let ram = c.system_ram().expect("o core expõe system_ram");
+                assert_eq!(
+                    ram[0], 0xA5,
+                    "a ROM sintética de RTC ({ext}) não executou até a gravação na RAM (head={:02x?})",
+                    &ram[..16.min(ram.len())]
+                );
+                if !seen_seconds.contains(&ram[sec_idx]) {
+                    seen_seconds.push(ram[sec_idx]);
+                }
+                if f == WARMUP_FRAMES || f == WARMUP_FRAMES + 180 {
+                    println!(
+                        "RTC_SAMPLE core={stem} frame={f} ram_head={:02x?}",
+                        &ram[..16.min(ram.len())]
+                    );
+                }
+            }
+        }
+        // Core cujo RTC segue `time(NULL)` do SO roda 210 frames em < 1 s sem
+        // freio e pode cair dentro do mesmo segundo civil: espera 1,1 s de
+        // relógio real e roda mais alguns frames para confirmar que o segundo
+        // muda na RAM.
+        if seen_seconds.len() < 2 {
+            std::thread::sleep(Duration::from_millis(1_100));
+            for _ in 0..4 {
+                step(&mut c, [0, 0]);
+            }
+            let ram = c.system_ram().expect("o core expõe system_ram");
+            if !seen_seconds.contains(&ram[sec_idx]) {
+                seen_seconds.push(ram[sec_idx]);
+            }
+            println!(
+                "RTC_SAMPLE_WALL core={stem} ram_head={:02x?}",
+                &ram[..16.min(ram.len())]
+            );
+        }
+        assert!(
+            seen_seconds.len() >= 2,
+            "o registrador de segundos do RTC (ram[{sec_idx}]) não avançou após o boot: {seen_seconds:02x?}"
+        );
+        run_fidelity(&mut c, &stem, frames, seed, buttons)
+    };
+    println!("{}", fidelity.line);
+
+    // 2. Gêmeos com rollback e relógio do sistema defasado (padrão 2,5 s se
+    // REEMU_NETPLAY_TWIN_DELAY_MS não foi passada).
+    if std::env::var_os("REEMU_NETPLAY_TWIN_DELAY_MS").is_none() {
+        std::env::set_var("REEMU_NETPLAY_TWIN_DELAY_MS", "2500");
+    }
+    let twins = run_twins(&core, &rom, system.as_deref(), frames, seed, buttons);
+    println!("{twins}");
+    println!(
+        "RTC_VERIFIED core={stem} kind={ext} frames={frames} buttons=0x{:04x} ok",
+        ALLOWED & buttons
+    );
+}
+
+#[test]
+fn synthetic_rtc_roms_carry_valid_headers_and_checksums() {
+    let gb = gb_rtc_rom();
+    assert_eq!(gb.len(), 32 * 1024);
+    assert_eq!(gb[0x0147], 0x10);
+    let gb_chk = gb[0x0134..=0x014C]
+        .iter()
+        .fold(0u8, |x, &b| x.wrapping_sub(b).wrapping_sub(1));
+    assert_eq!(gb[0x014D], gb_chk);
+
+    let gba = gba_rtc_rom();
+    assert_eq!(&gba[0x00AC..0x00B0], b"AXVE");
+    assert_eq!(gba[0x00B2], 0x96);
+    let gba_sum = gba[0x00A0..=0x00BD]
+        .iter()
+        .fold(0u8, |a, &b| a.wrapping_add(b));
+    assert_eq!(gba_sum.wrapping_add(0x19), 0);
+
+    assert_eq!(
+        parse_options("sameboy_rtc=accurate; foo=bar")
+            .unwrap()
+            .get("sameboy_rtc")
+            .map(String::as_str),
+        Some("accurate")
+    );
+    assert!(parse_options("sem_igual").is_none());
 }

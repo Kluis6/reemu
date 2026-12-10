@@ -10,6 +10,7 @@ mod hash;
 mod identity;
 mod iso9660;
 mod libretro_platforms;
+mod rtc;
 mod scan;
 mod sector;
 mod serial;
@@ -26,6 +27,7 @@ pub use disc_sniff::identify as identify_disc_system;
 pub use hash::{FileRomHasher, RomHashes};
 pub use identity::{identify, Digests, Identity};
 pub use libretro_platforms::is_libretro_scan_platform;
+pub use rtc::{cartridge_has_rtc, header_has_rtc};
 pub use scan::{count_roms, identify_known_rom, scan_into, ScanError, ScanProgress, ScanReport};
 pub use serial::{read_serial, SERIAL_SYSTEMS};
 pub use systems::{

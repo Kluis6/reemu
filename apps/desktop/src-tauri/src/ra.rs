@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{
@@ -433,6 +433,12 @@ pub struct RaState {
     active_console_id: Mutex<Option<u32>>,
     /// `true` enquanto o jogo aberto iniciou uma sessao de conquistas em modo Hardcore.
     hardcore_active: AtomicBool,
+    /// `true` durante um `rearm_achievements`, para `handle_game_loaded` nao duplicar GAS/Meu Log.
+    rearming: AtomicBool,
+    /// Id do jogo RA aberto agora (0 = nenhum).
+    active_game_id: AtomicU32,
+    /// Ultima config passada a `init_achievements`, para re-armar o RA fora da partida.
+    session_config: Mutex<Option<RaSessionConfig>>,
     /// Estado vivo da partida aberta agora.
     live: Mutex<Option<LiveGameAchievements>>,
     /// Emblemas sendo baixados em segundo plano (evita downloads duplicados simultaneos).
@@ -454,6 +460,9 @@ impl Default for RaState {
             active_core_library_name: Mutex::new(None),
             active_console_id: Mutex::new(None),
             hardcore_active: AtomicBool::new(false),
+            rearming: AtomicBool::new(false),
+            active_game_id: AtomicU32::new(0),
+            session_config: Mutex::new(None),
             live: Mutex::new(None),
             in_flight_badges: Arc::new(Mutex::new(HashSet::new())),
             badge_dl_sem: Arc::new(tokio::sync::Semaphore::new(6)),
@@ -601,6 +610,54 @@ impl RaState {
 
     pub fn set_hardcore_active(&self, active: bool) {
         self.hardcore_active.store(active, Ordering::Release);
+    }
+
+    pub fn set_rearming(&self, active: bool) {
+        self.rearming.store(active, Ordering::Release);
+    }
+
+    pub fn take_rearming(&self) -> bool {
+        self.rearming.swap(false, Ordering::AcqRel)
+    }
+
+    /// Id do jogo RA aberto agora; `None` quando nao ha jogo com RA.
+    pub fn active_game_id(&self) -> Option<u32> {
+        match self.active_game_id.load(Ordering::Acquire) {
+            0 => None,
+            id => Some(id),
+        }
+    }
+
+    pub fn set_active_game_id(&self, id: Option<u32>) {
+        self.active_game_id
+            .store(id.unwrap_or(0), Ordering::Release);
+    }
+
+    /// Guarda a config da sessao de conquistas aberta agora.
+    pub fn remember_session_config(&self, cfg: &RaSessionConfig) {
+        *self
+            .session_config
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(cfg.clone());
+    }
+
+    pub fn clear_session_config(&self) {
+        *self
+            .session_config
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Copia da ultima config guardada, com o flag `hardcore` trocado.
+    pub fn session_config_with_hardcore(&self, hardcore: bool) -> Option<RaSessionConfig> {
+        self.session_config
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .map(|mut cfg| {
+                cfg.hardcore = hardcore;
+                cfg
+            })
     }
 
     pub fn swap_hardcore_active(&self, active: bool) -> bool {
@@ -1088,6 +1145,7 @@ impl LiveGameAchievements {
 
 fn handle_game_loaded(app: &AppHandle, snapshot: RaLoadedSnapshot) {
     let ra_state = app.state::<RaState>();
+    let rearming = ra_state.take_rearming();
     let rom_id = ra_state.active_rom();
     let rom_hash = ra_state.active_rom_hash();
     let badges_dir = app_badges_dir(app);
@@ -1095,8 +1153,11 @@ fn handle_game_loaded(app: &AppHandle, snapshot: RaLoadedSnapshot) {
         release_hardcore_locks_if_needed(app);
     }
     if !snapshot.incompatible_version {
-        crate::gas::on_ra_game_loaded(app, rom_id.clone(), snapshot.game_id, snapshot.hardcore);
-        crate::gamelog::on_ra_game_loaded(app, rom_id.clone(), &snapshot);
+        ra_state.set_active_game_id(Some(snapshot.game_id).filter(|id| *id != 0));
+        if !rearming {
+            crate::gas::on_ra_game_loaded(app, rom_id.clone(), snapshot.game_id, snapshot.hardcore);
+            crate::gamelog::on_ra_game_loaded(app, rom_id.clone(), &snapshot);
+        }
     }
     let live = LiveGameAchievements {
         rom_id: rom_id.clone(),
@@ -1770,7 +1831,7 @@ pub async fn on_game_launched(
     }
 
     ra_state.set_hardcore_active(session_hardcore);
-    state.session.init_achievements(RaSessionConfig {
+    let session_cfg = RaSessionConfig {
         console_id,
         rom_path: rom_path.to_owned(),
         rom_hash,
@@ -1779,13 +1840,33 @@ pub async fn on_game_launched(
         hardcore: session_hardcore,
         unofficial: cfg.unofficial,
         encore: cfg.encore,
-    });
+    };
+    ra_state.remember_session_config(&session_cfg);
+    state.session.init_achievements(session_cfg);
     session_hardcore
+}
+
+/// Re-arma o RA do jogo aberto com `hardcore`; devolve o valor anterior de
+/// `is_hardcore_active`. Sem config guardada (jogo sem RA) nao faz nada e
+/// devolve `false`.
+pub(crate) fn rearm_achievements(app: &AppHandle, hardcore: bool) -> bool {
+    let ra_state = app.state::<RaState>();
+    let Some(cfg) = ra_state.session_config_with_hardcore(hardcore) else {
+        return false;
+    };
+    let previous = ra_state.is_hardcore_active();
+    ra_state.set_hardcore_active(hardcore);
+    ra_state.set_rearming(true);
+    app.state::<AppState>().session.init_achievements(cfg);
+    previous
 }
 
 pub fn on_game_unloaded(app: &AppHandle) {
     let ra_state = app.state::<RaState>();
+    ra_state.set_rearming(false);
     ra_state.set_hardcore_active(false);
+    ra_state.set_active_game_id(None);
+    ra_state.clear_session_config();
     ra_state.set_active_rom(None);
     ra_state.set_active_rom_hash(None);
     ra_state.set_active_core_context(None, None, None);
@@ -3108,6 +3189,33 @@ mod tests {
         assert!(offline_view.active_trackers.is_empty());
         assert_eq!(offline_view.badge_url, Some(rabadge_url("game_001234.png")));
         assert_eq!(offline_view.leaderboards.len(), 1);
+    }
+
+    fn sample_cfg(hardcore: bool) -> RaSessionConfig {
+        RaSessionConfig {
+            console_id: 5,
+            rom_path: "game.gba".into(),
+            rom_hash: Some("abc".into()),
+            username: "u".into(),
+            token: "t".into(),
+            hardcore,
+            unofficial: false,
+            encore: false,
+        }
+    }
+
+    #[test]
+    fn ra_state_remembers_session_config_and_flips_hardcore() {
+        let state = RaState::default();
+        assert_eq!(state.active_game_id(), None);
+        state.set_active_game_id(Some(228));
+        assert_eq!(state.active_game_id(), Some(228));
+        assert!(state.session_config_with_hardcore(false).is_none());
+        state.remember_session_config(&sample_cfg(true));
+        let cfg = state.session_config_with_hardcore(false).unwrap();
+        assert!(!cfg.hardcore && cfg.console_id == sample_cfg(true).console_id);
+        state.clear_session_config();
+        assert!(state.session_config_with_hardcore(true).is_none());
     }
 
     #[test]

@@ -62,6 +62,21 @@ describe('describeError', () => {
     expect(d.technical).toBe('algo estranho aconteceu')
     expect(d.hint).toMatch(/relate/)
   })
+
+  it('maps netplay codes to their rules', () => {
+    for (const code of [
+      'invitee_busy',
+      'expired',
+      'rom_missing',
+      'core_missing',
+      'unverified_core',
+    ] as const) {
+      expect(describeError(code, 'netplay').title).toBe(
+        i18n.t(`netplay.errors.${code}`),
+      )
+    }
+    expect(describeError('core_missing', 'netplay').fix).toBe('cores')
+  })
 })
 
 describe('errorText', () => {

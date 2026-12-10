@@ -25,6 +25,7 @@ mod gpu;
 /// **Não verificado:** a validar no Windows. No Linux, a subsurface do
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
+mod netplay;
 mod netplay_dev;
 mod perf;
 mod play_clock;
@@ -217,6 +218,7 @@ pub fn run() {
             }
             remote_play::init(app.handle(), &base);
             netplay_dev::init(app.handle());
+            netplay::init(app.handle());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -570,6 +572,15 @@ pub fn run() {
             netplay_dev::netplay_dev_start,
             netplay_dev::netplay_dev_state,
             netplay_dev::netplay_dev_leave,
+            netplay::netplay_invite,
+            netplay::netplay_cancel,
+            netplay::netplay_accept,
+            netplay::netplay_decline,
+            netplay::netplay_leave,
+            netplay::netplay_set_input_delay,
+            netplay::netplay_swap_sides,
+            netplay::netplay_state,
+            netplay::netplay_core_verified,
             realtime::alvanista_realtime_state,
             realtime::alvanista_set_realtime_prefs,
             realtime::alvanista_realtime_reconnect,
@@ -598,6 +609,8 @@ pub fn run() {
             system::enter_tray,
             system::get_rewind_settings,
             system::set_rewind_settings,
+            system::get_netplay_settings,
+            system::set_netplay_settings,
             system::get_controller_driver,
             system::set_controller_driver,
             system::set_tray_labels,

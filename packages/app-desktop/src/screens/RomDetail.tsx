@@ -102,12 +102,15 @@ import {
   setRomMetadata,
   setShader,
   getRomPlayTime,
+  netplayCoreVerified,
   type SyncConflict,
 } from "../lib/tauri";
 import { conflictFor } from "../hooks/useSync";
 import { useCatalogStatus } from "../hooks/useCatalog";
 import { useAlvanistaCollectionItem } from "../hooks/useCollection";
+import { useAlvanistaCachedStatus } from "../hooks/useCreatorRadar";
 import { useCompetitiveStatus } from "../hooks/useRankings";
+import type { NetplayLaunchIntent } from "./play/useLaunchInfo";
 import { formatPlayTime } from "../lib/playTime";
 import { useModalButtonStyles } from "../styles/buttons";
 import { useDetailStyles, useTabStyles } from "../styles/xbox";
@@ -256,6 +259,14 @@ export function RomDetail() {
     enabled: !!chosenCore,
     retry: false,
   });
+  const alvaStatus = useAlvanistaCachedStatus();
+  const netplayVerified = useQuery({
+    queryKey: ["netplay-core-verified", chosenCore],
+    queryFn: () => netplayCoreVerified(chosenCore),
+    enabled: !!chosenCore,
+    staleTime: Infinity,
+    retry: false,
+  });
   const [confirmRemove, setConfirmRemove] = useState(false);
   // Dica do "Remover": abre sozinha no 1º clique (a confirmação) e fica
   // aberta enquanto ela vale — com controle ou toque não há hover pra
@@ -286,7 +297,11 @@ export function RomDetail() {
     catalogStatus.data.enabled &&
     !catalogStatus.data.disabledByServer;
   // Conflito de save achado ao apertar Jogar: pergunta antes de abrir.
-  const [conflictAsk, setConflictAsk] = useState<{ conflict: SyncConflict; loadState?: string } | null>(null);
+  const [conflictAsk, setConflictAsk] = useState<{
+    conflict: SyncConflict;
+    loadState?: string;
+    netplay?: NetplayLaunchIntent;
+  } | null>(null);
   // Campos da gaveta formatados pelo que cada provedor documenta
   // (lib/metadataFormat.ts).
   const releaseText = formatReleaseDate(meta.data?.releaseDate);
@@ -493,7 +508,7 @@ export function RomDetail() {
   // abrindo mesmo assim). A consulta é só disco e SQLite; qualquer falha (sem
   // conta, offline, sync desligado) abre o jogo normalmente: ela nunca bloqueia.
   // Sem sync, revogado ou com os game saves desligados o comando devolve `none`.
-  const play = (loadState?: string) => {
+  const play = (loadState?: string, netplay?: NetplayLaunchIntent) => {
     if (!chosenCore || checkingRef.current) return;
     checkingRef.current = true;
     void (async () => {
@@ -501,7 +516,7 @@ export function RomDetail() {
         const conflict = await conflictFor(rom.id);
         if (conflict) {
           checkingRef.current = false;
-          setConflictAsk({ conflict, loadState });
+          setConflictAsk({ conflict, loadState, netplay });
           return;
         }
       } catch {
@@ -509,13 +524,17 @@ export function RomDetail() {
       } finally {
         checkingRef.current = false;
       }
-      launch(loadState);
+      launch(loadState, false, netplay);
     })();
   };
 
   // `decideLater`: a pessoa respondeu "Decidir depois" ao conflito; a tela de
   // jogo não pergunta de novo pelo mesmo conflito guardado.
-  const launch = (loadState?: string, decideLater = false) => {
+  const launch = (
+    loadState?: string,
+    decideLater = false,
+    netplay?: NetplayLaunchIntent,
+  ) => {
     if (!chosenCore) return;
     const missingRequiredBios = (biosStatus.data ?? []).find(
       (b) => b.systemId === rom.systemId && b.required && !b.present,
@@ -538,9 +557,25 @@ export function RomDetail() {
         title,
         boxart: cover,
         system: platformLabel(rom.systemId),
+        netplay,
       },
     });
   };
+
+  const alvaConnected = Boolean(
+    alvaStatus.data?.connected && !alvaStatus.data?.ended,
+  );
+  const hasNetplayScope =
+    alvaConnected && Boolean(alvaStatus.data?.scopes?.includes("netplay"));
+  const isCoreVerified = Boolean(chosenCore && netplayVerified.data != null);
+  const canPlayOnline = alvaConnected && hasNetplayScope && isCoreVerified;
+  const playOnlineReason = !alvaConnected
+    ? t("netplay.playOnlineHint.needsAccount")
+    : !hasNetplayScope
+      ? t("netplay.playOnlineHint.needsScope")
+      : !isCoreVerified
+        ? t("netplay.playOnlineHint.unverifiedCore")
+        : undefined;
 
   return (
     <div className={s.root} data-loading={meta.isPending ? "true" : "false"}>
@@ -617,6 +652,15 @@ export function RomDetail() {
               onClick={() => play()}
             >
               {hasQuick ? t("game.continue") : t("game.play")}
+            </Button>
+            <Button
+              appearance="secondary"
+              size="large"
+              disabled={!canPlayOnline}
+              title={playOnlineReason}
+              onClick={() => play(undefined, { kind: "host" })}
+            >
+              {t("netplay.playOnline")}
             </Button>
             {/* Ações secundárias só com ícone (pedido do usuário); o nome vem
                 pelo tooltip e pelo aria-label. */}
@@ -1352,11 +1396,11 @@ export function RomDetail() {
         <ConflictDialog
           conflict={conflictAsk.conflict}
           onDone={(outcome) => {
-            const { loadState } = conflictAsk;
+            const { loadState, netplay } = conflictAsk;
             setConflictAsk(null);
             // Escolher um lado ou "Decidir depois": o jogo abre. Fechar pelo X,
             // Esc ou Voltar do controle só desiste de abrir.
-            if (outcome !== "dismiss") launch(loadState, outcome === "later");
+            if (outcome !== "dismiss") launch(loadState, outcome === "later", netplay);
           }}
         />
       )}

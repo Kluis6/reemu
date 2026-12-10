@@ -3,6 +3,10 @@ import { useMemo } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { listRoms } from "../../lib/tauri";
 
+export type NetplayLaunchIntent =
+  | { kind: "host" }
+  | { kind: "accept"; sessionId: string };
+
 /** O que a tela de jogo precisa para abrir um jogo. */
 export interface LaunchInfo {
   coreId: string;
@@ -10,6 +14,7 @@ export interface LaunchInfo {
   title: string;
   boxart?: string | null;
   system?: string;
+  netplay?: NetplayLaunchIntent;
 }
 
 /**
@@ -25,6 +30,9 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
   const stateTitle = locState.title;
   const stateBoxart = locState.boxart;
   const stateSystem = locState.system;
+  const stateNetplayKind = locState.netplay?.kind;
+  const stateNetplaySession =
+    locState.netplay?.kind === "accept" ? locState.netplay.sessionId : undefined;
 
   const roms = useQuery({
     queryKey: ["roms"],
@@ -37,6 +45,12 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
   // Memoizado por primitivos — senão o objeto muda toda render e o efeito de
   // load/unload entra em loop.
   const launch: LaunchInfo | null = useMemo(() => {
+    const netplay: NetplayLaunchIntent | undefined =
+      stateNetplayKind === "host"
+        ? { kind: "host" }
+        : stateNetplayKind === "accept" && stateNetplaySession
+          ? { kind: "accept", sessionId: stateNetplaySession }
+          : undefined;
     if (stateCore && statePath) {
       return {
         coreId: stateCore,
@@ -44,6 +58,7 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
         title: stateTitle ?? romId,
         boxart: stateBoxart,
         system: stateSystem,
+        netplay,
       };
     }
     if (rom && coreParam) {
@@ -53,10 +68,22 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
         title: rom.title,
         boxart: rom.boxart,
         system: rom.systemId,
+        netplay,
       };
     }
     return null;
-  }, [stateCore, statePath, stateTitle, stateBoxart, stateSystem, rom, coreParam, romId]);
+  }, [
+    stateCore,
+    statePath,
+    stateTitle,
+    stateBoxart,
+    stateSystem,
+    stateNetplayKind,
+    stateNetplaySession,
+    rom,
+    coreParam,
+    romId,
+  ]);
 
   return { launch, loading: roms.isLoading };
 }

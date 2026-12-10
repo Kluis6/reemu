@@ -64,6 +64,26 @@ async fn roms_crud_and_lookups() {
     assert_eq!(repo.find_by_crc32("AABBCCDD").await.unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn find_by_md5_is_case_insensitive_and_absent_is_none() {
+    let repo = RomsRepo::new(mem_db().await);
+    let mut r = rom("m1", "AABBCCDD", "nes");
+    r.md5 = "0123456789ABCDEF0123456789abcdef".into();
+    repo.add(&r).await.unwrap();
+    assert_eq!(
+        repo.find_by_md5("0123456789abcdef0123456789ABCDEF")
+            .await
+            .unwrap()
+            .map(|r| r.id),
+        Some("m1".to_string())
+    );
+    assert!(repo
+        .find_by_md5("ffffffffffffffffffffffffffffffff")
+        .await
+        .unwrap()
+        .is_none());
+}
+
 fn preset(id: &str, builtin: bool) -> ShaderPreset {
     ShaderPreset {
         id: id.into(),

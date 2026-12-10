@@ -76,7 +76,7 @@
 use crate::commands::AppState;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use emu_session::{EmuSession, NetplayEvent, NetplayPrepareArgs, NetplaySink, RelayCredentials};
+use emu_session::{EmuSession, NetplayEvent, NetplayPrepareArgs, RelayCredentials};
 use netplay::Role;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -84,12 +84,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const CODE_PREFIX: &str = "reemu-np1:";
-const EVENT_NAME: &str = "netplay-status";
+const EVENT_NAME: &str = "netplay-dev-log";
 const MAX_EVENTS: usize = 50;
 /// Teto do código decodificado: barra lixo que declararia um vetor gigante.
 const MAX_CODE_BYTES: usize = 8192;
 /// Servidores STUN do padrão da spec: o da Cloudflare primeiro, o do Google de reserva.
-const DEFAULT_STUN: [&str; 2] = ["stun.cloudflare.com:3478", "stun.l.google.com:19302"];
+pub(crate) const DEFAULT_STUN: [&str; 2] = ["stun.cloudflare.com:3478", "stun.l.google.com:19302"];
 const DISABLED: &str = "modo de desenvolvimento do netplay desligado (REEMU_NETPLAY_DEV=1)";
 const TURN_URLS: &str = "REEMU_NETPLAY_TURN_URLS";
 const TURN_USER: &str = "REEMU_NETPLAY_TURN_USER";
@@ -142,7 +142,7 @@ fn parse_list(raw: &str) -> Vec<String> {
 
 /// A lista STUN: a de `REEMU_NETPLAY_STUN`, ou o padrão da spec quando a
 /// variável falta ou não tem nenhuma entrada (lista vazia não vale no modo dev).
-fn stun_servers(raw: Option<&str>) -> Vec<String> {
+pub(crate) fn stun_servers(raw: Option<&str>) -> Vec<String> {
     let listed = raw.map(parse_list).unwrap_or_default();
     if listed.is_empty() {
         DEFAULT_STUN.iter().map(|s| (*s).to_owned()).collect()
@@ -281,27 +281,33 @@ impl NetplayDevState {
     }
 }
 
-/// Lê a flag uma vez, guarda o estado e, só com a flag ligada, instala o sink
-/// dos eventos do netplay na sessão.
+/// Lê a flag uma vez e guarda o estado. Os eventos do filho chegam por fan-out
+/// do sink único instalado por [`crate::netplay::init`].
 pub fn init(app: &AppHandle) {
     let enabled = crate::env_flag("REEMU_NETPLAY_DEV", false);
     app.manage(NetplayDevState::new(enabled));
-    if !enabled {
+    if enabled {
+        log::info!("netplay-dev: modo de desenvolvimento ligado");
+    }
+}
+
+/// Recebe cada evento do filho pelo fan-out do sink único quando o modo dev
+/// está ligado, guardando na fila e emitindo `netplay-dev-log`.
+pub(crate) fn on_event(app: &AppHandle, ev: &NetplayEvent) {
+    let Some(dev) = app.try_state::<NetplayDevState>() else {
+        return;
+    };
+    if !dev.enabled {
         return;
     }
-    let handle = app.clone();
-    let sink: NetplaySink = Arc::new(move |ev| {
-        let line = describe_event(&ev);
-        handle.state::<NetplayDevState>().push_event(line.clone());
-        let _ = handle.emit(EVENT_NAME, line);
-    });
-    app.state::<AppState>().session.set_netplay_sink(sink);
-    log::info!("netplay-dev: modo de desenvolvimento ligado");
+    let line = describe_event(ev);
+    dev.push_event(line.clone());
+    let _ = app.emit(EVENT_NAME, line);
 }
 
 /// Roda uma chamada bloqueante da sessão fora da thread da interface (o
 /// preparo espera até 30 s pelo filho).
-async fn blocking<T, F>(session: &Arc<EmuSession>, f: F) -> Result<T, String>
+pub(crate) async fn blocking<T, F>(session: &Arc<EmuSession>, f: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce(&EmuSession) -> Result<T, emu_session::SessionError> + Send + 'static,

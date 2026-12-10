@@ -158,6 +158,10 @@ impl Alvanista {
         self.client.store()
     }
 
+    pub(crate) fn client(&self) -> Client {
+        self.client.clone()
+    }
+
     pub(crate) fn repo(&self) -> db::AlvanistaRepo {
         db::AlvanistaRepo::new(self.store().db().clone())
     }
@@ -860,6 +864,7 @@ fn allowed_extra_scope(s: &str) -> Option<&'static str> {
         config::SCOPE_ROSTER => Some(config::SCOPE_ROSTER),
         config::SCOPE_NOTIFICATIONS => Some(config::SCOPE_NOTIFICATIONS),
         config::SCOPE_CHAT => Some(config::SCOPE_CHAT),
+        config::SCOPE_NETPLAY => Some(config::SCOPE_NETPLAY),
         _ => None,
     }
 }
@@ -1017,6 +1022,11 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn netplay_is_an_allowed_extra_scope() {
+        assert_eq!(allowed_extra_scope("netplay"), Some("netplay"));
+    }
 
     /// "API" que só conta as conexões que recebe (qualquer uma é um
     /// `exchange` que não devia ter acontecido).

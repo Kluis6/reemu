@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Caption1,
   DrawerBody,
   DrawerFooter,
   DrawerHeader,
@@ -18,7 +19,9 @@ import {
   FullScreenMaximizeRegular,
   FullScreenMinimizeRegular,
   HistoryRegular,
+  PeopleRegular,
   PlayRegular,
+  PlugDisconnectedRegular,
   SaveCopyRegular,
   SaveEditRegular,
   SaveRegular,
@@ -34,16 +37,27 @@ import { CloseButton } from "../../components/CloseButton";
 import { GameAchievementsPanel } from "../../components/GameAchievementsPanel";
 import { GameLogPanel } from "../../components/GameLogPanel";
 import { SaveStateThumb } from "../../components/SaveStateThumb";
+import { SelectBlock } from "../../components/SettingBlock";
 import { LocalStateNote } from "../../components/sync/LocalStateNote";
 import { RemoteStateList } from "../../components/sync/RemoteStateList";
+import { useAlvanistaCachedStatus } from "../../hooks/useCreatorRadar";
 import { useFullscreen } from "../../hooks/useFullscreen";
 import { REEMU_TAB } from "../../hooks/useMenuNav";
 import { focusFromNav, moveFocus } from "../../lib/focusNav";
 import { formatPlayTime } from "../../lib/playTime";
 import { errorToast, sysToast } from "../../lib/toast";
 import { TOOLTIP_POSITION } from "../../lib/tooltip";
-import { deleteSaveState, listSaveStates, loadSaveState, saveState } from "../../lib/tauri";
+import {
+  deleteSaveState,
+  listSaveStates,
+  loadSaveState,
+  netplayCoreVerified,
+  netplayLeave,
+  netplaySetInputDelay,
+  saveState,
+} from "../../lib/tauri";
 import { useGamepadStore } from "../../stores/useGamepadStore";
+import { selectInMatch, useNetplayStore } from "../../stores/useNetplayStore";
 import { useToastStore } from "../../stores/useToastStore";
 import { useModalButtonStyles } from "../../styles/buttons";
 import { usePauseStyles } from "../../styles/xbox";
@@ -58,11 +72,15 @@ import { usePauseStyles } from "../../styles/xbox";
 export function PauseMenu({
   open,
   romId,
+  coreId,
+  onInviteGamer,
   onResume,
   onQuit,
 }: {
   open: boolean;
   romId: string;
+  coreId?: string;
+  onInviteGamer?: () => void;
   onResume: () => void;
   onQuit: () => void;
 }) {
@@ -73,6 +91,16 @@ export function PauseMenu({
   const push = useToastStore((s) => s.push);
   const padConnected = useGamepadStore((st) => st.devices.length > 0);
   const { on: fullscreen, toggle: toggleFullscreen } = useFullscreen();
+  const netplayStatus = useNetplayStore((st) => st.status);
+  const inMatch = useNetplayStore(selectInMatch);
+  const alvaStatus = useAlvanistaCachedStatus();
+  const verifiedCore = useQuery({
+    queryKey: ["netplay-core-verified", coreId ?? ""],
+    queryFn: () => netplayCoreVerified(coreId!),
+    enabled: open && Boolean(coreId),
+    staleTime: Infinity,
+    retry: false,
+  });
 
   // Abas só ícone, como o guia do Xbox (print do usuário, 2026-10-29); volta
   // pra 1ª a cada vez que o menu abre. Continuar, tela cheia e sair ficam fora
@@ -80,14 +108,36 @@ export function PauseMenu({
   // jogo da biblioteca (precisa do id).
   const tabs = useMemo(
     () => [
-      { id: "states" as const, label: "play.tabStates" as const, icon: <SaveRegular /> },
+      {
+        id: "states" as const,
+        label: "play.tabStates" as const,
+        icon: <SaveRegular />,
+        locked: inMatch,
+      },
       ...(romId
-        ? [{ id: "cheats" as const, label: "play.cheats" as const, icon: <WandRegular /> }]
+        ? [
+            {
+              id: "cheats" as const,
+              label: "play.cheats" as const,
+              icon: <WandRegular />,
+              locked: inMatch,
+            },
+          ]
         : []),
-      { id: "achievements" as const, label: "play.achievements" as const, icon: <TrophyRegular /> },
-      { id: "gamelog" as const, label: "play.gamelog" as const, icon: <CameraRegular /> },
+      {
+        id: "achievements" as const,
+        label: "play.achievements" as const,
+        icon: <TrophyRegular />,
+        locked: false,
+      },
+      {
+        id: "gamelog" as const,
+        label: "play.gamelog" as const,
+        icon: <CameraRegular />,
+        locked: false,
+      },
     ],
-    [romId],
+    [romId, inMatch],
   );
   type PauseTab = (typeof tabs)[number]["id"];
   const [tab, setTab] = useState<PauseTab>("states");
@@ -99,9 +149,12 @@ export function PauseMenu({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setTab("states");
+      setTab(inMatch ? "achievements" : "states");
       setConfirmSlot(null);
     }
+  }
+  if (inMatch && (tab === "states" || tab === "cheats")) {
+    setTab("achievements");
   }
 
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -112,8 +165,12 @@ export function PauseMenu({
     if (!open) return;
     const onTab = (e: Event) => {
       const step = (e as CustomEvent<number>).detail;
-      const ids = tabs.map((x) => x.id);
-      setTab((cur) => ids[(ids.indexOf(cur) + step + ids.length) % ids.length]);
+      const ids = tabs.filter((x) => !x.locked).map((x) => x.id);
+      if (ids.length === 0) return;
+      setTab((cur) => {
+        const idx = ids.indexOf(cur);
+        return ids[((idx === -1 ? 0 : idx) + step + ids.length) % ids.length];
+      });
       focusBody.current = true;
     };
     window.addEventListener(REEMU_TAB, onTab);
@@ -222,11 +279,30 @@ export function PauseMenu({
             size="large"
             aria-label={t("play.tabs")}
             selectedValue={tab}
-            onTabSelect={(_, d) => setTab(d.value as PauseTab)}
+            onTabSelect={(_, d) => {
+              const next = d.value as PauseTab;
+              if (inMatch && (next === "states" || next === "cheats")) return;
+              setTab(next);
+            }}
           >
             {tabs.map((x) => (
-              <Tooltip positioning={TOOLTIP_POSITION} key={x.id} content={t(x.label)} relationship="label">
-                <Tab value={x.id} icon={x.icon} />
+              <Tooltip
+                positioning={TOOLTIP_POSITION}
+                key={x.id}
+                content={
+                  x.locked ? t("netplay.pause.lockedDuringMatch") : t(x.label)
+                }
+                relationship="label"
+              >
+                <Tab
+                  value={x.id}
+                  icon={x.icon}
+                  disabled={x.locked}
+                  aria-label={t(x.label)}
+                  title={
+                    x.locked ? t("netplay.pause.lockedDuringMatch") : undefined
+                  }
+                />
               </Tooltip>
             ))}
           </TabList>
@@ -246,7 +322,42 @@ export function PauseMenu({
 
       <DrawerBody className={pause.drawerBody}>
         <div ref={bodyRef} className={pause.body} role="tabpanel" data-nav-group>
-          {tab === "states" && (
+          {netplayStatus.phase === "running" && (
+            <div>
+              <Caption1>
+                {t("netplay.pause.connection", {
+                  path:
+                    netplayStatus.path === "direct6"
+                      ? t("netplay.pause.pathDirect6")
+                      : netplayStatus.path === "direct4"
+                        ? t("netplay.pause.pathDirect4")
+                        : t("netplay.pause.pathRelay"),
+                  rtt: netplayStatus.rttMs ?? 0,
+                  rb: Number((netplayStatus.rollbackAvg ?? 0).toFixed(1)),
+                })}
+              </Caption1>
+              <SelectBlock
+                compact
+                label={t("netplay.pause.inputDelay")}
+                value={String(netplayStatus.inputDelay ?? 0)}
+                options={[
+                  { value: "0", label: t("netplay.lobby.inputDelayAuto") },
+                  { value: "1", label: t("netplay.lobby.inputDelayFrames", { n: 1 }) },
+                  { value: "2", label: t("netplay.lobby.inputDelayFrames", { n: 2 }) },
+                  { value: "3", label: t("netplay.lobby.inputDelayFrames", { n: 3 }) },
+                  { value: "4", label: t("netplay.lobby.inputDelayFrames", { n: 4 }) },
+                ]}
+                onChange={(v) => {
+                  const frames = Number(v);
+                  if (!Number.isNaN(frames)) {
+                    void netplaySetInputDelay(frames).catch(() => {});
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          {tab === "states" && !inMatch && (
             <>
               <Button
                 size="large"
@@ -376,7 +487,7 @@ export function PauseMenu({
             </>
           )}
 
-          {tab === "cheats" && romId && <CheatsPanel romId={romId} />}
+          {tab === "cheats" && !inMatch && romId && <CheatsPanel romId={romId} />}
 
           {tab === "achievements" && <GameAchievementsPanel romId={romId} compact />}
 
@@ -390,6 +501,31 @@ export function PauseMenu({
       <DrawerFooter className={pause.footer}>
         {[
           { label: t("play.continue"), icon: <PlayRegular />, onClick: onResume },
+          ...(netplayStatus.phase === "idle" &&
+          onInviteGamer &&
+          Boolean(
+            alvaStatus.data?.connected &&
+              !alvaStatus.data?.ended &&
+              alvaStatus.data?.scopes?.includes("netplay"),
+          ) &&
+          verifiedCore.data != null
+            ? [
+                {
+                  label: t("netplay.pause.inviteGamer"),
+                  icon: <PeopleRegular />,
+                  onClick: onInviteGamer,
+                },
+              ]
+            : []),
+          ...(inMatch
+            ? [
+                {
+                  label: t("netplay.pause.leave"),
+                  icon: <PlugDisconnectedRegular />,
+                  onClick: () => void netplayLeave().catch(() => {}),
+                },
+              ]
+            : []),
           {
             label: fullscreen ? t("shell.exitFullscreen") : t("shell.fullscreen"),
             icon: fullscreen ? <FullScreenMinimizeRegular /> : <FullScreenMaximizeRegular />,
@@ -400,6 +536,7 @@ export function PauseMenu({
           <Tooltip key={a.label} content={a.label} relationship="label" positioning="above">
             <Button
               size="large"
+              aria-label={a.label}
               className={mergeClasses(pause.iconAction, btn.secondary)}
               icon={a.icon}
               onClick={a.onClick}

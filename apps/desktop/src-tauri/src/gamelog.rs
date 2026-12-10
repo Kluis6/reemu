@@ -1083,6 +1083,12 @@ async fn sync_active_play_session<R: tauri::Runtime>(
         "visibility".into(),
         serde_json::Value::String(prefs.visibility),
     );
+    if let Some(netplay_sid) = crate::netplay::active_session_id(app) {
+        payload.insert(
+            "netplay_session_id".into(),
+            serde_json::Value::String(netplay_sid),
+        );
+    }
     if !unlocks.is_empty() {
         let arr: Vec<serde_json::Value> = unlocks
             .into_iter()
@@ -1131,6 +1137,15 @@ async fn sync_active_play_session<R: tauri::Runtime>(
     }
     emit_state(app);
     Ok(parsed.post_id)
+}
+
+/// Dispara uma sincronia imediata da sessao de jogo quando a partida online
+/// entra em `Running`, para amarrar o `netplay_session_id` ao check-in.
+pub(crate) fn notify_netplay_connected(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = sync_active_play_session(&handle, Vec::new()).await;
+    });
 }
 
 async fn attach_item_to_active_session<R: tauri::Runtime>(

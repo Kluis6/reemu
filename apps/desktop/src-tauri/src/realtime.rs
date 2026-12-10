@@ -747,7 +747,7 @@ fn is_valid_alva_id(raw: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn map_client_error(err: ClientError) -> String {
+pub(crate) fn map_client_error(err: ClientError) -> String {
     match err {
         ClientError::AuthEnded => "no_account".to_owned(),
         ClientError::Transient(_) => "offline".to_owned(),
@@ -761,16 +761,25 @@ fn map_client_error(err: ClientError) -> String {
     }
 }
 
-fn map_non_success(status: u16, body: &serde_json::Value) -> String {
-    let code = body
-        .get("error")
+pub(crate) fn map_non_success(status: u16, body: &serde_json::Value) -> String {
+    // O servidor manda `error` como texto (formato antigo) ou como objeto
+    // `{ "code": ... }` (formato da partida em rede).
+    let error = body.get("error");
+    let code = error
         .and_then(|v| v.as_str())
+        .or_else(|| error.and_then(|v| v.get("code")).and_then(|v| v.as_str()))
         .unwrap_or_default();
     match (status, code) {
         (401, _) => "no_account".into(),
         (403, "insufficient_scope") => "needs_consent".into(),
         (403, "not_friends") => "not_friends".into(),
+        (422, "invitee_busy") => "invitee_busy".into(),
+        (409, "already_invited") => "already_invited".into(),
+        (409, "invalid_state") => "invalid_state".into(),
+        (410, "expired") => "expired".into(),
+        (503, "netplay_unavailable") => "netplay_unavailable".into(),
         (403, _) => "forbidden".into(),
+        (404, "netplay_not_found") => "netplay_not_found".into(),
         (404, _) => "not_found".into(),
         (429, _) => "rate_limited".into(),
         _ if !code.is_empty() => code.to_owned(),
@@ -778,17 +787,21 @@ fn map_non_success(status: u16, body: &serde_json::Value) -> String {
     }
 }
 
+fn has_realtime_scope_for(st: &crate::alvanista::AlvanistaStatus) -> bool {
+    st.connected
+        && !st.ended
+        && st.scopes.iter().any(|s| {
+            s == config::SCOPE_NOTIFICATIONS
+                || s == config::SCOPE_CHAT
+                || s == config::SCOPE_NETPLAY
+        })
+}
+
 async fn has_realtime_scope(alva: &Alvanista) -> bool {
     if !alva.has_session().await {
         return false;
     }
-    let st = alva.cached_status().await;
-    st.connected
-        && !st.ended
-        && st
-            .scopes
-            .iter()
-            .any(|s| s == config::SCOPE_NOTIFICATIONS || s == config::SCOPE_CHAT)
+    has_realtime_scope_for(&alva.cached_status().await)
 }
 
 fn emit_state<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -856,6 +869,13 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                             match chunk_res {
                                 Ok(Ok(Some(bytes))) => {
                                     for frame in parser.push_chunk(&bytes) {
+                                        if frame.event_type.starts_with("netplay_") {
+                                            if let Some(np) =
+                                                app.try_state::<crate::netplay::NetplayState>()
+                                            {
+                                                np.on_frame(&app, &frame).await;
+                                            }
+                                        }
                                         let maybe_ev = rt.apply_frame(&frame);
                                         emit_state(&app);
                                         if let Some(ev) = maybe_ev {
@@ -1454,6 +1474,43 @@ pub async fn alvanista_chat_upload_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alvanista::AlvanistaStatus;
+
+    #[test]
+    fn netplay_scope_alone_opens_the_stream() {
+        let status = AlvanistaStatus {
+            connected: true,
+            ended: false,
+            scopes: vec![config::SCOPE_NETPLAY.to_owned()],
+            ..Default::default()
+        };
+        assert!(has_realtime_scope_for(&status));
+    }
+
+    #[test]
+    fn netplay_server_codes_map_to_ui_codes() {
+        let body = |code: &str| serde_json::json!({"error": {"code": code}});
+        assert_eq!(map_non_success(422, &body("invitee_busy")), "invitee_busy");
+        assert_eq!(
+            map_non_success(409, &body("already_invited")),
+            "already_invited"
+        );
+        assert_eq!(
+            map_non_success(409, &body("invalid_state")),
+            "invalid_state"
+        );
+        assert_eq!(map_non_success(410, &body("expired")), "expired");
+        assert_eq!(
+            map_non_success(503, &body("netplay_unavailable")),
+            "netplay_unavailable"
+        );
+        assert_eq!(map_non_success(403, &body("not_friends")), "not_friends");
+        // O formato antigo (`error` como texto) segue valendo.
+        assert_eq!(
+            map_non_success(403, &serde_json::json!({"error": "not_friends"})),
+            "not_friends"
+        );
+    }
 
     #[test]
     fn chat_image_is_checked_before_the_upload() {
