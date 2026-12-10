@@ -1230,7 +1230,7 @@ dependencies = [
  "flate2",
  "glow",
  "khronos-egl",
- "libloading 0.8.9",
+ "libloading 0.9.1",
  "library-scan",
  "log",
  "naga",
