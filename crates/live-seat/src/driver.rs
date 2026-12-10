@@ -10,10 +10,18 @@
 //! handle ou a falha da manutenção.
 //!
 //! O canal do controle é o primeiro que abre com o rótulo [`PAD_CHANNEL_LABEL`]; ao abrir, sai o
-//! [`SeatEvent::Connected`]. No host, cada mensagem desse canal passa pela leitura do formato e
-//! pela porta de sequência, e a aceita vai para o `watch` que `latest_pad` lê. No convidado, a
-//! partir da conexão, o estado atual sai a cada `send` com estado diferente do último mandado e,
-//! com o controle parado, a cada `keepalive`; a sequência começa em 1.
+//! [`SeatEvent::Connected`]. No host, cada mensagem desse canal passa pelo teto de taxa, pela
+//! leitura do formato e pela porta de sequência, e a aceita vai para o `watch` que `latest_pad`
+//! lê. No convidado, a partir da conexão, o estado atual sai a cada `send` com estado diferente do
+//! último mandado e, com o controle parado, a cada `keepalive`; a sequência começa em 1.
+//!
+//! O assento acaba pelo primeiro motivo que aparecer ([`CloseReason`]): os prazos ([`Deadlines`]:
+//! conexão, silêncio do host, teto de duração), a manutenção da alocação ou o socket do relay que
+//! param (`RelayLost`), o `str0m` que dá a conexão, o canal do controle ou o ICE por encerrados
+//! (`PeerClosed`), ou o handle que pede o fim ou some (`Local`). Os prazos são conferidos a cada
+//! volta do laço, contra o mesmo relógio monotônico que o `Rtc` recebe; o relógio do laço acorda
+//! no mais próximo deles. No fim, o host solta o controle (`latest_pad` volta a `None`) antes de o
+//! `Closed` sair, e a task acaba levando junto o dono do socket e a manutenção.
 //!
 //! Nada daqui escreve em log o SDP, as credenciais ou endereços: só eventos, em DEBUG.
 
@@ -22,15 +30,18 @@ use std::time::{Duration, Instant};
 
 use str0m::channel::{ChannelData, ChannelId};
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, Input, Output, Rtc};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use tokio::sync::watch;
 use tokio::time;
 
 use crate::error::SeatError;
-use crate::gate::SeqGate;
+use crate::gate::{RateCap, SeqGate};
 use crate::pad::{decode, encode, PadMessage, PadState};
 use crate::relay::{RelayIo, Upkeep};
-use crate::seat::{CloseReason, Command, DriverLink, SeatEvent, PAD_CHANNEL_LABEL};
+use crate::seat::{CloseReason, Command, DriverLink, SeatEvent, SeatOptions, PAD_CHANNEL_LABEL};
+
+/// Piso do `keepalive` do convidado: com zero, o laço mandaria o estado a cada volta do relógio.
+const PISO_DO_KEEPALIVE: Duration = Duration::from_millis(20);
 
 /// Um `Rtc` com o endereço de relay como único candidato local (`Candidate::relayed`: a base é o
 /// próprio endereço de relay, e todo `Transmit` sai com ele como `source`). `local` é o endereço
@@ -67,17 +78,37 @@ pub(crate) enum Role {
 
 /// O host recebe o controle.
 pub(crate) struct HostSide {
+    /// O teto de taxa, antes da leitura: o que passa dele nem é lido.
+    rate: RateCap,
     gate: SeqGate,
     /// O último estado aceito, lido por `latest_pad`.
     pad: watch::Sender<Option<PadState>>,
 }
 
 impl HostSide {
-    pub(crate) fn new(pad: watch::Sender<Option<PadState>>) -> Self {
+    /// `max_rate` mensagens por segundo no canal do controle, com o balde de
+    /// [`rajada_do_teto`], a contar de `now`.
+    pub(crate) fn new(pad: watch::Sender<Option<PadState>>, max_rate: u32, now: Instant) -> Self {
         Self {
+            rate: RateCap::new(max_rate, rajada_do_teto(max_rate), now),
             gate: SeqGate::default(),
             pad,
         }
+    }
+}
+
+/// O balde do teto de taxa do host: meio segundo de mensagens, com pelo menos uma ficha quando o
+/// teto não é zero.
+///
+/// O balde guarda as mais antigas de um grupo e descarta as que vêm depois, e a mais nova é a que
+/// importa: um balde curto demais faria um atraso comum da rede (que entrega de uma vez o que
+/// segurou) jogar fora o estado atual. Meio segundo deixa passar inteiro um atraso de 2 s a 60
+/// mensagens por segundo e limita uma rajada a `max_rate / 2` mensagens de uma vez.
+fn rajada_do_teto(max_rate: u32) -> u32 {
+    if max_rate == 0 {
+        0
+    } else {
+        (max_rate / 2).max(1)
     }
 }
 
@@ -95,13 +126,85 @@ pub(crate) struct GuestSide {
 }
 
 impl GuestSide {
+    /// `keepalive` abaixo de [`PISO_DO_KEEPALIVE`] vale o piso.
     pub(crate) fn new(keepalive: Duration) -> Self {
         Self {
             current: PadState::default(),
             last_sent: None,
             next_seq: 1,
-            keepalive,
+            keepalive: keepalive.max(PISO_DO_KEEPALIVE),
             next_keepalive: None,
+        }
+    }
+}
+
+/// Os prazos do assento, no relógio da task (o `Instant` monotônico que o `Rtc` também recebe).
+///
+/// Até o canal do controle abrir vale só o prazo de conexão. Na abertura ele sai e entram o teto
+/// de duração e, no host, o silêncio, que cada mensagem do canal do controle empurra para a
+/// frente. Uma duração zero vence na primeira volta do laço depois de começar a contar; uma que
+/// não cabe num `Instant` nunca vence.
+pub(crate) struct Deadlines {
+    silence_timeout: Duration,
+    max_duration: Duration,
+    /// Antes da conexão: quando o assento desiste de conectar.
+    connect: Option<Instant>,
+    /// Host conectado: quando o silêncio fecha o assento.
+    silence: Option<Instant>,
+    /// Depois da conexão: o teto de duração.
+    max: Option<Instant>,
+    /// Este lado conta o silêncio (o host, depois da conexão).
+    listening: bool,
+}
+
+impl Deadlines {
+    /// Os prazos de `options`, com o de conexão contado de `start` (o começo de `accept` ou de
+    /// `start`).
+    pub(crate) fn new(options: &SeatOptions, start: Instant) -> Self {
+        Self {
+            silence_timeout: options.silence_timeout,
+            max_duration: options.max_duration,
+            connect: start.checked_add(options.connect_timeout),
+            silence: None,
+            max: None,
+            listening: false,
+        }
+    }
+
+    /// O canal do controle abriu em `now`; `listens` diz se este lado conta o silêncio.
+    fn connected(&mut self, now: Instant, listens: bool) {
+        self.connect = None;
+        self.max = now.checked_add(self.max_duration);
+        self.listening = listens;
+        self.heard(now);
+    }
+
+    /// Chegou uma mensagem no canal do controle em `now`: o silêncio recomeça.
+    fn heard(&mut self, now: Instant) {
+        if self.listening {
+            self.silence = now.checked_add(self.silence_timeout);
+        }
+    }
+
+    /// O prazo mais próximo, se houver algum.
+    fn next(&self) -> Option<Instant> {
+        [self.connect, self.silence, self.max]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// O motivo do fim, se algum prazo já venceu em `now`.
+    fn expired(&self, now: Instant) -> Option<CloseReason> {
+        let vencido = |prazo: Option<Instant>| prazo.is_some_and(|quando| quando <= now);
+        if vencido(self.connect) {
+            Some(CloseReason::ConnectTimeout)
+        } else if vencido(self.max) {
+            Some(CloseReason::MaxDuration)
+        } else if vencido(self.silence) {
+            Some(CloseReason::Silent)
+        } else {
+            None
         }
     }
 }
@@ -121,6 +224,8 @@ pub(crate) struct Driver {
     dtls_up: bool,
     /// O último `Output::Timeout` do `Rtc`.
     wake_at: Instant,
+    /// Os prazos de conexão, silêncio e duração.
+    deadlines: Deadlines,
     /// O motivo do fim, quando o assento já decidiu acabar.
     end: Option<CloseReason>,
 }
@@ -134,6 +239,7 @@ impl Driver {
         relayed: SocketAddr,
         role: Role,
         link: DriverLink,
+        deadlines: Deadlines,
     ) -> Self {
         let (io, upkeep) = relay;
         Self {
@@ -146,6 +252,7 @@ impl Driver {
             pad_channel: None,
             dtls_up: false,
             wake_at: Instant::now(),
+            deadlines,
             end: None,
         }
     }
@@ -161,6 +268,7 @@ impl Driver {
         self.drain();
         loop {
             self.check_alive();
+            self.check_deadlines();
             if let Some(motivo) = self.end {
                 self.shutdown(motivo);
                 return;
@@ -181,16 +289,17 @@ impl Driver {
         }
     }
 
-    /// A hora em que a task acorda sem nada chegar: o `Timeout` do `Rtc` ou o próximo
-    /// keepalive do convidado, o que vier antes.
+    /// A hora em que a task acorda sem nada chegar: o `Timeout` do `Rtc`, o próximo keepalive do
+    /// convidado ou o prazo mais próximo do assento, o que vier antes.
     fn next_deadline(&self) -> Instant {
-        match &self.role {
-            Role::Guest(GuestSide {
-                next_keepalive: Some(keepalive),
-                ..
-            }) => self.wake_at.min(*keepalive),
-            _ => self.wake_at,
-        }
+        let keepalive = match &self.role {
+            Role::Guest(convidado) => convidado.next_keepalive,
+            Role::Host(_) => None,
+        };
+        [keepalive, self.deadlines.next()]
+            .into_iter()
+            .flatten()
+            .fold(self.wake_at, Instant::min)
     }
 
     fn on_command(&mut self, comando: Option<Command>) {
@@ -269,7 +378,8 @@ impl Driver {
             Ok(false) => {}
             Err(_) => log::debug!("live-seat: o canal do controle recusou a escrita"),
         }
-        convidado.next_keepalive = Some(agora + convidado.keepalive);
+        // Um keepalive que não cabe no relógio nunca sai.
+        convidado.next_keepalive = agora.checked_add(convidado.keepalive);
         self.drain();
     }
 
@@ -310,19 +420,35 @@ impl Driver {
                 }
                 log::debug!("live-seat: canal do controle aberto");
                 self.pad_channel = Some(id);
+                let agora = Instant::now();
+                let escuta = matches!(self.role, Role::Host(_));
+                self.deadlines.connected(agora, escuta);
                 let _ = self.link.events.send(SeatEvent::Connected);
                 if let Role::Guest(convidado) = &mut self.role {
                     // O estado atual sai já na primeira volta do relógio, fora deste esgotamento.
-                    convidado.next_keepalive = Some(Instant::now());
+                    convidado.next_keepalive = Some(agora);
                 }
             }
             Event::ChannelData(dados) => self.on_channel_data(dados),
+            Event::ChannelClose(id) if Some(id) == self.pad_channel => {
+                log::debug!("live-seat: canal do controle fechado");
+                self.finish(CloseReason::PeerClosed);
+            }
+            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
+                log::debug!("live-seat: ICE desconectado");
+                self.finish(CloseReason::PeerClosed);
+            }
             Event::Closed => self.finish(CloseReason::PeerClosed),
             _ => {}
         }
     }
 
     /// Uma mensagem de um canal. Só o host lê, e só o canal do controle conta.
+    ///
+    /// Toda mensagem do canal do controle afasta o silêncio, até a atrasada, a ilegível e a que
+    /// passa do teto: o silêncio mede a outra ponta viva, não o controle aplicado. O teto vem
+    /// antes da leitura; o que passa dele conta em `rate_dropped` e não chega à porta de
+    /// sequência.
     fn on_channel_data(&mut self, dados: ChannelData) {
         if Some(dados.id) != self.pad_channel {
             return;
@@ -330,6 +456,15 @@ impl Driver {
         let Role::Host(host) = &mut self.role else {
             return;
         };
+        let agora = Instant::now();
+        self.deadlines.heard(agora);
+        if !host.rate.allow(agora) {
+            self.link.stats.send_modify(|stats| {
+                stats.received += 1;
+                stats.rate_dropped += 1;
+            });
+            return;
+        }
         let lida = decode(&dados.data);
         let aceita = match &lida {
             Ok(mensagem) if host.gate.accept(mensagem.seq) => Some(mensagem.pad),
@@ -353,6 +488,13 @@ impl Driver {
     fn check_alive(&mut self) {
         if self.end.is_none() && !self.rtc.is_alive() {
             self.finish(CloseReason::PeerClosed);
+        }
+    }
+
+    /// Algum prazo do assento venceu: o assento acaba com o motivo dele.
+    fn check_deadlines(&mut self) {
+        if let Some(motivo) = self.deadlines.expired(Instant::now()) {
+            self.finish(motivo);
         }
     }
 
@@ -390,5 +532,118 @@ impl Driver {
             host.pad.send_replace(None);
         }
         let _ = self.link.events.send(SeatEvent::Closed(motivo));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UM_SEGUNDO: Duration = Duration::from_secs(1);
+
+    fn opcoes(connect: Duration, silence: Duration, max: Duration) -> SeatOptions {
+        SeatOptions {
+            connect_timeout: connect,
+            silence_timeout: silence,
+            max_duration: max,
+            ..SeatOptions::default()
+        }
+    }
+
+    #[test]
+    fn keepalive_zero_vira_o_piso() {
+        let convidado = GuestSide::new(Duration::ZERO);
+
+        assert_eq!(convidado.keepalive, Duration::from_millis(20));
+    }
+
+    #[test]
+    fn rajada_e_meio_segundo_do_teto() {
+        assert_eq!(rajada_do_teto(250), 125);
+        assert_eq!(rajada_do_teto(1), 1);
+        assert_eq!(rajada_do_teto(0), 0);
+    }
+
+    #[test]
+    fn conexao_zero_vence_na_hora() {
+        let t0 = Instant::now();
+        let prazos = Deadlines::new(&opcoes(Duration::ZERO, UM_SEGUNDO, UM_SEGUNDO), t0);
+
+        assert_eq!(prazos.next(), Some(t0));
+        assert_eq!(prazos.expired(t0), Some(CloseReason::ConnectTimeout));
+    }
+
+    #[test]
+    fn silencio_e_teto_zero_vencem_na_conexao() {
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_millis(300);
+
+        let mut calado = Deadlines::new(&opcoes(UM_SEGUNDO, Duration::ZERO, UM_SEGUNDO), t0);
+        calado.connected(t1, true);
+        assert_eq!(calado.expired(t1), Some(CloseReason::Silent));
+
+        let mut curto = Deadlines::new(&opcoes(UM_SEGUNDO, UM_SEGUNDO, Duration::ZERO), t0);
+        curto.connected(t1, true);
+        assert_eq!(curto.expired(t1), Some(CloseReason::MaxDuration));
+    }
+
+    #[test]
+    fn prazo_enorme_nunca_vence() {
+        let t0 = Instant::now();
+        let mut prazos = Deadlines::new(&opcoes(Duration::MAX, Duration::MAX, Duration::MAX), t0);
+        assert_eq!(prazos.next(), None);
+
+        prazos.connected(t0, true);
+        prazos.heard(t0);
+
+        assert_eq!(prazos.next(), None);
+        assert_eq!(prazos.expired(t0 + 1000 * UM_SEGUNDO), None);
+    }
+
+    #[test]
+    fn conexao_troca_o_prazo_de_conexao_pelo_teto_e_pelo_silencio() {
+        let t0 = Instant::now();
+        let mut prazos = Deadlines::new(&opcoes(UM_SEGUNDO, 2 * UM_SEGUNDO, 5 * UM_SEGUNDO), t0);
+        let t1 = t0 + Duration::from_millis(500);
+
+        prazos.connected(t1, true);
+
+        assert_eq!(
+            prazos.expired(t0 + 2 * UM_SEGUNDO),
+            None,
+            "sem prazo de conexão"
+        );
+        assert_eq!(prazos.next(), Some(t1 + 2 * UM_SEGUNDO));
+        assert_eq!(
+            prazos.expired(t1 + 2 * UM_SEGUNDO),
+            Some(CloseReason::Silent)
+        );
+    }
+
+    #[test]
+    fn mensagem_empurra_o_silencio() {
+        let t0 = Instant::now();
+        let mut prazos = Deadlines::new(&opcoes(UM_SEGUNDO, UM_SEGUNDO, 60 * UM_SEGUNDO), t0);
+        prazos.connected(t0, true);
+
+        prazos.heard(t0 + Duration::from_millis(800));
+
+        assert_eq!(prazos.expired(t0 + Duration::from_millis(1500)), None);
+        assert_eq!(
+            prazos.expired(t0 + Duration::from_millis(1800)),
+            Some(CloseReason::Silent)
+        );
+    }
+
+    #[test]
+    fn convidado_nao_conta_silencio() {
+        let t0 = Instant::now();
+        let mut prazos = Deadlines::new(&opcoes(UM_SEGUNDO, UM_SEGUNDO, 60 * UM_SEGUNDO), t0);
+
+        prazos.connected(t0, false);
+        prazos.heard(t0);
+
+        assert_eq!(prazos.next(), Some(t0 + 60 * UM_SEGUNDO));
+        assert_eq!(prazos.expired(t0 + 30 * UM_SEGUNDO), None);
     }
 }

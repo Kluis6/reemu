@@ -2,9 +2,6 @@
 
 use std::time::Instant;
 
-// O teto de taxa entra no caminho do host na Task 6 (o fim do assento); até lá só os testes
-// deste módulo o usam.
-#[allow(dead_code)]
 const NANOS: u64 = 1_000_000_000;
 
 /// Porta de sequência: aceita a primeira mensagem e depois só as mais novas.
@@ -32,27 +29,29 @@ impl SeqGate {
 
 /// Teto de mensagens por segundo: balde de fichas com reposição contínua.
 ///
-/// A conta é inteira: as fichas são guardadas multiplicadas por 1_000_000_000, e cada
-/// nanossegundo que passa repõe `per_second` unidades.
-// Entra no caminho do host na Task 6; até lá só os testes deste módulo o usam.
-#[allow(dead_code)]
+/// O balde guarda no máximo `burst` fichas e repõe `per_second` por segundo: em qualquer janela
+/// de `t` segundos passam no máximo `burst + per_second * t` mensagens. A conta é inteira: as
+/// fichas são guardadas multiplicadas por 1_000_000_000, e cada nanossegundo que passa repõe
+/// `per_second` unidades.
 #[derive(Debug)]
 pub(crate) struct RateCap {
     per_second: u64,
+    /// O balde cheio, escalado por `NANOS`.
+    cap: u64,
     /// Fichas escaladas por `NANOS`.
     tokens: u64,
     last: Instant,
 }
 
-// Entra no caminho do host na Task 6; até lá só os testes deste módulo o usam.
-#[allow(dead_code)]
 impl RateCap {
-    /// Cria o balde cheio, com `per_second` fichas, no instante `now`.
-    pub(crate) fn new(per_second: u32, now: Instant) -> Self {
-        let per_second = u64::from(per_second);
+    /// Cria o balde cheio, com `burst` fichas e reposição de `per_second` por segundo, no
+    /// instante `now`.
+    pub(crate) fn new(per_second: u32, burst: u32, now: Instant) -> Self {
+        let cap = u64::from(burst) * NANOS;
         Self {
-            per_second,
-            tokens: per_second * NANOS,
+            per_second: u64::from(per_second),
+            cap,
+            tokens: cap,
             last: now,
         }
     }
@@ -62,11 +61,10 @@ impl RateCap {
         let elapsed = now.saturating_duration_since(self.last);
         self.last = self.last.max(now);
         let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        let cap = self.per_second * NANOS;
         self.tokens = self
             .tokens
             .saturating_add(nanos.saturating_mul(self.per_second))
-            .min(cap);
+            .min(self.cap);
         if self.tokens >= NANOS {
             self.tokens -= NANOS;
             true
@@ -108,7 +106,7 @@ mod tests {
     #[test]
     fn teto_deixa_250_e_barra_a_251a() {
         let t0 = Instant::now();
-        let mut c = RateCap::new(250, t0);
+        let mut c = RateCap::new(250, 250, t0);
         for _ in 0..250 {
             assert!(c.allow(t0));
         }
@@ -118,7 +116,7 @@ mod tests {
     #[test]
     fn teto_repoe_uma_ficha_a_cada_4_ms() {
         let t0 = Instant::now();
-        let mut c = RateCap::new(250, t0);
+        let mut c = RateCap::new(250, 250, t0);
         for _ in 0..250 {
             assert!(c.allow(t0));
         }
@@ -129,6 +127,26 @@ mod tests {
         for _ in 0..250 {
             assert!(c.allow(t2));
         }
+        assert!(!c.allow(t2));
+    }
+
+    #[test]
+    fn balde_menor_que_a_taxa_guarda_so_a_rajada() {
+        let t0 = Instant::now();
+        let mut c = RateCap::new(250, 125, t0);
+        for _ in 0..125 {
+            assert!(c.allow(t0));
+        }
+        assert!(!c.allow(t0));
+        // Um segundo parado enche o balde só até a rajada, não até a taxa.
+        let t1 = t0 + Duration::from_secs(1);
+        for _ in 0..125 {
+            assert!(c.allow(t1));
+        }
+        assert!(!c.allow(t1));
+        // A reposição segue na taxa: 4 ms, uma ficha.
+        let t2 = t1 + Duration::from_millis(4);
+        assert!(c.allow(t2));
         assert!(!c.allow(t2));
     }
 }

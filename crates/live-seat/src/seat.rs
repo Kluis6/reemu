@@ -17,17 +17,26 @@ use crate::pad::PadState;
 pub const PAD_CHANNEL_LABEL: &str = "pad";
 
 /// Prazos e limites de um assento.
+///
+/// Um prazo zero fecha o assento na primeira volta da task depois de começar a contar; um prazo
+/// grande demais para o relógio (como `Duration::MAX`) nunca vence.
 #[derive(Debug, Clone)]
 pub struct SeatOptions {
-    /// Prazo, desde `accept` (host) ou `start` (convidado), para o canal `pad` abrir.
+    /// Prazo, desde a chamada de `accept` (host) ou de `start` (convidado), para o canal `pad`
+    /// abrir. Vencido, o assento fecha com [`CloseReason::ConnectTimeout`].
     pub connect_timeout: Duration,
-    /// No host: quanto tempo sem nenhuma mensagem no canal `pad` fecha o assento.
+    /// No host: quanto tempo sem nenhuma mensagem no canal `pad` fecha o assento
+    /// ([`CloseReason::Silent`]). Conta da conexão, e toda mensagem do canal recomeça a conta,
+    /// até a atrasada, a ilegível e a que passa do teto de taxa.
     pub silence_timeout: Duration,
     /// No convidado: com o controle parado, de quanto em quanto tempo o estado atual sai de novo.
+    /// Abaixo de 20 ms vale 20 ms (com zero, o estado sairia a cada volta do relógio).
     pub keepalive: Duration,
-    /// Teto de duração do assento, desde a conexão.
+    /// Teto de duração do assento, desde a conexão ([`CloseReason::MaxDuration`]).
     pub max_duration: Duration,
-    /// No host: teto de mensagens por segundo no canal `pad`.
+    /// No host: teto de mensagens por segundo no canal `pad`, conferido antes da leitura. O
+    /// balde guarda meio segundo de mensagens; o que passa do teto conta em
+    /// [`SeatStats::rate_dropped`] e não é lido.
     pub max_rate: u32,
     /// Prazo de cada pedido ao servidor TURN (resolução, alocação, Refresh, ChannelBind).
     pub turn_timeout: Duration,

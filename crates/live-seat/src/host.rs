@@ -4,11 +4,13 @@
 //! assento falha antes de alocar qualquer coisa no servidor TURN, e o host nunca manda nada ao IP
 //! real de quem entra. A resposta leva um único candidato, o de relay da alocação deste lado.
 
+use std::time::Instant;
+
 use tokio::sync::watch;
 
 use str0m::change::SdpOffer;
 
-use crate::driver::{relay_rtc, Driver, HostSide, Role};
+use crate::driver::{relay_rtc, Deadlines, Driver, HostSide, Role};
 use crate::error::SeatError;
 use crate::pad::PadState;
 use crate::relay::{RelayConfig, RelayPath};
@@ -31,12 +33,13 @@ impl SeatHost {
     /// antes de alocar); a alocação TURN deste lado; um canal por candidato de relay da oferta
     /// (nenhum ligado: [`SeatError::NoRelayCandidate`]); o endereço de relay como único candidato
     /// local; a resposta; a task do assento. O prazo de cada pedido ao TURN é
-    /// `options.turn_timeout`.
+    /// `options.turn_timeout`; o `connect_timeout` conta da chamada.
     pub async fn accept(
         offer_sdp: &str,
         relay: &RelayConfig,
         options: SeatOptions,
     ) -> Result<(SeatHost, String), SeatError> {
+        let inicio = Instant::now();
         let filtrada = relay_only(offer_sdp);
         if filtrada.candidates.is_empty() {
             return Err(SeatError::NoRelayCandidate);
@@ -57,8 +60,9 @@ impl SeatHost {
         let relay_io = caminho.start(options.rebind_every);
         let (controle, pad) = watch::channel(None);
         let (link, ponta) = seat::link();
-        let papel = Role::Host(HostSide::new(controle));
-        Driver::new(rtc, relay_io, relayed, papel, ponta).spawn();
+        let papel = Role::Host(HostSide::new(controle, options.max_rate, Instant::now()));
+        let prazos = Deadlines::new(&options, inicio);
+        Driver::new(rtc, relay_io, relayed, papel, ponta, prazos).spawn();
         Ok((SeatHost { link, pad }, resposta.to_sdp_string()))
     }
 
@@ -69,8 +73,13 @@ impl SeatHost {
     }
 
     /// O último estado do controle aceito; `None` antes da primeira mensagem aceita e depois do
-    /// fim do assento.
+    /// fim do assento, seja qual for o motivo do fim.
     pub fn latest_pad(&self) -> Option<PadState> {
+        // A task do assento pode sumir sem passar pelo fim (pânico, runtime largado): o `watch`
+        // fecha junto com ela, e um controle sem dono não vale.
+        if self.pad.has_changed().is_err() {
+            return None;
+        }
         *self.pad.borrow()
     }
 

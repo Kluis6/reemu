@@ -3,23 +3,38 @@
 //!
 //! Todo datagrama do data channel passa pelo servidor falso como ChannelData: nenhum lado sabe o
 //! endereço do socket do outro, só o endereço de relay que veio no SDP.
+//!
+//! Os testes do fim do assento terminam conferindo que o host soltou o controle
+//! (`latest_pad() == None`). Os que contam Refresh e ChannelBind põem o host sozinho num servidor
+//! falso e o convidado em outro: os dois retransmitem um para o outro pelo loopback, e os
+//! contadores do servidor do host são só dele.
 
 #[path = "../../netplay-transport/tests/common/fake_turn.rs"]
 pub mod fake_turn;
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 use live_seat::{
-    PadState, PendingGuest, RelayConfig, SeatError, SeatEvent, SeatGuest, SeatHost, SeatOptions,
+    CloseReason, PadState, PendingGuest, RelayConfig, SeatError, SeatEvent, SeatGuest, SeatHost,
+    SeatOptions,
 };
+use tokio::net::UdpSocket;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout, Instant};
 
-use fake_turn::{with_fake_turn, HONEST, PASSWORD, USERNAME};
+use fake_turn::{serve_live, with_fake_turn, Live, Options, Report, HONEST, PASSWORD, USERNAME};
 
 /// Espera máxima por um evento (a CI é lenta).
 const ESPERA: Duration = Duration::from_secs(10);
+/// Quanto tempo os testes de "não renova mais" olham os contadores do servidor.
+const OLHAR: Duration = Duration::from_secs(3);
+/// Folga para um pedido que já tinha saído chegar ao servidor antes da primeira leitura.
+const ASSENTAR: Duration = Duration::from_millis(300);
 
 fn config(servidor: SocketAddr) -> RelayConfig {
     RelayConfig {
@@ -60,6 +75,129 @@ async fn conectar(servidor: SocketAddr) -> (SeatHost, SeatGuest, String, String)
         .unwrap();
     let convidado = pendente.start(&resposta).await.unwrap();
     (host, convidado, oferta, resposta)
+}
+
+/// Como [`conectar`], com o servidor e as opções de cada lado, e espera o `Connected` dos dois.
+async fn conectar_com(
+    servidor_do_host: SocketAddr,
+    servidor_do_convidado: SocketAddr,
+    opcoes_do_host: SeatOptions,
+    opcoes_do_convidado: SeatOptions,
+) -> (SeatHost, SeatGuest) {
+    let (pendente, oferta) =
+        PendingGuest::create(&config(servidor_do_convidado), opcoes_do_convidado)
+            .await
+            .unwrap();
+    let (mut host, resposta) = SeatHost::accept(&oferta, &config(servidor_do_host), opcoes_do_host)
+        .await
+        .unwrap();
+    let mut convidado = pendente.start(&resposta).await.unwrap();
+    assert_eq!(proximo(host.next_event()).await, SeatEvent::Connected);
+    assert_eq!(proximo(convidado.next_event()).await, SeatEvent::Connected);
+    (host, convidado)
+}
+
+/// O próximo evento em até `prazo`; `None` se nada chegou nesse tempo.
+async fn evento_em(
+    prazo: Duration,
+    evento: impl Future<Output = Option<SeatEvent>>,
+) -> Option<SeatEvent> {
+    timeout(prazo, evento).await.ok().flatten()
+}
+
+/// Espera o host aplicar `estado`, em até 2 s.
+async fn ate_o_host_ver(host: &SeatHost, estado: PadState) {
+    let prazo = Instant::now() + Duration::from_secs(2);
+    while host.latest_pad() != Some(estado) {
+        assert!(
+            Instant::now() < prazo,
+            "o host não viu o estado em 2 s: {:?}",
+            host.latest_pad()
+        );
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Fecha o host e confere o `Closed(Local)` e o controle solto.
+async fn fechar_e_soltar(host: &mut SeatHost) {
+    host.close();
+    assert_eq!(
+        proximo(host.next_event()).await,
+        SeatEvent::Closed(CloseReason::Local)
+    );
+    assert_eq!(host.latest_pad(), None);
+}
+
+/// Servidor falso com os contadores ao vivo, que o teste para quando quiser.
+struct Servidor {
+    endereco: SocketAddr,
+    live: Arc<Live>,
+    parar: oneshot::Sender<()>,
+    tarefa: JoinHandle<Report>,
+}
+
+impl Servidor {
+    async fn subir(options: Options) -> Self {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let endereco = socket.local_addr().unwrap();
+        let live = Arc::new(Live::default());
+        let (parar, sinal) = oneshot::channel();
+        let tarefa = tokio::spawn(serve_live(socket, options, Arc::clone(&live), sinal));
+        Self {
+            endereco,
+            live,
+            parar,
+            tarefa,
+        }
+    }
+
+    /// Refresh e ChannelBind aceitos até agora. Só vale como "do host" num servidor em que o
+    /// host está sozinho, e isso é conferido: no máximo um cliente fez ChannelBind.
+    fn manutencao(&self) -> (u32, u32) {
+        let por_cliente = self.live.channel_binds_per_client();
+        assert!(
+            por_cliente.len() <= 1,
+            "mais de um cliente: {por_cliente:?}"
+        );
+        (
+            self.live.refreshes.load(Ordering::SeqCst),
+            por_cliente.iter().sum(),
+        )
+    }
+
+    /// Espera a manutenção do host aparecer no servidor (um Refresh e uma religação além do
+    /// primeiro ChannelBind): prova que os contadores andam enquanto o assento vive.
+    async fn ate_renovar(&self) {
+        let prazo = Instant::now() + ESPERA;
+        loop {
+            let (refreshes, binds) = self.manutencao();
+            if refreshes >= 1 && binds >= 2 {
+                return;
+            }
+            assert!(
+                Instant::now() < prazo,
+                "a manutenção não apareceu: {refreshes} Refresh, {binds} ChannelBind"
+            );
+            sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Confere que nenhum Refresh nem ChannelBind chega durante [`OLHAR`].
+    async fn sem_renovar(&self) {
+        sleep(ASSENTAR).await;
+        let antes = self.manutencao();
+        sleep(OLHAR).await;
+        assert_eq!(
+            self.manutencao(),
+            antes,
+            "(Refresh, ChannelBind) cresceram depois do fim"
+        );
+    }
+
+    async fn parar(self) -> Report {
+        let _ = self.parar.send(());
+        self.tarefa.await.unwrap()
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -146,4 +284,293 @@ async fn oferta_sem_relay_falha_antes_de_alocar() {
 
     assert_eq!(erro, Some(SeatError::NoRelayCandidate));
     assert_eq!(report.allocations, 1, "só a alocação do convidado");
+}
+
+/// Um estado com um botão, para os testes que esperam o host aplicar alguma coisa.
+const COM_A: PadState = PadState {
+    buttons: 1 << 8,
+    left: (0, 0),
+    right: (0, 0),
+    triggers: (0, 0),
+};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn assento_calado_fecha_por_silencio_e_solta_o_controle() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            silence_timeout: Duration::from_secs(1),
+            ..SeatOptions::default()
+        };
+        let do_convidado = SeatOptions {
+            keepalive: Duration::from_secs(60),
+            ..SeatOptions::default()
+        };
+        let (mut host, convidado) = conectar_com(servidor, servidor, do_host, do_convidado).await;
+
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+        let fim = evento_em(Duration::from_secs(3), host.next_event()).await;
+
+        assert_eq!(fim, Some(SeatEvent::Closed(CloseReason::Silent)));
+        assert_eq!(host.latest_pad(), None, "o host soltou o controle");
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keepalive_segura_o_assento() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            silence_timeout: Duration::from_secs(1),
+            ..SeatOptions::default()
+        };
+        let do_convidado = SeatOptions {
+            keepalive: Duration::from_millis(100),
+            ..SeatOptions::default()
+        };
+        let (mut host, convidado) = conectar_com(servidor, servidor, do_host, do_convidado).await;
+
+        let nada = evento_em(Duration::from_secs(3), host.next_event()).await;
+
+        assert_eq!(nada, None, "o assento com keepalive fechou");
+        fechar_e_soltar(&mut host).await;
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sem_conexao_fecha_por_prazo() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let cfg = config(servidor);
+        let (pendente, oferta) = PendingGuest::create(&cfg, SeatOptions::default())
+            .await
+            .unwrap();
+        drop(pendente);
+        let opcoes = SeatOptions {
+            connect_timeout: Duration::from_secs(1),
+            ..SeatOptions::default()
+        };
+
+        let (mut host, _resposta) = SeatHost::accept(&oferta, &cfg, opcoes).await.unwrap();
+        let fim = evento_em(Duration::from_secs(3), host.next_event()).await;
+
+        assert_eq!(fim, Some(SeatEvent::Closed(CloseReason::ConnectTimeout)));
+        assert_eq!(host.latest_pad(), None);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn assento_fecha_no_teto_de_duracao() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            max_duration: Duration::from_secs(2),
+            ..SeatOptions::default()
+        };
+        let (mut host, convidado) =
+            conectar_com(servidor, servidor, do_host, SeatOptions::default()).await;
+        let conectado = Instant::now();
+
+        let fim = evento_em(Duration::from_secs(5), host.next_event()).await;
+
+        assert_eq!(fim, Some(SeatEvent::Closed(CloseReason::MaxDuration)));
+        let decorrido = conectado.elapsed();
+        assert!(
+            decorrido >= Duration::from_millis(1500),
+            "o teto conta da conexão: fechou em {decorrido:?}"
+        );
+        assert_eq!(host.latest_pad(), None);
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rajada_acima_do_teto_e_descartada() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let (mut host, convidado) = conectar_com(
+            servidor,
+            servidor,
+            SeatOptions::default(),
+            SeatOptions::default(),
+        )
+        .await;
+
+        for botoes in 1..=600u16 {
+            convidado.send(PadState {
+                buttons: botoes,
+                ..PadState::default()
+            });
+        }
+        sleep(Duration::from_secs(1)).await;
+
+        let stats = host.stats();
+        assert!(convidado.stats().sent >= 600, "{:?}", convidado.stats());
+        assert!(stats.rate_dropped > 0, "{stats:?}");
+        assert!(stats.accepted <= 260, "{stats:?}");
+        fechar_e_soltar(&mut host).await;
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_perdido_fecha_o_assento() {
+    let servidor = Servidor::subir(Options {
+        lifetime: 2,
+        ..HONEST
+    })
+    .await;
+    let opcoes = SeatOptions {
+        turn_timeout: Duration::from_millis(500),
+        silence_timeout: Duration::from_secs(30),
+        ..SeatOptions::default()
+    };
+    let (mut host, convidado) =
+        conectar_com(servidor.endereco, servidor.endereco, opcoes.clone(), opcoes).await;
+    convidado.send(COM_A);
+    ate_o_host_ver(&host, COM_A).await;
+
+    servidor.parar().await;
+    let fim = evento_em(Duration::from_secs(4), host.next_event()).await;
+
+    assert_eq!(fim, Some(SeatEvent::Closed(CloseReason::RelayLost)));
+    assert_eq!(host.latest_pad(), None);
+    drop(convidado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn convidado_que_fecha_derruba_o_assento_do_host() {
+    let silencio = Duration::from_secs(2);
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            silence_timeout: silencio,
+            ..SeatOptions::default()
+        };
+        let (mut host, mut convidado) =
+            conectar_com(servidor, servidor, do_host, SeatOptions::default()).await;
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+
+        convidado.close();
+        assert_eq!(
+            proximo(convidado.next_event()).await,
+            SeatEvent::Closed(CloseReason::Local)
+        );
+        let fim = evento_em(silencio + Duration::from_secs(2), host.next_event()).await;
+
+        // O canal não retransmite: o aviso de fim pode se perder, e aí é o silêncio que fecha.
+        assert!(
+            matches!(
+                fim,
+                Some(SeatEvent::Closed(
+                    CloseReason::PeerClosed | CloseReason::Silent
+                ))
+            ),
+            "{fim:?}"
+        );
+        assert_eq!(host.latest_pad(), None);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn depois_de_fechar_nao_renova_mais() {
+    let do_host = Servidor::subir(Options {
+        lifetime: 2,
+        ..HONEST
+    })
+    .await;
+    let do_convidado = Servidor::subir(HONEST).await;
+    let opcoes = SeatOptions {
+        rebind_every: Duration::from_millis(500),
+        ..SeatOptions::default()
+    };
+    let (mut host, convidado) = conectar_com(
+        do_host.endereco,
+        do_convidado.endereco,
+        opcoes,
+        SeatOptions::default(),
+    )
+    .await;
+    do_host.ate_renovar().await;
+
+    fechar_e_soltar(&mut host).await;
+
+    do_host.sem_renovar().await;
+    drop(convidado);
+    do_host.parar().await;
+    do_convidado.parar().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn largar_o_host_tambem_para_de_renovar() {
+    let do_host = Servidor::subir(Options {
+        lifetime: 2,
+        ..HONEST
+    })
+    .await;
+    let do_convidado = Servidor::subir(HONEST).await;
+    let opcoes = SeatOptions {
+        rebind_every: Duration::from_millis(500),
+        ..SeatOptions::default()
+    };
+    let (host, convidado) = conectar_com(
+        do_host.endereco,
+        do_convidado.endereco,
+        opcoes,
+        SeatOptions::default(),
+    )
+    .await;
+    do_host.ate_renovar().await;
+
+    drop(host);
+
+    do_host.sem_renovar().await;
+    drop(convidado);
+    do_host.parar().await;
+    do_convidado.parar().await;
+}
+
+/// A task do assento some sem passar pelo fim (aqui o runtime dela é largado; um pânico dentro
+/// dela dá no mesmo): o host solta o controle assim mesmo.
+#[test]
+fn runtime_largado_solta_o_controle() {
+    let principal = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let do_host = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let servidor = principal.block_on(Servidor::subir(HONEST));
+    let cfg = config(servidor.endereco);
+    let (pendente, oferta) = principal
+        .block_on(PendingGuest::create(&cfg, SeatOptions::default()))
+        .unwrap();
+    let (mut host, resposta) = do_host
+        .block_on(SeatHost::accept(&oferta, &cfg, SeatOptions::default()))
+        .unwrap();
+    let mut convidado = principal.block_on(pendente.start(&resposta)).unwrap();
+    assert_eq!(
+        do_host.block_on(proximo(host.next_event())),
+        SeatEvent::Connected
+    );
+    assert_eq!(
+        principal.block_on(proximo(convidado.next_event())),
+        SeatEvent::Connected
+    );
+    convidado.send(COM_A);
+    principal.block_on(ate_o_host_ver(&host, COM_A));
+
+    drop(do_host);
+
+    assert_eq!(host.latest_pad(), None, "a task sumiu e o controle ficou");
+    drop(convidado);
+    principal.block_on(servidor.parar());
 }

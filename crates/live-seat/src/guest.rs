@@ -4,11 +4,13 @@
 //! oferta leva um único candidato, o de relay da alocação deste lado, e o canal `pad` não
 //! ordenado e sem retransmissão: um estado perdido é substituído pelo seguinte, nunca reenviado.
 
+use std::time::Instant;
+
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::channel::{ChannelConfig, Reliability};
 use str0m::Rtc;
 
-use crate::driver::{relay_rtc, settle, Driver, GuestSide, Role};
+use crate::driver::{relay_rtc, settle, Deadlines, Driver, GuestSide, Role};
 use crate::error::SeatError;
 use crate::pad::PadState;
 use crate::relay::{RelayConfig, RelayPath};
@@ -58,8 +60,10 @@ impl PendingGuest {
     ///
     /// Na ordem: só os candidatos de relay da resposta ficam (nenhum:
     /// [`SeatError::NoRelayCandidate`]); um canal por candidato (nenhum ligado:
-    /// [`SeatError::NoRelayCandidate`]); a resposta; a task do assento.
+    /// [`SeatError::NoRelayCandidate`]); a resposta; a task do assento. O `connect_timeout` conta
+    /// da chamada.
     pub async fn start(mut self, answer_sdp: &str) -> Result<SeatGuest, SeatError> {
+        let inicio = Instant::now();
         let filtrada = relay_only(answer_sdp);
         if filtrada.candidates.is_empty() {
             return Err(SeatError::NoRelayCandidate);
@@ -77,7 +81,8 @@ impl PendingGuest {
         let relay_io = self.path.start(self.options.rebind_every);
         let (link, ponta) = seat::link();
         let papel = Role::Guest(GuestSide::new(self.options.keepalive));
-        Driver::new(self.rtc, relay_io, relayed, papel, ponta).spawn();
+        let prazos = Deadlines::new(&self.options, inicio);
+        Driver::new(self.rtc, relay_io, relayed, papel, ponta, prazos).spawn();
         Ok(SeatGuest { link })
     }
 }
