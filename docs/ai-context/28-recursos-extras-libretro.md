@@ -87,7 +87,7 @@ rede do Alvanista, QUIC sobre UDP com STUN e relay TURN, motor no processo
 filho); a LAN vem junto, sem ser o alvo. As dependências do RFC estão
 autorizadas (`twox-hash`, `quinn`, `rustls`, `rcgen`, `socket2`; `turn` se o
 PR 4 a escolher). A oferta de ROM fica no backlog, para decisão futura, e não
-entra no upstream até lá.
+entra no upstream até lá. O netplay nativo está em [`33-netplay-rollback.md`](33-netplay-rollback.md); a issue #113 é o RFC.
 
 - [ ] **Piloto com Snes9x.** Repetir a mesma sequência de entradas em dois
   processos, confirmar determinismo e medir captura, restauração e reexecução

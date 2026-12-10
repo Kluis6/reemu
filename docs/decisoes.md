@@ -17,3 +17,9 @@ detalhado está em `historico.md`, na mesma data.
 | 2026-10-31 | Navegador de arquivos do app só com controle; mouse usa a janela do sistema | A janela do sistema não funciona com controle |
 | 2026-10-31 | Extração de `core_catalog`, `core_updates` e `scraping` adiada | Sem mudança prevista neles, só traria risco |
 | 2026-10-31 | Diagnóstico gerado só sob pedido, em arquivo local, sem envio | Sem dados pessoais nem segredos saindo do aparelho |
+| 2026-12-09 | Um único `NetplaySink` no pai com fan-out ao modo dev (`netplay-dev-log`) | `EmuSession::set_netplay_sink` substitui o ouvinte; um sink único mantém o modo dev funcionando sem competir com o módulo de produção |
+| 2026-12-09 | RetroAchievements re-armado em softcore antes de `netplay_prepare` e restaurado em hardcore ao fim | O filho recusa `InitAchievements` durante a partida conectada e o rollback invalida regras de Hardcore (D207) |
+| 2026-12-09 | Credencial TURN emitida por sessão na criação e entregue também no quadro `netplay_invite` | O filho aloca o relay dentro de `netplay_prepare`, então host e convidado precisam da credencial antes de publicar ou aceitar candidatos |
+| 2026-12-09 | Candidatos trafegam no texto nativo do filho (`d6:...`, `d4:...`, `relay:...`) e impressão digital em 64 hex | Evita reparse intermediário no pai ou no servidor e preserva o formato exato esperado por `netplay_peer` |
+| 2026-12-09 | Trocar lados (`netplay_swap_sides`) adiado na v1 do pai (`swapSidesSupported: false`) | O filho recebe `local_port` apenas em `netplay_start`; inverter portas em partida exige mensagem coordenada nova nos dois lados |
+| 2026-12-09 | Configurações de jogo online (`input_delay`, `relay_only`, `show_hud`) em `SystemPrefs` (`app-settings.json`) | Leitura síncrona no processo pai antes do preparo do filho, no mesmo molde das preferências de rewind |
