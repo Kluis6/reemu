@@ -20,4 +20,4 @@ str0m = { version = "0.26", default-features = false, features = ["wincrypto", "
 str0m = { version = "0.26", default-features = false, features = ["rust-crypto", "pii"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "net", "macros", "time"] }
