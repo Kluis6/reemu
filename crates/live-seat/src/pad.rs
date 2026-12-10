@@ -83,9 +83,10 @@ pub fn decode(bytes: &[u8]) -> Result<PadMessage, PadError> {
 mod tests {
     use super::*;
 
+    // Cada campo tem valor distinto dos outros: uma troca de campos ou de ordem de bytes falha.
     const VETOR: [u8; 19] = [
-        2, 0x04, 0x03, 0x02, 0x01, 0x01, 0x80, 0x00, 0x80, 0xFF, 0x7F, 0x00, 0x00, 0xFF, 0xFF,
-        0x00, 0x00, 0xFF, 0xFF,
+        2, 0x04, 0x03, 0x02, 0x01, 0x01, 0x80, 0x00, 0x80, 0xFF, 0x7F, 0x34, 0x12, 0xFE, 0xFF,
+        0xFF, 0x00, 0x00, 0xFF,
     ];
 
     fn mensagem_do_vetor() -> PadMessage {
@@ -94,8 +95,8 @@ mod tests {
             pad: PadState {
                 buttons: 0x8001,
                 left: (-32768, 32767),
-                right: (0, -1),
-                triggers: (0, 65535),
+                right: (0x1234, -2),
+                triggers: (0x00FF, 0xFF00),
             },
         }
     }
