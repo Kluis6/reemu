@@ -82,6 +82,7 @@ const useStyles = makeStyles({
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
   search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   pane: { minHeight: 0 },
+  contactGrid: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
   contactCard: { backgroundColor: 'var(--reemuSurface2)' },
   avatarWrap: {
@@ -542,7 +543,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
             {t('network.noMatchesHint')}
           </EmptyState>
         ) : (
-          <div className={hub.grid}>
+          <div className={mergeClasses(hub.grid, s.contactGrid)}>
             {pageItems.map((friend) => (
               <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
             ))}
