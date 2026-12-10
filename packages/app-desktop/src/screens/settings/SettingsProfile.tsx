@@ -9,6 +9,7 @@ import {
   Spinner,
   Title3,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -76,7 +77,25 @@ const useStyles = makeStyles({
   },
   name: { margin: 0, overflowWrap: 'anywhere' },
   bio: { color: tokens.colorNeutralForeground2, overflowWrap: 'anywhere' },
-  actions: { display: 'flex', flexWrap: 'wrap', gap: tokens.spacingHorizontalS },
+  accountControls: { containerType: 'inline-size' },
+  accountRow: {
+    display: 'grid',
+    gap: tokens.spacingHorizontalM,
+    '@container (min-width: 924px)': {
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    },
+  },
+  highlights: {
+    display: 'grid',
+    '@container (min-width: 924px)': { gridColumn: 'span 2' },
+  },
+  actions: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: tokens.spacingHorizontalS,
+  },
+  actionColumn: { '@container (min-width: 924px)': { gridColumn: 3 } },
+  actionButton: { minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' },
 })
 
 /**
@@ -139,19 +158,17 @@ export function SettingsProfile() {
   )
 
   const homeToggle = homeHighlights.data ? (
-    <BlockGroup>
-      <ToggleBlock
-        label={t('alvanista.homeHighlightsToggle')}
-        description={t('alvanista.homeHighlightsHint')}
-        checked={homeHighlights.data.enabled}
-        busy={setHomeHighlights.isPending}
-        onChange={(on) =>
-          setHomeHighlights.mutate(on, {
-            onError: (e) => push(errorToast(e, 'saveChanges')),
-          })
-        }
-      />
-    </BlockGroup>
+    <ToggleBlock
+      label={t('alvanista.homeHighlightsToggle')}
+      description={t('alvanista.homeHighlightsHint')}
+      checked={homeHighlights.data.enabled}
+      busy={setHomeHighlights.isPending}
+      onChange={(on) =>
+        setHomeHighlights.mutate(on, {
+          onError: (e) => push(errorToast(e, 'saveChanges')),
+        })
+      }
+    />
   ) : null
 
   if (status.connected) {
@@ -185,31 +202,37 @@ export function SettingsProfile() {
           </div>
         </div>
         <Caption1>{t('alvanista.connectedHint')}</Caption1>
-        <div className={s.actions}>
-          {/* O editor do perfil no site, como no "Editar no Alvanista" de /perfil. */}
-          <Button appearance="secondary" onClick={() => void alvanistaOpenSite('edit').catch(() => {})}>
-            {t('alvanista.editOnAlvanista')}
-          </Button>
-          {rankingsDisabledByAlva && (
-            <Button
-              appearance="secondary"
-              onClick={() => void alvanistaOpenSite('privacy').catch(() => {})}
-            >
-              {t('rankings.manageOnAlvanista')}
-            </Button>
-          )}
-          <Button
-            appearance="outline"
-            onClick={() => void disconnect()}
-            // `disabledFocusable`: o foco (do controle, inclusive) fica no
-            // botão enquanto desconecta.
-            disabledFocusable={disconnecting}
-            icon={disconnecting ? <Spinner size="tiny" /> : undefined}
-          >
-            {t('alvanista.disconnect')}
-          </Button>
+        <div className={s.accountControls}>
+          <div className={s.accountRow}>
+            {homeToggle && <div className={s.highlights}>{homeToggle}</div>}
+            <div className={mergeClasses(s.actions, s.actionColumn)}>
+              {/* O editor do perfil no site, como no "Editar no Alvanista" de /perfil. */}
+              <Button className={s.actionButton} appearance="secondary" onClick={() => void alvanistaOpenSite('edit').catch(() => {})}>
+                {t('alvanista.editOnAlvanista')}
+              </Button>
+              <Button
+                className={s.actionButton}
+                appearance="outline"
+                onClick={() => void disconnect()}
+                // `disabledFocusable`: o foco (do controle, inclusive) fica no
+                // botão enquanto desconecta.
+                disabledFocusable={disconnecting}
+                icon={disconnecting ? <Spinner size="tiny" /> : undefined}
+              >
+                {t('alvanista.disconnect')}
+              </Button>
+            </div>
+            {rankingsDisabledByAlva && (
+              <Button
+                className={mergeClasses(s.actionButton, s.actionColumn)}
+                appearance="secondary"
+                onClick={() => void alvanistaOpenSite('privacy').catch(() => {})}
+              >
+                {t('rankings.manageOnAlvanista')}
+              </Button>
+            )}
+          </div>
         </div>
-        {homeToggle}
         <AlvanistaRealtimeSettings status={status} />
         {competitiveToggle}
       </div>
@@ -263,7 +286,7 @@ export function SettingsProfile() {
           push(sysToast(t('profile.updated'), 'Success'))
         }}
       />
-      {available && homeToggle}
+      {available && homeToggle && <BlockGroup>{homeToggle}</BlockGroup>}
     </div>
   )
 }
