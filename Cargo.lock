@@ -3939,7 +3939,9 @@ name = "live-seat"
 version = "0.1.21"
 dependencies = [
  "log",
+ "netplay-transport",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

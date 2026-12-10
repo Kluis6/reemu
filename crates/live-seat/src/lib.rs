@@ -8,8 +8,22 @@
 //! R2=13, L3=14, R3=15), a mesma dos bytes `[2..4]` do pacote v1 do Remote Play na rede local
 //! (`handle_ws_input`, em `crates/remote-play/src/lan_server.rs`). Não existe campo de menu:
 //! o botão Guide não tem como ser dito por este canal.
+//!
+//! Todo datagrama do canal vai como ChannelData de uma única alocação TURN ([`RelayConfig`]): o
+//! host nunca manda nada ao IP real de quem entra, e só candidatos de relay da outra ponta são
+//! aceitos.
 
+mod error;
 mod gate;
 mod pad;
+mod relay;
+mod sdp;
 
+#[cfg(test)]
+#[allow(dead_code, unused_imports)]
+#[path = "../../netplay-transport/tests/common/fake_turn.rs"]
+mod fake_turn;
+
+pub use error::SeatError;
 pub use pad::{decode, encode, PadError, PadMessage, PadState, PAD_MESSAGE_LEN, PAD_WIRE_VERSION};
+pub use relay::RelayConfig;

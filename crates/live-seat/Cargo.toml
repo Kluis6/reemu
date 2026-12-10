@@ -8,3 +8,8 @@ license = "MIT"
 [dependencies]
 thiserror = { workspace = true }
 log = "0.4"
+netplay-transport = { path = "../netplay-transport" }
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }
