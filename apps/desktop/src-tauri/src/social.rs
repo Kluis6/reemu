@@ -501,6 +501,112 @@ pub struct PartnerGameRankingsDto {
     pub your_position: Option<PartnerGameRankingYourPositionDto>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export, rename = "PartnerGameAchievementItem")
+)]
+pub struct PartnerGameAchievementItemDto {
+    pub id: String,
+    pub platform_achievement_id: String,
+    pub platform: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub icon_url: Option<String>,
+    pub points: i64,
+    pub rarity: Option<String>,
+    pub rarity_percentage: Option<f64>,
+    pub unlocked: bool,
+    pub unlocked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(
+    test,
+    derive(ts_rs::TS),
+    ts(export, rename = "PartnerGameAchievements")
+)]
+pub struct PartnerGameAchievementsDto {
+    pub game_id: String,
+    pub game_title: Option<String>,
+    pub platform: Option<String>,
+    pub available_platforms: Vec<String>,
+    pub has_user_progress: bool,
+    pub total: u32,
+    pub earned: u32,
+    pub total_points: i64,
+    pub earned_points: i64,
+    pub completion_percentage: f64,
+    pub achievements: Vec<PartnerGameAchievementItemDto>,
+}
+
+#[derive(Deserialize)]
+struct GameAchievementItemWire {
+    id: String,
+    #[serde(default)]
+    platform_achievement_id: String,
+    platform: String,
+    name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
+    #[serde(default)]
+    points: i64,
+    #[serde(default)]
+    rarity: Option<String>,
+    #[serde(default)]
+    rarity_percentage: Option<f64>,
+    #[serde(default)]
+    unlocked: bool,
+    #[serde(default)]
+    unlocked_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GameAchievementsWire {
+    game_id: String,
+    #[serde(default)]
+    game_title: Option<String>,
+    #[serde(default)]
+    platform: Option<String>,
+    #[serde(default)]
+    available_platforms: Vec<String>,
+    #[serde(default)]
+    has_user_progress: bool,
+    #[serde(default)]
+    total: u32,
+    #[serde(default)]
+    earned: u32,
+    #[serde(default)]
+    total_points: i64,
+    #[serde(default)]
+    earned_points: i64,
+    #[serde(default)]
+    completion_percentage: f64,
+    #[serde(default)]
+    achievements: Vec<GameAchievementItemWire>,
+}
+
+fn normalize_game_achievement_platform(raw: Option<&str>) -> Result<Option<&'static str>, String> {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    match s.to_ascii_lowercase().as_str() {
+        "psn" => Ok(Some("psn")),
+        "xbox" => Ok(Some("xbox")),
+        "steam" => Ok(Some("steam")),
+        "retroachievements" => Ok(Some("retroachievements")),
+        "gog" => Ok(Some("gog")),
+        "epic" => Ok(Some("epic")),
+        "rawg" => Ok(Some("rawg")),
+        _ => Err("invalid_request".to_owned()),
+    }
+}
+
 #[derive(Deserialize)]
 struct RankingsPageWire {
     scope: String,
@@ -805,6 +911,91 @@ pub async fn alvanista_rankings(
     .await
 }
 
+pub async fn fetch_game_achievements(
+    alva: &Alvanista,
+    game_id: &str,
+    platform: Option<&str>,
+    prefer_platform: Option<&str>,
+) -> Result<PartnerGameAchievementsDto, String> {
+    let parsed_uuid =
+        uuid::Uuid::parse_str(game_id.trim()).map_err(|_| "invalid_request".to_owned())?;
+    let clean_platform = normalize_game_achievement_platform(platform)?;
+    let clean_prefer = normalize_game_achievement_platform(prefer_platform)?;
+
+    let query = {
+        let mut qs = url::form_urlencoded::Serializer::new(String::new());
+        if let Some(p) = clean_platform {
+            qs.append_pair("platform", p);
+        }
+        if let Some(p) = clean_prefer {
+            qs.append_pair("prefer_platform", p);
+        }
+        qs.finish()
+    };
+
+    let path = if query.is_empty() {
+        format!("/api/partner/v1/games/{parsed_uuid}/achievements")
+    } else {
+        format!("/api/partner/v1/games/{parsed_uuid}/achievements?{query}")
+    };
+
+    let (status, val) = alva
+        .partner_json(reqwest::Method::GET, &path, None)
+        .await
+        .map_err(map_client_error)?;
+    if !(200..300).contains(&status) {
+        return Err(map_non_success(status, &val));
+    }
+    let parsed: GameAchievementsWire =
+        serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
+    Ok(PartnerGameAchievementsDto {
+        game_id: parsed.game_id,
+        game_title: parsed.game_title,
+        platform: parsed.platform,
+        available_platforms: parsed.available_platforms,
+        has_user_progress: parsed.has_user_progress,
+        total: parsed.total,
+        earned: parsed.earned,
+        total_points: parsed.total_points,
+        earned_points: parsed.earned_points,
+        completion_percentage: parsed.completion_percentage,
+        achievements: parsed
+            .achievements
+            .into_iter()
+            .map(|a| PartnerGameAchievementItemDto {
+                id: a.id,
+                platform_achievement_id: a.platform_achievement_id,
+                platform: a.platform,
+                name: a.name,
+                description: a.description,
+                icon_url: a.icon_url,
+                points: a.points,
+                rarity: a.rarity,
+                rarity_percentage: a.rarity_percentage,
+                unlocked: a.unlocked,
+                unlocked_at: a.unlocked_at,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+pub async fn alvanista_game_achievements(
+    app: AppHandle,
+    game_id: String,
+    platform: Option<String>,
+    prefer_platform: Option<String>,
+) -> Result<PartnerGameAchievementsDto, String> {
+    let alva = alva_state(&app)?;
+    fetch_game_achievements(
+        &alva,
+        &game_id,
+        platform.as_deref(),
+        prefer_platform.as_deref(),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn alvanista_game_rankings(
     app: AppHandle,
@@ -1003,6 +1194,59 @@ mod tests {
         assert_eq!(game_board.entries[0].earned, 18);
         assert_eq!(
             fetch_game_rankings(&alva, "not-a-uuid", "global", None, 50).await,
+            Err("invalid_request".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_game_achievements_reads_partner_endpoint_and_validates_inputs() {
+        let _guard = SERIAL.lock().await;
+        let game_uuid = "11111111-2222-3333-4444-555555555555";
+        let api = spawn_fake_partner(move |line| {
+            if line.starts_with(
+                "GET /api/partner/v1/games/11111111-2222-3333-4444-555555555555/achievements?prefer_platform=psn ",
+            ) {
+                (
+                    200,
+                    r#"{"game_id":"11111111-2222-3333-4444-555555555555","game_title":"God of War III","platform":"psn","available_platforms":["psn","steam"],"has_user_progress":true,"total":2,"earned":1,"total_points":315,"earned_points":300,"completion_percentage":50.0,"achievements":[{"id":"def-1","platform_achievement_id":"0","platform":"psn","name":"King of the Hill","description":"Unlock all trophies","icon_url":"https://cdn.gamekave.net/trophies/plat.png","points":300,"rarity":"platinum","unlocked":true,"unlocked_at":"2026-11-20T15:30:00Z"}]}"#.into(),
+                )
+            } else if line.starts_with(
+                "GET /api/partner/v1/games/11111111-2222-3333-4444-555555555555/achievements?platform=steam ",
+            ) {
+                (403, r#"{"error":"insufficient_scope"}"#.into())
+            } else {
+                (400, r#"{"error":"invalid_request"}"#.into())
+            }
+        });
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let alva = Alvanista::new(Client::with_api(api, store));
+        alva.store()
+            .start_session(&tokens("soc_gach"), &["achievements:read"])
+            .await
+            .unwrap();
+
+        let psn = fetch_game_achievements(&alva, game_uuid, None, Some("psn"))
+            .await
+            .unwrap();
+        assert_eq!(psn.platform.as_deref(), Some("psn"));
+        assert_eq!(psn.available_platforms, vec!["psn", "steam"]);
+        assert!(psn.has_user_progress);
+        assert_eq!(psn.earned, 1);
+        assert_eq!(psn.total, 2);
+        assert_eq!(psn.achievements.len(), 1);
+        assert_eq!(psn.achievements[0].name, "King of the Hill");
+        assert_eq!(psn.achievements[0].rarity.as_deref(), Some("platinum"));
+
+        assert_eq!(
+            fetch_game_achievements(&alva, game_uuid, Some("steam"), None).await,
+            Err("needs_consent".into())
+        );
+        assert_eq!(
+            fetch_game_achievements(&alva, "not-a-uuid", None, None).await,
+            Err("invalid_request".into())
+        );
+        assert_eq!(
+            fetch_game_achievements(&alva, game_uuid, Some("bogus"), None).await,
             Err("invalid_request".into())
         );
     }

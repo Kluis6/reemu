@@ -101,6 +101,8 @@ import type { RaPauseBlockedEvent } from './bindings/RaPauseBlockedEvent'
 import type { RaStatus } from './bindings/RaStatus'
 import type { RaTracker } from './bindings/RaTracker'
 import type { RaUnlockEvent } from './bindings/RaUnlockEvent'
+import type { PartnerGameAchievementItem } from './bindings/PartnerGameAchievementItem'
+import type { PartnerGameAchievements } from './bindings/PartnerGameAchievements'
 import type { PartnerGameRankingEntry } from './bindings/PartnerGameRankingEntry'
 import type { PartnerGameRankings } from './bindings/PartnerGameRankings'
 import type { PartnerGameRankingYourPosition } from './bindings/PartnerGameRankingYourPosition'
@@ -923,6 +925,22 @@ export const alvanistaRankings = (args: {
     platform: args.platform ?? null,
     page: args.page ?? 1,
     perPage: args.perPage ?? 50,
+  })
+
+export type {
+  PartnerGameAchievementItem,
+  PartnerGameAchievements,
+}
+
+export const alvanistaGameAchievements = (args: {
+  gameId: string
+  platform?: string | null
+  preferPlatform?: string | null
+}) =>
+  invoke<PartnerGameAchievements>('alvanista_game_achievements', {
+    gameId: args.gameId,
+    platform: args.platform ?? null,
+    preferPlatform: args.preferPlatform ?? null,
   })
 
 export const alvanistaGameRankings = (args: {

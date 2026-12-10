@@ -22,6 +22,7 @@ pub use archive::{is_supported_archive, peek_archive, read_archive_entry_capped,
 pub use decoration::{
     scan_decoration_pack, viewport_for_image, DecoScope, ScannedDecoration, Viewport,
 };
+pub use disc_sniff::identify as identify_disc_system;
 pub use hash::{FileRomHasher, RomHashes};
 pub use identity::{identify, Digests, Identity};
 pub use libretro_platforms::is_libretro_scan_platform;

@@ -1255,7 +1255,21 @@ export function RomDetail() {
           {panel === "achievements" && (
             <GameAchievementsPanel
               romId={romId}
+              gameUuid={gameUuid}
+              systemId={rom?.systemId}
+              onPickCatalogGame={
+                canPickFromCatalog
+                  ? () => {
+                      setPanel(null);
+                      setPickOpen(true);
+                    }
+                  : undefined
+              }
               onNavigateSettings={() => navigate("/settings/conquistas")}
+              onNavigateAlvanistaSettings={() => {
+                setPanel(null);
+                navigate("/settings/perfil");
+              }}
               onSelectRom={(nextId) => {
                 if (nextId && nextId !== romId) {
                   navigate(`/rom/${nextId}`, { replace: true });

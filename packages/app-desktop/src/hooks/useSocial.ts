@@ -1,9 +1,46 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { alvanistaAchievements, alvanistaFriends } from '../lib/tauri'
+import {
+  alvanistaAchievements,
+  alvanistaFriends,
+  alvanistaGameAchievements,
+} from '../lib/tauri'
 
 export const ALVANISTA_FRIENDS_KEY = ['alvanista-friends'] as const
 export const ALVANISTA_ACHIEVEMENTS_KEY = ['alvanista-achievements'] as const
+export const ALVANISTA_GAME_ACHIEVEMENTS_KEY = ['alvanista-game-achievements'] as const
+
+export function alvanistaGameAchievementsKey(
+  gameId: string | null | undefined,
+  platform: string | null | undefined,
+  preferPlatform: string | null | undefined,
+) {
+  return [
+    ...ALVANISTA_GAME_ACHIEVEMENTS_KEY,
+    gameId ?? null,
+    platform ?? null,
+    preferPlatform ?? null,
+  ] as const
+}
+
+/**
+ * Sugere qual rede de conquistas priorizar no catálogo Alvanista/GameKave
+ * quando o jogo tem conjuntos em múltiplas plataformas (ex.: PS3 → PSN,
+ * Xbox 360 → Xbox). Retorna `null` quando o backend deve decidir sozinho
+ * (priorizando onde o jogador já tem desbloqueios).
+ */
+export function preferredAlvanistaAchievementPlatform(
+  systemId?: string | null,
+): string | null {
+  const sys = systemId?.trim().toLowerCase() ?? ''
+  if (sys === 'ps3' || sys === 'psvita' || sys === 'ps4' || sys === 'ps5') {
+    return 'psn'
+  }
+  if (sys === 'xbox' || sys === 'xbox360') {
+    return 'xbox'
+  }
+  return null
+}
 
 const SHOW_ONLINE_STORAGE_KEY = 'reemu.network.showOnline'
 const FRIENDS_ONLINE_POLL_MS = 60_000
@@ -69,6 +106,31 @@ export function useAlvanistaAchievements(enabled: boolean) {
     queryKey: ALVANISTA_ACHIEVEMENTS_KEY,
     queryFn: alvanistaAchievements,
     enabled,
+    retry: false,
+    staleTime: 2 * 60_000,
+  })
+}
+
+export function useAlvanistaGameAchievements({
+  gameId,
+  platform = null,
+  preferPlatform = null,
+  enabled,
+}: {
+  gameId: string | null | undefined
+  platform?: string | null
+  preferPlatform?: string | null
+  enabled: boolean
+}) {
+  return useQuery({
+    queryKey: alvanistaGameAchievementsKey(gameId, platform, preferPlatform),
+    queryFn: () =>
+      alvanistaGameAchievements({
+        gameId: gameId!,
+        platform,
+        preferPlatform,
+      }),
+    enabled: enabled && Boolean(gameId),
     retry: false,
     staleTime: 2 * 60_000,
   })

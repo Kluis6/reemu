@@ -428,6 +428,7 @@ pub fn run() {
             social::alvanista_friends,
             social::alvanista_profile_checkins,
             social::alvanista_achievements,
+            social::alvanista_game_achievements,
             social::alvanista_rankings_enabled,
             social::alvanista_set_rankings_enabled,
             social::alvanista_rankings,

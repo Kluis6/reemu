@@ -1452,7 +1452,9 @@ export function Achievements() {
         {selectedRom && (
           <GameAchievementsPanel
             romId={selectedRom.id}
+            systemId={selectedRom.systemId}
             onNavigateSettings={() => navigate('/settings/conquistas')}
+            onNavigateAlvanistaSettings={() => navigate('/settings/perfil')}
             onSelectRom={(nextId) => {
               if (nextId) setSelectedRomId(nextId)
             }}

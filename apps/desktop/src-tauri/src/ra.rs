@@ -323,11 +323,8 @@ fn rewrite_view_badge_urls(
     }
 }
 
-fn can_attempt_ra(system_id: &str, preferred_console: Option<u32>, path: &Path) -> bool {
-    preferred_console.is_some()
-        || system_id == "disc"
-        || system_id.is_empty()
-        || (system_id != "laserdisc" && is_disc_like_path(path))
+fn can_attempt_ra(system_id: &str, preferred_console: Option<u32>, _path: &Path) -> bool {
+    preferred_console.is_some() || system_id == "disc" || system_id.is_empty()
 }
 
 /// Calcula `(console_id, hash)` oficial do `rcheevos` para `path`:
@@ -2451,6 +2448,21 @@ pub async fn ra_game_achievements(
     )
     .await
     else {
+        // Se o arquivo de disco pertencer a uma plataforma real sem catálogo no
+        // RetroAchievements (ex.: ISO de PS3 que ainda estava salva como `disc`),
+        // reporta `unsupported_system` em vez de `unidentified`.
+        let file_path_owned = rom.file_path.clone();
+        let detected_unsupported = tauri::async_runtime::spawn_blocking(move || {
+            let p = Path::new(&file_path_owned);
+            is_disc_like_path(p)
+                && library_scan::identify_disc_system(p)
+                    .is_some_and(|sys| console_id_for_system(sys).is_none())
+        })
+        .await
+        .unwrap_or(false);
+        if detected_unsupported {
+            return Ok(RaGameViewDto::empty("unsupported_system", cfg.hardcore));
+        }
         return Ok(RaGameViewDto::empty("unidentified", cfg.hardcore));
     };
 
@@ -2819,6 +2831,12 @@ mod tests {
         // `system_id = "disc"` (sem `preferred_console`) resolve Saturn e grava cache em disco.
         assert!(can_attempt_ra("disc", None, &iso_path));
         assert!(!can_attempt_ra("chip8", None, Path::new("pong.ch8")));
+        // Plataformas sem catálogo no RetroAchievements nunca tentam sondagem de disco.
+        assert!(!can_attempt_ra("ps3", None, &iso_path));
+        assert!(!can_attempt_ra("wiiu", None, &iso_path));
+        assert!(!can_attempt_ra("xbox360", None, &iso_path));
+        assert!(!can_attempt_ra("psvita", None, &iso_path));
+        assert!(!can_attempt_ra("laserdisc", None, &iso_path));
 
         let resolved = compute_rom_console_and_hash(None, "disc", &iso_path, None).unwrap();
         assert_eq!(resolved.0, RC_CONSOLE_SATURN);

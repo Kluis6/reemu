@@ -5,13 +5,21 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import type { RaGameView } from '../lib/tauri'
+import type { AlvanistaStatus, PartnerGameAchievements, RaGameView } from '../lib/tauri'
 import { GameAchievementsPanel } from './GameAchievementsPanel'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
   raGameAchievements: vi.fn<(romId: string) => Promise<RaGameView>>(),
+  alvanistaCachedStatus: vi.fn<() => Promise<AlvanistaStatus>>(),
+  alvanistaGameAchievements: vi.fn<
+    (args: {
+      gameId: string
+      platform?: string | null
+      preferPlatform?: string | null
+    }) => Promise<PartnerGameAchievements>
+  >(),
 }))
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -19,10 +27,17 @@ vi.mock('../lib/tauri', async (importOriginal) => {
   return {
     ...actual,
     raGameAchievements: mocks.raGameAchievements,
+    alvanistaCachedStatus: mocks.alvanistaCachedStatus,
+    alvanistaGameAchievements: mocks.alvanistaGameAchievements,
   }
 })
 
-async function renderPanel(romId = 'rom-1') {
+async function renderPanel(props: {
+  romId?: string
+  gameUuid?: string | null
+  systemId?: string
+  onPickCatalogGame?: () => void
+} = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -31,13 +46,18 @@ async function renderPanel(romId = 'rom-1') {
     root.render(
       <FluentProvider theme={webDarkTheme}>
         <QueryClientProvider client={qc}>
-          <GameAchievementsPanel romId={romId} />
+          <GameAchievementsPanel
+            romId={props.romId ?? 'rom-1'}
+            gameUuid={props.gameUuid}
+            systemId={props.systemId}
+            onPickCatalogGame={props.onPickCatalogGame}
+          />
         </QueryClientProvider>
       </FluentProvider>,
     )
   })
   await act(async () => {
-    await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 30))
   })
   return {
     host,
@@ -48,9 +68,32 @@ async function renderPanel(romId = 'rom-1') {
   }
 }
 
+function connectedAlvanista(scopes: string[] = ['profile:read', 'achievements:read']): AlvanistaStatus {
+  return {
+    connected: true,
+    ended: false,
+    username: 'edward',
+    avatar: null,
+    profileUrl: 'https://www.alvanista.com/users/edward',
+    connectedAt: 1700000000,
+    scopes,
+  } as unknown as AlvanistaStatus
+}
+
 describe('GameAchievementsPanel', () => {
   beforeEach(() => {
     mocks.raGameAchievements.mockReset()
+    mocks.alvanistaCachedStatus.mockReset()
+    mocks.alvanistaGameAchievements.mockReset()
+    mocks.alvanistaCachedStatus.mockResolvedValue({
+      connected: false,
+      ended: false,
+      username: null,
+      avatar: null,
+      profileUrl: null,
+      connectedAt: null,
+      scopes: [],
+    } as unknown as AlvanistaStatus)
   })
 
   it('renders live rich presence, active indicators, measured progress, and leaderboards toggle', async () => {
@@ -197,7 +240,7 @@ describe('GameAchievementsPanel', () => {
       leaderboards: [],
     })
 
-    const { host, unmount } = await renderPanel('rom-mastered')
+    const { host, unmount } = await renderPanel({ romId: 'rom-mastered' })
     expect(host.textContent).toContain('100%')
 
     const searchInput = host.querySelector('input') as HTMLInputElement | null
@@ -214,6 +257,132 @@ describe('GameAchievementsPanel', () => {
 
     expect(host.textContent).toContain('Secret Chozo Statue')
     expect(host.textContent).not.toContain('Stage Clear 1')
+    await unmount()
+  })
+
+  it('loads Alvanista/GameKave PSN trophies directly for PlayStation 3 without calling RetroAchievements', async () => {
+    mocks.alvanistaCachedStatus.mockResolvedValue(connectedAlvanista())
+    mocks.alvanistaGameAchievements.mockResolvedValue({
+      gameId: '11111111-2222-3333-4444-555555555555',
+      gameTitle: 'God of War III',
+      platform: 'psn',
+      availablePlatforms: ['psn', 'steam'],
+      hasUserProgress: true,
+      total: 2,
+      earned: 1,
+      totalPoints: 315,
+      earnedPoints: 300,
+      completionPercentage: 50,
+      achievements: [
+        {
+          id: 'def-1',
+          platformAchievementId: '0',
+          platform: 'psn',
+          name: 'King of the Hill',
+          description: 'Unlock all trophies',
+          iconUrl: null,
+          points: 300,
+          rarity: 'platinum',
+          rarityPercentage: null,
+          unlocked: true,
+          unlockedAt: '2026-11-20T15:30:00Z',
+        },
+        {
+          id: 'def-2',
+          platformAchievementId: '1',
+          platform: 'psn',
+          name: 'Mr. Hand',
+          description: 'Discover the secret Hades room',
+          iconUrl: null,
+          points: 15,
+          rarity: 'bronze',
+          rarityPercentage: null,
+          unlocked: false,
+          unlockedAt: null,
+        },
+      ],
+    })
+
+    const { host, unmount } = await renderPanel({
+      romId: 'ps3-gow3',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      systemId: 'ps3',
+    })
+
+    expect(mocks.raGameAchievements).not.toHaveBeenCalled()
+    expect(mocks.alvanistaGameAchievements).toHaveBeenCalledWith({
+      gameId: '11111111-2222-3333-4444-555555555555',
+      platform: null,
+      preferPlatform: 'psn',
+    })
+    expect(host.querySelector('[data-testid="alvanista-game-achievements"]')).toBeTruthy()
+    expect(host.textContent).toContain('God of War III')
+    expect(host.textContent).toContain('King of the Hill')
+    expect(host.textContent).toContain('Mr. Hand')
+    expect(host.textContent).not.toContain('ROM')
+
+    await unmount()
+  })
+
+  it('automatically surfaces Alvanista/GameKave achievements on RA-supported systems when RA does not recognize the game copy', async () => {
+    mocks.alvanistaCachedStatus.mockResolvedValue(connectedAlvanista())
+    mocks.raGameAchievements.mockResolvedValue({
+      status: 'unidentified',
+      gameId: null,
+      title: null,
+      badgeUrl: null,
+      hardcore: true,
+      hardcoreDowngraded: false,
+      compatibleRomId: null,
+      totalAchievements: 0,
+      unlockedAchievements: 0,
+      totalPoints: 0,
+      unlockedPoints: 0,
+      playingLive: false,
+      richPresence: null,
+      activeChallenges: [],
+      activeTrackers: [],
+      achievements: [],
+      leaderboards: [],
+    })
+    mocks.alvanistaGameAchievements.mockResolvedValue({
+      gameId: '22222222-3333-4444-5555-666666666666',
+      gameTitle: 'Shadow of the Colossus',
+      platform: 'psn',
+      availablePlatforms: ['psn'],
+      hasUserProgress: false,
+      total: 1,
+      earned: 0,
+      totalPoints: 0,
+      earnedPoints: 0,
+      completionPercentage: 0,
+      achievements: [
+        {
+          id: 'def-colossus',
+          platformAchievementId: '1',
+          platform: 'psn',
+          name: 'Valley Wanderer',
+          description: 'Defeat the first Colossus',
+          iconUrl: null,
+          points: 0,
+          rarity: 'bronze',
+          rarityPercentage: 78.5,
+          unlocked: false,
+          unlockedAt: null,
+        },
+      ],
+    })
+
+    const { host, unmount } = await renderPanel({
+      romId: 'ps2-sotc',
+      gameUuid: '22222222-3333-4444-5555-666666666666',
+      systemId: 'ps2',
+    })
+
+    expect(host.querySelector('[data-testid="achievements-source-bar"]')).toBeTruthy()
+    expect(host.querySelector('[data-testid="alvanista-game-achievements"]')).toBeTruthy()
+    expect(host.textContent).toContain('Valley Wanderer')
+
     await unmount()
   })
 })
