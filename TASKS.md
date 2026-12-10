@@ -38,9 +38,10 @@ Desktop (01–10) fechado. Detalhe de cada etapa: `docs/historico.md` ›
 Arquitetura, protocolos e plano completo em [`docs/ai-context/30-streaming-cast-appletv.md`](docs/ai-context/30-streaming-cast-appletv.md).
 
 - [x] `done` — **Fase 1: Núcleo `crates/remote-play`, descoberta mDNS, Google Cast v2, servidor LAN (`/tv`, `/receiver`, `/gamepad`), host Moonlight (pareamento PIN, `/serverinfo`, `/applist`, `/appasset`, `/launch`, RTSP), gamepad híbrido no `emu-session`, integração `BackgroundRuntime` e Configurações › TV e Transmissão** (2026-11-29).
-- [ ] `todo` — **Fase 2: Validação em Apple TV real (Moonlight tvOS)** — calibrar transporte pós-RTSP (RTP H.264/HEVC com FEC Reed-Solomon, áudio Opus AES-CBC e canal de input ENet UDP porta `47999`).
-- [ ] `todo` — **Fase 3: Validação em Chromecast / Google TV real** — publicar Custom Web Receiver HTTPS com App ID oficial e adicionar transporte WebRTC ICE/DTLS 1080p60 sobre `/ws/signal`.
-- [ ] `todo` — **Fase 4: Multi-jogador remoto e QR Code** — mapeamento dinâmico de portas 1–4 entre controles PC + TV + Wi-Fi e QR Code nativo em Configurações › TV e Transmissão.
+- [x] `done` - **Cliente LG webOS TV (`.ipk`) em `apps/webos`** - manifesto `appinfo.json`, ícones 80x80 e 130x130, interface 10-foot estilo ReEmu Desktop com capas cacheadas e hero/logo, auto-descoberta LAN (`/api/v1/ping`), streaming WebRTC H.264 HW 60 fps com fallback fMP4 MSE / JPEG, bloqueio de screensaver LG Luna, navegação Magic Remote / Voltar `461` / teclas coloridas / gamepad Bluetooth 125 Hz e empacotador `scripts/build-ipk.mjs` (2026-12-09).
+- [ ] `todo` - **Fase 2: Validação em Apple TV real (Moonlight tvOS)** - calibrar transporte pós-RTSP (RTP H.264/HEVC com FEC Reed-Solomon, áudio Opus AES-CBC e canal de input ENet UDP porta `47999`).
+- [ ] `todo` - **Fase 3: Publicação do Custom Web Receiver HTTPS no Google Cast Console** - registrar App ID público para Chromecasts clássicos sem navegador (o transporte WebRTC H.264 60 fps + fallback fMP4 MSE / MJPEG já está ativo em `/tv` e `apps/webos`).
+- [x] `done` - **Fase 4: Multi-jogador remoto e QR Code** - alocação automática e reatribuição ao vivo de portas 1 a 4 entre controles PC + TV + Wi-Fi (com opção de reservar o Jogador 1 para o PC e mesclagem sem conflitos) e QR Codes vetoriais nativos com auto-pareamento `?pin=` em Configurações › TV e Transmissão (2026-12-09).
 
 ### Netplay (rollback entre dois ReEmus)
 

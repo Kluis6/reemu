@@ -155,7 +155,7 @@ fn screenscraper_system_id(system_id: &str) -> Option<u32> {
         "zx81" => 77,
         "x68000" => 79,
         "amstradcpc" => 65,
-        "arcade" => 75,
+        "arcade" | "triforce" => 75,
         "laserdisc" => 49, // Daphne no catálogo ScreenScraper
         "arduboy" => 263,
         "megaduck" => 90,
@@ -192,7 +192,7 @@ fn thegamesdb_platforms(system_id: &str) -> Option<&'static str> {
         "saturn" => "17",
         "dreamcast" => "16",
         "sg1000" => "4949",
-        "naomi" | "atomiswave" | "arcade" => "23",
+        "naomi" | "atomiswave" | "triforce" | "arcade" => "23",
         "psx" => "10",
         "ps2" => "11",
         "psp" => "13",
