@@ -11,5 +11,13 @@ log = "0.4"
 netplay-transport = { path = "../netplay-transport" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 
+# No Windows a criptografia é a do sistema (CNG): nenhuma biblioteca em C entra no build.
+# `pii`: a biblioteca troca credenciais do ICE e endereços por "{REDACTED}" nos registros de DEBUG.
+[target.'cfg(windows)'.dependencies]
+str0m = { version = "0.26", default-features = false, features = ["wincrypto", "pii"] }
+
+[target.'cfg(not(windows))'.dependencies]
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto", "pii"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }

@@ -3940,6 +3940,7 @@ version = "0.1.21"
 dependencies = [
  "log",
  "netplay-transport",
+ "str0m",
  "thiserror 2.0.21",
  "tokio",
 ]

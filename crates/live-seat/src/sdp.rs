@@ -6,8 +6,6 @@
 //! ficam, o `raddr` (o endereço público ou local de onde o relay foi pedido, que o Firefox
 //! escreve) vira o endereço não especificado: ninguém vê o IP de ninguém. O resto do SDP fica
 //! igual, byte a byte, com a quebra de linha que veio.
-// O assento usa este filtro numa tarefa posterior; até lá nada o chama.
-#![allow(dead_code)]
 
 use std::net::{IpAddr, SocketAddr};
 

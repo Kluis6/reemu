@@ -13,11 +13,15 @@
 //! host nunca manda nada ao IP real de quem entra, e só candidatos de relay da outra ponta são
 //! aceitos.
 
+mod driver;
 mod error;
 mod gate;
+mod guest;
+mod host;
 mod pad;
 mod relay;
 mod sdp;
+mod seat;
 
 #[cfg(test)]
 #[allow(dead_code, unused_imports)]
@@ -25,5 +29,14 @@ mod sdp;
 mod fake_turn;
 
 pub use error::SeatError;
+pub use guest::{PendingGuest, SeatGuest};
+pub use host::SeatHost;
 pub use pad::{decode, encode, PadError, PadMessage, PadState, PAD_MESSAGE_LEN, PAD_WIRE_VERSION};
 pub use relay::RelayConfig;
+pub use seat::{CloseReason, SeatEvent, SeatOptions, SeatStats, PAD_CHANNEL_LABEL};
+
+/// Instala o provedor de criptografia do processo (DTLS), como o `live-publish`, antes de criar
+/// um `Rtc`. Pode ser chamada várias vezes: a segunda instalação é ignorada.
+pub(crate) fn ensure_crypto() {
+    str0m::crypto::from_feature_flags().install_process_default();
+}

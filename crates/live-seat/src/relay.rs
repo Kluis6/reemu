@@ -20,8 +20,6 @@
 //! O envio ([`RelayIo::send`]) vai direto ao socket, sem esperar ninguém. Largar [`RelayPath`],
 //! [`RelayIo`] ou [`Upkeep`] aborta a task que cada um segura: nenhum handle largado deixa um dono
 //! de socket ou uma manutenção viva, e a alocação vence sozinha no servidor.
-// O assento usa este módulo numa tarefa posterior; até lá nada o chama.
-#![allow(dead_code)]
 
 use std::fmt;
 use std::io::{self, ErrorKind};

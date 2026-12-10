@@ -1,9 +1,10 @@
 //! As duas portas de entrada das mensagens: a sequência (só a mais nova passa) e o teto de taxa.
-// O host usa estas portas em uma tarefa posterior; até lá nada as chama.
-#![allow(dead_code)]
 
 use std::time::Instant;
 
+// O teto de taxa entra no caminho do host na Task 6 (o fim do assento); até lá só os testes
+// deste módulo o usam.
+#[allow(dead_code)]
 const NANOS: u64 = 1_000_000_000;
 
 /// Porta de sequência: aceita a primeira mensagem e depois só as mais novas.
@@ -33,6 +34,8 @@ impl SeqGate {
 ///
 /// A conta é inteira: as fichas são guardadas multiplicadas por 1_000_000_000, e cada
 /// nanossegundo que passa repõe `per_second` unidades.
+// Entra no caminho do host na Task 6; até lá só os testes deste módulo o usam.
+#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct RateCap {
     per_second: u64,
@@ -41,6 +44,8 @@ pub(crate) struct RateCap {
     last: Instant,
 }
 
+// Entra no caminho do host na Task 6; até lá só os testes deste módulo o usam.
+#[allow(dead_code)]
 impl RateCap {
     /// Cria o balde cheio, com `per_second` fichas, no instante `now`.
     pub(crate) fn new(per_second: u32, now: Instant) -> Self {
