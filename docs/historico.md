@@ -568,6 +568,34 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-10 - Fase 1b do netplay: relógio de cartucho (RTC) no harness e detecção de cabeçalho**.
+  `verify_rtc_core` em `crates/core-loader-desktop/tests/netplay_harness.rs`
+  monta duas ROMs sintéticas sem marcas de terceiros que copiam o relógio do
+  cartucho e o joypad para a RAM do sistema a cada volta (`MBC3+TIMER+RAM+BATTERY`
+  `0x10` em SM83 para a WRAM `$C001..=$C005`; S-3511A via GPIO `$080000C4..$080000C8`
+  com código `AXVE` em ARM32, comando `0x65` MSB-first e leitura de 7 bytes BCD
+  LSB-first para a EWRAM `$02000001..=$02000007`), exige no controle positivo
+  que o registrador de segundos mude de fato na RAM após o boot e roda a
+  fidelidade de 50 pontos e os gêmeos com rollback com 2,5 s de atraso entre A
+  e B (`REEMU_NETPLAY_OPTIONS` e `REEMU_NETPLAY_TWIN_DELAY_MS`). No
+  `sameboy_libretro` (`1.0.5 90e2899`), `sameboy_rtc=accurate` conta o RTC por
+  ciclos emulados e passa na fidelidade e nos gêmeos (10.000 frames, semente
+  20, 84 rollbacks, 166 hashes, 7 `resim_hashes`, `handoff=1`); no padrão
+  `sync to system clock`, `time(NULL)` entra ao vivo e reprova até a fidelidade
+  de 8 frames quando o segundo civil vira entre a corrida ao vivo e a
+  re-simulação (ponto 13, frame 1.208). No `vbam_libretro` (`2.1.3 115defb`), a
+  única opção (`vbam_forceRTCenable`) só liga o chip fora da tabela interna e
+  não desacopla o S-3511A de `localtime(time(NULL))`: a fidelidade de 50 pontos
+  passa quando os 8 frames não cruzam a virada de segundo, e os gêmeos
+  defasados de 2,5 s divergem logo no frame 60 porque cada processo lê a
+  própria hora civil mesmo partindo do savestate do frame 1 (`handoff=1`); em
+  jogos reais que consultam o RTC de tempos em tempos, a ressincronização de
+  estado cobre a deriva. `crates/library-scan/src/rtc.rs` (`cartridge_has_rtc`
+  e `header_has_rtc`, lendo só os primeiros 336 bytes de arquivos soltos ou de
+  `.zip`/`.7z`) e `core_catalog::netplay::{is_single_port_system, core_is_single_port}`
+  entregam os predicados para o lobby avisar só quando o cartucho tem RTC ou
+  uma porta local.
+
 - **2026-12-05 — Outros computadores no Windows x64**. Mini vMac (Mac
   68k), Theodore (Thomson MO/TO), VirtualXT (PC/XT), x16emu (Commander X16),
   Galaksija e M2000 (P2000T) adicionados ao catálogo, com a `MacII.ROM`, a

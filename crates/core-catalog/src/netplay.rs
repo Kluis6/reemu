@@ -101,7 +101,10 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         budget_us: 16743,
         notes: "O boot sorteia RAM e registradores por processo: os gêmeos só batem com B \
                 partindo do estado de A depois do primeiro frame, como o convidado parte \
-                do estado do host.",
+                do estado do host. Com cartucho MBC3+TIMER, precisa de sameboy_rtc=accurate \
+                para o RTC contar por ciclos emulados: no padrão (sync to system clock) o \
+                core lê time(NULL) ao vivo e diverge até na fidelidade de 8 frames quando \
+                vira o segundo.",
     },
     NetplayVerified {
         core_id: "snes9x_libretro",
@@ -128,7 +131,10 @@ pub const NETPLAY_VERIFIED: &[NetplayVerified] = &[
         notes: "Sem X e Y, que o GBA não tem: no glue do core movem estado fora do \
                 savestate e os gêmeos com rollback divergem com eles. O orçamento variou \
                 com a carga da máquina: 3,9 ms nesta rodada, 8,6 a 23,5 ms em medições \
-                isoladas na mesma noite.",
+                isoladas na mesma noite. Com cartucho de RTC no GPIO (S-3511A), o core não \
+                tem opção para desacoplar de localtime(time(NULL)): a fidelidade de 8 \
+                frames passa dentro do mesmo segundo civil, mas dois processos defasados \
+                leem horas diferentes e dependem da ressincronização de estado.",
     },
 ];
 
@@ -140,6 +146,41 @@ pub fn find_in<'a>(table: &'a [NetplayVerified], core_id: &str) -> Option<&'a Ne
 /// Procura o core na tabela de verificados.
 pub fn netplay_verified(core_id: &str) -> Option<&'static NetplayVerified> {
     find_in(NETPLAY_VERIFIED, core_id)
+}
+
+/// Sistema portátil de uma porta só (sem segunda porta local sem cabo link,
+/// D224): no netplay o convidado entra na porta 1, que o core ignora, então a
+/// partida serve para revezamento ou assistir junto.
+pub fn is_single_port_system(system_id: &str) -> bool {
+    matches!(
+        system_id,
+        "gb" | "gbc"
+            | "gba"
+            | "gamegear"
+            | "lynx"
+            | "ngp"
+            | "wonderswan"
+            | "pokemini"
+            | "supervision"
+            | "megaduck"
+            | "vb"
+            | "nds"
+            | "psp"
+            | "pocketstation"
+            | "tamagotchi"
+            | "handheld_electronic"
+            | "arduboy"
+    )
+}
+
+/// Pelo catálogo (`D224`), diz se o core só atende sistemas de uma porta local
+/// (excluindo cores que emulam cabo link entre dois aparelhos).
+pub fn core_is_single_port(core_id: &str) -> bool {
+    if matches!(core_id, "DoubleCherryGB_libretro" | "tgbdual_libretro") {
+        return false;
+    }
+    let ids = crate::system_ids(core_id);
+    !ids.is_empty() && ids.iter().all(|s| is_single_port_system(s))
 }
 
 #[cfg(test)]
@@ -225,5 +266,19 @@ mod tests {
                 });
             assert!(ok, "{}", v.tested_on);
         }
+    }
+    #[test]
+    fn single_port_classification_matches_handheld_cores() {
+        assert!(core_is_single_port("sameboy_libretro"));
+        assert!(core_is_single_port("vbam_libretro"));
+        assert!(!core_is_single_port("snes9x_libretro"));
+        assert!(!core_is_single_port("fceumm_libretro"));
+        assert!(!core_is_single_port("mesen_libretro"));
+        assert!(!core_is_single_port("DoubleCherryGB_libretro"));
+        assert!(is_single_port_system("gb"));
+        assert!(is_single_port_system("gbc"));
+        assert!(is_single_port_system("gba"));
+        assert!(!is_single_port_system("snes"));
+        assert!(!is_single_port_system("nes"));
     }
 }
