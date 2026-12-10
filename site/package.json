@@ -9,7 +9,7 @@
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
     "esbuild": "0.28.2",
-    "motion": "14.14.0",
+    "motion": "15.0.1",
     "tailwindcss": "4.3.5"
   },
   "dependencies": {

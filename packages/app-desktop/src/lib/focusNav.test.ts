@@ -12,6 +12,7 @@ import {
   navCandidates,
   navigateBack,
   navScope,
+  switchableTabs,
   topmostModalSurface,
   topmostOverlay,
 } from './focusNav'
@@ -181,6 +182,19 @@ describe('LB/RB', () => {
 
   it('sem abas, não faz nada', () => {
     document.body.innerHTML = '<button data-box="0,0"></button>'
+    expect(cycleTab(1)).toBe(false)
+  })
+
+  it('ignora abas do carrossel, abas ocultas e listas com só uma opção habilitada', () => {
+    document.body.innerHTML = `
+      <div class="fui-Carousel">
+        <div role="tablist"><button role="tab"></button><button role="tab"></button></div>
+      </div>
+      <div aria-hidden="true">
+        <div role="tablist"><button role="tab"></button><button role="tab"></button></div>
+      </div>
+      <div role="tablist"><button role="tab"></button><button role="tab" disabled></button></div>`
+    expect(switchableTabs()).toEqual([])
     expect(cycleTab(1)).toBe(false)
   })
 })

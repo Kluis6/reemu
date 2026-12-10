@@ -3,7 +3,6 @@ import {
   CounterBadge,
   Subtitle2,
   makeStyles,
-  mergeClasses,
   tokens,
 } from "@fluentui/react-components";
 import type { ReactElement } from "react";
@@ -18,6 +17,12 @@ import { SETTINGS_SECTIONS } from "../../layouts/settingsSections";
 // não serem cortados pela borda da grade, que rola se a tela for baixa
 // demais.
 const RING = 20;
+const GRID_GAP = tokens.spacingHorizontalS;
+
+function cardRowHeight(columns: number): string {
+  const rows = Math.ceil(SETTINGS_SECTIONS.length / columns);
+  return `clamp(72px, calc((100% - ${GRID_GAP} * ${rows - 1}) / ${rows}), 104px)`;
+}
 
 const cardIn = {
   from: { opacity: 0, transform: "translateY(12px) scale(0.98)" },
@@ -25,24 +30,23 @@ const cardIn = {
 };
 
 const useStyles = makeStyles({
-  // Cards em 2 colunas, como as Configurações do Xbox (print do usuário,
-  // 2026-11-14): 12 categorias = 6 linhas. Altura entre 72 e 104 px; se a
-  // tela for baixa demais, a grade rola em vez de espremer. Janela estreita:
-  // uma coluna.
+  // A altura usa o número de linhas da página inicial em todas as grades.
+  // Em janelas baixas, a grade rola quando os cards chegam ao mínimo.
   grid: {
     flexGrow: 1,
     minHeight: 0,
     display: "grid",
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gridAutoRows: "minmax(72px, 104px)",
+    gridAutoRows: cardRowHeight(2),
     alignContent: "start",
-    gap: tokens.spacingHorizontalS,
+    gap: GRID_GAP,
     overflowY: "auto",
     scrollbarWidth: "none",
     padding: `${RING}px`,
     margin: `-${RING}px`,
     "@media (max-width: 640px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
+      gridAutoRows: cardRowHeight(1),
     },
   },
   // `<a>`: ganha o anel de foco global do app (controle/teclado). Card
@@ -119,11 +123,6 @@ const useStyles = makeStyles({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // Subcategoria (Aparência, Decorações): os mesmos cards do hub, numa
-  // fileira só (não estica até o fim da página).
-  subGrid: {
-    flexGrow: 0,
-  },
 });
 
 function SettingsCardTitle({ title, count }: { title: string; count: number }) {
@@ -164,7 +163,7 @@ export function SettingsHubCards({ items, label }: { items: SettingsHubItem[]; l
   const countFor = useSettingsBadges();
   const parent = useResolvedPath(".").pathname.replace(/\/$/, "");
   return (
-    <nav className={mergeClasses(s.grid, s.subGrid)} aria-label={label}>
+    <nav className={s.grid} aria-label={label}>
       {items.map((it, i) => (
         <Link key={it.to} to={it.to} className={s.card} style={{ animationDelay: `${i * 30}ms` }}>
           <span className={s.icon}>{it.icon}</span>

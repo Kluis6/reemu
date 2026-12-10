@@ -1,17 +1,17 @@
 import { mergeClasses } from '@fluentui/react-components'
 import type { ReactNode } from 'react'
 import { ArrowBidirectionalLeftRightRegular, LineHorizontal3Regular } from '@fluentui/react-icons'
-import { TbXboxAFilled, TbXboxBFilled, TbXboxXFilled, TbXboxYFilled } from 'react-icons/tb'
+import { TbXboxA, TbXboxB, TbXboxX, TbXboxY } from 'react-icons/tb'
 import { useGamepadStore } from '../stores/useGamepadStore'
 import { useHintStyles } from '../styles/xbox'
 
 export type Glyph = 'A' | 'B' | 'X' | 'Y' | 'MENU' | 'LB/RB' | 'LT/RT' | 'DPAD'
 
 const FACE: Partial<Record<Glyph, ReactNode>> = {
-  A: <TbXboxAFilled />,
-  B: <TbXboxBFilled />,
-  X: <TbXboxXFilled />,
-  Y: <TbXboxYFilled />,
+  A: <TbXboxA />,
+  B: <TbXboxB />,
+  X: <TbXboxX />,
+  Y: <TbXboxY />,
 }
 
 export interface Hint {

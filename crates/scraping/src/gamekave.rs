@@ -63,7 +63,7 @@ fn platforms(system: &str) -> &[&str] {
         "zx81" => &["sinclair-zx81"],
         "x68000" => &["sharp-x68000"],
         "amstradcpc" => &["amstrad-cpc"],
-        "arcade" | "neogeo" => &["arcade"],
+        "arcade" | "neogeo" | "triforce" => &["arcade"],
         "dos" => &["dos"],
         "scummvm" => &["dos", "pc-microsoft-windows"],
         _ => &[],

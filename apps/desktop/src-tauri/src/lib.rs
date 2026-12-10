@@ -25,6 +25,7 @@ mod gpu;
 /// **Não verificado:** a validar no Windows. No Linux, a subsurface do
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
+mod netplay_dev;
 mod perf;
 mod play_clock;
 pub mod presence;
@@ -215,6 +216,7 @@ pub fn run() {
                 alvanista::refresh_on_start(app.handle());
             }
             remote_play::init(app.handle(), &base);
+            netplay_dev::init(app.handle());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -558,9 +560,15 @@ pub fn run() {
             remote_play::remote_play_update_config,
             remote_play::remote_play_generate_pin,
             remote_play::remote_play_revoke_client,
+            remote_play::remote_play_set_gamepad_port,
             remote_play::remote_play_scan_chromecasts,
             remote_play::remote_play_cast_to,
             remote_play::remote_play_stop_cast,
+            netplay_dev::netplay_dev_host,
+            netplay_dev::netplay_dev_join,
+            netplay_dev::netplay_dev_start,
+            netplay_dev::netplay_dev_state,
+            netplay_dev::netplay_dev_leave,
             realtime::alvanista_realtime_state,
             realtime::alvanista_set_realtime_prefs,
             realtime::alvanista_realtime_reconnect,
@@ -989,12 +997,40 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                                 surface_dirty = true;
                                 let want_gamelog = gamelog::should_sample_video_frame();
                                 let want_remote = remote_play::should_sample_video_frame();
-                                if want_gamelog || want_remote {
-                                    if let Some((cw, ch, rgba)) = fp.capture_surface_frame() {
-                                        if want_remote {
-                                            remote_play::push_video_frame(cw, ch, &rgba);
+                                // Caminho ultrarrápido sem readback de GPU para cores Software:
+                                // evita copiar 1920×1080 (8 MB) da GPU e reduz ~45 ms de input lag.
+                                let mut remote_sent = false;
+                                if want_remote && !want_gamelog {
+                                    if let domain::frame_source::FrameOrigin::SoftwareRawBuffer {
+                                        ref data,
+                                        pitch,
+                                        format,
+                                    } = f.origin
+                                    {
+                                        let w = f.metadata.native_width;
+                                        let h = f.metadata.native_height;
+                                        if w > 0 && h > 0 {
+                                            let rgba = domain::frame_source::to_rgba8(
+                                                data, w, h, pitch, format,
+                                            );
+                                            remote_play::push_video_frame_with_aspect(
+                                                w,
+                                                h,
+                                                f.metadata.aspect_ratio,
+                                                rgba,
+                                            );
+                                            remote_sent = true;
                                         }
-                                        if want_gamelog {
+                                    }
+                                }
+                                if want_gamelog || (want_remote && !remote_sent) {
+                                    if let Some((cw, ch, rgba)) = fp.capture_surface_frame() {
+                                        if want_remote && !remote_sent && want_gamelog {
+                                            remote_play::push_video_frame(cw, ch, rgba.clone());
+                                            gamelog::push_video_frame(cw, ch, rgba);
+                                        } else if want_remote && !remote_sent {
+                                            remote_play::push_video_frame(cw, ch, rgba);
+                                        } else {
                                             gamelog::push_video_frame(cw, ch, rgba);
                                         }
                                     }

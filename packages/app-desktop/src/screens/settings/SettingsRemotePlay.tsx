@@ -6,12 +6,13 @@ import {
   Input,
   MessageBar,
   MessageBarBody,
+  Select,
   Subtitle2,
   makeStyles,
   tokens,
 } from "@fluentui/react-components";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingState } from "../../components/EmptyState";
 import {
@@ -20,12 +21,14 @@ import {
   SelectBlock,
   ToggleBlock,
 } from "../../components/SettingBlock";
+import { encodeQrMatrix, qrMatrixToSvgPath } from "../../lib/qrCode";
 import {
   onRemotePlayStatus,
   remotePlayCastTo,
   remotePlayGeneratePin,
   remotePlayRevokeClient,
   remotePlayScanChromecasts,
+  remotePlaySetGamepadPort,
   remotePlayStatus,
   remotePlayStopCast,
   remotePlayUpdateConfig,
@@ -88,6 +91,24 @@ const useStyles = makeStyles({
     gap: "2px",
     minWidth: 0,
   },
+  urlLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalM,
+    minWidth: 0,
+    flex: 1,
+  },
+  qrBox: {
+    width: "76px",
+    height: "76px",
+    flexShrink: 0,
+    padding: "4px",
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: "#ffffff",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   muted: {
     color: tokens.colorNeutralForeground3,
   },
@@ -107,6 +128,33 @@ const useStyles = makeStyles({
     flexWrap: "wrap",
   },
 });
+
+function UrlQrBadge({ url, label }: { url: string; label: string }) {
+  const s = useStyles();
+  const svg = useMemo(() => {
+    try {
+      return qrMatrixToSvgPath(encodeQrMatrix(url), 2);
+    } catch {
+      return null;
+    }
+  }, [url]);
+
+  if (!svg) return null;
+
+  return (
+    <div className={s.qrBox} role="img" aria-label={label}>
+      <svg
+        viewBox={`0 0 ${svg.viewBoxSize} ${svg.viewBoxSize}`}
+        width="68"
+        height="68"
+        shapeRendering="crispEdges"
+      >
+        <rect width={svg.viewBoxSize} height={svg.viewBoxSize} fill="#ffffff" />
+        <path d={svg.path} fill="#0e1015" />
+      </svg>
+    </div>
+  );
+}
 
 export function SettingsRemotePlay() {
   const { t } = useTranslation();
@@ -163,6 +211,13 @@ export function SettingsRemotePlay() {
     onError: reportError,
   });
 
+  const portMut = useMutation({
+    mutationFn: ({ gamepadId, port }: { gamepadId: string; port: number }) =>
+      remotePlaySetGamepadPort(gamepadId, port),
+    onSuccess: (next) => qc.setQueryData(REMOTE_PLAY_KEY, next),
+    onError: reportError,
+  });
+
   const scanMut = useMutation({
     mutationFn: remotePlayScanChromecasts,
     onSuccess: () => {
@@ -194,6 +249,12 @@ export function SettingsRemotePlay() {
   const cfg = status.config;
   const hostNameValue = hostNameDraft ?? cfg.hostName;
   const castAppIdValue = castAppIdDraft ?? cfg.castAppId;
+  const pinQuery = status.activePin ? `?pin=${encodeURIComponent(status.activePin.code)}` : "";
+  const tvQrUrl = `${status.tvUrl}${pinQuery}`;
+  const gamepadQrUrl = `${status.gamepadUrl}${pinQuery}`;
+  const qrCaption = status.activePin
+    ? t("remotePlay.qrAutoPinHint", { code: status.activePin.code })
+    : t("remotePlay.qrScanHint");
 
   const patchConfig = (patch: Partial<RemotePlayConfig>) => {
     updateMut.mutate({ ...cfg, ...patch });
@@ -250,18 +311,26 @@ export function SettingsRemotePlay() {
         <FieldBlock wide>
           <div className={s.list}>
             <div className={s.item}>
-              <div className={s.itemText}>
-                <Body1>{t("remotePlay.tvUrlLabel")}</Body1>
-                <span className={s.mono}>{status.tvUrl}</span>
+              <div className={s.urlLeft}>
+                <UrlQrBadge url={tvQrUrl} label={t("remotePlay.tvUrlLabel")} />
+                <div className={s.itemText}>
+                  <Body1>{t("remotePlay.tvUrlLabel")}</Body1>
+                  <span className={s.mono}>{status.tvUrl}</span>
+                  <Caption1 className={s.muted}>{qrCaption}</Caption1>
+                </div>
               </div>
-              <Button onClick={() => copyText(status.tvUrl)}>{t("remotePlay.copyUrl")}</Button>
+              <Button onClick={() => copyText(tvQrUrl)}>{t("remotePlay.copyUrl")}</Button>
             </div>
             <div className={s.item}>
-              <div className={s.itemText}>
-                <Body1>{t("remotePlay.gamepadUrlLabel")}</Body1>
-                <span className={s.mono}>{status.gamepadUrl}</span>
+              <div className={s.urlLeft}>
+                <UrlQrBadge url={gamepadQrUrl} label={t("remotePlay.gamepadUrlLabel")} />
+                <div className={s.itemText}>
+                  <Body1>{t("remotePlay.gamepadUrlLabel")}</Body1>
+                  <span className={s.mono}>{status.gamepadUrl}</span>
+                  <Caption1 className={s.muted}>{qrCaption}</Caption1>
+                </div>
               </div>
-              <Button onClick={() => copyText(status.gamepadUrl)}>{t("remotePlay.copyUrl")}</Button>
+              <Button onClick={() => copyText(gamepadQrUrl)}>{t("remotePlay.copyUrl")}</Button>
             </div>
           </div>
         </FieldBlock>
@@ -444,7 +513,18 @@ export function SettingsRemotePlay() {
         </FieldBlock>
       </BlockGroup>
 
-      {/* 5. Gamepad Bluetooth e Wi-Fi */}
+      {/* 5. LG webOS TV (App .ipk) */}
+      <BlockGroup title={t("remotePlay.webosGroup")}>
+        <FieldBlock wide>
+          <MessageBar intent="info">
+            <MessageBarBody>
+              {t("remotePlay.webosHint", { ip: status.lanIp, port: cfg.lanPort })}
+            </MessageBarBody>
+          </MessageBar>
+        </FieldBlock>
+      </BlockGroup>
+
+      {/* 6. Gamepad Bluetooth e Wi-Fi */}
       <BlockGroup title={t("remotePlay.inputGroup")} fill>
         <div className={s.pair}>
           <SelectBlock
@@ -456,6 +536,14 @@ export function SettingsRemotePlay() {
               { value: "remote_only", label: t("remotePlay.inputModes.remote_only") },
             ]}
             onChange={(val) => patchConfig({ inputMode: val as RemoteInputMode })}
+          />
+
+          <ToggleBlock
+            label={t("remotePlay.reservePcPlayer1Label")}
+            description={t("remotePlay.reservePcPlayer1Desc")}
+            checked={Boolean(cfg.reservePcPlayer1)}
+            busy={updateMut.isPending || cfg.inputMode === "pc_only"}
+            onChange={(reservePcPlayer1) => patchConfig({ reservePcPlayer1 })}
           />
         </div>
 
@@ -471,9 +559,20 @@ export function SettingsRemotePlay() {
                     <Body1>{pad.name}</Body1>
                     <Caption1 className={s.muted}>{pad.peerIp}</Caption1>
                   </div>
-                  <Badge color="success" appearance="tint">
-                    {t("remotePlay.padPort", { port: pad.port + 1 })}
-                  </Badge>
+                  <Select
+                    aria-label={t("remotePlay.padPortAria", { name: pad.name })}
+                    value={String(pad.port)}
+                    disabled={portMut.isPending}
+                    onChange={(_, data) =>
+                      portMut.mutate({ gamepadId: pad.id, port: Number(data.value) })
+                    }
+                  >
+                    {[0, 1, 2, 3].map((portIdx) => (
+                      <option key={portIdx} value={String(portIdx)}>
+                        {t("remotePlay.padPort", { port: portIdx + 1 })}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
               ))}
             </div>
@@ -481,7 +580,7 @@ export function SettingsRemotePlay() {
         </FieldBlock>
       </BlockGroup>
 
-      {/* 6. Qualidade de vídeo */}
+      {/* 7. Qualidade de vídeo */}
       <BlockGroup title={t("remotePlay.qualityGroup")} fill>
         <SelectBlock
           label={t("remotePlay.resolutionLabel")}
