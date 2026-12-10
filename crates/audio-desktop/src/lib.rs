@@ -10,4 +10,4 @@ mod sink;
 pub mod tap;
 
 pub use rate_control::RateControl;
-pub use sink::{AudioError, CpalAudioSink};
+pub use sink::{AudioError, CpalAudioSink, Resampler};

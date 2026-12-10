@@ -19,6 +19,8 @@ static TAP_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TAP_WRITER: Mutex<Option<GameAudioWriter>> = Mutex::new(None);
 static STREAM_HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static STREAM_HOOK: Mutex<Option<StreamAudioHook>> = Mutex::new(None);
+static LIVE_HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static LIVE_HOOK: Mutex<Option<StreamAudioHook>> = Mutex::new(None);
 
 /// Registra ou remove um consumidor de áudio em tempo real (ex.: transmissão LAN
 /// para TV / Cast). Custo zero (um `AtomicBool::load(Relaxed)`) quando `None`.
@@ -26,6 +28,15 @@ pub fn set_stream_audio_hook(hook: Option<StreamAudioHook>) {
     let active = hook.is_some();
     *STREAM_HOOK.lock().unwrap_or_else(|p| p.into_inner()) = hook;
     STREAM_HOOK_ACTIVE.store(active, Ordering::Release);
+}
+
+/// Registra ou remove o consumidor da transmissão ao vivo. Independente de
+/// `set_stream_audio_hook`: os dois podem estar ligados ao mesmo tempo. Custo
+/// zero (um `AtomicBool::load(Relaxed)`) quando `None`.
+pub fn set_live_audio_hook(hook: Option<StreamAudioHook>) {
+    let active = hook.is_some();
+    *LIVE_HOOK.lock().unwrap_or_else(|p| p.into_inner()) = hook;
+    LIVE_HOOK_ACTIVE.store(active, Ordering::Release);
 }
 
 struct GameAudioWriter {
@@ -111,6 +122,13 @@ pub fn push_game_samples(samples: &[i16], core_sample_rate: u32) {
             }
         }
     }
+    if LIVE_HOOK_ACTIVE.load(Ordering::Relaxed) {
+        if let Ok(guard) = LIVE_HOOK.try_lock() {
+            if let Some(hook) = guard.as_ref() {
+                hook(samples, core_sample_rate);
+            }
+        }
+    }
     if !TAP_ACTIVE.load(Ordering::Relaxed) {
         return;
     }
@@ -164,8 +182,72 @@ pub fn stop_game_audio_capture() -> Option<FinishedGameAudio> {
 mod tests {
     use super::*;
 
+    type Calls = Arc<Mutex<Vec<(Vec<i16>, u32)>>>;
+
+    /// Os estáticos dos ganchos são globais: todo teste que chama
+    /// `push_game_samples` segura esta trava para não atropelar os outros.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn recorder() -> (StreamAudioHook, Calls) {
+        let calls: Calls = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&calls);
+        let hook: StreamAudioHook = Arc::new(move |samples: &[i16], rate: u32| {
+            sink.lock().unwrap().push((samples.to_vec(), rate));
+        });
+        (hook, calls)
+    }
+
+    #[test]
+    fn live_hook_receives_samples_and_rate() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let (hook, calls) = recorder();
+        set_live_audio_hook(Some(hook));
+        push_game_samples(&[1, 2, 3, 4], 44_100);
+        set_live_audio_hook(None);
+        assert_eq!(*calls.lock().unwrap(), vec![(vec![1, 2, 3, 4], 44_100)]);
+    }
+
+    #[test]
+    fn live_hook_is_independent_of_the_stream_hook() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let (tv_hook, tv_calls) = recorder();
+        let (live_hook, live_calls) = recorder();
+        set_stream_audio_hook(Some(tv_hook));
+        set_live_audio_hook(Some(live_hook));
+
+        push_game_samples(&[1, 2], 48_000);
+        assert_eq!(tv_calls.lock().unwrap().len(), 1);
+        assert_eq!(live_calls.lock().unwrap().len(), 1);
+        assert_eq!(tv_calls.lock().unwrap()[0], live_calls.lock().unwrap()[0]);
+
+        set_stream_audio_hook(None);
+        push_game_samples(&[3, 4], 48_000);
+        assert_eq!(tv_calls.lock().unwrap().len(), 1);
+        assert_eq!(live_calls.lock().unwrap().len(), 2);
+
+        let (tv_hook, tv_calls) = recorder();
+        set_stream_audio_hook(Some(tv_hook));
+        set_live_audio_hook(None);
+        push_game_samples(&[5, 6], 48_000);
+        assert_eq!(tv_calls.lock().unwrap().len(), 1);
+        assert_eq!(live_calls.lock().unwrap().len(), 2);
+
+        set_stream_audio_hook(None);
+    }
+
+    #[test]
+    fn removed_live_hook_gets_nothing() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let (hook, calls) = recorder();
+        set_live_audio_hook(Some(hook));
+        set_live_audio_hook(None);
+        push_game_samples(&[1, 2, 3, 4], 44_100);
+        assert!(calls.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn captures_and_patches_valid_wav_header() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let path = std::env::temp_dir().join(format!("reemu-tap-test-{}.wav", std::process::id()));
         let _ = std::fs::remove_file(&path);
 

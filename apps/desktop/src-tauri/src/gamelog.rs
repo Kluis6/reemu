@@ -360,6 +360,18 @@ struct ActiveVideoCapture {
     encoder_thread: Option<JoinHandle<Result<u64, String>>>,
 }
 
+/// A sessão de jogo como a transmissão ao vivo a vê (`GamelogState::live_session_facts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LiveSessionFacts {
+    pub in_game: bool,
+    pub catalog_game: bool,
+    pub auto_checkin: bool,
+    /// A visibilidade das preferências é `private` (o seletor do painel é a do cartão).
+    pub visibility_private: bool,
+    pub session_id: Option<i64>,
+    pub has_card: bool,
+}
+
 pub struct GamelogState {
     data_dir: PathBuf,
     ffmpeg_bin: Mutex<Option<PathBuf>>,
@@ -629,6 +641,24 @@ impl GamelogState {
 
     pub fn prefs_snapshot(&self) -> GamelogPrefsFile {
         self.prefs.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// O que a transmissão ao vivo precisa saber da sessão de jogo, sem rede. Em jogo é a
+    /// sessão aberta por `on_game_launched` (e zerada no descarregar); do catálogo é a que tem
+    /// `game_id`; com cartão é a que já tem o post do check-in.
+    pub(crate) fn live_session_facts(&self) -> LiveSessionFacts {
+        let prefs = self.prefs_snapshot();
+        let auto_checkin = prefs.auto_session_checkin;
+        let visibility_private = prefs.visibility == PRIVATE_VISIBILITY;
+        let s = self.session.lock().unwrap_or_else(|p| p.into_inner());
+        LiveSessionFacts {
+            in_game: s.started_at.is_some(),
+            catalog_game: s.game_id.is_some(),
+            auto_checkin,
+            visibility_private,
+            session_id: s.session_id,
+            has_card: s.post_id.is_some(),
+        }
     }
 
     pub fn runtime_dto(&self) -> GamelogRuntimeStateDto {
@@ -1146,6 +1176,14 @@ pub(crate) fn notify_netplay_connected(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let _ = sync_active_play_session(&handle, Vec::new()).await;
     });
+}
+
+/// A sincronização da sessão de jogo, sem conquistas, para a transmissão ao vivo: a mesma de
+/// sempre, inclusive a regra de não chamar o servidor com o check-in automático desligado.
+pub(crate) async fn sync_play_session_for_live<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), String> {
+    sync_active_play_session(app, Vec::new()).await.map(|_| ())
 }
 
 async fn attach_item_to_active_session<R: tauri::Runtime>(
@@ -2413,6 +2451,54 @@ pub fn gamelog_state(app: AppHandle) -> Result<GamelogRuntimeStateDto, AppError>
     Ok(gl.runtime_dto())
 }
 
+/// A visibilidade que bloqueia a transmissão: o servidor recusa começar num cartão privado.
+const PRIVATE_VISIBILITY: &str = "private";
+
+/// Uma mudança de preferências interessa ao portão da transmissão quando traz o check-in
+/// automático ou a visibilidade.
+fn prefs_change_concerns_live_gate(
+    auto_session_checkin: Option<bool>,
+    visibility: Option<&str>,
+) -> bool {
+    auto_session_checkin.is_some() || visibility.is_some()
+}
+
+/// Aplica a visibilidade pedida à preferência, com a mesma normalização de sempre (valor
+/// inválido mantém o atual), e diz se o valor mudou de verdade.
+fn apply_visibility_pref(prefs: &mut GamelogPrefsFile, requested: Option<&str>) -> bool {
+    let Some(requested) = requested else {
+        return false;
+    };
+    let next = normalize_visibility(Some(requested), &prefs.visibility);
+    let changed = next != prefs.visibility;
+    prefs.visibility = next;
+    changed
+}
+
+/// Aplica as mudanças pedidas a uma cópia das preferências, grava a cópia no arquivo e só então
+/// a guarda na memória: se a gravação falhar, a memória (que o portão e as sincronizações leem)
+/// segue com os valores de antes. Devolve as preferências novas e se a visibilidade mudou.
+fn store_prefs(
+    prefs: &Mutex<GamelogPrefsFile>,
+    data_dir: &Path,
+    auto_session_checkin: Option<bool>,
+    auto_attach_captures: Option<bool>,
+    visibility: Option<&str>,
+) -> Result<(GamelogPrefsFile, bool), String> {
+    let mut held = prefs.lock().unwrap_or_else(|p| p.into_inner());
+    let mut next = held.clone();
+    if let Some(v) = auto_session_checkin {
+        next.auto_session_checkin = v;
+    }
+    if let Some(v) = auto_attach_captures {
+        next.auto_attach_captures = v;
+    }
+    let visibility_changed = apply_visibility_pref(&mut next, visibility);
+    write_prefs_file(data_dir, &next)?;
+    *held = next.clone();
+    Ok((next, visibility_changed))
+}
+
 #[tauri::command]
 pub fn gamelog_set_prefs(
     app: AppHandle,
@@ -2423,21 +2509,31 @@ pub fn gamelog_set_prefs(
     let gl = app
         .try_state::<Arc<GamelogState>>()
         .ok_or_else(|| AppError::from("Meu Log indisponivel"))?;
-    let next = {
-        let mut prefs = gl.prefs.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(v) = auto_session_checkin {
-            prefs.auto_session_checkin = v;
-        }
-        if let Some(v) = auto_attach_captures {
-            prefs.auto_attach_captures = v;
-        }
-        if let Some(vis) = visibility.as_deref() {
-            prefs.visibility = normalize_visibility(Some(vis), &prefs.visibility);
-        }
-        write_prefs_file(&gl.data_dir, &prefs).map_err(AppError::from)?;
-        GamelogPrefsDto::from(&*prefs)
-    };
+    let (next, visibility_changed) = store_prefs(
+        &gl.prefs,
+        &gl.data_dir,
+        auto_session_checkin,
+        auto_attach_captures,
+        visibility.as_deref(),
+    )
+    .map_err(AppError::from)?;
+    let next = GamelogPrefsDto::from(&next);
     emit_state(&app);
+    // O check-in automático e a visibilidade são fatos do portão da transmissão: o cartão
+    // acompanha a mudança sem esperar o painel abrir de novo.
+    if prefs_change_concerns_live_gate(auto_session_checkin, visibility.as_deref()) {
+        crate::live::notify_gamelog_prefs_changed(&app);
+    }
+    // Só uma troca de verdade da visibilidade leva o valor novo ao servidor na hora, em
+    // segundo plano e depois de gravada a preferência; o comando não espera por isso.
+    if visibility_changed {
+        let app_bg = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
+                log::debug!("meu-log: sync da troca de visibilidade ignorado: {e}");
+            }
+        });
+    }
     Ok(next)
 }
 
@@ -3147,6 +3243,115 @@ pub async fn gamelog_upload_local_screenshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preferences_change_with_check_in_or_visibility_concerns_the_live_gate() {
+        assert!(prefs_change_concerns_live_gate(Some(false), None));
+        assert!(prefs_change_concerns_live_gate(None, Some("private")));
+        assert!(prefs_change_concerns_live_gate(Some(true), Some("public")));
+        assert!(!prefs_change_concerns_live_gate(None, None));
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_preferences_in_memory_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A pasta de dados não existe: a gravação falha.
+        let missing = tmp.path().join("nao-existe");
+        let prefs = Mutex::new(GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        });
+        let stored = store_prefs(&prefs, &missing, Some(false), None, Some("private"));
+        assert!(stored.is_err());
+        let held = prefs.lock().unwrap();
+        assert_eq!(held.visibility, "friends");
+        assert!(held.auto_session_checkin);
+    }
+
+    #[test]
+    fn a_good_write_stores_the_new_preferences_and_reports_the_visibility_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Mutex::new(GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        });
+        let (next, changed) =
+            store_prefs(&prefs, tmp.path(), None, Some(false), Some("private")).unwrap();
+        assert!(changed);
+        assert_eq!(next.visibility, "private");
+        assert_eq!(prefs.lock().unwrap().visibility, "private");
+        assert!(!prefs.lock().unwrap().auto_attach_captures);
+        let (_, again) = store_prefs(&prefs, tmp.path(), None, None, Some("private")).unwrap();
+        assert!(!again);
+    }
+
+    #[test]
+    fn apply_visibility_pref_reports_only_a_real_change() {
+        let mut prefs = GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        };
+        assert!(apply_visibility_pref(&mut prefs, Some("private")));
+        assert_eq!(prefs.visibility, "private");
+        assert!(!apply_visibility_pref(&mut prefs, Some("private")));
+        assert!(!apply_visibility_pref(&mut prefs, Some("todos")));
+        assert_eq!(prefs.visibility, "private");
+        assert!(!apply_visibility_pref(&mut prefs, None));
+        assert_eq!(prefs.visibility, "private");
+        assert!(apply_visibility_pref(&mut prefs, Some(" PUBLIC ")));
+        assert_eq!(prefs.visibility, "public");
+    }
+
+    #[test]
+    fn live_session_facts_follow_the_session_and_the_preference() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let nothing = gl.live_session_facts();
+        assert!(!nothing.in_game);
+        assert!(!nothing.catalog_game);
+        assert_eq!(nothing.session_id, None);
+        assert!(!nothing.has_card);
+
+        *gl.session.lock().unwrap() = ActivePlaySession {
+            rom_id: Some("rom_1".into()),
+            game_id: Some("11111111-2222-3333-4444-555555555555".into()),
+            session_id: Some(123),
+            checkin_id: Some("456".into()),
+            post_id: Some("22222222-2222-2222-2222-222222222222".into()),
+            started_at: Some(Instant::now()),
+            ..ActivePlaySession::default()
+        };
+        assert_eq!(
+            gl.live_session_facts(),
+            LiveSessionFacts {
+                in_game: true,
+                catalog_game: true,
+                auto_checkin: true,
+                visibility_private: false,
+                session_id: Some(123),
+                has_card: true,
+            }
+        );
+
+        gl.prefs.lock().unwrap().auto_session_checkin = false;
+        assert!(!gl.live_session_facts().auto_checkin);
+
+        gl.prefs.lock().unwrap().visibility = "private".into();
+        assert!(gl.live_session_facts().visibility_private);
+        gl.prefs.lock().unwrap().visibility = "friends".into();
+        assert!(!gl.live_session_facts().visibility_private);
+
+        *gl.session.lock().unwrap() = ActivePlaySession {
+            rom_id: Some("rom_2".into()),
+            ra_game_id: 1234,
+            started_at: Some(Instant::now()),
+            ..ActivePlaySession::default()
+        };
+        let ra_only = gl.live_session_facts();
+        assert!(ra_only.in_game);
+        assert!(!ra_only.catalog_game);
+        assert!(!ra_only.has_card);
+    }
 
     #[test]
     fn play_session_sync_response_accepts_a_numeric_checkin_id() {

@@ -1007,6 +1007,1281 @@ Infra:
   - **Trava da fila:** `lock_queue`/`unlock_queue` travam a fila de verdade
     (`libretro_vulkan.h`).
   - **Seletor:** a opção Vulkan volta a aparecer para o Dolphin.
+
+- **2026-12-10 — Transmissão ao vivo pelo Alvanista: decisões do cartão (PR
+  5)**. Sexto PR da função (1, 2, 2b, 3, 4 e 5): como o cartão se comporta
+  depois de um fim, com o check-in privado e com a janela na bandeja. Continua
+  fora do alcance de qualquer usuário enquanto o Alvanista não ligar a
+  transmissão.
+  - O que entrou:
+    - Um toque depois de um fim voluntário. O fim voluntário é o da própria
+      pessoa (o motivo `host`) e o do prazo da bandeja; depois dele o cartão
+      mostra o texto do fim e "Transmitir", e um toque consulta o plano e
+      começa a transmissão se a resposta liberar. O toque vale 10 s
+      (`START_INTENT_LIMIT`): se a resposta do plano demora mais, o cartão fica
+      pronto e nada começa. Uma recusa mostra o bloqueio dela e nada começa
+      depois. Um fim por falha segue com "Tentar de novo" e dois toques.
+    - O seletor de visibilidade do check-in, no painel do Meu Log, em privado, é
+      a última parada local do portão (`visibilityPrivate`), sem pedido ao
+      servidor. O cartão mostra o texto e, só com o seletor em privado, o botão
+      "Ir à visibilidade", que leva o foco ao seletor. Gravar a preferência
+      escreve o arquivo primeiro e só então a memória, e relê o portão. Uma troca
+      de verdade da visibilidade manda a sincronização da sessão na hora, em
+      segundo plano; a sincronização leva sempre o valor do seletor. No ar,
+      trocar para privado não encerra a transmissão no ReEmu: um servidor que
+      aplica a visibilidade torna o cartão privado e a encerra com `host`.
+    - A janela na bandeja com a transmissão no ar (só pelo botão de minimizar,
+      com "Minimizar para a bandeja" ligada, que vem desligada): o jogo fica
+      pausado, a transmissão segue com o último quadro e silêncio, e o sistema
+      mostra uma notificação (`tauri-plugin-notification`, textos em português,
+      inglês e espanhol pelo comando `live_set_notice_labels`). Passados 10 min
+      (`BACKGROUND_LIMIT`, contados de quando a janela some, desarmados ao
+      voltar, um prazo novo a cada ida) a transmissão é encerrada com `live/end`,
+      a causa `backgroundTimeout`, o texto do fim no cartão e uma segunda
+      notificação, pedida depois do `live/end` e da parada da mídia. Uma
+      transmissão que começa com a janela na bandeja arma o prazo e avisa no
+      começo. Com uma decisão pendente o relógio do prazo fica parado.
+    - O documento 33 e o `TASKS.md` descrevem o portão, os prazos, a seção da
+      bandeja, os limites e o que não foi verificado.
+  - Ordem de lançamento: o seletor só alcança um cartão que já existe num
+    Alvanista que aplica a visibilidade enviada na sincronização. Essa mudança
+    estava num pull request do repositório do Alvanista e não estava em
+    produção; uma versão do ReEmu com o seletor só deve sair depois dela.
+  - Como foi validado: a ponta a ponta local, no aplicativo de verdade, no commit
+    anterior às correções feitas depois da revisão do PR: build de depuração com
+    a interface embutida, instância de teste com pasta de dados e serviço de
+    chaveiro próprios, um Alvanista de teste local (que aplica a visibilidade da
+    sincronização e encerra uma transmissão cujo cartão vira privado) e o
+    servidor de teste local. Nada falou com o Alvanista de produção.
+    - A primeira partida: no ar 2,3 s depois do toque.
+    - Um toque depois de "Encerrar": o cartão mostrou "Você encerrou a
+      transmissão" e "Transmitir", e um toque pôs a transmissão no ar de novo em
+      2,6 s, uma transmissão nova no mesmo cartão.
+    - O seletor em privado no ar: a sincronização saiu no mesmo segundo da troca
+      e foi aplicada (`friends` para `private`); o Alvanista de teste local
+      encerrou a transmissão com `host` 0,8 s depois da sincronização, e o
+      aplicativo mostrou o fim cerca de 1 s depois da troca, com "Você encerrou
+      a transmissão" e "Transmitir".
+    - Um toque com o seletor em privado: o bloqueio e nenhum pedido ao servidor;
+      "Ir à visibilidade" pôs o foco no seletor; trocá-lo para `friends` mandou
+      a sincronização na hora (`private` para `friends`, aplicada) e o cartão
+      voltou a pronto.
+    - A bandeja, voltando antes do prazo: a notificação foi pedida no mesmo
+      segundo em que a janela sumiu, e o registro de notificações do Windows a
+      deu como entregue nesse segundo, com a identidade do PowerShell, como um
+      build de depuração faz. 69 s na bandeja, no ar o tempo todo a 56 kbps
+      (quadros repetidos e silêncio, jogo pausado), com o caminho de mídia pronto
+      no servidor de teste local; um clique no ícone da bandeja trouxe a janela
+      de volta, ainda no ar. Uma segunda ida à bandeja deu uma segunda
+      notificação.
+    - A bandeja até o prazo não foi concluída nessa rodada: duas tentativas
+      foram interrompidas de fora do teste, aos 4 min 39 s e aos 6 min 49 s na
+      bandeja, com a transmissão no ar o tempo todo nas duas.
+    - Uma quarta rodada, no mesmo dia, no mesmo arranjo e já no código com as
+      correções feitas depois da revisão (o que veio depois dele na branch é um
+      comentário de código e documentação):
+      - A bandeja até o prazo: no ar 2,7 s depois do toque; minimizar escondeu a
+        janela e a notificação "você continua no ar" foi pedida no mesmo
+        segundo; 5 min 2 s depois a janela voltou da bandeja e foi minimizada de
+        novo, fora do roteiro do teste, e a segunda ida teve a própria
+        notificação (entregue nesse segundo, pelo registro do Windows) e o
+        próprio prazo: cada ida à bandeja tem a sua notificação e o seu prazo. O
+        prazo venceu 600 s depois da última ida (na resolução de um segundo do
+        log): o `live/end` saiu e foi respondido com 204, o publicador terminou,
+        o processo do FFmpeg sumiu e o caminho de mídia sumiu do servidor de
+        teste local. A notificação de "encerrada" foi entregue 51 ms depois da
+        resposta do `live/end`. Com a janela ainda escondida, o cartão já dizia
+        "A transmissão foi encerrada porque o ReEmu ficou em segundo plano" com
+        "Transmitir". No ar o tempo todo na bandeja, cerca de 15 min ao todo, a
+        56 kbps (quadros repetidos e silêncio, jogo pausado).
+      - Restaurar depois do prazo: o clique no ícone da bandeja trouxe a janela
+        de volta com o mesmo cartão; um toque em "Transmitir" pôs uma
+        transmissão nova no ar em 2,3 s, e "Encerrar" deu "Você encerrou a
+        transmissão" e "Transmitir".
+      - Os 10 s do toque único: com a resposta do plano atrasada 12 s no
+        Alvanista de teste local, o toque não iniciou nada; 12 s depois o cartão
+        estava pronto de novo e nenhum `live/start` foi enviado.
+      - O seletor contra um servidor que não aplica a visibilidade enviada: com
+        o seletor em `friends` e o cartão da sessão privado (o Alvanista de teste
+        local ajustado para ignorar a visibilidade da sincronização), o toque
+        leu o plano, mandou a sincronização (ignorada) e o `live/start` foi
+        recusado com 409 `visibility_private`; o cartão mostrou "Seu check-in
+        está privado, e transmissão privada não existe" sem botão, e nada
+        começou. Não há caminho adiante para essa sessão: é o caso da ordem de
+        lançamento. Na mesma sessão, com a visibilidade aplicada de novo, o
+        seletor em privado bloqueou o cartão com "Ir à visibilidade", o seletor
+        em `friends` mandou a sincronização (`private` para `friends`, aplicada)
+        e o cartão voltou a pronto, e um toque pôs a transmissão no ar em 2,3 s.
+      - O botão só com o seletor em privado foi visto nas duas situações:
+        presente quando o próprio seletor está em privado, ausente quando o
+        bloqueio vem da recusa do servidor com o seletor em outro valor.
+  - Conferido, no commit com as correções feitas depois da revisão: `cargo test
+    -p reemu-desktop -- live:: system::` com 254 passando e 10 ignorados; `cargo
+    test -p reemu-desktop gamelog::` com 16 passando; `cargo clippy -p
+    reemu-desktop --all-targets -- -D warnings` limpo; `cargo fmt --check`
+    limpo; `pnpm --filter app-desktop test` com 779 passando em 79 arquivos;
+    `tsc --noEmit` limpo; o lint só com os avisos que já existiam.
+  - Limites conhecidos:
+    - O prazo e os avisos só cobrem a bandeja: com "Minimizar para a bandeja"
+      desligada, uma janela minimizada para a barra de tarefas com a transmissão
+      no ar não ganha aviso nem prazo.
+    - O aviso "você continua ao vivo" pode sair com a transmissão ainda
+      começando e promete 10 min seja qual for o tempo que o plano ainda tem.
+      Se a transmissão acaba por outro motivo na bandeja, nenhum segundo aviso
+      diz isso.
+    - Tocar na notificação não faz nada, e `show` sem erro não prova que ela
+      apareceu (no Windows e no macOS o plugin descarta o resultado). Num build
+      de `target\debug`, a do Windows sai com a identidade do PowerShell.
+    - Se o ícone da bandeja não puder ser criado, o jogo já foi pausado: a
+      janela fica minimizada e a transmissão fica no ar com um quadro parado,
+      sem aviso nem prazo.
+    - Trocar o seletor para privado no ar não avisa antes, e o cartão diz que a
+      pessoa encerrou a transmissão. Contra um servidor que não aplica a
+      visibilidade, o seletor não alcança um cartão que já existe (a quarta
+      rodada viu o início ser recusado com `visibility_private` e o cartão
+      mostrar o bloqueio sem botão).
+    - Quando o seletor sai de privado, o cartão guarda o texto do bloqueio de
+      privado (já sem o botão) até a resposta do plano chegar: com a resposta
+      atrasada 12 s, o texto ficou esses 12 s; com o servidor respondendo na
+      hora, o cartão mudou no mesmo segundo.
+    - Os 10 s do toque único não aparecem no cartão.
+  - Não verificado:
+    - A notificação na tela (foi confirmada pelo registro do Windows, não a
+      olho), num build instalado com o nome do próprio aplicativo, o que um
+      clique nela faz, a assistência de foco e a tela cheia.
+    - Duas das correções feitas depois da revisão só têm testes automáticos: o
+      seletor como a última parada local e a preferência guardada na memória só
+      depois de gravada.
+    - A bandeja e a notificação no Linux (a primeira compilação da dependência
+      nova é a CI do PR) e no macOS.
+    - O foco movido ao seletor com um leitor de tela ou um controle.
+    - Qualquer coisa contra o Alvanista de produção.
+- **2026-12-10 — Transmissão ao vivo pelo Alvanista: o cartão e a
+  documentação (PR 4)**. Último dos cinco PRs (1, 2, 2b, 3 e 4): o que a pessoa
+  vê e usa. A função continua fora do alcance de qualquer usuário enquanto o
+  Alvanista não ligar a transmissão: o cartão só aparece dentro de um jogo e
+  quando o perfil da conta diz que o plano inclui transmissão.
+  - O que faz e o que não faz:
+    - O cartão "Transmitir ao vivo" (`LiveBroadcastCard`), no painel do Meu
+      Log, montado só com jogo aberto. Antes de começar ele mostra o que o
+      plano permite (o tempo por transmissão, o que resta hoje ou "sem
+      limite"); depois, o estado enquanto começa, o relógio (o que falta quando
+      o servidor marca um fim, o tempo no ar quando não marca), quantas pessoas
+      assistem e o motivo de cada fim. Cada bloqueio tem o seu texto, e os que
+      têm saída têm botão: autorizar a conta de novo, ver os planos, tentar de
+      novo, ir até a preferência de check-in automático.
+    - A interface se inscreve no evento de estado antes de pedir o estado, e o
+      painel relê os fatos ao abrir.
+    - Sons e avisos (`useLiveNotices`, montado no layout raiz): um tom e um
+      aviso ao entrar no ar, 30 s antes do corte e ao terminar, conforme as
+      preferências de sons e de avisos. O aviso dos 30 s é marcado pela hora em
+      que o servidor corta (`ends_at`), não por um relógio local. Reconectar
+      não conta como começo nem como fim.
+    - Os textos em português, inglês e espanhol.
+    - `REEMU_KEYRING_SERVICE`, só em build de depuração, troca o nome do
+      serviço do chaveiro do sistema. A pasta de dados própria de uma instância
+      de teste não isola o chaveiro, e sem isto conectar uma conta de teste
+      sobrescreve a conta de quem desenvolve. Vazia, ou igual ao nome real em
+      qualquer caixa, a variável conta como não definida; um build de
+      lançamento não a lê.
+    - A documentação: `docs/ai-context/33-transmissao-ao-vivo-alvanista.md`,
+      a linha dele no índice, e as frases deste histórico que a revisão do PR
+      anterior apontou.
+    - Corrigido depois da revisão do PR inteiro, antes de integrar:
+      - gravar a preferência de check-in automático relê os fatos da
+        transmissão (`gamelog_set_prefs` chama
+        `live::notify_gamelog_prefs_changed`), e o cartão sai do bloqueio ou
+        volta a ele na hora;
+      - a cada troca de fase, o foco que estava no cartão fica nele;
+      - a linha de fase é uma região `role="status"` só, sempre presente,
+        para que a troca seja anunciada;
+      - um botão do cartão fica sem efeito por 600 ms depois do toque, para
+        que um segundo toque imediato não faça o contrário do primeiro;
+      - o relógio passa a `h:mm:ss` de uma hora em diante;
+      - o título do cartão em inglês virou "Live broadcast";
+      - o nome do serviço real do chaveiro em outra caixa conta como não
+        definido;
+      - os testes da oferta da página não dependem mais do ambiente (a vista é
+        conferida contra uma base fixa do site), e um teste cobre a data de
+        volta da cota do mês.
+    - Não faz: escolha de qualidade, microfone ou gravação; os parâmetros
+      recomendados pelo servidor não são lidos; jogos desenhados pela placa de
+      vídeo não transmitem, e o cartão diz isso.
+  - Como foi validado: a ponta a ponta local, no aplicativo de verdade, antes
+    das correções da revisão: build de depuração com a interface embutida,
+    instância de teste com pasta de dados e serviço de chaveiro próprios,
+    máquina Windows, um jogo de NES (e um de PS1 na medida de custo), um
+    Alvanista de teste local (que imita as rotas de parceiro, com as respostas
+    copiadas do contrato) e o servidor de teste local. A máquina estava em uso
+    por outros trabalhos durante as medidas. Com ela rodaram pela primeira vez
+    as portas reais da sessão, os comandos chamados pela interface, o evento, o
+    dono do trabalho de fundo, o aviso da conta e a saída com uma transmissão
+    da sessão no ar. Nada falou com o Alvanista de produção.
+    - Começar, ficar no ar e encerrar pelo botão: no ar 4 s depois do toque;
+      um leitor de navegador recebeu 1280x720 a 30 quadros por segundo, 0
+      perdidos; o cartão contou o espectador.
+    - Corte por tempo: o tom de aviso tocou 30 s antes do fim, ao segundo; o
+      cartão mostrou o motivo; nenhum `live/end` saiu depois do corte.
+    - Sair do jogo com a transmissão no ar: o `live/end` chegou ao servidor
+      antes do fim da sessão de jogo.
+    - Sair do aplicativo com a transmissão no ar: o processo saiu em 0,5 s,
+      com o `live/end` enviado e nenhum codificador sobrando.
+    - Fechar a janela com a transmissão no ar: sem "manter em segundo plano",
+      o aplicativo saiu e o `live/end` foi 33 ms depois do fechamento; com
+      ela, o jogo descarregou, o `live/end` foi em 23 ms e o aplicativo ficou
+      na bandeja.
+    - Minimizado na bandeja com a transmissão no ar: o jogo pausou, como já
+      pausava, e a transmissão seguiu no ar com o último quadro; a bandeja
+      mostrou "Transmissão ao vivo"; sair por ela encerrou com `live/end`, e o
+      processo saiu em 0,5 s.
+    - O servidor de teste local congelado por 14 s: absorvido, sem mudança de
+      estado e sem pedido novo. Congelado por 28 s: "Reconectando" aos 24 s,
+      um segundo pedido de abertura, a troca de publicador e de volta ao ar
+      com o mesmo processo do codificador.
+    - A renovação da credencial no plano sem limite, com uma credencial de
+      320 s: o segundo pedido saiu 300 s depois do primeiro (o piso de 5 min;
+      só pela antecedência ele sairia aos 20 s), a troca de publicador não
+      tirou a transmissão do ar, e o publicador antigo terminou com 0 pacotes
+      descartados. Uma
+      renovação que o servidor não estende: um pedido só, um aviso no log,
+      nenhuma troca, e a transmissão seguiu no ar.
+    - O servidor encerra e o ReEmu fica sabendo pela consulta de estado: a
+      transmissão terminou com o motivo do servidor, sem tentar reconectar e
+      sem `live/end`.
+    - A reconexão depois de o servidor encerrar: com a resposta dentro da
+      janela, ela trouxe outra transmissão, o `live/end` saiu 2 ms depois e a
+      fechou, e o fim foi conexão perdida; com a resposta depois da janela, a
+      transmissão terminou sem `live/end`, e a que ficou pendente no servidor
+      foi assumida e posta no ar pela tentativa seguinte, dentro de um minuto.
+    - Quatro recusas do servidor (cartão privado, limite do dia, servidor
+      cheio, transmissões pausadas): o texto certo de cada uma, um pedido
+      cada.
+    - O check-in automático desligado: o cartão explicou e levou o foco à
+      preferência, e nenhum pedido saiu para o servidor. Conectar a conta com
+      o painel aberto fez o cartão aparecer sozinho.
+    - O custo no jogo, com `REEMU_PERF=1` (uma linha por segundo, quatro
+      janelas de cerca de um minuto alternando no ar e fora), pela mediana da
+      média de render por segundo: no NES, a 60 quadros por segundo, 2,15 ms e
+      2,17 ms no ar contra 2,04 ms e 2,05 ms fora; no PS1, a 30 quadros por
+      segundo, 2,48 ms e 2,46 ms no ar contra 2,28 ms e 2,42 ms fora; 0
+      quadros perdidos nos dois.
+    - Nos 12 arquivos de log do aplicativo de todas as sessões da ponta a
+      ponta (2191 linhas): nenhuma credencial de publicação, token da conta,
+      `Bearer`, endereço ou porta de publicação, detalhe de ICE ou de SDP, nem
+      identificador de caminho. A única linha que fala de WHIP é o aviso de
+      que o recurso não foi apagado, sem endereço.
+    - O Alvanista de teste local faz três coisas que o servidor de verdade não
+      faz do mesmo jeito: derruba o publicador pela interface de controle do
+      servidor de teste local; atrasa só a resposta de uma rota, processando o
+      pedido na chegada, para reproduzir a reconexão que responde tarde; e
+      conta os espectadores pelos leitores do servidor de teste local.
+    - Depois das correções da revisão, uma segunda rodada curta no aplicativo,
+      no commit delas e com o mesmo arranjo. Gravar a preferência de check-in
+      automático com o painel aberto levou o cartão ao bloqueio sem pedido ao
+      servidor, e de volta a "Transmitir" com uma consulta ao plano, sem
+      reabrir o painel. O foco passou do botão tocado para o que entra no
+      lugar dele nas três trocas, sem cair fora do cartão, e um segundo toque
+      200 ms depois do primeiro não fez nada. A linha de fase é uma região só,
+      vazia e sem altura no ar. Fechar e reabrir o painel depois de encerrar
+      manteve o motivo do fim. Ao sair do aplicativo com a transmissão no ar,
+      o DELETE do recurso saiu e foi respondido antes de o processo terminar,
+      em 0,4 s; a resposta foi 404, que o cliente aceita, porque o Alvanista
+      de teste local derruba o caminho ao receber o `live/end`. O log dessa
+      rodada também não tem nenhum dos segredos conferidos acima.
+    - Testes automáticos, depois das correções: `cargo test -p reemu-desktop
+      live::` com 219 passando, 0 falhando e 10 ignorados; os do chaveiro e os
+      do Meu Log tocados pela correção passando; no Vitest, os 66 testes do
+      arquivo do cartão passando.
+  - Limites conhecidos:
+    - Um corte abaixo de cerca de 24 s não é percebido pelo ReEmu: o
+      publicador o absorve. Acima disso a reconexão começa, e a janela dela é
+      de 30 s.
+    - Cada troca de publicador, na renovação ou na reconexão, custa a quem
+      assiste uma reconexão do leitor. Na bancada, um leitor que não reconecta
+      sozinho parou de receber na troca.
+    - Quando a resposta de uma reconexão chega depois da janela de 30 s e o
+      servidor já tinha encerrado a transmissão, esse pedido abriu outra: o
+      ReEmu termina sem `live/end` (a rota não nomeia a transmissão), o cartão
+      diz só "A transmissão terminou", e a pendente fica no servidor até o
+      corte dele ou até o próximo "Transmitir", que a assume. Nenhuma regra
+      nova entrou no cliente para isso.
+    - Minimizar para a bandeja com a transmissão no ar pausa o jogo e mantém a
+      transmissão: quem assiste vê o último quadro parado até a pessoa voltar
+      ou encerrar.
+    - Os limites da sessão continuam os da entrada do PR 3; o documento 33
+      junta todos.
+  - Não verificado:
+    - Qualquer coisa contra o Alvanista de produção: as rotas, o que o
+      servidor de mídia de produção faz numa troca de publicador e com um
+      publicador cuja credencial venceu, como e quando ele corta uma
+      transmissão pendente, a mesma conta em duas máquinas, a página de
+      assistir depois de uma troca.
+    - Uma queda de rede de verdade: a bancada congelou o servidor de teste
+      local, e o Alvanista de teste local continuou respondendo.
+    - O relógio local adiantado, e instalar uma atualização com a transmissão
+      no ar.
+    - O caminho de vídeo por canvas na medida de custo.
+    - A troca do serviço do chaveiro num build de lançamento: a leitura da
+      variável está atrás de `debug_assertions`, e os testes rodam em
+      depuração.
+    - Das correções feitas depois da revisão, o relógio com horas e o nome do
+      serviço real do chaveiro em outra caixa só têm testes automáticos. A
+      linha de fase não foi ouvida num leitor de tela, e o foco não foi
+      exercitado com um controle de verdade.
+    - O fechamento do aplicativo com um DELETE que demora a responder.
+    - Linux e macOS fora da CI; a máquina de uma placa de vídeo só, agora que o
+      cartão mostra a marca de jogo desenhado pela placa como bloqueio.
+- **2026-12-07 — Transmissão ao vivo pelo Alvanista: sessão e permissão
+  (PR 3)**. Quarto dos cinco PRs (1, 2, 2b, 3 e 4): a sessão com o Alvanista
+  em volta da mídia dos PRs anteriores. Nada disto é alcançável por um
+  usuário: não há cartão nem tela, e a interface é do PR 4.
+  - O que faz e o que não faz:
+    - A conexão com o Alvanista pede a permissão `live`, e o perfil traz
+      `entitlements.live`. As recusas das rotas de transmissão que têm código
+      próprio chegam a quem chama com o corpo, para o código dizer o motivo.
+    - O cliente das rotas de transmissão (`live/api.rs`): consulta o que o
+      plano permite, abre (o mesmo pedido serve à reconexão e à renovação da
+      credencial), consulta a transmissão em andamento e encerra. Cada recusa
+      do servidor vira um motivo com nome; um par de status e código fora da
+      tabela vira "indisponível".
+    - A máquina de estados (`live/machine.rs`) é pura: não chama rede, não lê
+      relógio e não registra nada; o tempo entra em cada chamada. Ela decide
+      as fases, os bloqueios locais (sem jogo carregado ou sem transmissão no
+      perfil, uma permissão que falta, check-in automático desligado, jogo
+      desenhado pela placa de vídeo, sem FFmpeg, jogo fora do catálogo), que
+      nunca consultam o servidor, os bloqueios que vêm do servidor e as causas
+      de fim. O que alguém mexendo ali precisa saber:
+      - A reconexão e a renovação trocam o publicador nas mesmas portas, com o
+        codificador rodando.
+      - Depois de uma desconexão a reconexão tem 30 s, com uma tentativa nova
+        a cada 3 s; vencida a janela, o `current` decide, e uma transmissão
+        ainda aberta no servidor é encerrada com `live/end`.
+      - Um fechamento do publicador até 10 s depois de uma troca que falhou é
+        consequência da troca e termina como conexão perdida; fora disso é a
+        sessão de mídia que fechou, e a transmissão termina só aqui.
+      - A resposta de abertura que chega depois de o usuário desistir é
+        descartada, sem `live/end`.
+      - A renovação da credencial, só no plano sem limite, sai 5 min antes do
+        fim da validade e nunca antes de 5 min depois de a credencial em uso
+        entrar em uso. Ela só troca por uma credencial que acabe depois da em
+        uso, comparando as duas horas como o servidor as mandou; uma que não
+        rende mais é uma renovação que falhou, e a seguinte sai 30 s depois,
+        só se a credencial em uso ainda valer nesse instante pelo relógio
+        local; vencida, não há nova tentativa.
+        Uma troca que dá certo apaga a falha da troca anterior.
+      - Um fim fica até alguém agir: uma releitura dos fatos só o troca por
+        uma parada local e não consulta o plano; só o "tentar de novo"
+        consulta. Uma resposta antiga da consulta ao plano é descartada quando
+        quem deixou a fase foi uma tentativa de transmitir, e só reabre o
+        portão quando ele foi consultado depois dela.
+      - Uma resposta de reconexão ou de renovação com outra transmissão (o
+        servidor já tinha encerrado a desta, e o pedido abriu uma nova) não
+        vira troca: o `live/end` fecha a nova e a transmissão termina, como
+        conexão perdida na reconexão e como fim do servidor na renovação. Uma
+        resposta do `current` com outra transmissão conta como nenhuma.
+    - O condutor (`live/session.rs`): uma tarefa só é dona da máquina, do
+      codificador e da tentativa em curso. Cada tentativa tem uma geração e um
+      cancelamento, e a resposta de uma tentativa antiga nunca chega à nova.
+      Uma chamada de mídia por vez, e o laço continua atendendo comandos
+      enquanto ela roda. Uma partida cancelada é esperada até voltar, nunca
+      largada (um aviso no log aos 3 s). Os fatos (jogo em curso, preferência
+      do check-in, placa de vídeo, FFmpeg) são lidos fora do laço e ordenados
+      por um contador, para que uma leitura antiga não reabra a transmissão
+      depois de o jogo fechar. Cada chamada ao servidor tem teto de 60 s.
+    - Encerrar: o botão chama `live/end` com orçamento de 2 s e para a mídia
+      sem esperar o servidor de mídia apagar a sessão. Descarregar o jogo e
+      instalar uma atualização encerram a transmissão antes da sessão de
+      jogo. A saída do aplicativo dá a `live/end` um orçamento de 1 s, espera
+      o DELETE e tem teto de 2 s para o conjunto.
+    - Os comandos (`live_state`, `live_start`, `live_end`, `live_open_page`),
+      o evento `live-state-changed` e os tipos gerados para a interface. O
+      estado só oferece a página (`can_open_page`) quando o endereço é do
+      site, o mesmo critério do comando que a abre. Sem banco local o serviço
+      não existe: o estado é "indisponível", começar e encerrar não fazem
+      nada e abrir a página falha.
+    - O trabalho de fundo fica seguro enquanto a transmissão está no ar,
+      pedido e solto por uma thread própria: pedir ou soltar redesenha a
+      bandeja na thread principal, que na saída está esperando o condutor.
+    - Conectar e desconectar a conta avisam a transmissão, que relê os fatos.
+    - Os resíduos do endurecimento fechados nesta parte: o DELETE quando um
+      201 vem com resposta recusada; a partida cancelada não espera mais o
+      DELETE; a proteção para recurso antigo e novo com a mesma URL; os
+      testes do protocolo de desistência da troca, da falha ao iniciar o
+      publicador novo e do cancelamento por fase; e a regra da janela de
+      medida do som (uma janela que não vale, sozinha entre janelas contadas,
+      é pulada e mantém a sequência; a segunda seguida zera).
+    - Não faz: cartão, textos, sons e avisos (PR 4); nada alcançável por um
+      usuário; os parâmetros recomendados pelo servidor não são lidos (o
+      codificador usa os do ReEmu).
+  - Como foi validado: testes com respostas simuladas em memória e portas
+    falsas; nada falou com um servidor do Alvanista, nem de teste nem de
+    produção. No aplicativo de verdade só o que o gatilho de desenvolvimento
+    alcança, contra o servidor de teste local, em build de depuração, numa
+    instância isolada sem conta. O instrumento de medida fica fora do
+    repositório.
+    - Jogo de NES, 60 s no ar, troca de publicador aos 25 s, máquina sem
+      outra carga: nas cinco linhas de estatística, quadros repetidos 0,
+      descartados 0, descartes de som 0, silêncio 2880 quadros (só o da
+      partida), pacotes locais descartados 0, faltando 0, envios recusados 0,
+      carimbados pela chegada 0. Os dois publicadores terminaram com 0
+      descartados, 0 faltando, 0 recusados e 0 carimbados pela chegada; o
+      mesmo processo do codificador antes e depois da troca. Descarregar o
+      jogo levou 0,3 s, sem codificador sobrando e com o caminho fora do
+      servidor de teste local um segundo depois; o aplicativo saiu em 0,4 s.
+    - A mesma sessão com outra compilação pesada rodando na máquina mostrou
+      quadros repetidos (até 28), descartados (até 47), descartes de som (3705
+      quadros) e silêncio (8161) nos primeiros 36 s, depois parados. O core
+      rodou a 60,1 quadros por segundo o tempo todo; o que engasgou foi o laço
+      de apresentação da janela (até 30 quadros perdidos num segundo, 170 ms
+      para obter a textura), já antes de a transmissão começar. Com os
+      binários da parte anterior, sob a mesma carga já mais leve, o começo
+      também engasgou (6 repetidos, 13 descartados). É carga da máquina sobre
+      a janela do jogo, não a transmissão (ver os limites).
+    - Jogo europeu de GameCube (o mesmo da entrada do endurecimento), 130 s:
+      os descartes de som chegam a 51 705 na primeira linha de 10 s e ficam
+      nesse valor nas nove seguintes (mais 105 uma vez, quando outra
+      compilação começou na máquina); silêncio parado em 2880; carimbados
+      pela chegada 0 nas treze linhas. Com a regra anterior o número era
+      52 048 e parado: a regra nova da janela não mudou o acerto.
+    - Fechar o aplicativo com a transmissão do gatilho no ar, depois de 30 s:
+      o processo saiu 1,0 s depois do pedido, nenhum codificador ficou, e o
+      caminho saiu do servidor de teste local em 1,2 s. Isto exercita a função
+      de saída e o seu teto com o serviço parado; a saída da sessão (com
+      `live/end` e o DELETE esperado) não rodou.
+    - Sair do aplicativo sem jogo, três vezes, intercalando com os binários da
+      parte anterior: de 0,21 a 0,35 s nas duas.
+    - Nos registros das sessões: nenhuma credencial ICE, fingerprint,
+      candidato, bearer, caminho WHIP, porta ou identificador de caminho.
+    - Testes automáticos: `cargo test -p reemu-desktop live` com 240
+      passando, 0 falhando e 10 ignorados no último commit de código desta
+      parte.
+  - Limites conhecidos:
+    - A transmissão leva o que a janela do jogo apresenta: carga na máquina
+      que engasga a janela aparece como quadros repetidos e descartados e
+      como descartes de som (as medidas acima).
+    - A validade da credencial é medida contra o relógio de parede local. Com
+      o relógio adiantado em quase a validade inteira, a transmissão sem
+      limite troca de publicador a cada 5 min (o piso), e cada troca congela
+      quem assiste; com o relógio atrasado em mais de 5 min, a renovação sai
+      depois do vencimento real. A correção de raiz (medir contra a data da
+      resposta, ou o servidor mandar a duração) não foi feita.
+    - Uma queda que dura mais que a espera do servidor pelo sinal encerra a
+      transmissão: quando o servidor já a encerrou, o pedido de reconexão
+      abre outra. Se a resposta chega dentro da janela de 30 s, o ReEmu fecha
+      essa e termina; se chega depois, o ReEmu já desistiu e a descarta sem
+      ler, a transmissão que o pedido abriu fica pendente no servidor, sem
+      vídeo, até ele cortá-la por nunca ter começado (cerca de 60 s: janela
+      de 60 s, conferida a cada 5 s, lida do código do servidor e não
+      exercitada contra produção), e o cartão
+      mostra o fim pelo servidor (o genérico, quando o `current` já mostra a
+      nova) em vez de "conexão perdida". Recomeçar pede um toque.
+    - Uma nova tentativa menos de 60 s depois de uma partida abandonada pode
+      receber a mesma transmissão pendente, com o que sobrou da janela, e
+      terminar como nunca iniciada.
+    - Um `live/end` que o ReEmu parou de esperar pode chegar depois de uma
+      abertura mais nova da mesma conta e encerrá-la: a rota não nomeia a
+      transmissão.
+    - Depois de desconectar a conta, uma leitura do plano que estava em curso
+      pode voltar por até 5 min.
+    - A resposta da partida muda a vista (endereço da página, limites) sem
+      evento; a interface a recebe no evento seguinte.
+    - Dois pontos do laço do condutor não têm teto, por decisão: a volta de
+      uma partida cancelada (com aviso no log aos 3 s) e a parada local da
+      mídia.
+    - Um pânico dentro do laço do condutor encerra o serviço em silêncio.
+    - O evento de estado só não espera a thread principal enquanto a
+      característica `tracing` do Tauri estiver desligada; ligada, a saída
+      pela bandeja com a transmissão no ar volta a travar até o teto.
+    - Os parâmetros recomendados pelo servidor não são lidos.
+    - A proteção para recurso antigo e novo com a mesma URL tem um espelho
+      sem tratamento: quando a URL nova é igual à em uso, uma troca
+      abandonada, uma partida que falha e um 201 recusado durante a troca
+      apagam a URL compartilhada.
+    - O som não segue uma fonte fora da taxa cujas paradas deixam duas
+      janelas de medida seguidas sem valor (um engasgo com período menor que
+      duas janelas).
+  - Não verificado:
+    - As portas reais da sessão (o codificador de verdade atrás do condutor,
+      a sessão de jogo de verdade, o cliente do Alvanista pelo estado do
+      aplicativo), os comandos chamados pela interface, o evento, o dono do
+      trabalho de fundo dentro do aplicativo, o aviso da conta e o teto da
+      saída com uma transmissão da sessão no ar: só rodam na ponta a ponta
+      com um Alvanista de mentira, no PR 4.
+    - Qualquer coisa contra o Alvanista de produção: as rotas, o que o
+      servidor faz numa troca de publicador e quando a credencial vence, a
+      mesma conta em duas máquinas.
+    - Um `live/end` que o cliente parou de esperar chegando ao servidor
+      depois de uma abertura mais nova da mesma conta.
+    - Sair pela bandeja com a transmissão no ar.
+    - Os três comportamentos corrigidos no fim desta parte (o piso da
+      renovação, a releitura que mantém o fim, a resposta com outra
+      transmissão) só têm teste de máquina; nenhum rodou contra um servidor.
+    - Se o codificador filho sobrevive ao processo quando o teto da saída
+      vence antes da parada local.
+    - Se reiniciar depois de instalar uma atualização passa pelo caminho de
+      saída do aplicativo.
+    - Como o servidor de produção corta um publicador (fechando a sessão de
+      mídia ou em silêncio) e se o derruba quando a credencial vence; quanto
+      o ReEmu demora para perceber uma queda de rede de verdade.
+    - Linux e macOS fora do CI; a máquina de uma placa de vídeo só.
+- **2026-12-07 — Transmissão ao vivo pelo Alvanista: endurecimento antes da
+  sessão (PR 2b)**. Entre o PR 2 e o PR 3: o que o PR 2 deixou para a camada
+  de sessão e que não depende dela, e a troca do publicador sem reiniciar o
+  codificador. Nada disto é alcançável por um usuário: só pelo gatilho de
+  desenvolvimento, em build de depuração (`cfg!(debug_assertions)`), com
+  `REEMU_LIVE_DEV_WHIP_URL` (o recurso WHIP para onde transmitir) e
+  `REEMU_LIVE_DEV_SWAP_AFTER_SECS` (quantos segundos depois do primeiro
+  `Connected` a transmissão troca o publicador, uma vez, para o mesmo
+  endereço). Em build de lançamento as duas são ignoradas.
+  - O que faz e o que não faz:
+    - O publicador carimba cada pacote pelo tempo de mídia: a origem (o tempo
+      zero do alimentador, o instante em que o FFmpeg abriu as duas entradas)
+      mais os ticks do relógio RTP da trilha divididos pela taxa dela, nunca
+      depois de agora. Os pacotes que ficam com a hora de chegada (sem origem,
+      ou com o teto de agora aplicado) são contados
+      (`PublishStats::arrival_stamped`), e a linha de estatísticas mostra o
+      número ("carimbados pela chegada").
+    - Uma saída do codificador por trilha: o FFmpeg manda a imagem e o som por
+      duas saídas RTP, no lugar de uma saída `tee` com um multiplexador só para
+      as duas. A imagem deixou de esperar o som e sai um quadro por vez.
+    - O som segue a taxa que o jogo entrega quando ela foge da declarada. Ele
+      conta o que o jogo entregou em janelas de 100 blocos (2 s); depois de
+      três janelas seguidas, do mesmo lado, a mais de 1,5% da taxa nominal, a
+      nominal passa a ser a média delas. Uma janela em que a contagem entregue
+      ficou parada três blocos seguidos (pausa, estado carregado, escritor
+      atrasado) não vale: sozinha entre janelas que valem, é pulada e mantém a
+      sequência; a segunda seguida zera a sequência (regra do PR 3; ver a
+      entrada da sessão). Uma média a mais de 25% da taxa declarada (avanço
+      rápido, câmera lenta) é ignorada e zera a sequência. A
+      nominal começa na declarada e volta a ela quando a declarada muda. O
+      ajuste fino pelo nível do anel, de até 1%, continua por cima.
+    - A partida pode ser cancelada (`Cancel`) em qualquer passo e volta
+      `Cancelled`; o gatilho de desenvolvimento não cancela partidas. A
+      resolução do nome do servidor tem prazo de 5 s. O prazo da primeira
+      conexão é informado por quem chama e cumprido pela `Pipeline`: vencido
+      sem `Connected`, a transmissão termina sozinha com `NeverConnected`. O
+      gatilho de desenvolvimento passa 15 s; a espera de 10 s depois de um
+      `Disconnected` continua dele.
+    - O recurso WHIP é apagado quando a sessão que o guarda é solta, em
+      qualquer saída depois de o servidor dar o recurso, inclusive quando a
+      `Pipeline` é solta sem `stop` (os casos em que ele fica no servidor estão
+      nos limites abaixo; um deles foi fechado depois). `stop_detached` faz a
+      parada local sem esperar o DELETE, que segue sozinho; o gatilho de
+      desenvolvimento a usa ao descarregar o jogo e ao sair do app.
+    - O publicador pode ser trocado com o codificador rodando
+      (`Pipeline::swap_publisher`): o FFmpeg, o alimentador e as portas locais
+      ficam, a mídia passa para a sessão nova e o recurso antigo é apagado. A
+      passagem de um publicador ao outro tem teto de 15 s. O fechamento do
+      publicador antigo durante a troca espera o resultado dela: do POST da
+      oferta nova até a troca acabar, um `Failed(Closed)` do publicador em uso
+      fica guardado; a troca aceita o descarta, e uma troca que acaba sem ser
+      aceita faz dele o fim, `Publish(Closed)`. Sem essa regra, num servidor
+      que fecha a sessão anterior quando a oferta nova chega (o servidor de
+      teste local faz isso), o fechamento podia chegar à thread dona antes do
+      comando da troca e encerrar a transmissão; a troca ganhava essa corrida
+      por margem, e nada no código a garantia.
+    - O cliente WHIP fica atrás de um tipo (`WhipClient`), o único jeito de
+      fazer o POST e o DELETE: prazo de 10 s por pedido, sem seguir
+      redirecionamento e sem cliente reserva se a construção falhar.
+    - A conferência dos codecs do FFmpeg tem prazo de 5 s: o FFmpeg que não
+      responde é morto e a conferência falha. O resultado certo fica guardado
+      por caminho e data de modificação do executável; um erro não fica.
+    - Não faz: sessão com o Alvanista, reconexão, renovação, interface,
+      comando ou evento para a interface.
+  - Como foi validado: nesta máquina de desenvolvimento (Windows), contra o
+    servidor de teste local, com quem assiste num Chrome sem cabeça. O
+    instrumento de medida fica fora do repositório. Nada falou com o servidor
+    de produção.
+    - Ritmo da imagem na porta local, 60 s, uma saída por trilha:
+
+      | Medida | Resultado |
+      |---|---|
+      | Intervalos entre quadros | 1739; 99,2% dentro de 23 a 43 ms (o alvo era 90% ou mais) |
+      | Intervalo: mediana, p5, p95 | 33,3 ms, 31,8 ms, 35,1 ms |
+      | Intervalo: mínimo, máximo | 13,8 ms, 48,7 ms |
+      | Grupos | um quadro por grupo, 30,0 grupos por segundo, nenhum intervalo de 60 ms ou mais |
+      | Som | ainda em grupos: mediana de 4 blocos por grupo (80 ms), no máximo 5 (100 ms); espaço entre grupos com mediana 80,2 ms, p95 100,3 ms, máximo 114,1 ms |
+
+      Antes (uma saída para as duas trilhas) a imagem chegava nos mesmos grupos
+      do som.
+    - Distância entre imagem e som (positivo quer dizer o bipe depois do
+      clarão): cinco transmissões de 145 s, quem assiste entra cerca de 2 s
+      depois do início, 10 s descartados, 110 pares cada.
+
+      | Transmissão | Mediana | p95 menos p5, medida inteira | p95 menos p5, a partir de 30 s |
+      |---|---|---|---|
+      | 1 | +30 ms | 86 ms | 46 ms |
+      | 2 | -4 ms | 72 ms | 43 ms |
+      | 3 | +17 ms | 32 ms | 32 ms |
+      | 4 | +19 ms | 68 ms | 30 ms |
+      | 5 | +20 ms | 71 ms | 33 ms |
+
+      - As cinco: 1280x720, 30,0 quadros por segundo, 0 pacotes perdidos, 0
+        congelamentos, 0 ocultações de som; no publicador, faltando 0, envios
+        recusados 0, carimbados pela chegada 0 (o carimbo pelo tempo de mídia
+        está em uso).
+      - O alvo do espalhamento (p95 menos p5) era 40 ms ou menos e não foi
+        atingido em quatro das cinco. A diferença vem do acerto do próprio
+        sincronizador de quem assiste logo depois de entrar, que dura de 17 a
+        30 s; a partir de 30 s o espalhamento é o da última coluna.
+      - Maior mediana menos a menor: 34 ms. O alvo era 30 ou menos e não foi
+        atingido por 4 ms. Cada transmissão tem uma fase fixa de 0 a 33 ms
+        entre o clarão e o quadro de 30 por segundo que o carrega, então 34 ms
+        entre sessões está no limite do que o instrumento distingue.
+      - Nenhuma mediana passou de 100 ms e nenhuma sessão andou em degraus. O
+        atraso fixo da imagem continua em um quadro: as cinco medianas não
+        estão deslocadas mais de 20 ms para o mesmo lado.
+    - Quem entra tarde (uma transmissão, entrada 60 s depois do início, medido
+      desde o primeiro segundo, 79 pares): primeiros pares +113, +126, +119,
+      +105, +81, +90, +91, +88, +62, +57 ms, em +33 ms a partir do segundo 17.
+      Quatro pares acima de 100 ms, todos nos primeiros 4 s depois da entrada.
+      O acerto pertence a quem assiste no momento em que entra, não ao início
+      da transmissão. Nessa sessão o espalhamento a partir de 30 s ainda foi de
+      68 ms.
+    - Sessão de 30 minutos (1810 pares):
+
+      | Medida | Resultado |
+      |---|---|
+      | Mediana dos minutos 2 a 6 | +20 ms |
+      | Mediana dos últimos 5 minutos | +12 ms |
+      | Diferença | 8 ms (o alvo era 20 ou menos) |
+      | A partir de 30 s | mediana +17 ms, p5 -15 ms, p95 +22 ms, mínimo -35 ms, máximo +28 ms |
+      | Medianas por janela de 60 s | entre 8 e 20 ms; maior passo entre janelas vizinhas, 9 ms |
+      | Publicador | faltando 0, envios recusados 0, carimbados pela chegada 0 |
+      | Quem assiste | 0 perdidos, 0 congelamentos |
+
+      Um dente de serra lento de cerca de 10 ms, abaixo de um quadro de imagem.
+    - Som que segue a taxa de entrada medida:
+
+      | Jogo | Resultado |
+      |---|---|
+      | NES europeu (50 quadros por segundo), 70 s | todos os contadores em zero (só os 2880 quadros de silêncio do início) |
+      | NES, seis pausas seguidas | o silêncio inserido cresce de 2880 para 380 985 quadros só enquanto o jogo está pausado; descartes 0 |
+      | GameCube com o core Dolphin (jogo europeu) | 52 048 quadros de som descartados nos primeiros 10 s, depois o contador fica parado por 80 s; quadros de imagem repetidos 21 e depois 40; carimbados pela chegada 0 |
+
+      Antes desta parte, o mesmo core descartava cerca de 9040 quadros de som
+      por segundo, de forma contínua. A adoção da taxa medida acontece em cerca
+      de 6 s.
+    - Prazos da partida: resolução do nome, 5 s; conferência dos codecs, 5 s,
+      com o resultado guardado por caminho e data de modificação do
+      executável; primeira conexão, o limite que quem chama informa, e, vencido
+      ele, a transmissão termina sozinha com `NeverConnected`. A thread dona
+      acorda a cada 50 ms.
+    - Troca do publicador sem reiniciar o codificador: app de verdade, jogo de
+      NES, gatilho de desenvolvimento com as duas variáveis. Medida duas vezes,
+      no servidor de teste local: a tabela é da primeira, com o código de antes
+      da regra do fechamento guardado; a segunda, com a regra no lugar, vem
+      logo abaixo dela. Essa regra só tem teste puro (nenhum servidor falso
+      fecha a sessão antiga), e nas duas medidas a troca foi aceita antes de o
+      fechamento do publicador antigo chegar: a regra não foi exercitada.
+
+      | Medida | Resultado |
+      |---|---|
+      | Processo do FFmpeg | o mesmo antes e depois da troca (o mesmo identificador de processo) |
+      | Tempo | troca pedida num segundo, reconectado no segundo seguinte |
+      | Caminho no servidor de teste local | pronto em todas as amostras (uma por segundo) |
+      | Publicador | faltando 0, envios recusados 0, carimbados pela chegada 0 |
+      | Pacotes locais descartados | 96 no início e 81 no segundo da troca |
+      | Quem já assistia | os pacotes param, "disconnected" 7 s depois, "failed" 17 s depois |
+      | Quem entra 20 s depois da troca | 30 quadros por segundo, 0 perdidos |
+
+      O número de descartados no início varia por execução (0, 37 e 96
+      vistos); a ordem dos passos da partida não mudou. O servidor de teste
+      local não leva quem assiste para o publicador novo: é preciso sessão
+      nova. Os contadores do publicador recomeçam do zero depois de uma troca.
+      O teto da passagem de um publicador ao outro é de 15 s.
+
+      A segunda medida, com a regra do fechamento guardado no lugar (70 s no
+      ar antes da troca): o mesmo processo do FFmpeg do início ao fim; troca
+      pedida e reconectada no mesmo segundo; o caminho saiu da lista do
+      servidor em uma amostra e estava pronto na seguinte, 1 s depois; pacotes
+      locais descartados 0 antes da troca e 43 no segundo dela; faltando 0,
+      envios recusados 0 e carimbados pela chegada 0 nas 14 linhas de
+      estatística; para quem já assistia, "disconnected" 7 s depois e "failed"
+      17 s depois; para quem entrou cerca de 20 s depois, 30 quadros por
+      segundo e 0 perdidos. Nos 70 s antes da troca: descartados 0, repetidos
+      0, descartes de som 0 e só 80 ms de silêncio no início. Ao descarregar o
+      jogo, o publicador terminou com 0 faltando, o processo do FFmpeg sumiu e
+      o caminho sumiu do servidor de teste local.
+    - App de verdade, jogo de NES americano, 74 s no ar:
+      - Linha de estatística a cada 10 s: descartados 0, faltando 0, envios
+        recusados 0, carimbados pela chegada 0, repetidos 0, descartes de som
+        0, só 80 ms de silêncio no início, de 0,9 a 2,5 Mbps.
+      - Quem assiste (50 s): 1280x720, 30,0 quadros por segundo, 0 perdidos, 0
+        congelamentos, 0 ocultações.
+      - Ao descarregar o jogo: a transmissão encerra com o motivo certo, o
+        publicador termina com 0 faltando, o processo do FFmpeg some e o
+        caminho some do servidor de teste local. Nenhum endereço, caminho ou
+        linha de SDP nos arquivos de registro.
+    - De novo no fim desta parte, com a regra do fechamento guardado no lugar:
+      uma transmissão de 145 s com o padrão (110 pares) deu mediana de +20 ms,
+      p5 +7 e p95 +69, com os primeiros pares de +54 a +80 (o acerto de quem
+      entra); a partir de 30 s, mediana +16, p5 +7 e p95 +34. 1280x720, 29,99
+      quadros por segundo, 0 perdidos, 0 congelamentos; faltando 0, envios
+      recusados 0, carimbados pela chegada 0.
+    - Testes automáticos: no commit da última tarefa desta parte,
+      `cargo test --workspace` com 1367 passando, 0 falhando e 49 ignorados
+      (60 binários de teste). A regra do fechamento guardado veio depois, com
+      cinco testes puros (sem thread, soquete nem espera): com ela, 1372
+      passando, 0 falhando e 49 ignorados. Os ignorados rodados à mão, todos
+      passando: 4 da `live-feed` e 6 do módulo `live` do app (FFmpeg de
+      verdade e servidores falsos no loopback) e o das leitoras por 60 s da
+      `live-publish`.
+  - Achado à parte, relatado e não corrigido: um jogo europeu de GameCube roda
+    20% rápido com o core Dolphin, imagem e som, também nos alto-falantes. O
+    core declara 50 quadros por segundo, pede em tempo de execução 59,94, e o
+    próprio registro dele diz em seguida que a taxa alvo voltou a 50 ("Target
+    refresh rate changed: 59.9401 Hz -> 50.0000 Hz"); o lado do app fica em
+    59,94. A transmissão segue o som que o jogo entrega; a causa não foi
+    procurada nesta parte.
+  - Limites conhecidos:
+    - Um jogo europeu de GameCube roda 20% rápido com o core Dolphin (acima);
+      relatado, não corrigido.
+    - O estimador do caminho dos alto-falantes continua limitado a 12%.
+    - Quem entra numa transmissão leva de 17 a 30 s para acertar imagem e som,
+      com pares isolados até cerca de +126 ms nesse período.
+    - Faixa morta de taxa entre 1% e 1,5%: uma diferença de taxa nessa faixa
+      não é corrigida por inteiro (o ajuste fino corrige até 1%; a adoção da
+      taxa medida começa acima de 1,5%).
+    - Uma janela de medida que não vale zera a sequência em vez de ser
+      pulada: uma fonte fora da taxa com um engasgo de 60 a 80 ms a cada 6 s
+      ou menos não é seguida, e se comporta como antes desta parte. (fechado
+      em 2026-12-07 pelo PR 3; ver a entrada da sessão)
+    - A taxa medida só é esquecida quando a taxa declarada muda: um core que
+      muda o ritmo em tempo de execução sem mudar a taxa de amostragem fica
+      pelo menos 6 s com descartes ou falta de som até três janelas medirem de
+      novo.
+    - Um cancelamento durante o POST não consegue remover um recurso que o
+      servidor já criou.
+    - Um 201 cuja resposta é recusada (corpo inválido) deixa o recurso no
+      servidor: nenhum DELETE sai. (fechado em 2026-12-07 pelo PR 3; ver a
+      entrada da sessão)
+    - Uma partida cancelada depois do 201 espera o DELETE (até 10 s) antes de
+      devolver o cancelamento. (fechado em 2026-12-07 pelo PR 3; ver a entrada
+      da sessão)
+    - O prazo da resolução de nome abandona a espera, mas não a chamada
+      bloqueante do resolvedor.
+    - A primeira partida pode levar cerca de 16 s no pior caso (5 s da
+      conferência dos codecs, 1 s de folga e 10 s da subida do codificador); a
+      conferência fica guardada depois do primeiro sucesso.
+    - Os contadores do publicador recomeçam do zero depois de uma troca.
+    - Num servidor que fecha a sessão anterior quando chega a oferta nova (o
+      servidor de teste local faz isso), uma troca que falha ou é largada
+      depois do POST aceito termina a transmissão com `Publish(Closed)`: o
+      publicador antigo já foi fechado pelo servidor.
+    - Não há proteção para o caso de o recurso antigo e o novo terem a mesma
+      URL: num servidor que desse uma URL por caminho, o DELETE da sessão
+      antiga apagaria a nova. O servidor de teste local dá URLs distintas.
+      (fechado em 2026-12-07 pelo PR 3; ver a entrada da sessão)
+    - Os pacotes locais descartados no início variam por execução.
+    - No servidor de teste local, quem já assistia congela numa troca de
+      publicador e precisa de sessão nova.
+    - O gatilho de desenvolvimento segura a própria trava durante a troca:
+      fechar o aplicativo no meio de uma troca pode congelar por até cerca de
+      32 s. Só em build de depuração, com `REEMU_LIVE_DEV_SWAP_AFTER_SECS`
+      ligada.
+  - Não verificado:
+    - Fechar o aplicativo com uma transmissão no ar (nas medidas o jogo foi
+      descarregado antes). Pelo gatilho de desenvolvimento, foi feito no PR 3
+      (ver a entrada da sessão); pela sessão, com `live/end` e o DELETE
+      esperado, não.
+    - O que o servidor de produção faz numa troca de publicador: se fecha a
+      sessão anterior quando chega a oferta nova, se mantém quem assiste, se
+      dá URLs de recurso distintas por sessão.
+    - O atraso de partida do codificador Opus como deslocamento fixo entre as
+      trilhas.
+    - A recusa de jogo desenhado pela placa de vídeo numa máquina de uma placa
+      de vídeo só.
+    - Linux fora do CI.
+    - O ritmo real com que o som do jogo entra no anel.
+    - As duas medidas de distância entre imagem e som contra um servidor de
+      produção.
+    - O fechamento guardado durante uma troca contra um servidor: só tem teste
+      puro, e a troca medida no servidor de teste local rodou antes dele.
+- **2026-12-05 — Transmissão ao vivo pelo Alvanista: captura e alimentador
+  (`live-feed`)**. Segundo de quatro PRs. A crate nova leva a imagem e o som
+  do jogo até um processo FFmpeg, que devolve RTP às portas da crate
+  `live-publish` do PR 1; o módulo `live` do app liga tudo ao WHIP. Nada que
+  um usuário alcance ainda.
+  - O que faz e o que não faz:
+    - Saída fixa: imagem RGBA 1280x720 a 30 quadros por segundo; som
+      `s16le`, 48000 Hz, estéreo, blocos de 960 quadros (20 ms). O jogo é
+      centralizado com barras pretas, sem esticar, com a rotação aplicada.
+    - O quadro é copiado antes dos shaders, em dois pontos: o caminho de
+      apresentação nativo e o `poll_frame` (caminho do canvas). Os dois usam a
+      mesma torneira, única no processo. Parada, a torneira custa duas leituras
+      atômicas; com transmissão, uma cópia de bytes e um `try_send`, e a thread
+      que apresenta o jogo nunca espera. Conversão, rotação e encaixe rodam nas
+      threads do alimentador.
+    - Vídeo: o jogo costuma dar cerca de dois quadros por intervalo de 1/30 s;
+      a saída é a mistura do par, e sem quadro novo o último se repete. Uma fila
+      de um intervalo (`VIDEO_DELAY_SLOTS` = 1) atrasa a imagem para casar com
+      o som.
+    - Som: um segundo gancho em tempo real em `audio-desktop` copia as
+      amostras do jogo (antes do volume e dos sons da interface; microfone não
+      entra) para um anel. A conversão para 48 kHz corrige o ritmo pelo nível
+      do anel (alvo de 60 ms, correção limitada a 1%, com parte proporcional e
+      integral).
+    - Um processo FFmpeg com duas entradas (imagem pelo `stdin`, som por uma
+      porta TCP local) e RTP de saída: H.264 `libx264` baseline, `veryfast`,
+      `zerolatency`, sem quadros B, um quadro-chave por segundo, 2500 kbps;
+      Opus a 96 kbps. Nasce sem janela, com o `stderr` no log do ReEmu, e
+      qualquer saída do alimentador (parada, erro, `Drop`) mata o processo. A
+      linha de comando só tem portas locais.
+    - Os dois escritores contam posição e nunca pulam: o quadro `k` é devido
+      em `zero + k/30 s` e o bloco de som `j` em `zero + j × 20 ms`. Um
+      supervisor confere a cada 100 ms o processo, o atraso de cada escritor e
+      os erros de escrita.
+    - Jogo desenhado pela placa de vídeo é recusado: um quadro da GPU marca a
+      sessão, e a marca só se desfaz quando o jogo é descarregado ou depois de
+      90 quadros de CPU seguidos. Com a marca, a transmissão não começa e
+      nenhum quadro de CPU é copiado.
+    - Cliente WHIP do app (POST da oferta, DELETE do recurso): não segue
+      redirecionamentos, ignora (e não apaga) um recurso apontado para outra
+      origem, e recusa resposta que não seja SDP ou que passe de 64 KB. Nenhum
+      erro, log, `Display` ou `Debug` carrega a URL, a credencial ou o SDP.
+    - A `Pipeline` junta alimentador, publicador e WHIP. A ordem da partida foi
+      medida: o FFmpeg sobe e abre as entradas antes do POST, porque o servidor
+      de teste encerra uma sessão sem mídia 1,9 s depois de conectar.
+    - Gatilho de desenvolvimento: com `REEMU_LIVE_DEV_WHIP_URL` num build de
+      depuração (`cfg!(debug_assertions)`), um vigia começa a transmitir o jogo
+      que estiver rodando, 2 s depois de ele sair de `Idle`. Em build de
+      lançamento a variável é ignorada. As duas esperas da conexão são dele: 15 s
+      até o primeiro `Connected` e 10 s depois de um `Disconnected`. (fechado em
+      2026-12-07; ver a entrada dessa data) Uma tentativa por jogo.
+    - Uma linha de estatísticas a cada 10 s no log, sem endereço.
+    - O publicador conta os datagramas que o sistema recusa enviar com a
+      sessão conectada (`PublishStats::send_failures`), e a linha de
+      estatísticas mostra o número.
+    - Não faz: sessão com o Alvanista, reconexão, interface, comando ou evento
+      para a interface. Nada que um usuário alcance.
+  - O defeito que a execução ponta a ponta achou no publicador, e a correção:
+    - No Windows, uma leitura UDP bloqueante com prazo perde o datagrama que
+      chega no instante em que o prazo vence (a leitura pendente é cancelada
+      quando ia completar).
+    - Medida isolada, loopback, 24 pares de soquetes, remetente pausando de 100
+      a 118 ms, máquina sob carga de CPU: com prazo de 100 ms, 47 de 32746, 28 de
+      17848 e 50 de 17836 datagramas perdidos; o controle ao lado, sob a mesma
+      carga, com prazo de 3 s que nunca vence durante o tráfego, perdeu 0 de
+      17834; com prazo de 100 ms numa máquina quieta, 0 de 19764.
+    - No app: o codificador entrega os pacotes de cada trilha com pausas de
+      quase exatamente 100 ms, o mesmo valor do prazo dos leitores, então o
+      pacote que termina uma pausa chegava dentro dessa janela. Jogo calmo, 210
+      s, ninguém assistindo: 4 pacotes faltando na entrada (1 de som, 3 de
+      imagem), cada um logo depois de exatamente um prazo vencido, e o servidor
+      de teste contou os mesmos 4 perdidos de 21182. Quem assistia viu 2 ou 3
+      congelamentos de 0,5 a 0,8 s em 45 s.
+    - A correção: os três leitores UDP do publicador esperam sem prazo e são
+      acordados para parar por um datagrama ao próprio soquete; a parada tem
+      teto: as duas leitoras do recebimento dividem um limite só de 2 s, e a
+      leitora da rede do publicador tem o seu, de 2 s, com um aviso por leitora
+      que não saiu. Se o endereço da máquina some, o datagrama de despertar não
+      chega e parar tudo custa até dois limites em seguida, 4 s. O publicador
+      agora conta os pacotes que faltam na entrada (`PublishStats::missing`) e
+      a linha de estatísticas mostra o número ao lado dos descartes locais.
+    - Depois da correção, mesmo jogo: 240 s, 23025 pacotes no servidor, 0
+      perdidos, 0 faltando; mais 110 s com a máquina carregada por 20 laços
+      ocupados: 35065 pacotes, 0 perdidos, 0 faltando. Quem assistia, 50 s: 1500
+      quadros, 0 perdidos, 0 congelamentos.
+    - Testes de regressão: os soquetes não têm prazo de leitura; e um teste
+      ignorado de 60 s, com 24 leitores sob carga, que perdeu de 4 a 10 de cerca
+      de 10400 pacotes em cada uma de três rodadas contra o código antigo e
+      nenhum em três rodadas depois.
+  - Como foi validado:
+    - Testes automáticos: 84 em `cargo test -p live-feed` (81 rodam, entre eles
+      o do exemplo `pattern`; 3 ignorados que precisam do FFmpeg de verdade:
+      `real_ffmpeg_lists_both_codecs`, `real_ffmpeg_is_killed_and_reaped` e
+      `real_ffmpeg_takes_the_feed`); 93 em `cargo test -p live-publish` (92
+      rodam, 1 ignorado, o de 60 s acima); 45 em
+      `cargo test -p reemu-desktop live` (44 rodam, 1 ignorado que também usa o
+      FFmpeg de verdade, `a_refused_offer_frees_the_tap_and_the_hook`).
+    - Imagem de teste pelo FFmpeg de verdade, pelo publicador e pelo servidor
+      de teste local, lida por um Chrome real por WHEP. As linhas de imagem,
+      de perda e de quadros-chave são de uma rodada numa máquina quieta (70 s,
+      45 s medidos); a de som e a de partida, das rodadas descritas em cada uma:
+
+      | Medida | Resultado |
+      |---|---|
+      | Imagem em quem assiste | 1280x720, 30 quadros por segundo, 1500 quadros |
+      | Pacotes perdidos, congelamentos | 0, 0 |
+      | Quadros-chave | 50 (um por segundo) |
+      | Som depois da imagem (apito menos clarão) | mediana de -26 a +34 ms conforme a sessão, em seis sessões de 45 pares; -7 ms numa sessão de 270 pares (tabela abaixo) |
+      | Partida (três rodadas, máquina quieta) | alimentador no ar em 0,06 a 0,07 s, oferta aceita em 0,08 a 0,12 s, conectado em 0,13 a 0,29 s |
+
+    - Distância entre imagem e som em quem assiste: a imagem de teste, o FFmpeg
+      de verdade, o publicador, o servidor de teste e um Chrome real por WHEP;
+      45 pares de clarão e apito por sessão; positivo quer dizer o apito depois
+      do clarão. Toda sessão mostrou 1280x720 a 30 quadros por segundo, 0
+      pacotes perdidos e 0 congelamentos.
+
+      | Sessão | Código | Mediana | Menor | Maior | Como andou dentro da sessão |
+      |---|---|---|---|---|---|
+      | 1 | antes da correção dos leitores do publicador | +9 ms | -21 ms | +19 ms | ficou perto de +9 e de +19 |
+      | 2 | depois | +3 ms | -57 ms | +74 ms | deslizou de +74 a -57 (quem assistia entrou 3 s depois do início) |
+      | 3 | depois | +34 ms | -36 ms | +45 ms | ficou em +34, depois +4 no fim |
+      | 4 | depois; a mesma transmissão da 5 e da 6 | -26 ms | -57 ms | +53 ms | +34, depois -17, depois ficou em -27 |
+      | 5 | depois; a mesma transmissão | +12 ms | -18 ms | +33 ms | +33 no começo, depois ficou em +12 |
+      | 6 | depois; a mesma transmissão | +4 ms | -46 ms | +65 ms | +55, +15, +5, depois -5 |
+
+      - Sessão 7, longa, depois da correção (270 pares, 270 s, quem assistia
+        entrou 10 s depois do início; 1280x720, 30 quadros por segundo, 8338
+        quadros, 0 pacotes perdidos, 0 congelamentos): +12 ms nos primeiros 20
+        s, +40 ms nos 12 s seguintes, depois desceu por +31, +24 e +10; de 45 s
+        em diante ficou entre -5 e -8 ms por três minutos, e entre -14 e -18 ms
+        nos últimos 40 s. Mediana -7 ms, pares isolados de -47 a +44 ms.
+      - O que essas medidas mostram, e não mais: as medianas das seis sessões
+        de 45 s vão de -26 a +34 ms. Três sessões de quem assiste numa mesma
+        transmissão ficaram em três valores diferentes, então a diferença entre
+        sessões se forma no momento em que quem assiste entra ou depois, não no
+        início da transmissão. Dentro de uma sessão a distância anda em degraus
+        (cerca de um quadro de imagem, 33 ms, no começo; cerca de 10 ms
+        depois), sempre no sentido do som chegar mais cedo. Na sessão longa ela
+        ficou a menos de 8 ms de zero de 45 s até cerca de 230 s, e ainda
+        escorregava (-14 a -18 ms) quando a sessão acabou, aos 270 s. A causa
+        não está provada.
+
+    - O atraso de um quadro de imagem (`VIDEO_DELAY_SLOTS` = 1) foi mantido: a
+      distância assentada das sessões medidas fica perto de zero e muda cerca
+      de um quadro de imagem de uma sessão para outra, então um intervalo a
+      mais ou a menos não a deixaria mais perto.
+    - Falhas provocadas com a imagem de teste:
+
+      | O que foi feito | O que aconteceu |
+      |---|---|
+      | FFmpeg encerrado pelo número do processo aos 7 s | `EncoderExited`, programa fora em 0,41 s, recurso apagado no servidor, nenhum filho sobrando |
+      | FFmpeg congelado (processo suspenso) aos 7 s | `EncoderStalled` 2,2 s depois, fora em 2,4 s, processo congelado encerrado, recurso apagado |
+      | Servidor de teste parado aos 8 s | o publicador falha com `Closed` na hora, nenhum filho sobrando |
+      | Caminho que o servidor recusa | o POST da oferta falha com HTTP 400, o alimentador para, nenhum filho sobrando |
+
+    - App de verdade (build de depuração, gatilho de desenvolvimento, pasta de
+      dados isolada, 16 processadores lógicos, máquina quieta, 60 s por medida):
+
+      | Jogo | Transmissão | App | Processo do core | FFmpeg | Total (de um núcleo) | Apresentação do quadro, média / pior | Quadros perdidos |
+      |---|---|---|---|---|---|---|---|
+      | NES, NTSC | desligada | 10,1% | 4,1% | nenhum | 14,2% | 2,11 ms / 4,35 ms | 0 |
+      | NES, NTSC | ligada | 29,2% | 4,2% | 30,0% | 63,4% | 2,32 ms / 6,48 ms | 0 |
+      | PS1, core por software | desligada | 7,8% | 4,0% | nenhum | 11,8% | 2,42 ms / 3,84 ms | 0 |
+      | PS1, core por software | ligada | 19,6% | 3,9% | 30,5% | 54,0% | 2,53 ms / 3,83 ms | 0 |
+
+    - Outras conferências no app de verdade:
+      - A transmissão começa cerca de 3 s depois de o jogo carregar; o jogo
+        mantém 60 quadros por segundo com ela ligada.
+      - NES a 50 quadros por segundo (PAL): 30 de saída, no máximo 5 repetidos
+        em 5700, som com 0 descartados.
+      - Som do PS1 em 44100 Hz convertido para 48000: 0 descartados.
+      - Taxa de bits com conteúdo real: de 0,2 Mbps numa tela calma até o teto de
+        2,5 Mbps.
+      - O que quem assiste vê: o jogo do NES com 940 px de largura por 720
+        (1,306, a proporção que o core declara) e barras de 170 px; o do PS1 com
+        960 px de largura e barras de 160 px.
+      - Descarregar o jogo encerra a transmissão (FFmpeg fora, caminho some do
+        servidor); carregar de novo transmite de novo.
+      - Oferta aceita sem conexão (servidor de teste sem porta de mídia
+        alcançável): a transmissão termina 15 s depois de começar, com o motivo
+        no log, sem FFmpeg sobrando; o jogo segue e há uma tentativa só para
+        aquele jogo.
+      - FFmpeg encerrado pelo número do processo que o app iniciou:
+        `EncoderExited` no log, o jogo segue a 60 quadros por segundo, sem
+        segunda tentativa para aquele jogo.
+      - Servidor de teste parado no meio: o publicador falha com `Closed` no
+        mesmo segundo, o FFmpeg termina, o jogo segue.
+      - Processo do app encerrado pelo seu número: o FFmpeg filho e o processo do
+        core somem em até 1 s.
+      - Sair do app transmitindo: o processo some 0,49 s depois do comando de
+        sair, a transmissão termina em ordem (a linha de fim do publicador está
+        no log), nenhum filho sobra, o caminho é apagado no servidor.
+      - Desenho pelo canvas (`REEMU_NATIVE_VIDEO=0`): os quadros chegam à
+        transmissão quando a página os pede com `poll_frame`. Conferido com um
+        laço na página chamando o comando no ritmo da própria tela de jogo (1458
+        quadros em 24 s): a transmissão passou de um quadro repetido para imagem
+        ao vivo.
+      - O log: a linha de estatísticas a cada 10 s, nenhum endereço em linha
+        alguma.
+    - Durante cada medida desta nota marcada como de máquina quieta, menos as
+      três partidas da tabela da imagem de teste, e durante a sessão 2 da
+      tabela de imagem e som, dois processos esquecidos em segundo plano
+      mantinham ocupado um processador lógico cada (2 de 16). As sessões 3 a 7
+      dessa tabela e as três partidas rodaram sem eles.
+  - Limites conhecidos (medidos):
+    - Som de um core que entrega taxa diferente da declarada. A entrada de som
+      ao vivo corrige no máximo 1%. Um core de GameCube daqui declara 50 quadros
+      por segundo e 48000 Hz e entrega 60 quadros e cerca de 57500 quadros de som
+      por segundo: cerca de 9050 quadros de som por segundo são descartados
+      (19%), de forma contínua; a imagem fica certa. (fechado em 2026-12-07; ver
+      a entrada dessa data) O caminho do alto-falante
+      do app (`audio-desktop`) estima a taxa real de entrada, mas limita a
+      estimativa a 12% acima ou abaixo da declarada, e este caso é de 19,8%, a
+      razão 60/50: o core declara 50 quadros por segundo e roda a 60. Seguir o
+      caminho do alto-falante como ele é ainda descartaria cerca de 7% do som.
+      Antes de qualquer usuário alcançar o recurso: descobrir por que um core
+      que declara 50 roda a 60 (também no caminho do alto-falante), e então
+      fazer a entrada ao vivo seguir o que os alto-falantes tocam, com teste a
+      mais e a menos 20%.
+    - A imagem sai do codificador em grupos de dois ou três quadros. (fechado
+      em 2026-12-07; ver a entrada dessa data) Medido
+      com uma ferramenta fora do repositório, os mesmos argumentos do FFmpeg,
+      loopback, 12 s no teto de 2500 kbps:
+
+      | Arranjo | Grupos de imagem por segundo | Quadros por grupo | Espaço entre grupos, mediana (p95) | Bytes por grupo, mediana / maior |
+      |---|---|---|---|---|
+      | Uma saída `tee` (este PR) | 11,8 | 3 | 80,2 ms (100,3 ms) | 29 a 32 KB / 52,6 KB |
+      | Uma saída por trilha | 30,1 | 1 | 33,3 ms (33,8 ms) | 10,3 KB / 32,6 KB |
+
+      O som, nos dois: grupos de quatro ou cinco pacotes de 20 ms a cada 80 a
+      100 ms. A causa: a entrada de som crua é lida em blocos de cerca de 85
+      ms, e um multiplexador só para as duas trilhas segura cada quadro de
+      imagem até chegar som do mesmo instante. Então o que o publicador repassa
+      de uma vez são dois ou três quadros, não um; no equipamento de teste é
+      isso que passa de 64 KB (um quadro-chave mais dois quadros de uma cena
+      movimentada). Neste equipamento de teste o encaminhamento UDP do
+      contêiner do servidor de teste descarta datagramas quando a rajada passa
+      de cerca de 64 KB (uma sonda independente: rajadas de 120 pacotes de 1200
+      bytes perderam cerca de 20%; rajadas de 54 e um fluxo suave não perderam
+      nenhum). Com conteúdo de muito movimento o servidor de teste conta
+      pacotes perdidos enquanto a contagem do publicador de pacotes faltando
+      fica em 0: 34 de 17766 numa rodada de 40 s de NES (três congelamentos de
+      quem assistia, 0,94 s), 290 de 26949 numa abertura de PS1 em filme, 60 s,
+      no teto da taxa de bits. É o equipamento. Antes do dia público:
+      experimentar primeiro uma saída por trilha (ela move a imagem em relação
+      ao som, então a distância entre imagem e som e o comportamento com uma
+      entrada parada são medidos de novo depois dela), e medir se os pedidos de
+      repetição do servidor reparam perda de verdade.
+    - Um jogo girado com pixels não quadrados pode parecer alguns por cento mais
+      largo ou mais estreito na transmissão do que na superfície do próprio
+      jogador.
+    - Os quadros só são oferecidos com o jogo em jogo (não sob o menu de pausa do
+      caminho nativo); nesse tempo a transmissão repete o último quadro.
+    - Os caminhos de quadro do próprio app em OpenGL e Vulkan entregam um
+      quadro de CPU entre quadros de textura quando o anel de quadros
+      compartilhado está cheio; no Direct3D 11 o quadro é descartado quando não
+      há vaga, e os quadros de CPU vêm por outro caminho. Por isso a marca vale
+      para a sessão e só 90 quadros de CPU seguidos a desfazem. Uma sequência
+      de quadros de reserva mais longa que isso deixaria uma transmissão
+      começar, e ela terminaria no quadro de textura seguinte. A recusa nunca
+      encontrou um quadro de textura de verdade (ver "Não verificado").
+    - O nível do som leva de 5 a 15 s para assentar depois do início quando o
+      core roda 0,8% lento.
+    - A conferência dos dois codificadores no FFmpeg não tem prazo. (fechado em
+      2026-12-07; ver a entrada dessa data)
+    - O servidor de teste pede um quadro-chave a cada 2 s e nada reage a isso; o
+      codificador já faz um por segundo.
+    - Descarregar o jogo ou sair pode esperar até cerca de 10 s pelo DELETE do
+      WHIP quando o servidor não responde (só com o gatilho de desenvolvimento).
+      O gatilho de desenvolvimento segura a própria trava durante essa espera.
+      (fechado em 2026-12-07; ver a entrada dessa data)
+      E um jogo descarregado enquanto uma partida ainda está em curso deixa
+      essa partida ligada até ela voltar, então os primeiros quadros do jogo
+      seguinte vão para uma transmissão começada para o anterior (só com o
+      gatilho de desenvolvimento; a camada de sessão precisa poder cancelar uma
+      partida em curso).
+    - Se o endereço de rede da máquina some durante a transmissão, parar o
+      publicador pode levar o caminho de 2 s e deixar uma thread e uma porta UDP
+      até o app fechar.
+    - A linha de estatísticas amostra os números de um segundo do alimentador a
+      cada 10 s, então os quadros entregues por linha se alternam (por exemplo
+      271 e 328); os totais estão certos.
+    - A distância entre imagem e som em quem assiste muda de uma sessão para
+      outra e anda dentro de uma sessão (as medidas em "Como foi validado"). A
+      causa não está provada; a primeira suspeita é que o publicador marca cada
+      pacote com a hora em que ele chega, enquanto o codificador entrega em
+      grupos. Medir de novo, em várias sessões, depois que o codificador tiver
+      uma saída por trilha. (fechado em 2026-12-07; ver a entrada dessa data)
+    - O som entra e sai do silêncio em degraus secos: um estalo é possível no
+      início e a cada vez que o anel de som esvazia.
+    - "pacotes locais descartados" nunca é 0: o codificador roda antes da
+      conexão, de propósito, então toda transmissão começa com algumas dezenas
+      de pacotes descartados (de 24 a 33 vistos). O que importa é se o número
+      cresce depois da conexão.
+    - `Pipeline::start` resolve o nome do servidor sem prazo, e quem chama e
+      desiste entre o POST aceito e o início da thread dona perde o DELETE
+      (nada faz isso hoje). (fechado em 2026-12-07; ver a entrada dessa data)
+  - Não verificado:
+    - Jogo desenhado pela placa de vídeo sendo recusado: a recusa nunca
+      encontrou um quadro de textura de verdade. Nesta máquina todo core roda no
+      processo filho e seus quadros chegam como buffers de CPU (as duas APIs
+      gráficas ficam em placas de vídeo diferentes), então até um core 3D é
+      transmitido, e a recusa só tem teste de unidade. Precisa ser conferida
+      numa máquina com uma placa de vídeo só antes que qualquer interface leia
+      a marca.
+    - Um jogo de console de 16 bits: nenhum core desses está instalado nesta
+      máquina; foram usados NES e PS1.
+    - A própria tela de jogo guiando o caminho do canvas (foi usado o mesmo
+      comando, no mesmo ritmo).
+    - Um número de quem assiste para conteúdo de muito movimento sem a perda do
+      equipamento de teste.
+    - O que uma leitura bloqueada faz quando o endereço da máquina some.
+    - A distância entre imagem e som depois de qualquer mudança nas saídas do
+      codificador, e em sessões de quem assiste mais longas que as medidas: uma
+      de 30 minutos ou mais (na de 270 s a distância ainda escorregava no fim).
+      (fechado em 2026-12-07; ver a entrada dessa data)
+    - Qualquer coisa contra um servidor de produção, um roteador doméstico,
+      Linux ou macOS fora do CI.
+- **2026-12-05 — Transmissão ao vivo pelo Alvanista: crate `live-publish`
+  (publicador WebRTC)**. Primeiro de quatro PRs. A crate recebe pacotes RTP
+  já prontos (vídeo H.264 e áudio Opus) em portas UDP locais e os envia ao
+  servidor de mídia por WebRTC. Ela gera a oferta SDP e aceita a resposta.
+  - O que faz e o que não faz:
+    - API pública: `RtpIntake` (as portas locais), `PublisherConfig`,
+      `PendingPublisher` (gera a oferta), `Publisher` (sessão em andamento,
+      canal de eventos, `stop`), `PublisherEvent` (`Connected`,
+      `Disconnected`, `Failed`, `Stats`), `PublishStats` e `PublishError`.
+      Nenhum tipo do `str0m` aparece na API.
+    - As portas vivem mais que uma sessão: reconexão ou renovação reusa as
+      mesmas portas e o codificador não percebe.
+    - Não faz HTTP (o POST e o DELETE do WHIP, RFC 9725, que publica mídia
+      por um POST HTTP trocando oferta e resposta WebRTC, são de quem chama),
+      não captura, não codifica, não usa FFmpeg, Tauri nem interface. Nunca
+      vê a URL do recurso WHIP nem a credencial de envio. Nada no app a chama
+      ainda: este PR é só a crate.
+    - Estrutura: um núcleo sem E/S (`Session`, que recebe a hora e os
+      datagramas como parâmetros) e uma casca fina de E/S (soquetes UDP, duas
+      threads da biblioteca padrão, fila limitada de 2048 mensagens, canal de
+      eventos).
+  - Por que `str0m` 0.26: é sans-IO, então o núcleo se testa sem soquete nem
+    espera; não põe runtime assíncrono no app; o modo RTP repassa pacotes já
+    codificados.
+  - Criptografia por plataforma: no Windows o `str0m` usa `wincrypto` (o CNG
+    do sistema); nos demais alvos, `rust-crypto`. É a única configuração em
+    que nenhuma biblioteca de criptografia em C entra no build do Windows,
+    onde estão os jobs de CI arriscados e os testadores. No Linux o
+    `aws-lc-sys` compila com o `gcc` que o runner já tem. Custo: dois
+    provedores de criptografia; os testes rodam nos dois (Linux no job `rust`,
+    Windows no `windows-tests`).
+  - Peso da dependência: o `Cargo.lock` foi de 823 para 875 pacotes (+52). No
+    alvo Windows, `cargo tree -i aws-lc-sys` não acha nada. A única
+    dev-dependency (`tracing` com a feature `log`, usada só pelo teste que
+    confere que nenhum registro de log carrega SDP) não soma pacote: o
+    `tracing` já estava no lock pelo `str0m`.
+  - CI no primeiro push do branch (só o esqueleto da crate): os cinco jobs
+    passaram no PR do fork. No Linux o `aws-lc-sys` 0.47.0 compilou e o teste
+    da crate passou; no Windows o `str0m-wincrypto` 0.9.0 compilou e o
+    `aws-lc-sys` nunca foi compilado.
+  - Como foi validado:
+    - Núcleo: testes com relógio simulado, em passos de 5 ms, contra uma
+      segunda instância real do `str0m` criada dentro do teste (negociação,
+      reescrita do tipo de payload, números de sequência na virada de 16
+      bits, eventos, estatísticas e fechamento em todo estado).
+    - A resposta real do MediaMTX 1.21.4 (servidor de mídia de código
+      aberto, usado aqui como servidor local de teste) está guardada como
+      arquivo de teste (`src/testdata/mediamtx-1.21.4-answer.sdp`). É o
+      único arquivo do repositório com SDP, de uma sessão local que já não
+      existe.
+    - Casca: testes por soquete local (loopback) e threads reais: publicar,
+      mídia já fluindo durante a conexão, candidato remoto morto, segundo
+      publicador no mesmo par de portas, parar antes de conectar,
+      estatísticas, e um teste que captura todo registro de log e confere que
+      nenhum carrega segredo do SDP. Total: 71 testes em `cargo test -p
+      live-publish`.
+    - Ponta a ponta, com um arnês fora do repositório (a crate não tem
+      cliente HTTP, nem para teste): imagem de teste do FFmpeg em 1280x720 a
+      30 quadros (libx264 baseline, 2500 kbps) e um tom (Opus) enviados como
+      RTP às portas da crate; a crate publicou por WHIP num MediaMTX 1.21.4
+      local; um Chrome real leu por WHEP (o mesmo desenho do WHIP, para quem
+      assiste).
+      - `Connected` 395 ms depois de enviada a oferta, dos quais 196 ms foram
+        do POST WHIP. A resposta do servidor oferecia
+        H.264 nos tipos de payload 127 (`42001f`) e 108 (`42e01f`); a crate
+        escolheu o 108 (Constrained Baseline, modo de empacotamento 1) e o
+        áudio 111.
+      - Servidor: caminho pronto, faixas H264 e Opus. Chrome: 1280x720, 30
+        quadros por segundo, 480 quadros em 16 s, 0 pacotes de vídeo
+        perdidos, 0 de áudio, 0 congelamentos, energia do áudio crescente.
+      - Estatísticas a cada 5 s, cerca de 2650 kbps, nada descartado.
+        `stop()` voltou em 1 ms.
+      - Servidor encerrando a sessão (pela API dele): a crate informou
+        `Failed(Closed)` em até 100 ms.
+      - Segundo publicador fazendo o POST WHIP no mesmo caminho com o
+        primeiro no ar, os dois no mesmo par de portas locais: o servidor
+        aceitou o segundo (201) e encerrou o primeiro, que informou
+        `Failed(Closed)`; o segundo conectou e o caminho continuou pronto.
+      - Quem assistia durante essa troca não sobreviveu: o Chrome congelou
+        no instante da troca, marcou `disconnected` cerca de 7 s depois e
+        não voltou sozinho nos 16 s seguintes. Uma sessão nova de leitura,
+        aberta depois da troca, tocou normalmente (30 quadros por segundo).
+      - Um datagrama de 2040 bytes enviado à porta local de vídeo foi
+        descartado e contado (`dropped: 1`); a transmissão seguiu e quem
+        assistia não percebeu. Antes da correção da revisão final a thread
+        do laço morria em pânico dentro da biblioteca e a transmissão parava
+        sem nenhum evento.
+      - Três datagramas de outra origem (SSRC) enviados à porta local de
+        áudio foram descartados e contados (`dropped: 3`), com 0 perdas para
+        quem assistia. Antes da correção eram repassados ao servidor.
+      - Servidor de teste configurado para anunciar um nome de host no lugar
+        do IP: ele mesmo resolve o nome e a resposta só traz candidatos com
+        IP (IPv4 e IPv6); a crate conectou e a mídia chegou.
+      - A rodada de 45 s, o encerramento pelo servidor e a troca de
+        publicador foram repetidos depois das correções da revisão final,
+        com os mesmos resultados. Nas cinco execuções desse dia o `Connected`
+        saiu de 7 a 203 ms depois de enviada a oferta, com o POST do WHIP
+        levando de 3 a 7 ms.
+  - O que as próximas camadas precisam saber (medido contra o servidor de
+    teste, salvo onde o item diz outra coisa):
+    - Rede que fica muda só vira `Disconnected` após cerca de 21 s (tempos
+      padrão do STUN da biblioteca: 250 ms inicial, 3 s no máximo, 9
+      retransmissões). A conexão volta sozinha só se o servidor continuar
+      sondando; senão quem chama abre uma sessão nova nas mesmas portas.
+    - Antes de a conexão completar não sai `Connected`, `Disconnected` nem
+      `Failed`; só `Stats`, com nada enviado. Quem chama precisa de prazo
+      próprio entre o `start` e o `Connected`.
+    - O MediaMTX pede quadro-chave ao publicador a cada cerca de 2 s (23
+      pedidos em 45 s), sem ninguém especial assistindo: o alimentador não
+      deve responder a cada pedido com um quadro-chave forçado.
+    - Depois do `stop()` o servidor já derrubou a sessão (recebeu o nosso
+      fechamento), então o DELETE do WHIP responde 404.
+    - Trocar de sessão no mesmo caminho derruba a sessão anterior e quem
+      assiste: o servidor de teste encerra o publicador antigo assim que
+      chega o POST do novo (o `Failed(Closed)` do antigo durante uma troca é
+      esperado) e os leitores só voltam abrindo uma sessão nova de leitura.
+    - Antes de aceita a resposta, nada da rede chega à biblioteca. Depois, um
+      datagrama só chega se ela o reconhece como desta sessão: STUN com as
+      credenciais da sessão; qualquer outro tráfego, só de um endereço que o
+      ICE já validou. O resto é ignorado, sem contar e sem log. Estabelecido
+      pelos testes da crate e pela leitura da biblioteca; contra o servidor
+      de teste só o caminho normal rodou.
+    - Pacotes que chegam às portas locais antes da conexão são descartados e
+      contados (`dropped`).
+    - Um remetente só por porta em cada sessão: cada trilha trava na origem
+      (SSRC) do primeiro pacote enviado, e os de outra origem são descartados
+      e contados. Depois de reiniciar o codificador, abra uma sessão nova.
+    - Pacotes locais de mais de 1500 bytes são descartados e contados; nunca
+      chegam à biblioteca.
+    - Canal de eventos fechado quer dizer que a publicação acabou: trate como
+      um `Failed`.
+    - O app nunca deve ligar o TRACE dos alvos de log `str0m` e `is`: esses
+      registros levam as credenciais do ICE. Lido no código da biblioteca,
+      não medido.
+    - Um pânico da biblioteca na thread do laço sai como `Failed(Engine)`.
+      Coberto por teste da crate; nunca provocado contra um servidor.
+  - Não verificado:
+    - Cliente atrás de roteador doméstico contra o servidor de mídia de
+      produção: tudo acima rodou numa máquina só, por loopback.
+    - Linux fora do CI: os testes de soquete e thread rodaram dez vezes
+      seguidas só no Windows; no Linux rodam uma vez por execução do CI.
+    - Se o servidor de mídia de produção se comporta do mesmo modo na troca
+      de publicador (aceitar o segundo no mesmo caminho e cortar quem
+      assiste).
+    - Se o `str0m` tenta primeiro um candidato remoto morto de prioridade
+      maior no Linux (no Windows tenta, e o leitor sobrevive ao erro de
+      leitura resultante).
+    - O provedor de criptografia usado fora do Windows (`rust-crypto`) nunca
+      falou com um servidor de mídia real: a execução ponta a ponta foi só no
+      Windows.
+    - Uma resposta com nome de host literal numa linha de candidato: o
+      servidor de teste nunca produz uma.
+    - Sincronia de áudio e vídeo para quem assiste: as duas faixas saem com
+      identificadores de fluxo separados; medir com jogo de verdade no PR 2.
+  - Documentação oficial usada: RTP, RFC 3550 seção 5.1 (cabeçalho) e 5.3.1
+    (extensão); separação de RTP e RTCP pelo tipo de payload, RFC 5761 seção
+    4; H.264 em RTP, RFC 6184 seção 8.1 (`profile-level-id`,
+    `packetization-mode`); Opus em RTP, RFC 7587; WHIP, RFC 9725; `str0m`,
+    <https://docs.rs/str0m/0.26.0/str0m/>; erro 10040 (WSAEMSGSIZE) do
+    Windows numa leitura UDP maior que o buffer,
+    <https://learn.microsoft.com/windows/win32/winsock/windows-sockets-error-codes-2>;
+    `UdpSocket::connect` não envia pacote,
+    <https://doc.rust-lang.org/std/net/struct.UdpSocket.html#method.connect>;
+    FFmpeg, protocolo `rtp` (a porta de RTCP é a de RTP mais 1 quando
+    `rtcpport` não é dado),
+    <https://ffmpeg.org/ffmpeg-protocols.html#rtp>.
 - **2026-12-04 — Direct3D 11 v2 e ParaLLEl PS2 em D3D11**. O
   `pcsx2_renderer=D3D11` ficava sem imagem ("GS: no device could be
   created"). Havia dois motivos:

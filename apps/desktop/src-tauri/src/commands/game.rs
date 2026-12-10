@@ -59,6 +59,7 @@ pub async fn load_game(
         .store(true, std::sync::atomic::Ordering::Relaxed);
     *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) = VideoMenu::Playing;
     *state.pause_bg.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    crate::live::on_game_unloaded(&app).await;
     crate::gamelog::on_game_unloaded(&app).await;
     crate::netplay::on_game_unloaded(&app);
     crate::ra::on_game_unloaded(&app);
@@ -882,6 +883,7 @@ pub async fn unload_game(app: AppHandle) -> Result<(), AppError> {
         .take();
     *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) = VideoMenu::Playing;
     *state.pause_bg.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    crate::live::on_game_unloaded(&app).await;
     crate::gamelog::on_game_unloaded(&app).await;
     crate::netplay::on_game_unloaded(&app);
     crate::ra::on_game_unloaded(&app);
@@ -990,6 +992,7 @@ pub fn poll_frame(state: State<'_, AppState>) -> tauri::ipc::Response {
     let Some(frame) = state.session.take_latest_frame() else {
         return tauri::ipc::Response::new(Vec::new());
     };
+    crate::live::offer_frame(&frame);
     let rot = frame.metadata.rotation_degrees;
 
     // Caminho GPU (etapa 04 — shader chain). A rotação (`SET_ROTATION`) já é

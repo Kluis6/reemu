@@ -805,7 +805,10 @@ mod tests {
             entitlements: None,
         };
         assert_eq!(store.mirror_put(&me).await.unwrap().save_sync, None);
-        me.entitlements = Some(super::super::client::Entitlements { save_sync: true });
+        me.entitlements = Some(super::super::client::Entitlements {
+            save_sync: true,
+            live: None,
+        });
         assert_eq!(store.mirror_put(&me).await.unwrap().save_sync, Some(true));
         assert_eq!(
             store.mirror_get().await.unwrap().unwrap().save_sync,
@@ -826,7 +829,10 @@ mod tests {
             card: None,
             entitlements,
         };
-        let on = Some(super::super::client::Entitlements { save_sync: true });
+        let on = Some(super::super::client::Entitlements {
+            save_sync: true,
+            live: None,
+        });
         store.mirror_put(&me("a", on)).await.unwrap();
         assert_eq!(
             store.mirror_put(&me("a", None)).await.unwrap().save_sync,

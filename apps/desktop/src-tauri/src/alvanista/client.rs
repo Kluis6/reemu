@@ -61,6 +61,23 @@ pub struct Me {
 pub struct Entitlements {
     #[serde(default)]
     pub save_sync: bool,
+    /// O que o plano inclui da transmissão ao vivo. Ausente em servidores
+    /// sem a função.
+    #[serde(default)]
+    pub live: Option<LiveEntitlement>,
+}
+
+/// A transmissão ao vivo no plano da conta, como o `/me` a manda. Com
+/// `enabled: false` os demais campos não vêm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct LiveEntitlement {
+    pub enabled: bool,
+    #[serde(default)]
+    pub unlimited: Option<bool>,
+    #[serde(default)]
+    pub promo: Option<bool>,
+    #[serde(default)]
+    pub max_seconds: Option<u32>,
 }
 
 /// Resposta pública de `GET /api/partner/v1/home?lang=<lang>`.
@@ -633,8 +650,22 @@ impl Client {
         }
         let parsed = resp.json::<serde_json::Value>().await.ok();
         let code = parsed.as_ref().and_then(partner_error_code);
+        // A exceção que guarda o corpo é por código de erro, não por rota: um código destes
+        // que o servidor passe a dar noutra rota também guarda o corpo lá.
         if (status == StatusCode::SERVICE_UNAVAILABLE
-            && matches!(code, Some("rom_resolve_disabled" | "netplay_unavailable")))
+            && matches!(
+                code,
+                Some(
+                    "rom_resolve_disabled"
+                        | "netplay_unavailable"
+                        | "live_unavailable"
+                        | "live_paused"
+                        | "billing_unavailable"
+                        | "capacity"
+                )
+            ))
+            || (status == StatusCode::INTERNAL_SERVER_ERROR
+                && code == Some("billing_not_configured"))
             || (status == StatusCode::NOT_FOUND
                 && matches!(
                     code,
@@ -1408,11 +1439,57 @@ mod tests {
             r#"{"id":"a","username":"u","profile_url":"https://x/u","entitlements":{"save_sync":true}}"#,
         )
         .unwrap();
-        assert_eq!(with.entitlements, Some(Entitlements { save_sync: true }));
+        assert_eq!(
+            with.entitlements,
+            Some(Entitlements {
+                save_sync: true,
+                live: None
+            })
+        );
         let without: Me =
             serde_json::from_str(r#"{"id":"a","username":"u","profile_url":"https://x/u"}"#)
                 .unwrap();
         assert_eq!(without.entitlements, None);
+    }
+
+    const ME_WITH_LIVE: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true,"live":{"enabled":true,"unlimited":false,"promo":false,"max_seconds":180}}}"#;
+    const ME_LIVE_OFF: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true,"live":{"enabled":false}}}"#;
+    const ME_OLD_SERVER: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true}}"#;
+
+    #[test]
+    fn me_reads_the_live_entitlement() {
+        let me: Me = serde_json::from_str(ME_WITH_LIVE).unwrap();
+        assert_eq!(
+            me.entitlements.unwrap().live,
+            Some(LiveEntitlement {
+                enabled: true,
+                unlimited: Some(false),
+                promo: Some(false),
+                max_seconds: Some(180)
+            })
+        );
+    }
+
+    #[test]
+    fn me_reads_a_disabled_live_entitlement() {
+        let me: Me = serde_json::from_str(ME_LIVE_OFF).unwrap();
+        assert_eq!(
+            me.entitlements.unwrap().live,
+            Some(LiveEntitlement {
+                enabled: false,
+                unlimited: None,
+                promo: None,
+                max_seconds: None
+            })
+        );
+    }
+
+    #[test]
+    fn me_without_the_live_key_still_parses() {
+        let me: Me = serde_json::from_str(ME_OLD_SERVER).unwrap();
+        let ent = me.entitlements.unwrap();
+        assert_eq!(ent.live, None);
+        assert!(ent.save_sync);
     }
 
     #[tokio::test]

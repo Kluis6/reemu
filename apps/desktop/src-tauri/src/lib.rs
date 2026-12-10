@@ -25,6 +25,7 @@ mod gpu;
 /// **Não verificado:** a validar no Windows. No Linux, a subsurface do
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
+mod live;
 mod netplay;
 mod netplay_dev;
 mod perf;
@@ -86,6 +87,8 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .manage(live::notice::NoticeState::default())
         .manage(updates::UpdateState::default())
         .manage(ra::RaState::default())
         .manage(gas::GasState::default())
@@ -162,12 +165,15 @@ pub fn run() {
             // "Entrar com Alvanista": um cliente e um armazenamento para todos os
             // comandos (sem SQLite não há onde guardar a sessão: ficam sem estado).
             if let Some(pool) = db.clone() {
+                credentials::log_keyring_service();
                 let keyring: alvanista::store::SharedSecrets =
                     std::sync::Arc::new(credentials::OsKeyring);
                 let store = alvanista::store::Store::new(pool.clone(), keyring.clone());
                 app.manage(alvanista::Alvanista::new(alvanista::client::Client::new(
                     store,
                 )));
+                // A transmissão ao vivo alcança a conta pelo estado, então vem depois dela.
+                live::commands::install(app.handle());
                 // O cloud save: a máquina vira um aparelho da conta. O token do
                 // aparelho vai para o mesmo chaveiro, em outra conta.
                 let sync_service = std::sync::Arc::new(sync::SyncService::new(
@@ -405,10 +411,16 @@ pub fn run() {
 
             #[cfg(feature = "dev-autoload")]
             dev_autoload(&app.state::<AppState>().session);
+            live::dev::spawn_if_requested(app.handle());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            live::commands::live_state,
+            live::commands::live_start,
+            live::commands::live_end,
+            live::commands::live_open_page,
+            live::notice::live_set_notice_labels,
             alvanista::alvanista_connect,
             alvanista::alvanista_status,
             alvanista::alvanista_cached_status,
@@ -754,6 +766,16 @@ pub fn run() {
         // flush periódico (10s) protegia. Idempotente se já não há jogo.
         tauri::RunEvent::ExitRequested { .. } => {
             tauri::async_runtime::block_on(async {
+                // A transmissão primeiro, com teto: o app não espera mais que isto por ela.
+                if tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    crate::live::on_app_exit(app_handle),
+                )
+                .await
+                .is_err()
+                {
+                    log::warn!(target: "live", "o encerramento da transmissão passou de 2 s ao fechar o app");
+                }
                 gamelog::on_game_unloaded(app_handle).await;
                 presence::on_app_exit(app_handle).await;
             });
@@ -1001,6 +1023,7 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                                 presents_while_hidden = 0;
                             }
                         } else if let Some(f) = frame.as_ref() {
+                            live::offer_frame(f);
                             // Mostrar não é mais implícito no present (ver
                             // `video.rs::Subsurface::set_hidden`) — a
                             // subsurface foi mandada pra TRÁS do parent ao

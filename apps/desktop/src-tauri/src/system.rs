@@ -581,6 +581,7 @@ fn hide_main_window_to_tray(app: &AppHandle, capture_fullscreen: bool) -> Result
     if let Some(bg) = app.try_state::<BackgroundRuntime>() {
         bg.set_in_tray(true);
     }
+    crate::live::notify_background(app, true);
     Ok(())
 }
 
@@ -738,6 +739,7 @@ pub fn restore(app: &AppHandle) {
         bg.set_game_running(has_running_game);
         bg.set_in_tray(false);
     }
+    crate::live::notify_background(app, false);
 
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();

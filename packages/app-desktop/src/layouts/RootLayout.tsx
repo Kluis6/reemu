@@ -12,6 +12,7 @@ import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
 import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
 import { useFullscreenSync } from '../hooks/useFullscreen'
 import { useGamepadStatus } from '../hooks/useGamepadStatus'
+import { useLiveNotices } from '../hooks/useLiveNotices'
 import { useMenuNav } from '../hooks/useMenuNav'
 import { useNetplayEvents } from '../hooks/useNetplayEvents'
 import { useRaEvents } from '../hooks/useRetroAchievements'
@@ -37,6 +38,8 @@ export function RootLayout() {
   // `/play/` fica fora da casca e "avisos durante o jogo" precisa do ouvinte.
   useAlvanistaRealtimeEvents()
   useNetplayEvents()
+  // Som e aviso da transmissão ao vivo: também valem dentro do jogo.
+  useLiveNotices()
 
   const { pathname } = useLocation()
 
