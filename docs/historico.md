@@ -568,6 +568,34 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-10 - Fase 1b do netplay: relógio de cartucho (RTC) no harness e detecção de cabeçalho**.
+  `verify_rtc_core` em `crates/core-loader-desktop/tests/netplay_harness.rs`
+  monta duas ROMs sintéticas sem marcas de terceiros que copiam o relógio do
+  cartucho e o joypad para a RAM do sistema a cada volta (`MBC3+TIMER+RAM+BATTERY`
+  `0x10` em SM83 para a WRAM `$C001..=$C005`; S-3511A via GPIO `$080000C4..$080000C8`
+  com código `AXVE` em ARM32, comando `0x65` MSB-first e leitura de 7 bytes BCD
+  LSB-first para a EWRAM `$02000001..=$02000007`), exige no controle positivo
+  que o registrador de segundos mude de fato na RAM após o boot e roda a
+  fidelidade de 50 pontos e os gêmeos com rollback com 2,5 s de atraso entre A
+  e B (`REEMU_NETPLAY_OPTIONS` e `REEMU_NETPLAY_TWIN_DELAY_MS`). No
+  `sameboy_libretro` (`1.0.5 90e2899`), `sameboy_rtc=accurate` conta o RTC por
+  ciclos emulados e passa na fidelidade e nos gêmeos (10.000 frames, semente
+  20, 84 rollbacks, 166 hashes, 7 `resim_hashes`, `handoff=1`); no padrão
+  `sync to system clock`, `time(NULL)` entra ao vivo e reprova até a fidelidade
+  de 8 frames quando o segundo civil vira entre a corrida ao vivo e a
+  re-simulação (ponto 13, frame 1.208). No `vbam_libretro` (`2.1.3 115defb`), a
+  única opção (`vbam_forceRTCenable`) só liga o chip fora da tabela interna e
+  não desacopla o S-3511A de `localtime(time(NULL))`: a fidelidade de 50 pontos
+  passa quando os 8 frames não cruzam a virada de segundo, e os gêmeos
+  defasados de 2,5 s divergem logo no frame 60 porque cada processo lê a
+  própria hora civil mesmo partindo do savestate do frame 1 (`handoff=1`); em
+  jogos reais que consultam o RTC de tempos em tempos, a ressincronização de
+  estado cobre a deriva. `crates/library-scan/src/rtc.rs` (`cartridge_has_rtc`
+  e `header_has_rtc`, lendo só os primeiros 336 bytes de arquivos soltos ou de
+  `.zip`/`.7z`) e `core_catalog::netplay::{is_single_port_system, core_is_single_port}`
+  entregam os predicados para o lobby avisar só quando o cartucho tem RTC ou
+  uma porta local.
+
 - **2026-12-05 — Outros computadores no Windows x64**. Mini vMac (Mac
   68k), Theodore (Thomson MO/TO), VirtualXT (PC/XT), x16emu (Commander X16),
   Galaksija e M2000 (P2000T) adicionados ao catálogo, com a `MacII.ROM`, a
@@ -4682,6 +4710,19 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Gambatte e os botões:** com a máscara cheia, a fidelidade falhava em um ponto que dependia da semente e não da ROM (duas ROMs, mesmo ponto). O mesmo glue tem turbo A/B em X/Y (`turbo_a_counter`, `turbo_b_counter`) e troca de paleta em L/R (`palette_switch_counter`), contadores estáticos fora do `GB::saveState`. Experimento na fidelidade (semente 1): 0x0dfd (B, A, Select, Start, direcional, L e R) passa; 0x03fd (com X) e 0x0fff falham no ponto 7 (frame 2.256). O X está confirmado pelas rodadas (0x03fd falha no ponto 7, 0x01fd passa). A rodada 0x01ff (Y sem X) PASSOU com a ROM e a semente testadas, então o Y sai pelo mesmo mecanismo lido no fonte (`turbo_b_counter`, o mesmo código do `turbo_a_counter`), não por evidência de rodada. L e R passam (0x0dfd) e ficam de fora porque o Game Boy não tem L/R; a máscara do gambatte seria 0x01fd, mas ele saiu da lista pelo rollback. O harness ganhou `REEMU_NETPLAY_BUTTONS`, a tabela guarda a máscara que passou, e o netplay só entrega esses botões ao core.
 - **Genesis Plus GX reprovado:** falha cedo e em toda variação (ponto 0 com uma ROM, ponto 10 com outra; duas sementes; os dois contextos de savestate, `RUNAHEAD_SAME_INSTANCE` e normal; e também sem nenhum botão apertado). Com o harness final, os gêmeos com rollback divergem no frame 1.560 e a fidelidade sozinha falha no ponto 4 (frame 1.632). `state_save` e `state_load` (`core/state.c`, commit `483e746af3bab074f9320b1bc04bdec1677d4b63`) não serializam `gamepad[]` (contador do TH, timeout, latência comparada com `m68k.cycles`) nem os latches do Master Tap e do 4-WayPlay (`flipflop[]`, `latch`), e `core/input_hw/gamepad.c` (commit `21e401225cc3957a53275791a43011660eaf49b3`) não tem save/load; `retro_serialize` e `retro_unserialize` (`libretro/libretro.c`, commit `9672f3290c55b620d60d6a5f1db3ea4503cbe29c`) só chamam os dois. Um rollback restauraria o pad com estado velho. Caminhos: PR upstream no Genesis-Plus-GX, ou PicoDrive/BlastEm como core de Mega Drive para netplay.
 - **Conferido:** `cargo fmt --all --check`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo test --workspace` (57 suítes, 1142 passaram, 0 falharam, 43 ignorados); `cargo test -p core-loader-desktop --features test-fixtures` (8 suítes, 82 passaram, 0 falharam, 14 ignorados); `cargo test -p core-catalog` (21 passaram); `verify_core` rodado à mão em dez cores (fceumm, mesen, snes9x, sameboy e vbam passam; gambatte, mgba, genesis_plus_gx, picodrive e, com a segunda ROM, blastem divergem nos gêmeos com rollback). Sem drift nos bindings TS.
+
+## 2026-12-05 — Netplay: o filho joga a partida
+
+- **O que faz:** terceira fase do netplay (RFC: issue #113). O processo filho que hospeda o core agora roda a partida: dois filhos, no mesmo PC, trocam input por um link e o motor da crate `netplay` faz o rollback. O pai ganha a API em `emu-session` e um modo de desenvolvimento para dois apps no mesmo PC trocarem um código colado à mão. Não há interface nem sinalização ainda: o PR 4 traz o transporte entre máquinas (STUN, TURN, QUIC), ainda com o código colado; o convite pelo Alvanista e a interface vêm em fases depois dele. Para quem joga hoje nada muda: o modo dev só liga com `REEMU_NETPLAY_DEV=1`.
+- **Rust (`core-ipc`):** mensagens de netplay entre pai e filho (preparar, informar o outro lado, começar, atraso de input, pausar, parar) e os eventos de volta (`NetplayEvent`).
+- **Rust (`netplay-link`):** crate nova com o `LoopbackLink`, um link UDP sem cifra; o filho faz `bind` em `127.0.0.1` e anuncia só esse endereço, então serve para dois ReEmus no mesmo PC. Candidatos nas interfaces reais chegam no PR 4.
+- **Rust (`core-host-desktop`, o filho):** `NetplayHost` e o laço da partida: o filho segura o início até o `start` local dos dois lados, roda o motor frame a frame (salva, prevê, volta e re-simula em headless) e entrega ao core só os botões da máscara verificada. Protege a SRAM do convidado: o save do convidado nunca é gravado durante a partida, e a SRAM do host viaja no estado inicial.
+- **Rust (`emu-session`):** `netplay_prepare`, `netplay_peer`, `netplay_start`, `netplay_set_input_delay`, `netplay_pause`, `netplay_stop`, `netplay_active` e `set_netplay_sink`. A sessão devolve a impressão digital e os candidatos do preparo e entrega os eventos ao sink do app.
+- **Rust (app, `netplay_dev.rs`):** cinco comandos Tauri, sempre registrados e que recusam tudo sem `REEMU_NETPLAY_DEV=1` no início do app. `netplay_dev_host` prepara e devolve um código `reemu-np1:`, `netplay_dev_join` cola o código do outro lado (no convidado também prepara e devolve o código dele), `netplay_dev_start`, `netplay_dev_state` (os últimos 50 eventos) e `netplay_dev_leave`. O código é a codificação bincode de `session_id`, impressão digital e candidatos, em base64 sem padding. A máscara de botões vem da ficha do catálogo quando o core está na lista (o aviso volta na resposta se a pedida diferir); core fora da lista usa a pedida e avisa. Os eventos saem também como o evento Tauri `netplay-status`.
+- **Trancas durante a partida:** rewind desligado, cheats zerados, e `SetCheats`, `RestoreState`, `SetCoreOption` e `InitAchievements` recusados. O save state devolve `None`. Não há avanço rápido, câmera lenta nem frame a frame porque o filho não tem essas mensagens. `GET_VARIABLE_UPDATE` não é forçado a falso: a intenção (opções fixas durante a partida) é atendida recusando `SetCoreOption`.
+- **Roteiro do modo dev (dois apps no mesmo PC):** os dois sobem com `REEMU_NETPLAY_DEV=1`, abrem o mesmo jogo e o mesmo core, com o hardcore do RetroAchievements desligado. O host chama `netplay_dev_host` e copia o código; o convidado cola com `netplay_dev_join` e copia o código que volta; o host cola esse com `netplay_dev_join`; os dois chamam `netplay_dev_start`; acompanha-se por `netplay-status` ou `netplay_dev_state`; `netplay_dev_leave` encerra. O filho anuncia só `127.0.0.1`, então dois PCs não funcionam até o PR 4. O roteiro completo está no `//!` do módulo e NÃO foi executado: subir um segundo app ao lado do `tauri dev` na mesma máquina não foi tentado, e a execução manual segue pendente.
+- **Conferência:** os seis testes de `crates/emu-session/tests/netplay_loopback.rs` sobem dois filhos reais e passam (sem jogo os comandos falham limpo; partida completa por loopback; a SRAM do convidado nunca é gravada; sumiço do outro lado encerra uma vez, também durante o handshake; link morto trava e encerra sem rodar frames), cerca de 78 s no conjunto, com o `PeerLost` aparecendo 15,0 s depois do corte. A suíte de `emu-session` inteira leva cerca de 90 s. Com core real, pelo teste ignorado `real_core_plays_for_minutes_without_desync` (`netplay_loopback.rs`): snes9x por cinco minutos (cerca de 18 mil frames por lado, rollback máximo 2, nenhuma parada, nenhuma ressinc, sem `Desync`) e fceumm por um minuto (frame 3.594 nos dois lados, mesmas contagens). Os cinco comandos do app têm testes unitários só do código de conexão (ida e volta, prefixo errado, base64 inválido, bincode truncado, comprimento absurdo), da decisão da máscara e da fila de eventos; os comandos em si só rodam com o app aberto.
+- **Limites:** o RetroAchievements em hardcore não é desligado pela partida neste PR, então o modo dev exige o hardcore desligado. E o RetroAchievements não roda durante a partida, nem em softcore: o laço da partida (`run_netplay_frame`, no `main.rs` do filho) nunca chama o frame nem o idle do runtime do RA (fora da partida, o frame sai do `run_one_frame` e o idle da espera com o jogo pausado); o plano 4 decide entre softcore e desligado. O `Connected` sai antes de chegar qualquer pacote do outro lado (o UDP não tem conexão), então, com um código errado ou velho, o jogo de quem colou fica parado até o `PeerLost`, 15 s depois; um estado de "esperando o outro jogador" fica para a fase da interface. O indicador de rewind do app pode mostrar "ativo" durante a partida, embora o filho recuse voltar. Em loopback o motor mede o RTT em frames inteiros (cerca de 16,6 ms, porque cada lado esvazia o link uma vez por frame): o atraso automático chega a 1 frame com RTT real de cerca de 17 ms, não de cerca de 33 ms. O core falso dos testes não percebe um input errado dentro de um frame re-simulado; quem cobre isso é o harness de determinismo. Um atraso de input escolhido pelo convidado antes do início cai no meio da partida. O `VersionWarning` ainda não tem evento no app.
 
 ## 2026-12-06 — Site redesenhado
 

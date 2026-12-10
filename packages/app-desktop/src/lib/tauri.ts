@@ -2,6 +2,7 @@
 // Tudo tolera rodar fora do Tauri (ex: `vite` puro no navegador) — nesse
 // caso os comandos rejeitam e os listeners viram no-op.
 
+import { open as openNativeDialog } from '@tauri-apps/plugin-dialog'
 import i18n from '../i18n'
 import { useFilePickerStore } from '../stores/useFilePickerStore'
 import { inNavMode } from './focusNav'
@@ -507,8 +508,7 @@ async function pickPath({
 }): Promise<string | null> {
   if (!inTauri) return null
   if (inNavMode()) return useFilePickerStore.getState().ask({ title, directory, extensions })
-  const { open } = await import('@tauri-apps/plugin-dialog')
-  const sel = await open({
+  const sel = await openNativeDialog({
     directory,
     multiple: false,
     title,
@@ -2046,7 +2046,12 @@ export async function onPodcastTrayCommand(
 
 // --- TV e Transmissão (Google Chromecast / Google TV / Apple TV Moonlight / Gamepad Wi-Fi) ---
 
-export type RemoteClientKind = 'chromecast' | 'google_tv' | 'apple_tv_moonlight' | 'wifi_gamepad'
+export type RemoteClientKind =
+  | 'chromecast'
+  | 'google_tv'
+  | 'webos_tv'
+  | 'apple_tv_moonlight'
+  | 'wifi_gamepad'
 export type RemoteInputMode = 'hybrid' | 'pc_only' | 'remote_only'
 export type RemoteVideoResolution = 'p720' | 'p1080'
 export type RemoteEncoderPreference = 'auto' | 'nvenc' | 'amf' | 'qsv' | 'vaapi' | 'software'
@@ -2071,6 +2076,8 @@ export interface RemotePlayConfig {
   chromecastEnabled: boolean
   castAppId: string
   inputMode: RemoteInputMode
+  reservePcPlayer1?: boolean
+  gamepadPortOverrides?: Record<string, number>
   resolution: RemoteVideoResolution
   targetFps: number
   bitrateKbps: number
@@ -2141,6 +2148,9 @@ export const remotePlayGeneratePin = () => invoke<RemotePinStatus>('remote_play_
 
 export const remotePlayRevokeClient = (clientId: string) =>
   invoke<RemotePlayStatus>('remote_play_revoke_client', { clientId })
+
+export const remotePlaySetGamepadPort = (gamepadId: string, port: number) =>
+  invoke<RemotePlayStatus>('remote_play_set_gamepad_port', { gamepadId, port })
 
 export const remotePlayScanChromecasts = () =>
   invoke<DiscoveredChromecast[]>('remote_play_scan_chromecasts')

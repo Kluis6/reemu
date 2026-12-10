@@ -235,7 +235,7 @@ export function AppShell() {
   }, [pathname]);
   useFocusMemory(scrollRef);
 
-  const hints = useNavHints(() => scrollRef.current);
+  const hints = useNavHints(scrollRef, !settingsSurface);
   const backButton = (
     <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
       <Button

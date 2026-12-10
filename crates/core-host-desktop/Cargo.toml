@@ -12,6 +12,11 @@ achievements = { path = "../achievements" }
 core-loader-desktop = { path = "../core-loader-desktop" }
 core-ipc = { path = "../core-ipc" }
 domain = { path = "../domain" }
+library-scan = { path = "../library-scan" }
+netplay = { path = "../netplay" }
+netplay-link = { path = "../netplay-link" }
+flate2 = "1"
+thiserror.workspace = true
 log = "0.4"
 env_logger = "0.11"
 
