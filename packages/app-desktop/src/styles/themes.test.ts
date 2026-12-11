@@ -58,8 +58,41 @@ describe('tema de alto contraste', () => {
 })
 
 describe('ícone das listas de configurações', () => {
-  it.each(Object.entries(THEMES))('mantém contraste com o ícone neutro no tema %s', (_, { theme }) => {
-    expect(contrast(theme.colorNeutralForeground1, theme.reemuSettingsTileBg)).toBeGreaterThanOrEqual(3)
+  it.each(Object.entries(THEMES))('o ícone branco tem 3:1 sobre o quadrado no tema %s', (_, { theme }) => {
+    expect(contrast('#ffffff', theme.reemuSettingsTileBg)).toBeGreaterThanOrEqual(3)
+  })
+})
+
+// Fluent 2 › Accessibility: texto 4,5:1, componentes e ícones 3:1 — sobre os
+// fundos onde o app põe texto e indicadores (página, superfície e as camadas
+// 2 e 3, que o CSS mistura com o texto).
+describe('contraste sobre a página e as superfícies', () => {
+  const mixHex = (a: string, b: string, p: number) => {
+    const ch = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16)
+    return '#' + [0, 1, 2].map((i) => Math.round(ch(a, i) * (1 - p) + ch(b, i) * p).toString(16).padStart(2, '0')).join('')
+  }
+  const layer = (t: (typeof THEMES)[ThemeId]['theme'], v: string) => {
+    if (/^#[0-9a-f]{6}$/i.test(v)) return v
+    if (v === 'var(--colorNeutralBackground1)') return t.colorNeutralBackground1
+    const m = v.match(/var\(--colorNeutralForeground1\) (\d+)%\)$/)
+    return m ? mixHex(t.colorNeutralBackground1, t.colorNeutralForeground1, Number(m[1]) / 100) : null
+  }
+  it.each((Object.keys(THEMES) as ThemeId[]).filter((id) => id !== 'alto-contraste'))('%s', (id) => {
+    const t = THEMES[id].theme
+    const backs = [t.reemuPage, t.colorNeutralBackground1, layer(t, t.reemuSurface2), layer(t, t.reemuSurface3)]
+    for (const back of backs) {
+      expect(back, `${id}: camada sem cor sólida`).toMatch(/^#[0-9a-f]{6}$/i)
+      for (const k of ['colorNeutralForeground1', 'colorNeutralForeground2', 'colorNeutralForeground3', 'colorBrandForeground1', 'colorBrandForegroundLink', 'reemuBrandText'] as const) {
+        expect(contrast(t[k], back!), `${id}: ${k} sobre ${back}`).toBeGreaterThanOrEqual(4.5)
+      }
+      for (const k of ['reemuBrandAccent', 'colorCompoundBrandStroke', 'colorStrokeFocus2'] as const) {
+        expect(contrast(t[k], back!), `${id}: ${k} sobre ${back}`).toBeGreaterThanOrEqual(3)
+      }
+    }
+    for (const k of ['colorBrandBackground', 'colorBrandBackgroundHover', 'colorBrandBackgroundPressed', 'colorBrandBackgroundSelected'] as const) {
+      expect(contrast(t.colorNeutralForegroundOnBrand, t[k]), `${id}: texto do botão primário sobre ${k}`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(contrast(t.reemuActiveFg, t.reemuActiveBg), `${id}: ícone do rail ativo`).toBeGreaterThanOrEqual(3)
   })
 })
 
@@ -139,6 +172,24 @@ describe('temas de fundo simples', () => {
     expect(contrast(t.colorNeutralForegroundOnBrand, t.colorBrandBackground)).toBeGreaterThanOrEqual(4.5)
   })
 
+  it('simple-vibes: texto de marca e acento legíveis sobre a página, só cinza, cards com traço', () => {
+    const t = THEMES['simple-vibes'].theme
+    // a página (`reemuPage`, #F0F0F1) é mais escura que o branco do card:
+    // é nela que o tom 80 da rampa reprovava (4,49:1)
+    for (const back of [t.reemuPage, t.colorNeutralBackground1]) {
+      for (const fg of [t.colorBrandForeground1, t.colorCompoundBrandForeground1, t.colorBrandForegroundLink, t.reemuBrandAccent]) {
+        expect(contrast(fg, back)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    const gray = (hex: string) => {
+      const n = hex.replace('#', '')
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16))
+      return Math.max(r, g, b) - Math.min(r, g, b) <= 24
+    }
+    expect(gray(t.reemuShaderOptionsIcon)).toBe(true)
+    expect(t.reemuCardStroke).not.toBe('transparent')
+  })
+
   it('Serene: branco como destaque e superfícies um degrau acima da página', () => {
     const t = THEMES.serene.theme
     expect(t.colorBrandBackground.toLowerCase()).toBe('#e9e9e9')
@@ -206,14 +257,15 @@ describe('superfície dos cards', () => {
       const t = THEMES[id].theme
       const page = t.reemuPage
       // escuro: topo ≥ 1,3:1 e base ≥ 1,15:1; claro: superfície branca (sem
-      // traço, como no app Xbox)
+      // traço, como no app Xbox). Exceção: o Simple Vibes, só de cinzas, usa
+      // o traço de card do WinUI no claro (#0F000000).
       const dark = contrast(t.colorNeutralForeground1, '#000000') > contrast(t.colorNeutralForeground1, '#ffffff')
       if (dark) {
         expect(contrast(t.reemuCardTop, page), id).toBeGreaterThanOrEqual(1.3)
         expect(contrast(t.reemuCardBottom, page), id).toBeGreaterThanOrEqual(1.15)
       } else {
         expect(contrast(t.reemuCardTop, page), id).toBeGreaterThanOrEqual(1.08)
-        expect(t.reemuCardStroke).toBe('transparent')
+        expect(t.reemuCardStroke).toBe(id === 'simple-vibes' ? 'rgba(0, 0, 0, 0.059)' : 'transparent')
       }
     },
   )
