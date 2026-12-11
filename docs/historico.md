@@ -568,6 +568,23 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Partidas marcadas em 17 sistemas, filtro de sistemas de disco e endurecimento assincrono do Netplay**.
+  `PARTY_SYSTEMS` (`screens/parties/partySystems.ts`) passa de 10 para 17 sistemas,
+  espelhando `NetplaySystems` do Alvanista com a entrada de `pcengine`, `supergrafx`,
+  `arcade`, `lynx`, `wonderswan`, `ngp` e `supervision`. `core_catalog::netplay::is_netplay_system_supported`
+  barra sistemas de disco optico nao certificados (`segacd`, `pcenginecd`, `neogeocd`,
+  `disc`) mesmo quando abertos por cores multi-sistema certificados, e `RomDetail.tsx`
+  passa `romId` a `netplayCoreVerified`. A oferta temporaria de ROM amplia
+  `ephemeral_rom_ext` para todas as extensoes de cartucho certificadas e recusa em
+  `offered_rom_size_ok` romsets de arcade e planilhas multi-arquivo (`.cue`, `.m3u`,
+  `.ccd`, `.gdi`). No processo filho (`crates/core-host-desktop`), `NetplayPrepare`
+  calcula `manifest_for` fora do laco de quadros com resposta amarrada a `request_id`,
+  `NetplayPeer` roda `connect_cancellable` (`CancelTrigger`) sem bloquear pedidos do
+  pai (`SetPaused`, `SaveState`, `GetSaveRam`, `NetplayStop`), falhas pos-conexao em
+  `NetplayHost::new_with_manifest` e `fetch_offered_rom` enviam `Control::Bye(Error)`
+  imediato ao par e `EmuSession::netplay_pause` sincroniza via `SetPaused` +
+  `PausedAck` durante a partida.
+
 - **2026-12-11: Partidas marcadas em dez sistemas e toasts com quem mudou**.
   "Marcar partida" passa a valer também para Mega Drive, Master System, Game Gear,
   SG-1000 e Atari 2600 (`screens/parties/partySystems.ts`, espelho de

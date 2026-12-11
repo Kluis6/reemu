@@ -648,21 +648,37 @@ describe('RomDetail Marcar partida', () => {
     expect(markButton()!.title).toBe('')
   })
 
-  it('a Sega CD disc with the same verified core is disabled: the server does not mark parties there', async () => {
+  it('a PlayStation disc with a verified core can play online immediately, while Marcar partida stays disabled', async () => {
+    api.listRoms.mockResolvedValue([
+      { ...ROM, title: 'Tekken 3', systemId: 'psx', filePath: 'C:/roms/Tekken3.chd' },
+    ])
+    api.listInstalledCores.mockResolvedValue([
+      { ...CORE, coreId: 'pcsx_rearmed_libretro', name: 'PCSX ReARMed', extensions: ['chd'], systems: ['psx'] },
+    ])
+    api.netplayCoreVerified.mockResolvedValue({ ...VERIFIED, coreId: 'pcsx_rearmed_libretro' })
+    api.getRomMetadata.mockResolvedValue(META)
+    await mount()
+    expect(api.netplayCoreVerified).toHaveBeenCalledWith('pcsx_rearmed_libretro', 'r1')
+    expect(markButton()!.disabled).toBe(true)
+    expect(markButton()!.title).toBe(i18n.t('parties.mark.systemNotSupported'))
+    await act(async () => markButton()!.click())
+    await settle()
+    expect(dialog()).toBeNull()
+  })
+
+  it('a Sega CD disc passes romId to netplayCoreVerified and disables both online buttons when rejected', async () => {
     api.listRoms.mockResolvedValue([
       { ...ROM, title: 'Sonic CD', systemId: 'segacd', filePath: 'C:/roms/SonicCD.cue' },
     ])
     api.listInstalledCores.mockResolvedValue([
       { ...CORE, coreId: 'clownmdemu_libretro', name: 'clownmdemu', extensions: ['cue'], systems: ['segacd'] },
     ])
-    api.netplayCoreVerified.mockResolvedValue({ ...VERIFIED, coreId: 'clownmdemu_libretro' })
+    api.netplayCoreVerified.mockResolvedValue(null)
     api.getRomMetadata.mockResolvedValue(META)
     await mount()
+    expect(api.netplayCoreVerified).toHaveBeenCalledWith('clownmdemu_libretro', 'r1')
     expect(markButton()!.disabled).toBe(true)
-    expect(markButton()!.title).toBe(i18n.t('parties.mark.systemNotSupported'))
-    await act(async () => markButton()!.click())
-    await settle()
-    expect(dialog()).toBeNull()
+    expect(markButton()!.title).toBe(i18n.t('netplay.playOnlineHint.unverifiedCore'))
   })
 
   it('a Super Nintendo ROM with a verified core and a gameUuid is enabled', async () => {

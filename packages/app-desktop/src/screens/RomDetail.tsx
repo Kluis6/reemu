@@ -266,8 +266,8 @@ export function RomDetail() {
     push(sysToast(t(`alvanista.${netplayConsent.outcome}`), "Warning"));
   }, [netplayConsent.outcome, push, t]);
   const netplayVerified = useQuery({
-    queryKey: ["netplay-core-verified", chosenCore],
-    queryFn: () => netplayCoreVerified(chosenCore),
+    queryKey: ["netplay-core-verified", chosenCore, romId],
+    queryFn: () => netplayCoreVerified(chosenCore, romId),
     enabled: !!chosenCore,
     staleTime: Infinity,
     retry: false,

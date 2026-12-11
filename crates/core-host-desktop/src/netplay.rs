@@ -108,9 +108,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-pub use wire::{empty_manifest, verify_offered_rom};
+pub use wire::{empty_manifest, manifest_for, verify_offered_rom};
 use wire::{
-    event_for, frame_us, held_cost, hello_for, in_match, manifest_for, mask_input, pack_initial,
+    event_for, frame_us, held_cost, hello_for, in_match, mask_input, pack_initial,
     parse_drop_after, port_for, read_offered_rom, unpack_initial,
 };
 
@@ -385,13 +385,37 @@ pub struct NetplayHost {
     last_stats: Instant,
 }
 
+/// Envia `Control::Bye { reason: EndReason::LocalLeft }` ao par (mesmo controle
+/// que `Session::leave` manda em `NetplayHost::fail`) antes de soltar um [`Link`]
+/// já conectado quando a abertura da partida falha localmente (`NetplayHost::new`
+/// ou `fetch_offered_rom`), evitando que o outro lado espere os 15 s de `PeerLost`.
+pub(crate) fn send_error_bye(link: &Link) {
+    let _ = link.ctrl_tx.send(encode_control(&Control::Bye {
+        reason: EndReason::LocalLeft,
+    }));
+}
+
 impl NetplayHost {
     /// Monta a sessão do motor (D203: o host na porta 0, o convidado na 1), o
     /// `Hello` por [`hello_for`] e o manifesto por [`manifest_for`], e começa o
     /// handshake (`Session::begin`, que manda o `Hello`). `cut` é só de teste:
     /// o interruptor do `link` e o frame depois do qual ele liga.
+    #[allow(dead_code)]
     pub fn new(
+        cfg: NetplayConfig,
+        link: Link,
+        cut: Option<LinkCut>,
+        core: &mut DesktopCore,
+    ) -> Result<Self, String> {
+        Self::new_with_manifest(cfg, None, link, cut, core)
+    }
+
+    /// Como [`Self::new`], mas reaproveita um [`Manifest`] já calculado fora do
+    /// laço de quadros no `NetplayPrepare`. Se a inicialização falhar, envia um
+    /// `Bye(Error)` pelo `link` antes de soltá-lo.
+    pub fn new_with_manifest(
         mut cfg: NetplayConfig,
+        precomputed_manifest: Option<Manifest>,
         link: Link,
         cut: Option<LinkCut>,
         core: &mut DesktopCore,
@@ -399,6 +423,7 @@ impl NetplayHost {
         // `set_headless` recusa core de render por hardware, que não tem o
         // frame sem saída da re-simulação.
         if !core.set_headless(false) {
+            send_error_bye(&link);
             return Err(Failure::HardwareRender.to_string());
         }
         let saved_options = cfg.options.clone();
@@ -419,11 +444,25 @@ impl NetplayHost {
             }
         }
         let state_size = core.rewind_serialize_size();
-        let hello_size = u32::try_from(state_size)
-            .ok()
-            .filter(|&size| size > 0)
-            .ok_or_else(|| Failure::NoSavestate.to_string())?;
-        let manifest = manifest_for(&cfg).map_err(|e| Failure::Content(e).to_string())?;
+        let Some(hello_size) = u32::try_from(state_size).ok().filter(|&size| size > 0) else {
+            restore_options(&saved_options);
+            send_error_bye(&link);
+            return Err(Failure::NoSavestate.to_string());
+        };
+        let mut manifest = match precomputed_manifest {
+            Some(m) => m,
+            None => match manifest_for(&cfg) {
+                Ok(m) => m,
+                Err(e) => {
+                    restore_options(&saved_options);
+                    send_error_bye(&link);
+                    return Err(Failure::Content(e).to_string());
+                }
+            },
+        };
+        if !cfg.rom_offer {
+            manifest.rom_offer = false;
+        }
         let has_system_ram = core.system_ram().is_some();
         let local_port = port_for(cfg.role);
         let session = Session::new(Config {
@@ -1259,6 +1298,34 @@ mod tests {
                 ("sameboy_rtc".to_owned(), "accurate".to_owned()),
                 ("z_opt".to_owned(), "1".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn send_error_bye_delivers_error_bye_to_connected_peer() {
+        use netplay_link::LoopbackLink;
+        use std::net::{Ipv4Addr, SocketAddr};
+
+        let (sock_a, addr_a) =
+            LoopbackLink::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+        let (sock_b, addr_b) =
+            LoopbackLink::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+        let link_a = sock_a.connect(addr_b, None, None).unwrap();
+        let link_b = sock_b.connect(addr_a, None, None).unwrap();
+
+        send_error_bye(&link_a);
+        drop(link_a);
+
+        let raw = link_b
+            .ctrl_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("o par deve receber o Bye no caminho de erro");
+        let msg = decode_control(&raw).expect("controle válido");
+        assert_eq!(
+            msg,
+            Control::Bye {
+                reason: EndReason::LocalLeft
+            }
         );
     }
 }

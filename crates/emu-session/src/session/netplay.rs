@@ -113,13 +113,17 @@ impl EmuSession {
         self.netplay_send(ToChild::NetplaySwapSides)
     }
 
-    /// Pausa (`true`) ou retoma a partida, nos dois lados; sem resposta do
-    /// filho. Com a partida conectada, a sessão fica `Paused` ou `Running` (e
-    /// o áudio pausa ou volta) como no `set_paused`, e a do outro lado faz o
-    /// mesmo ao receber o `PeerPaused`. Antes do `Connected` o filho só avisa:
-    /// aí quem pausa o jogo é o `set_paused`.
+    /// Pausa (`true`) ou retoma a partida, nos dois lados. Com a partida
+    /// conectada, passa por `SetPaused` + `PausedAck` para sincronizar o estado
+    /// local com o filho sem corrida contra `PeerPaused`. Antes do `Connected`,
+    /// envia `NetplayPause` para o filho registrar o aviso sem bloquear.
     pub fn netplay_pause(&self, on: bool) -> Result<(), SessionError> {
-        self.netplay_send(ToChild::NetplayPause(on))
+        if self.netplay_active() {
+            self.call(|reply| Command::SetPaused(on, reply))?
+                .map_err(|_| SessionError::Netplay("netplay: pausa recusada".into()))
+        } else {
+            self.netplay_send(ToChild::NetplayPause(on))
+        }
     }
 
     /// Sai da partida (`EndReason::LocalLeft`) e volta assim que o pedido sai
@@ -182,6 +186,8 @@ pub struct NetplayPrepareArgs {
 /// A partida de netplay do lado do pai, além do `netplay_active`.
 #[derive(Default)]
 pub(super) struct NetplayState {
+    /// Sequência monotônica que amarra cada `NetplayPrepare` ao seu `NetplayLocal`.
+    pub(super) prepare_seq: u64,
     /// Papel do último `netplay_prepare` que o filho aceitou (respondeu com o
     /// `NetplayLocal`). Gravado só aí, depois da espera: um `Ended` de partida
     /// anterior ainda na fila, tratado durante a espera, não o apaga. Só vale
@@ -318,7 +324,13 @@ pub(super) fn prepare_netplay(
         rom_offer,
         relay_only,
     } = args;
+    let request_id = {
+        let mut np = shared.netplay.lock().unwrap_or_else(|p| p.into_inner());
+        np.prepare_seq = np.prepare_seq.wrapping_add(1).max(1);
+        np.prepare_seq
+    };
     let msg = ToChild::NetplayPrepare {
+        request_id,
         session_id,
         role,
         system,
@@ -343,9 +355,16 @@ pub(super) fn prepare_netplay(
         ring,
         |ev| match ev.msg {
             ToParent::NetplayLocal {
+                request_id: id,
                 fingerprint,
                 candidates,
-            } => Ok(Ok((fingerprint, candidates))),
+            } if id == request_id => Ok(Ok((fingerprint, candidates))),
+            ToParent::NetplayLocal { request_id: id, .. } => {
+                log::debug!(
+                    "netplay: NetplayLocal atrasado descartado (recebido {id}, esperado {request_id})"
+                );
+                Err(ev)
+            }
             ToParent::NetplayEvent(
                 event @ (NetplayEvent::Error(_) | NetplayEvent::NeedsLoad { .. }),
             ) => Ok(Err(event)),

@@ -141,6 +141,7 @@ pub enum ToChild {
     /// core, servidores STUN e relay opcional. `rom_offer` e `relay_only`
     /// ajustam o fluxo de conexão.
     NetplayPrepare {
+        request_id: u64,
         session_id: String,
         role: netplay::Role,
         system: String,
@@ -291,8 +292,10 @@ pub enum ToParent {
     /// Evento em tempo real disparado pelo `rcheevos` (`AchievementTriggered`, etc.).
     RaEvent(Box<achievements::AchievementEvent>),
     /// Filho para pai: impressão digital e candidatos locais, mandados depois de
-    /// `NetplayPrepare` para o pai entregar ao outro jogador.
+    /// `NetplayPrepare` (amarrados pelo mesmo `request_id`) para o pai entregar
+    /// ao outro jogador.
     NetplayLocal {
+        request_id: u64,
         fingerprint: String,
         candidates: Vec<String>,
     },
@@ -468,6 +471,7 @@ mod tests {
             credential: "senha-secreta".into(),
         };
         let msg = ToChild::NetplayPrepare {
+            request_id: 7,
             session_id: "s1".into(),
             role: netplay::Role::Host,
             system: "snes".into(),
@@ -495,6 +499,7 @@ mod tests {
     #[test]
     fn netplay_messages_round_trip_through_bincode() {
         let to_child = ToChild::NetplayPrepare {
+            request_id: 42,
             session_id: "s1".into(),
             role: netplay::Role::Guest,
             system: "snes".into(),
@@ -509,6 +514,7 @@ mod tests {
             relay_only: false,
         };
         let ToChild::NetplayPrepare {
+            request_id,
             session_id,
             role,
             system,
@@ -522,6 +528,7 @@ mod tests {
         else {
             panic!("variante trocada no caminho");
         };
+        assert_eq!(request_id, 42);
         assert_eq!(session_id, "s1");
         assert_eq!(role, netplay::Role::Guest);
         assert_eq!(system, "snes");

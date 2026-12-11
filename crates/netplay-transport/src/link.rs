@@ -130,6 +130,8 @@ pub enum TransportError {
     Relay(String),
     #[error("runtime: {0}")]
     Runtime(String),
+    #[error("conexão cancelada")]
+    Cancelled,
 }
 
 /// O que o [`prepare`] deixa pronto para o [`connect`]: o certificado e os candidatos, que vão ao
@@ -220,6 +222,34 @@ pub fn prepare(
     })
 }
 
+/// Gatilho de cancelamento de uma conexão em andamento ([`connect_cancellable`]).
+#[derive(Clone)]
+pub struct CancelTrigger(tokio::sync::watch::Sender<bool>);
+
+impl CancelTrigger {
+    /// Cancela a sonda ou o handshake QUIC imediatamente.
+    pub fn cancel(&self) {
+        let _ = self.0.send(true);
+    }
+}
+
+/// Observador de cancelamento entregue a [`connect_cancellable`].
+#[derive(Clone)]
+pub struct CancelWatch(tokio::sync::watch::Receiver<bool>);
+
+impl CancelWatch {
+    /// `true` se [`CancelTrigger::cancel`] já foi chamado.
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+}
+
+/// Cria um par `(gatilho, observador)` para cancelar [`connect_cancellable`].
+pub fn cancel_pair() -> (CancelTrigger, CancelWatch) {
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    (CancelTrigger(tx), CancelWatch(rx))
+}
+
 /// Conecta ao outro jogador: para a task quente, sonda os candidatos dos dois lados e sobe o QUIC
 /// pelo caminho escolhido, pinado em `peer_fingerprint`. Bloqueia até o fim: até
 /// [`PEER_PATIENCE`] esperando o outro lado aparecer, mais uns 4 s de sonda e até 10 s de
@@ -232,6 +262,24 @@ pub fn connect(
     peer: &[Candidate],
     session_id: &str,
 ) -> Result<Connected, TransportError> {
+    let (_trigger, watch) = cancel_pair();
+    connect_cancellable(prepared, role, peer_fingerprint, peer, session_id, watch)
+}
+
+/// Como [`connect`], mas interrompe a sonda, a espera de carência ou o handshake
+/// QUIC assim que `cancel_watch` é acionado, devolvendo [`TransportError::Cancelled`].
+pub fn connect_cancellable(
+    prepared: Prepared,
+    role: Role,
+    peer_fingerprint: &str,
+    peer: &[Candidate],
+    session_id: &str,
+    cancel_watch: CancelWatch,
+) -> Result<Connected, TransportError> {
+    let mut cancel = cancel_watch.0;
+    if *cancel.borrow() {
+        return Err(TransportError::Cancelled);
+    }
     let Prepared {
         cert,
         candidates,
@@ -255,15 +303,20 @@ pub fn connect(
         role,
         patience: PEER_PATIENCE,
     };
-    let selected = handle
-        .block_on(probe(
-            Arc::clone(&socket),
-            spec,
-            &candidates,
-            peer,
-            relay.as_mut(),
-        ))
-        .ok_or(TransportError::NoPath)?;
+    let mut cancel_probe = cancel.clone();
+    let selected = handle.block_on(async {
+        tokio::select! {
+            biased;
+            _ = cancel_probe.wait_for(|&c| c) => Err(TransportError::Cancelled),
+            res = probe(
+                Arc::clone(&socket),
+                spec,
+                &candidates,
+                peer,
+                relay.as_mut(),
+            ) => res.ok_or(TransportError::NoPath),
+        }
+    })?;
     log::info!(
         "netplay: sessão {session_id}: caminho {:?} até {}, RTT da sonda {:?}",
         selected.remote.kind,
@@ -271,7 +324,17 @@ pub fn connect(
         selected.rtt
     );
     if role == Role::Guest {
-        thread::sleep(PROBE_GRACE);
+        let mut cancel_grace = cancel.clone();
+        let cancelled = handle.block_on(async {
+            tokio::select! {
+                biased;
+                _ = cancel_grace.wait_for(|&c| c) => true,
+                () = tokio::time::sleep(PROBE_GRACE) => false,
+            }
+        });
+        if cancelled {
+            return Err(TransportError::Cancelled);
+        }
     }
 
     let handshake = Handshake {
@@ -305,9 +368,13 @@ pub fn connect(
                 }
             }
         };
-        timeout(QUIC_HANDSHAKE_WITHIN, done)
-            .await
-            .unwrap_or(Err(TransportError::HandshakeTimeout(QUIC_HANDSHAKE_WITHIN)))
+        tokio::select! {
+            biased;
+            _ = cancel.wait_for(|&c| c) => Err(TransportError::Cancelled),
+            res = timeout(QUIC_HANDSHAKE_WITHIN, done) => {
+                res.unwrap_or(Err(TransportError::HandshakeTimeout(QUIC_HANDSHAKE_WITHIN)))
+            }
+        }
     })?;
     let rtt = quic_peer.conn.rtt();
     let path = match selected.remote.kind {

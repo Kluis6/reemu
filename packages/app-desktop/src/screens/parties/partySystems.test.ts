@@ -18,6 +18,13 @@ describe('PARTY_SYSTEMS', () => {
       'gamegear',
       'sg1000',
       'atari2600',
+      'pcengine',
+      'supergrafx',
+      'arcade',
+      'lynx',
+      'wonderswan',
+      'ngp',
+      'supervision',
     ])
   })
 
@@ -25,12 +32,21 @@ describe('PARTY_SYSTEMS', () => {
     for (const id of PARTY_SYSTEMS) expect(platformLabel(id)).not.toBe(id.toUpperCase())
   })
 
-  it('aceita os sistemas dos cores verificados, e não o que um deles também abre', () => {
+  it('aceita os sistemas dos cores verificados, e não sistemas de disco óptico', () => {
     expect(isPartySystem('snes')).toBe(true)
     expect(isPartySystem('megadrive')).toBe(true)
     expect(isPartySystem('atari2600')).toBe(true)
-    // O ClownMDEmu abre Sega CD, mas o harness só verificou Mega Drive.
+    expect(isPartySystem('pcengine')).toBe(true)
+    expect(isPartySystem('supergrafx')).toBe(true)
+    expect(isPartySystem('arcade')).toBe(true)
+    expect(isPartySystem('lynx')).toBe(true)
+    expect(isPartySystem('wonderswan')).toBe(true)
+    expect(isPartySystem('ngp')).toBe(true)
+    expect(isPartySystem('supervision')).toBe(true)
+    // Sistemas de disco óptico ficam fora de "Marcar partida" (D326).
     expect(isPartySystem('segacd')).toBe(false)
+    expect(isPartySystem('pcenginecd')).toBe(false)
+    expect(isPartySystem('neogeocd')).toBe(false)
     expect(isPartySystem('psx')).toBe(false)
   })
 })

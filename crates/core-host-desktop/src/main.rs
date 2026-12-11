@@ -14,8 +14,9 @@ mod netplay_loop;
 
 use crate::netplay::{NetplayConfig, NetplayHost};
 use crate::netplay_loop::{
-    close_match, handle_during_match, netplay_attach_loaded, netplay_connect, netplay_prepare,
-    netplay_start, pump_ping_keepalive, run_netplay_frame, warn_netplay, PreparedLink,
+    close_match, handle_during_match, netplay_attach_loaded, netplay_start, poll_pending_connect,
+    poll_pending_prepare, pump_ping_keepalive, run_netplay_frame, start_netplay_connect,
+    start_netplay_prepare, warn_netplay, PendingConnect, PendingPrepare, PreparedLink,
 };
 use ::netplay::Role;
 #[cfg(unix)]
@@ -636,15 +637,30 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
     // `REEMU_VSYNC_PACING=0` desliga (sempre o período do core).
     let rate_match_enabled = std::env::var("REEMU_VSYNC_PACING").map_or(true, |v| v.trim() != "0");
     let mut rate = RateMatch::new(pacer.budget());
-    // Netplay: o jogo aberto (a config da partida sai dele), o socket do
-    // `NetplayPrepare` à espera do par e, do `NetplayPeer` ao fim, a partida.
+    // Netplay: o jogo aberto (a config da partida sai dele), o preparo/conexão
+    // assíncronos, o socket do `NetplayPrepare` à espera do par e, do
+    // `NetplayPeer` ao fim, a partida.
     let mut game: Option<OpenGame> = None;
+    let mut pending_prepare: Option<PendingPrepare> = None;
+    let mut pending_connect: Option<PendingConnect> = None;
     let mut prepared: Option<Prepared> = None;
     let mut parked_guest: Option<ParkedGuest> = None;
     let mut netplay: Option<NetplayHost> = None;
     let mut pinned_sram = PinnedSram::default();
 
     loop {
+        poll_pending_prepare(&channel, &mut pending_prepare, &mut prepared);
+        poll_pending_connect(
+            &channel,
+            core.as_mut(),
+            &mut pending_connect,
+            &mut parked_guest,
+            &mut netplay,
+            &mut pacer,
+            &rate,
+        );
+        let async_netplay_busy = pending_prepare.is_some() || pending_connect.is_some();
+
         core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Message);
         // `None`: nenhuma mensagem agora, roda um frame. Canal fechado (pai
         // sumiu/morreu): nada mais a fazer, ninguém vai ler o que a gente
@@ -658,6 +674,12 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         let _ = pump_ping_keepalive(&parked.link);
                         continue;
                     }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            } else if async_netplay_busy {
+                match rx.recv_timeout(Duration::from_millis(20)) {
+                    Ok(m) => Some(m),
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             } else {
@@ -675,8 +697,13 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 Err(mpsc::TryRecvError::Disconnected) => break,
             }
         } else if paused {
-            if ra.is_some() {
-                match rx.recv_timeout(Duration::from_millis(100)) {
+            if ra.is_some() || async_netplay_busy {
+                let wait = if async_netplay_busy {
+                    Duration::from_millis(20)
+                } else {
+                    Duration::from_millis(100)
+                };
+                match rx.recv_timeout(wait) {
                     Ok(m) => Some(m),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         if let (Some(rt), Some(c)) = (ra.as_mut(), core.as_mut()) {
@@ -778,6 +805,8 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                     &mut pinned_sram,
                 );
                 pinned_sram = PinnedSram::default();
+                pending_prepare = None;
+                pending_connect = None;
                 prepared = None;
                 game = None;
                 ra = None;
@@ -1120,6 +1149,7 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 }
             }
             ToChild::NetplayPrepare {
+                request_id,
                 session_id,
                 role,
                 system,
@@ -1133,8 +1163,12 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 if netplay.is_some() {
                     warn_netplay(&channel, "NetplayPrepare com a partida já conectada");
                 } else {
+                    drop(pending_prepare.take());
+                    pending_connect = None;
+                    prepared = None;
                     parked_guest = None;
                     let ask = MatchRequest {
+                        request_id,
                         session_id,
                         role,
                         system,
@@ -1145,28 +1179,24 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                         rom_offer,
                         relay_only,
                     };
-                    prepared = netplay_prepare(&channel, core.as_ref(), game.as_ref(), ask);
+                    pending_prepare =
+                        start_netplay_prepare(&channel, core.as_ref(), game.as_ref(), ask);
                 }
             }
             ToChild::NetplayPeer {
                 fingerprint,
                 candidates,
             } => {
-                if netplay.is_some() {
-                    log::debug!("netplay: candidatos a mais ignorados, a partida já conectou");
+                if netplay.is_some() || pending_connect.is_some() {
+                    log::debug!("netplay: candidatos a mais ignorados, conexão já em andamento");
                 } else {
-                    netplay = netplay_connect(
+                    pending_connect = start_netplay_connect(
                         &channel,
-                        core.as_mut(),
+                        core.is_some(),
                         &mut prepared,
-                        &mut parked_guest,
                         &fingerprint,
                         &candidates,
                     );
-                    if netplay.is_some() {
-                        // D216: do handshake ao fim, o período do core.
-                        pacer.set_period(rate.core_budget());
-                    }
                 }
             }
             ToChild::NetplayAttachLoaded => {
@@ -1205,6 +1235,8 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             ToChild::NetplayPause(_) => warn_netplay(&channel, "NetplayPause sem partida"),
             ToChild::NetplayStop { reason } => {
                 log::info!("netplay: o app encerrou a partida ({reason:?})");
+                pending_prepare = None;
+                pending_connect = None;
                 prepared = None;
                 parked_guest = None;
                 close_match(
@@ -1248,6 +1280,7 @@ struct OpenGame {
 /// Os servidores STUN, o relay e o `relay_only` são do transporte; o resto, da
 /// partida.
 struct MatchRequest {
+    request_id: u64,
     session_id: String,
     role: Role,
     system: String,
@@ -1259,12 +1292,14 @@ struct MatchRequest {
     relay_only: bool,
 }
 
-/// Do `NetplayPrepare` ao `NetplayPeer`: com core aberto (`Ready`) ou como
-/// convidado sem a ROM local aguardando a transferência do host.
+/// Do `NetplayPrepare` ao `NetplayPeer`: com core aberto (`Ready`, incluindo o
+/// manifesto já calculado fora do laço) ou como convidado sem a ROM local
+/// aguardando a transferência do host.
 enum Prepared {
     Ready {
         link: PreparedLink,
         cfg: NetplayConfig,
+        manifest: ::netplay::handshake::Manifest,
     },
     GuestAwaitingRom {
         link: PreparedLink,

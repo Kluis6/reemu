@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use core_catalog::netplay::{
-    core_is_single_port, is_single_port_system, netplay_verified, NetplayVerified,
+    core_is_single_port, is_netplay_system_supported, is_single_port_system, netplay_verified,
+    NetplayVerified,
 };
 use domain::library::{Rom, RomRepository as _};
 use emu_session::{NetplayEvent, NetplayPrepareArgs, NetplaySink};
@@ -626,15 +627,36 @@ pub(crate) fn ephemeral_rom_ext(system: &str, bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"NES\x1a") {
         return "nes";
     }
+    if bytes.starts_with(b"LNX\x00") {
+        return "lnx";
+    }
     match system.trim().to_ascii_lowercase().as_str() {
         "nes" => "nes",
         "snes" => "sfc",
         "megadrive" | "genesis" | "md" => "md",
         "mastersystem" | "sms" => "sms",
         "gamegear" | "gg" => "gg",
+        "sg1000" => "sg",
+        "atari2600" => "a26",
+        "pcengine" | "pce" => "pce",
+        "supergrafx" => "sgx",
         "gb" => "gb",
         "gbc" => "gbc",
         "gba" => "gba",
+        "lynx" => "lnx",
+        "wonderswan" => "wsc",
+        "ngp" => "ngc",
+        "supervision" => "sv",
+        "megaduck" => "duck",
+        "arduboy" => {
+            if bytes.starts_with(b":") {
+                "hex"
+            } else {
+                "arduboy"
+            }
+        }
+        "gametank" => "gtr",
+        "uzebox" => "uze",
         _ => "bin",
     }
 }
@@ -678,16 +700,28 @@ pub(crate) fn write_ephemeral_rom_file(
     Ok((guard, file_path))
 }
 
-/// Valida que a ROM do host existe e cabe em [`netplay::MAX_ROM_OFFER_BYTES`]
-/// (descomprimida, caso esteja em `.zip` ou `.7z`).
+/// Valida que a ROM do host existe, é um cartucho/arquivo único transferível e
+/// cabe em [`netplay::MAX_ROM_OFFER_BYTES`] (descomprimida, caso esteja em
+/// `.zip` ou `.7z`). Romsets de arcade (que exigem o nome do driver e sets-pai
+/// ou BIOS de placa) e planilhas multi-arquivo (`.cue`, `.m3u`, `.ccd`, `.gdi`)
+/// não podem ser servidos como arquivo temporário único (`rom.ext`).
 pub(crate) fn offered_rom_size_ok(path: &Path, system_id: &str) -> Result<(), String> {
     if !path.is_file() {
         return Err("rom_missing".into());
     }
-    let is_archive = path
+    let sys = system_id.trim().to_ascii_lowercase();
+    if matches!(sys.as_str(), "arcade" | "naomi" | "atomiswave") {
+        return Err("rom_too_large".into());
+    }
+    let ext_lower = path
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(library_scan::is_supported_archive);
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if matches!(ext_lower.as_str(), "cue" | "m3u" | "ccd" | "gdi") {
+        return Err("rom_too_large".into());
+    }
+    let is_archive = !ext_lower.is_empty() && library_scan::is_supported_archive(&ext_lower);
     if is_archive {
         let Some(arch) = library_scan::peek_archive(path, Some(system_id)) else {
             return Err("rom_too_large".into());
@@ -766,6 +800,9 @@ pub async fn netplay_invite(
         .await
         .map_err(|_| "failed".to_owned())?
         .ok_or_else(|| "rom_missing".to_owned())?;
+    if !is_netplay_system_supported(core_id, &rom.system_id) {
+        return Err("unverified_core".into());
+    }
     let (mapped_game_id, mapped_title, _) =
         crate::gamelog::resolve_rom_mapping(&pool, &rom_id).await;
 
@@ -1364,6 +1401,11 @@ pub async fn netplay_core_verified(
         (Some(id), Some(pool)) => db::RomsRepo::new(pool).get(id).await.ok().flatten(),
         _ => None,
     };
+    if let Some(r) = rom.as_ref() {
+        if !is_netplay_system_supported(&core_id, &r.system_id) {
+            return None;
+        }
+    }
     tokio::task::spawn_blocking(move || verified_dto(v, rom.as_ref()))
         .await
         .ok()
@@ -1496,6 +1538,29 @@ mod tests {
         let ok_rom = tmp.path().join("ok.sfc");
         std::fs::write(&ok_rom, vec![0xAA; 4096]).unwrap();
         assert!(offered_rom_size_ok(&ok_rom, "snes").is_ok());
+
+        let arcade_zip = tmp.path().join("robby.zip");
+        std::fs::write(&arcade_zip, vec![0x50; 1024]).unwrap();
+        assert_eq!(
+            offered_rom_size_ok(&arcade_zip, "arcade").err(),
+            Some("rom_too_large".into())
+        );
+
+        let cue_sheet = tmp.path().join("game.cue");
+        std::fs::write(&cue_sheet, b"FILE \"game.bin\" BINARY\n").unwrap();
+        assert_eq!(
+            offered_rom_size_ok(&cue_sheet, "psx").err(),
+            Some("rom_too_large".into())
+        );
+
+        assert_eq!(ephemeral_rom_ext("pcengine", b"ROM"), "pce");
+        assert_eq!(ephemeral_rom_ext("supergrafx", b"ROM"), "sgx");
+        assert_eq!(ephemeral_rom_ext("lynx", b"ROM"), "lnx");
+        assert_eq!(ephemeral_rom_ext("wonderswan", b"ROM"), "wsc");
+        assert_eq!(ephemeral_rom_ext("ngp", b"ROM"), "ngc");
+        assert_eq!(ephemeral_rom_ext("supervision", b"ROM"), "sv");
+        assert_eq!(ephemeral_rom_ext("arduboy", b":10000000"), "hex");
+        assert_eq!(ephemeral_rom_ext("arduboy", b"PK\x03\x04"), "arduboy");
     }
 
     #[test]

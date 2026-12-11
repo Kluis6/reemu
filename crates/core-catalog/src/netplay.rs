@@ -670,6 +670,27 @@ pub fn netplay_verified(core_id: &str) -> Option<&'static NetplayVerified> {
     find_in(NETPLAY_VERIFIED, core_id)
 }
 
+/// Diz se a combinação `(core_id, system_id)` é certificada para jogar online.
+///
+/// Alguns cores multi-sistema em [`NETPLAY_VERIFIED`] também abrem mídias de
+/// disco óptico que não passaram pelo harness `verify_core` (por exemplo
+/// `clownmdemu_libretro` em `"segacd"`, `mesen2_libretro` e
+/// `mednafen_pce_fast_libretro` em `"pcenginecd"`, `fbneo_libretro` em
+/// `"neogeocd"`, ou o balde `"disc"` sem plataforma identificada). Entre os
+/// sistemas de disco óptico, somente `"psx"` foi certificado nos cores
+/// `pcsx_rearmed_libretro` e `mednafen_psx_libretro`.
+pub fn is_netplay_system_supported(core_id: &str, system_id: &str) -> bool {
+    if netplay_verified(core_id).is_none() {
+        return false;
+    }
+    match system_id.trim().to_ascii_lowercase().as_str() {
+        "segacd" | "pcenginecd" | "neogeocd" | "disc" | "saturn" | "dreamcast" | "3do" | "pcfx"
+        | "cdi" | "ps2" | "gamecube" | "wii" => false,
+        "psx" => matches!(core_id, "pcsx_rearmed_libretro" | "mednafen_psx_libretro"),
+        _ => true,
+    }
+}
+
 /// Sistema portátil de uma porta só (sem segunda porta local sem cabo link,
 /// D224): no netplay o convidado entra na porta 1, que o core ignora, então a
 /// partida serve para revezamento ou assistir junto.
@@ -883,5 +904,46 @@ mod tests {
         assert!(!is_single_port_system("atari2600"));
         assert!(!is_single_port_system("snes"));
         assert!(!is_single_port_system("nes"));
+    }
+
+    #[test]
+    fn system_gate_rejects_unverified_disc_systems_even_on_multi_system_cores() {
+        assert!(is_netplay_system_supported(
+            "clownmdemu_libretro",
+            "megadrive"
+        ));
+        assert!(!is_netplay_system_supported(
+            "clownmdemu_libretro",
+            "segacd"
+        ));
+        assert!(!is_netplay_system_supported("clownmdemu_libretro", "disc"));
+
+        assert!(is_netplay_system_supported("mesen2_libretro", "nes"));
+        assert!(is_netplay_system_supported("mesen2_libretro", "pcengine"));
+        assert!(!is_netplay_system_supported(
+            "mesen2_libretro",
+            "pcenginecd"
+        ));
+
+        assert!(is_netplay_system_supported(
+            "mednafen_pce_fast_libretro",
+            "pcengine"
+        ));
+        assert!(!is_netplay_system_supported(
+            "mednafen_pce_fast_libretro",
+            "pcenginecd"
+        ));
+
+        assert!(is_netplay_system_supported("fbneo_libretro", "arcade"));
+        assert!(!is_netplay_system_supported("fbneo_libretro", "neogeocd"));
+
+        assert!(is_netplay_system_supported("pcsx_rearmed_libretro", "psx"));
+        assert!(is_netplay_system_supported("mednafen_psx_libretro", "psx"));
+        assert!(!is_netplay_system_supported(
+            "pcsx_rearmed_libretro",
+            "disc"
+        ));
+        assert!(!is_netplay_system_supported("clownmdemu_libretro", "psx"));
+        assert!(!is_netplay_system_supported("mgba_libretro", "gba"));
     }
 }
