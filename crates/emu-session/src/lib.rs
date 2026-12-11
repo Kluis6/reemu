@@ -31,7 +31,11 @@ pub use core_loader_desktop::{gl_interop_wanted, is_ppsspp, AnalogState, RetroPa
 /// snapshot pro processo filho por IPC. Não confundir com
 /// `core_loader_desktop::retropad()`/`analog()`, que são os globais do
 /// FILHO (lidos pelo `input_state_cb` do core).
-pub use session::{analog, keyboard_analog, keyboard_pad, remote_analog, remote_pad, retropad};
+pub use session::{
+    analog, clear_live_seat_inputs, clear_live_seat_port, is_live_seat_guest_active,
+    is_local_port0_muted, keyboard_analog, keyboard_pad, live_seat_analog, live_seat_pad,
+    remote_analog, remote_pad, retropad, set_live_seat_guest_active, set_local_port0_muted,
+};
 
 /// Descoberta de cores instalados (`<dados>/cores/*_libretro.<suf>`) — probe
 /// leve (dlopen sem `retro_init`), roda neste processo sem conflitar com o

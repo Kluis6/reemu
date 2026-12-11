@@ -995,7 +995,7 @@ impl Machine {
     /// A resposta `Ok` do `start` da partida: a mídia é pedida uma única vez, e a credencial da
     /// resposta é a em uso desde agora.
     fn start_media(&mut self, now: Now, answer: StartAnswer, out: &mut Out) {
-        let token_expires = local_instant(now, answer.ingest.token_expires_at);
+        let token_expires = answer_token_expires(now, &answer);
         let air = &mut self.air;
         air.opened = true;
         air.media_requested = true;
@@ -1097,7 +1097,7 @@ impl Machine {
     }
 
     fn swap(&mut self, now: Now, purpose: SwapFor, answer: StartAnswer, out: &mut Out) {
-        let token_expires = local_instant(now, answer.ingest.token_expires_at);
+        let token_expires = answer_token_expires(now, &answer);
         self.air.swap = Some(Swap {
             purpose,
             token_expires,
@@ -1435,15 +1435,28 @@ fn due(deadline: Option<Instant>, now: Now) -> bool {
     deadline.is_some_and(|at| now.mono >= at)
 }
 
-/// Uma hora do servidor no relógio local, contada do instante em que a resposta chegou:
-/// `agora + (hora do servidor - hora de parede de agora)`. Uma hora que já passou (ou um
-/// relógio local adiantado) vira o próprio instante da resposta, nunca um anterior a ele.
-fn local_instant(now: Now, at: DateTime<Utc>) -> Instant {
-    let ahead = (at - now.utc)
+/// Uma hora do servidor no relógio local, contada a partir da hora de referência `reference`
+/// (`answer.server_now` do cabeçalho `Date`, ou `now.utc` quando ausente):
+/// `agora + (hora do servidor - referência)`. Uma hora que já passou vira o próprio instante da
+/// resposta, nunca um anterior a ele.
+fn instant_from_reference(mono: Instant, reference: DateTime<Utc>, at: DateTime<Utc>) -> Instant {
+    let ahead = (at - reference)
         .to_std()
         .unwrap_or(Duration::ZERO)
         .min(FARTHEST);
-    now.mono.checked_add(ahead).unwrap_or(now.mono)
+    mono.checked_add(ahead).unwrap_or(mono)
+}
+
+fn local_instant(now: Now, at: DateTime<Utc>) -> Instant {
+    instant_from_reference(now.mono, now.utc, at)
+}
+
+fn answer_token_expires(now: Now, answer: &StartAnswer) -> Instant {
+    instant_from_reference(
+        now.mono,
+        answer.server_now.unwrap_or(now.utc),
+        answer.ingest.token_expires_at,
+    )
 }
 
 /// Quando renovar uma credencial que acaba em `expires`: 5 min antes, nunca antes de agora.
@@ -1660,6 +1673,7 @@ mod tests {
             post_id: "22222222-2222-2222-2222-222222222222".into(),
             state: LiveState::Pending,
             ingest: ingest(TOKEN, utc("2026-12-06T17:04:00Z")),
+            server_now: None,
             max_seconds: Some(180),
             unlimited: false,
             watch_url: WATCH_URL.into(),
@@ -3467,6 +3481,67 @@ mod tests {
         // A credencial nova entrou em uso em 304 s: a renovação seguinte, só 5 min depois.
         assert_eq!(renewals_between(&mut rig, 305, 604), [604]);
         assert_eq!(rig.phase(), Phase::Live);
+    }
+
+    #[test]
+    fn server_date_prevents_5m_renewal_loops_when_the_local_clock_is_far_ahead() {
+        let mut rig = starting();
+        rig.at(s(2));
+        // Relógio local adiantado em 3 h 58 min frente ao `Date` do servidor: pelo relógio local
+        // faltariam só 2 min, mas pelo `server_now` a credencial vale 4 h inteiras.
+        let server_now = rig.now().utc - TimeDelta::hours(3) - TimeDelta::minutes(58);
+        let expires = server_now + TimeDelta::hours(4);
+        let mut answer = start_unlimited(TOKEN, expires);
+        answer.server_now = Some(server_now);
+        assert_eq!(rig.send(Input::StartAnswered(Ok(answer))), ["StartMedia"]);
+        assert_eq!(rig.at(s(3)).send(Input::MediaStarted(Ok(()))), NONE);
+        assert_eq!(rig.at(s(4)).send(connected()), ["Changed"]);
+        assert_eq!(rig.at(s(6)).tick(), ["PollCurrent"]);
+        assert_eq!(
+            rig.send(on_air_answer(current_live_unlimited())),
+            ["Changed"]
+        );
+
+        assert!(renewals_between(&mut rig, 7, 600).is_empty());
+        assert!(!has(&rig.at(s(RENEW_AT - 1)).tick(), CALL_START));
+        assert!(has(&rig.at(s(RENEW_AT)).tick(), CALL_START));
+
+        // Na troca de renovação o relógio local continua adiantado em 3 h 58 min.
+        rig.at(s(RENEW_AT + 1));
+        let next_server_now = rig.now().utc - TimeDelta::hours(3) - TimeDelta::minutes(58);
+        let mut next_answer = start_unlimited(NEW_TOKEN, next_server_now + TimeDelta::hours(4));
+        next_answer.server_now = Some(next_server_now);
+        assert_eq!(
+            rig.send(Input::StartAnswered(Ok(next_answer))),
+            ["SwapMedia"]
+        );
+        assert_eq!(
+            rig.at(s(RENEW_AT + 2)).send(Input::MediaStarted(Ok(()))),
+            NONE
+        );
+        assert!(renewals_between(&mut rig, RENEW_AT + 3, RENEW_AT + 600).is_empty());
+    }
+
+    #[test]
+    fn server_date_renews_before_real_expiry_when_the_local_clock_is_behind() {
+        let mut rig = starting();
+        rig.at(s(2));
+        // Relógio local atrasado em 20 min frente ao `Date` do servidor: sem `server_now`, a
+        // renovação só sairia aos 4 h 15 min (15 min depois do vencimento real).
+        let server_now = rig.now().utc + TimeDelta::minutes(20);
+        let mut answer = start_unlimited(TOKEN, server_now + TimeDelta::hours(4));
+        answer.server_now = Some(server_now);
+        assert_eq!(rig.send(Input::StartAnswered(Ok(answer))), ["StartMedia"]);
+        assert_eq!(rig.at(s(3)).send(Input::MediaStarted(Ok(()))), NONE);
+        assert_eq!(rig.at(s(4)).send(connected()), ["Changed"]);
+        assert_eq!(rig.at(s(6)).tick(), ["PollCurrent"]);
+        assert_eq!(
+            rig.send(on_air_answer(current_live_unlimited())),
+            ["Changed"]
+        );
+
+        assert!(!has(&rig.at(s(RENEW_AT - 1)).tick(), CALL_START));
+        assert!(has(&rig.at(s(RENEW_AT)).tick(), CALL_START));
     }
 
     #[test]

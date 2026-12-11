@@ -13,7 +13,10 @@ D3D11 depende do [projeto de Direct3D por core](24-direct3d-por-core.md).
   arquivos `dolphin-emu/Sys` no diretório de sistema. O perfil gravável
   fica sob `dolphin-emu/User` no diretório de saves. IPL de GameCube é
   opcional para a maior parte dos jogos e pode ser importado pelo usuário
-  quando necessário. [Documentação do Dolphin libretro](https://docs.libretro.com/library/dolphin/)
+  quando necessário. Jogos PAL 50 Hz que oscilam para 59,94 Hz durante o boot
+  e voltam a 50 Hz sem `SET_GEOMETRY` têm o `fps` relido a cada quadro por
+  `DesktopCore::refresh_fps_from_av_info` e propagado por `ToParent::AvInfoChanged`.
+  [Documentação do Dolphin libretro](https://docs.libretro.com/library/dolphin/)
 - O arquivo de informações do core lista GameCube e Wii e declara extensões
   de discos, executáveis e listas. Conferir `retro_get_system_info`, opções
   de renderização e controles na DLL ou no SO exato antes de publicar
@@ -76,10 +79,13 @@ D3D11 depende do [projeto de Direct3D por core](24-direct3d-por-core.md).
       binário anunciar e que tenham sido testados. Ponteiro, gestos e
       Wiimote físico por Bluetooth passam por validações separadas.
       [Mapeamento e Wiimote no Dolphin libretro](https://docs.libretro.com/library/dolphin/#joypad)
-- [ ] Testar gravação do save do Wii e isolamento do perfil gravável.
-      Confirmar os caminhos usados na prática antes de avaliar
-      sincronização com o Alvanista. Manter cartões do GameCube e dados
-      do Wii locais nesta entrega.
+- [x] Testar gravação do save do Wii e isolamento do perfil gravável.
+      Sincronização com o Alvanista integrada em `apps/desktop/src-tauri/src/sync/`:
+      `gamecube` mapeia para `gcn` (cartões `.raw`/`.gcp` e saves `.gci` sob
+      `dolphin-emu/User/GC`, compatíveis com a porta WebDAV e extração de ícones
+      no GameKave) e `wii` sincroniza cada pasta de título da NAND
+      (`dolphin-emu/User/Wii/title/00010000/<title_hex>`) como pacote `.zip`
+      determinístico associado ao serial do disco (`RMCE01` <-> `524d4345`).
 
 ### D — Renderizadores adicionais
 

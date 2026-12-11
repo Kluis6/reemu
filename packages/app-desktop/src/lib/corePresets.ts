@@ -165,6 +165,44 @@ const PRESETS: Record<string, CorePreset> = {
       melonds_opengl_scale_factor: '4',
     },
   },
+  dolphin_libretro: {
+    performance: {
+      dolphin_efb_scale: '1',
+      dolphin_anti_aliasing: '0',
+      dolphin_max_anisotropy: '0',
+      dolphin_pixel_lighting: 'disabled',
+      dolphin_force_true_color: 'disabled',
+      dolphin_fast_depth_calculation: 'enabled',
+      dolphin_main_cpu_thread: 'enabled',
+    },
+    quality: {
+      dolphin_efb_scale: '4',
+      dolphin_anti_aliasing: '2',
+      dolphin_max_anisotropy: '4',
+      dolphin_pixel_lighting: 'enabled',
+      dolphin_force_true_color: 'enabled',
+      dolphin_fast_depth_calculation: 'enabled',
+      dolphin_main_cpu_thread: 'enabled',
+    },
+  },
+  pcsx2_libretro: {
+    performance: {
+      pcsx2_upscale_multiplier: '1x (Native)',
+      pcsx2_anisotropic_filtering: 'disabled',
+      pcsx2_trilinear_filtering: 'disabled',
+      pcsx2_blending_accuracy: 'Basic',
+      pcsx2_dithering: 'Unscaled',
+      pcsx2_mtvu: 'enabled',
+    },
+    quality: {
+      pcsx2_upscale_multiplier: '4x',
+      pcsx2_anisotropic_filtering: '16x',
+      pcsx2_trilinear_filtering: 'Automatic',
+      pcsx2_blending_accuracy: 'High',
+      pcsx2_dithering: 'Scaled',
+      pcsx2_mtvu: 'enabled',
+    },
+  },
 }
 
 /** Variantes equivalentes entre versões dos cores. */
@@ -185,7 +223,21 @@ const FALLBACK_CHOICES: Record<string, readonly string[]> = {
 /** Escala de resolução dos cores 3D. Fica de fora quem só muda o tamanho da tela 2D
  *  (`atari800_resolution`, `fbneo-resolution`). */
 const RESOLUTION_KEY =
-  /internal_resolution|opengl_resolution|screensize|resolutionscale|scale_factor|parallel-rdp-upscaling|upscale_multiplier/i
+  /internal_resolution|opengl_resolution|screensize|resolutionscale|scale_factor|parallel-rdp-upscaling|upscale_multiplier|efb_scale/i
+
+/** Chaves que os cores documentam como só aplicadas na próxima abertura do jogo,
+ *  mesmo quando o rótulo (`displayName`) não traz `(Restart)`. */
+const RESTART_REQUIRED_KEYS = new Set([
+  'reicast_internal_resolution',
+  'flycast_internal_resolution',
+  'melonds_jit_enable',
+  'melonds_opengl_renderer',
+  'melonds_render_mode',
+  'pcsx2_upscale_multiplier',
+  'pcsx2_mtvu',
+])
+
+const RESTART_LABEL_RE = /\(\s*(?:restart|reiniciar)\s*\)/i
 /** Largura e fator-alvo da Qualidade, cerca de 4x nos consoles 3D de 240p. */
 const QUALITY_WIDTH = 1920
 const QUALITY_FACTOR = 4
@@ -293,6 +345,19 @@ export function corePreset(coreId: string, options: readonly CoreOption[]): Core
 /** `false` se o core não oferece nenhuma opção que a predefinição possa mudar. */
 export function presetHasOptions(preset: CorePreset): boolean {
   return Object.keys(preset.quality).length > 0 || Object.keys(preset.performance).length > 0
+}
+
+/** `true` quando ao menos uma opção coberta pela predefinição exige reabrir o jogo. */
+export function presetRequiresRestart(
+  preset: CorePreset,
+  options: readonly CoreOption[],
+): boolean {
+  const known = new Set([...Object.keys(preset.performance), ...Object.keys(preset.quality)])
+  return options.some(
+    (o) =>
+      known.has(o.key) &&
+      (RESTART_REQUIRED_KEYS.has(o.key) || RESTART_LABEL_RE.test(o.displayName)),
+  )
 }
 
 /** O nível que os valores gravados no jogo representam. Só contam as chaves das

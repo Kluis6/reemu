@@ -95,10 +95,10 @@ Seis PRs (1, 2, 2b, 3, 4 e 5). Detalhe e medidas: `docs/historico.md` › Notas 
 - [ ] `todo` — **Não verificado do PR 3**: contra o Alvanista de produção, tudo além de abrir, consultar e encerrar (o que o servidor faz numa troca de publicador e quando a credencial vence, a mesma conta em duas máquinas); a rota `live/end` não nomeia a transmissão, e um encerramento que o cliente parou de esperar pode chegar ao servidor depois de uma abertura mais nova da mesma conta (desde a versão 2.237.2 do Alvanista, um encerramento que chega ao servidor sempre é concluído lá, mesmo que o cliente desista; desde a 2.238.1, o servidor deixa em paz uma transmissão pedida depois de o encerramento chegar, comparando o relógio do banco com o do processo, então o que sobra é um desvio entre esses dois relógios; a correção completa é o cliente mandar o id da transmissão); os três comportamentos corrigidos no fim da parte rodaram contra um Alvanista de teste local na ponta a ponta do PR 4 (a resposta com outra transmissão; o piso da renovação, com uma credencial de 320 s, em que o segundo pedido saiu aos 300 s; a releitura que mantém o fim, fechando e reabrindo o painel depois de encerrar), e nenhum dos três rodou contra o servidor de produção; se o codificador filho sobrevive ao processo quando o teto da saída vence antes da parada local; se reiniciar depois de instalar uma atualização passa pelo caminho de saída do aplicativo; como o servidor de produção corta um publicador (fechando a sessão de mídia ou em silêncio) e se o derruba quando a credencial vence, e quanto o ReEmu demora para perceber uma queda de rede de verdade (com o servidor de teste local congelado, a reconexão começou aos 24 s); Linux e macOS fora do CI; a máquina de uma placa de vídeo só.
 - [ ] `todo` — **Não verificado do PR 4**: o relógio local adiantado; instalar uma atualização com a transmissão no ar; uma queda de rede de verdade (a ponta a ponta congelou o servidor de teste local, e o Alvanista de teste local continuou respondendo); o caminho de vídeo por canvas na medida de custo no jogo; a troca do serviço do chaveiro num build de lançamento (a leitura da variável está atrás de `debug_assertions`, e os testes rodam em depuração); das correções feitas depois da revisão do PR, o relógio com horas e o nome do serviço real do chaveiro em outra caixa só têm testes automáticos (as outras rodaram no aplicativo numa segunda rodada curta: o cartão que acompanha a preferência de check-in automático, o foco que fica no cartão, a linha de fase e os 600 ms sem efeito depois de um toque); a linha de fase não foi ouvida num leitor de tela, e o foco não foi exercitado com um controle de verdade; a marca de jogo desenhado pela placa de vídeo numa máquina de uma placa só, agora que o cartão a mostra como bloqueio; contra o Alvanista de produção, tudo além de começar, ficar no ar e encerrar pelo botão; Linux e macOS fora do CI.
 - [ ] `todo` — **Não verificado do PR 5**: a notificação na tela (foi confirmada pelo registro de notificações do Windows, não a olho), num build instalado com o nome do próprio aplicativo, o que um clique nela faz e a assistência de foco e a tela cheia; das correções feitas depois da revisão do PR, só duas têm só testes automáticos: o seletor como a última parada local e a preferência guardada na memória só depois de gravada; a bandeja e a notificação no Linux (a primeira compilação da dependência nova é a CI do PR) e no macOS; o foco movido ao seletor com um leitor de tela ou um controle; qualquer coisa contra o Alvanista de produção.
-- [ ] `todo` — **O prazo do `live/end` é menor que a resposta do Alvanista de produção.** O ReEmu espera 2 s (1 s com o app fechando), e no encerramento de 2026-12-10 o servidor levou 3,2 s. A transmissão terminou, mas o registro diz `live/end falhou: Network`. Falta decidir: aumentar o prazo (a tela não espera por ele) ou registrar o estouro como estouro, para uma resposta lenta não parecer falha de rede.
-- [ ] `todo` — **A validade da credencial de envio medida contra a data da resposta do servidor**, em vez do relógio de parede local (hoje um relógio adiantado em quase a validade inteira faz a renovação sair a cada 5 min, e um atrasado em mais de 5 min a faz sair depois do vencimento real).
+- [x] `done` - **O prazo do `live/end` é menor que a resposta do Alvanista de produção** (2026-12-11). Orçamento do `live/end` ampliado para 6 s (2 s na saída do aplicativo) em `live/session.rs`, e o pedido interno deixa de repassar o mesmo prazo ao `reqwest`: um eventual estouro passa sempre pelo `tokio::time::timeout` externo e é registrado como estouro de orçamento (`live/end passou do orçamento de ... ms`) em vez de `Refusal::Network`.
+- [x] `done` - **A validade da credencial de envio medida contra a data da resposta do servidor** (2026-12-11). `Client::authed_json_with_server_date` extrai o cabeçalho HTTP `Date` (RFC 2822) em `StartAnswer.server_now`, e `live/machine.rs` + `live/session.rs` medem a validade restante contra `server_now` (com fallback para `now.utc` só se o cabeçalho faltar), evitando tanto renovações a cada 5 min com relógio local adiantado quanto renovações tardias com relógio atrasado.
 - [ ] `todo` — **Duas medidas que o registro de 2026-12-05 pede e que nenhuma linha acompanhava**: o comportamento com uma entrada parada depois da mudança para uma saída do codificador por trilha; e se os pedidos de repetição do servidor reparam perda de verdade. As duas antes do dia público.
-- [ ] `todo` — **Jogo europeu de GameCube roda 20% rápido com o core Dolphin** (achado do PR 2b, fora da transmissão): imagem e som, também nos alto-falantes. O core declara 50 quadros por segundo, pede 59,94 em tempo de execução, e o registro dele diz em seguida que a taxa alvo voltou a 50; o lado do aplicativo fica em 59,94. Descobrir a causa e corrigir.
+- [x] `done` - **Jogo europeu de GameCube roda 20% rápido com o core Dolphin** (2026-12-11). `DesktopCore::refresh_fps_from_av_info` passou a rodar ao fim de cada quadro quando `fps_from_av_info` está ativo (em vez de só dentro de `apply_geometry_update`, que retornava cedo quando o Dolphin voltava de 59,94 Hz para 50 Hz sem trocar a geometria), e o `reemu-core-host` notifica o pai com `ToParent::AvInfoChanged`.
 
 ### Jogar junto pela live
 
@@ -106,9 +106,9 @@ Um espectador da transmissão de um ReEmu pede um assento e joga o jogo do host 
 
 - [x] `done` - **Plano 1: crate `crates/live-seat`, o canal de controle** (2026-12-10). Canal de dados WebRTC (`str0m` 0.26, com os mesmos recursos de `live-publish`) que roda só por um relay TURN, com o `TurnClient` de `netplay-transport`: uma alocação por assento e um ChannelBind por candidato de relay remoto, pelo novo `TurnClient::channel_bind_on`. Negociação sem trickle: o convidado oferece e abre o canal `pad` (sem ordem, sem retransmissão), o host responde. `relay_only` mantém só candidatos de relay UDP com IP literal (no máximo 8) e zera `raddr` e `rport`. A mensagem de controle v2 tem 19 bytes em little-endian (versão 2, `seq` u32, botões do RetroPad u16, quatro eixos i16, dois gatilhos u16), sem campo de menu; o host guarda só `seq` mais novo e aceita no máximo 250 mensagens por segundo (rajada de meio segundo). `SeatHost`, `PendingGuest` e `SeatGuest`; o assento se fecha sozinho sem conexão em 15 s, com 10 s de silêncio (o convidado manda um sinal a cada 100 ms), com 4 h de duração, com o relay perdido, com o par fechando e com o fechamento local ou o descarte. O controle do host (`latest_pad()`, ou um `pad_reader()` no laço de quadros; o convidado manda por `sender()`) volta a `None` quando o convidado fica meio segundo calado, quando o host retoma o assento e depois de qualquer fim. D361: a credencial TURN do assento sai uma vez, com 4 h 10 min, e nunca é renovada (uma alocação TURN não troca de credencial, erro 441 da RFC 8656).
 - [x] `done` - **Prova no navegador** (2026-12-10), pelo exemplo `crates/live-seat/examples/seat_proof.rs` e uma página: Chromium do Playwright com `iceTransportPolicy: "relay"` contra o TURN da Cloudflare. Passou: conectou em 360 ms; 1799 mensagens enviadas a 60 por segundo durante 30 s, 1799 aceitas, 0 velhas, 0 descartadas pelo limite de taxa, 0 malformadas; candidato de relay nos dois lados; RTT de 40 ms (navegador e host na mesma máquina, então não mede a distância real). Para repetir: carregar `REEMU_NETPLAY_TURN_URLS`, `REEMU_NETPLAY_TURN_USER` e `REEMU_NETPLAY_TURN_PASS`, rodar `cargo run -p live-seat --example seat_proof` e abrir o endereço que ele imprime.
-- [ ] `todo` - **Plano 4: o host dentro do app.** Pedidos e assentos no menu de pausa, o som, a cópia do save, o mapeamento de um assento para uma porta, o tratador de `reemu://` e a instância única. Nada no app chama a crate ainda.
-- [ ] `todo` - **Plano 5: o convidado dentro do ReEmu.** "Jogando na live de @host", com WHEP no WebView2 e o controle por este canal.
-- [ ] `todo` - **Lado do Alvanista** (planos 2 e 3, no repositório do Alvanista): servidor, interface e `/help`.
+- [x] `done` - **Plano 4: o host dentro do app** (2026-12-11). `deep_link.rs` instala trava de instancia unica por pasta de dados (`REEMU_DATA_DIR`, com handoff autenticado em `127.0.0.1` antes de abrir janela), registro `HKCU\Software\Classes\reemu` no Windows e parser estrito de `reemu://live/<uuid>/seat?mode=coop|takeover`. `live_seats/` publica `supported` e `ports` ao entrar no ar, recebe `live_seat_request` pelo stream SSE do Alvanista (`SCOPE_LIVE`), toca som discreto (`liveSeatRequest`), grava anel atomico de ate 3 copias de save+state por ROM antes de `POST .../ready`, abre `live_seat::SeatHost` sobre relay TURN, injeta `PadReader` nas portas `1..3` (coop) ou `0` com porta 0 local silenciada (takeover), relata `played_seconds` descontando pausas e restaura copias respeitando o modo Hardcore das conquistas (`LiveSeatsHostSection.tsx` no `PauseMenu` e resumo de assentos em `LiveBroadcastCard.tsx`).
+- [x] `done` - **Plano 5: o convidado dentro do ReEmu** (2026-12-11). `LiveSeatDeepLinkDialog.tsx` confirma explicitamente qualquer abertura `reemu://` (e pede conexao/escopo `live` se faltar) antes de chamar `live_seat_guest_start`; `LiveSeatGuestScreen.tsx` (`/live-seat/:liveId`) reproduz a live por WHEP com SDP negociado via proxy Rust (`whep_exchange` / `whep_delete`, preservando a CSP estrita do WebView2) e envia o controle/teclado local da porta 0 pelo canal `live_seat::PendingGuest` / `SeatGuest`.
+- [x] `done` - **Lado do Alvanista** (planos 2 e 3, no repositorio do Alvanista, 2026-12-11): servidor (`internal/liveseat`), interface (`LiveSeatsPanel`, encoder WebRTC `seatPad.ts`, projecao de `players` e `live_seat` nos cartoes do feed) e seed de `/help` (`seed-help-live-seats.mjs`).
 
 ### Depende do dono do projeto
 
@@ -949,28 +949,13 @@ no `emu-session`, ver `docs/historico.md`).
         projeto.
       - **Primeiro passo de código:** tratar o
         `RETRO_ENVIRONMENT_SET_MEMORY_MAPS`, que hoje cai em "não tratado".
-- [ ] `todo` — **Cheats**, pedido do dono do projeto (2026-10-28).
-      Plano em
+- [x] `done` - **Cheats por código e banco `.cht` do libretro** (2026-12-11).
+      Plano e fases futuras (cheats de memória) em
       [`docs/ai-context/17-cheats-rewind.md`](docs/ai-context/17-cheats-rewind.md).
-      - **Cheats:** código pelo `retro_cheat_set`; banco `.cht` do
-        libretro-database (CC-BY-SA 4.0, baixado sob demanda com crédito);
-        depois cheats de memória.
-      - **Fase 0 feita (2026-10-28):**
-        - quirks e `GET_SAVESTATE_CONTEXT` tratados;
-        - estado de core `SINGLE_SESSION` não vai mais para disco;
-        - estados medidos em 10 cores, de 5 KB (NES) a 83 MB (Dreamcast).
-          O PPSSPP fica para medir dentro do app.
-      - **Fase 1 feita (2026-10-28):** cheats por código no menu de pausa,
-        salvos por jogo e aplicados ao carregar. Falta editar na tela.
-      - **Próximo:** fase 2 (banco `.cht` do libretro).
-      - Cheats ficam desativados no modo hardcore do RetroAchievements.
-- [ ] `backlog` — **Rewind em tempo real** (2026-11-18).
-      Segurar um atalho no teclado ou controle para voltar no jogo. Começar
-      com NES, SNES, Mega Drive e GBA, com ativação opcional e histórico em RAM.
-      PS1 e N64 entram depois de medir por core. Dreamcast e PSP ficam para
-      validação separada no app, com os renderizadores reais.
-      Escopo e critérios em
-      [Cheats e rewind, fase 3](docs/ai-context/17-cheats-rewind.md#fase-3--rewind-backlog).
+      - Fases 0, 1, 2 e 5 entregues: quirks e `GET_SAVESTATE_CONTEXT`, cheats por código no menu de pausa com edição inline e busca, download sob demanda do `libretro-database` (com atribuição CC-BY-SA 4.0) e importação de arquivo `.cht` sem duplicatas, bloqueio automático e aviso no modo Hardcore do RetroAchievements. Cheats de memória (Fase 4) ficam como evolução futura no doc 17.
+- [x] `done` - **Rewind em tempo real** (2026-12-11).
+      Buffer circular em RAM com deltas XOR comprimidos em LZ4 no processo do core (`crates/core-loader-desktop/src/rewind.rs` e `crates/domain/src/rewind.rs`), orçamento configurável, intervalo (`stride`) por sistema/core (1 quadro nos leves, 3 nos intermediários e desligado nos pesados), atalho de segurar, áudio silenciado durante o retrocesso, respeito aos quirks de serialização e bloqueio em Hardcore e Netplay.
+      Detalhes em [Cheats e rewind](docs/ai-context/17-cheats-rewind.md).
 
 - [ ] `in-progress` — **Entrar com Alvanista, trazido do PR #1 em etapas:** núcleo, botão em Perfil, perfil no drawer e página Meu perfil (`/perfil`) publicados; falta testar o cartão com a conta real. A PR segue aberta para os extras, e não será feito merge da versão atual.
 - [ ] `todo` — Avaliar integração **GameKave / Alvanista** (pedido do dono
@@ -1068,15 +1053,19 @@ no `emu-session`, ver `docs/historico.md`).
            escolha do usuário, desligada por padrão.
         3. **Ganhar conquistas jogando** (`gas/v1/signals`), depois de resolver a
            chave da pergunta 5.
-        4. **Saves na nuvem** (`in-progress`, 2026-11-13): sincronização com o
-           Alvanista em quatro PRs. Parte 1, a máquina (#35): aparelho do Cloud
-           Save da conta e Configurações › Sincronização. Parte 2, os game saves
-           (`.srm` e afins, cartões de PS2 e VMU): sobem ao fechar o jogo, descem
-           antes de abrir, conflito entre computadores pergunta e guarda a outra
-           versão, histórico para voltar. Parte 3, os save states: sobem com o
+        4. **Saves na nuvem** (`done`, 2026-12-11): sincronização completa com o
+           Alvanista nas quatro frentes. Parte 1, a máquina (#35): aparelho do Cloud
+           Save da conta e Configurações > Sincronização. Parte 2, os game saves
+           (`.srm` e afins com fallback por `crc32`/`game_uuid`, cartões de PS2, VMU,
+           cartões `.raw`/`.gcp` e `.gci` de GameCube em `dolphin-emu/User/GC` na
+           plataforma `gcn`, e pastas determinísticas `.zip` de PSP, Nintendo DS e
+           Wii NAND `dolphin-emu/User/Wii/title/00010000`): sobem ao fechar o jogo,
+           descem antes de abrir, conflito entre computadores pergunta e guarda a
+           outra versão, histórico para voltar. Parte 3, os save states: sobem com o
            core e a versão, e os das outras máquinas descem quando os dois batem.
-           Parte 4, as configurações: copiadas de outra máquina por grupo, com
-           backup e desfazer, sem apagar nada daqui.
+           Parte 4, as configurações e credenciais: copiadas de outra máquina por
+           grupo, com backup e desfazer, mais sincronização criptografada de
+           credenciais de emuladores.
       - **Metadados de jogos (`done`, 2026-11-26):** conectado ao Alvanista e com
         a chave ligada em Configurações > Metadados, o ReEmu resolve a biblioteca
         em lotes por hash, serial, nome e tamanho (`/api/partner/v1/games/resolve`),
@@ -1103,25 +1092,7 @@ no `emu-session`, ver `docs/historico.md`).
       - títulos das notificações em espanhol (o Alvanista ainda manda em inglês);
       - conferir com a conta real depois do deploy do Alvanista, inclusive mandar
         e receber uma imagem pelo ReEmu e ver a mesma imagem no site.
-- [ ] `todo` — **Predefinições reais dos cores** (pesquisa iniciada em 2026-11-01). Hoje
-      Desempenho, Normal e Qualidade não mudam nada.
-      - **Encontrado:** não achei um conjunto de presets pronto e confiável. A comunidade
-        traz relatos por máquina, e o Batocera define padrões por sistema, sem níveis. As
-        fontes de chaves e efeitos são os `libretro_core_options.h` e o docs.libretro.com.
-      - **Opções por cenário:** `docs/ai-context/21-opcoes-cores-por-cenario.md`.
-      - **Formato:** arquivo de dados por core, ex. `{ core, version, performance: {chave:
-        valor}, quality: {chave: valor} }`. Normal limpa as chaves do preset e volta ao
-        padrão do core. Personalizado é o ajuste manual de hoje.
-      - **Aplicação:** gravar nos valores do jogo, que já existem (`set_core_option` com
-        `rom_id`). Só aplicar chave que exista e valor que esteja em `choices`, porque as
-        opções mudam entre versões. Alterar um valor à mão marca Personalizado.
-      - **Limites a resolver:** as opções só aparecem depois de o core rodar uma vez, e
-        algumas só valem ao reiniciar o jogo.
-      - **Primeiros cores:** ppsspp, flycast, melonds, pcsx_rearmed, mednafen_psx_hw,
-        swanstation, mupen64plus_next e pcsx2. Core sem preset não mostra os três botões.
-      - **Antes de publicar um preset:** testar valores em jogos reais, com a versão do core
-        anotada. Opções de GPU seguem a regra de documentação oficial do `CLAUDE.md`.
-      - **Depois:** exceções por jogo e sugestão pelo hardware da máquina.
+- [x] `done` - **Predefinições reais dos cores** (2026-12-11). Predefinições completas (`Desempenho`, `Normal`, `Qualidade` e `Personalizado`) em `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` para `ppsspp_libretro`, `mednafen_psx_hw_libretro`, `swanstation_libretro`, `pcsx_rearmed_libretro`, `mupen64plus_next_libretro`, `flycast_libretro`, `melonds_libretro`, `melondsds_libretro`, `dolphin_libretro` e `pcsx2_libretro` (chaves e escolhas conferidas nos `libretro_core_options.h` e nos schemas reais das DLLs instaladas), com fallback de escala de resolução nos demais cores 3D (`resolutionPreset`), bloqueio até a primeira execução do core (`needsRun`) e aviso quando o preset altera opções que exigem reabrir o jogo (`restartHint`). Detalhes em `docs/ai-context/21-opcoes-cores-por-cenario.md`.
 - [ ] `todo` — **Carregar `.slangp` avulso na página do jogo** (dono do projeto, 2026-11-01): o botão apresentou erro e foi ocultado do dialog de shaders. Voltar em uma atualização futura, com o erro investigado.
 - [ ] `todo` — Avaliar no futuro: **ports nativos (recomp/decomp)** como
       launcher externo (pedido do dono do projeto, 2026-10-17). Pesquisa e

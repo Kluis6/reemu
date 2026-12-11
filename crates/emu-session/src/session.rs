@@ -102,6 +102,8 @@ enum Command {
     SetPaused(bool, Sender<Result<(), u32>>),
     SaveState(Sender<Option<Vec<u8>>>),
     RestoreState(Vec<u8>, Sender<bool>),
+    GetSaveRam(Sender<Option<Vec<u8>>>),
+    SetSaveRam(Vec<u8>, Sender<bool>),
     /// Troca o `AudioSink` em runtime (mudou o device / sample rate nas configs).
     ReloadAudio(AudioSinkFactory, Sender<()>),
     GetCoreOptions(Sender<(Vec<CoreOptionDefinition>, HashMap<String, String>)>),
@@ -728,6 +730,16 @@ impl EmuSession {
         self.call(|reply| Command::RestoreState(data, reply))
     }
 
+    /// Lê a save RAM (bateria) atual do core em execução, se houver.
+    pub fn get_save_ram(&self) -> Result<Option<Vec<u8>>, SessionError> {
+        self.call(Command::GetSaveRam)
+    }
+
+    /// Substitui a save RAM (bateria) do core em execução e atualiza o `.srm`.
+    pub fn set_save_ram(&self, data: Vec<u8>) -> Result<bool, SessionError> {
+        self.call(|reply| Command::SetSaveRam(data, reply))
+    }
+
     /// Recria o `AudioSink` na thread supervisora (mudança de device/sample
     /// rate nas configs, sem precisar recarregar o jogo).
     pub fn reload_audio(&self, factory: AudioSinkFactory) -> Result<(), SessionError> {
@@ -1185,6 +1197,16 @@ static KEYBOARD_ANALOG: AnalogState = AnalogState::new();
 /// combinados em modo híbrido com os controles locais no `snapshot_input()`.
 static REMOTE_PAD: RetroPadState = RetroPadState::new();
 static REMOTE_ANALOG: AnalogState = AnalogState::new();
+/// Controles vindos dos assentos da live (`SeatHost`, portas `0..4`), isolados
+/// dos controles locais e do controle Wi-Fi.
+static LIVE_SEAT_PAD: RetroPadState = RetroPadState::new();
+static LIVE_SEAT_ANALOG: AnalogState = AnalogState::new();
+/// Em modo `takeover` (assento na porta 0), silencia os controles locais na
+/// porta 0 para o jogo, mantendo os atalhos e o menu do host no shell.
+static LOCAL_PORT0_MUTED: AtomicBool = AtomicBool::new(false);
+/// Quando este ReEmu está sentado como convidado numa live alheia, mantém
+/// `PARENT_PAD` e `KEYBOARD_PAD` ativos mesmo sem jogo local aberto.
+static LIVE_SEAT_GUEST_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Estado do RetroPad alimentado pelo controle (thread de gamepad).
 pub fn retropad() -> &'static RetroPadState {
@@ -1213,6 +1235,61 @@ pub fn remote_analog() -> &'static AnalogState {
 
 pub fn analog() -> &'static AnalogState {
     &PARENT_ANALOG
+}
+
+/// Estado do RetroPad alimentado pelos assentos de uma transmissão ao vivo.
+pub fn live_seat_pad() -> &'static RetroPadState {
+    &LIVE_SEAT_PAD
+}
+
+/// Analógicos e gatilhos alimentados pelos assentos de uma transmissão ao vivo.
+pub fn live_seat_analog() -> &'static AnalogState {
+    &LIVE_SEAT_ANALOG
+}
+
+/// Silencia ou restaura os controles locais do host na porta 0 (modo takeover).
+pub fn set_local_port0_muted(muted: bool) {
+    LOCAL_PORT0_MUTED.store(muted, Ordering::Release);
+}
+
+/// Informa se a porta 0 local do host está silenciada por um takeover.
+pub fn is_local_port0_muted() -> bool {
+    LOCAL_PORT0_MUTED.load(Ordering::Acquire)
+}
+
+/// Zera uma porta de assento da live e desfaz o mute da porta 0 se `port == 0`.
+pub fn clear_live_seat_port(port: usize) {
+    if port == 0 {
+        LOCAL_PORT0_MUTED.store(false, Ordering::Release);
+    }
+    LIVE_SEAT_PAD.set_mask(port, 0);
+    LIVE_SEAT_ANALOG.set_stick(port, 0, 0, 0);
+    LIVE_SEAT_ANALOG.set_stick(port, 1, 0, 0);
+    LIVE_SEAT_ANALOG.set_triggers(port, 0, 0);
+}
+
+/// Zera todas as portas de assento da live e restaura a porta 0 local.
+pub fn clear_live_seat_inputs() {
+    LOCAL_PORT0_MUTED.store(false, Ordering::Release);
+    LIVE_SEAT_PAD.clear();
+    LIVE_SEAT_ANALOG.clear();
+}
+
+/// Marca se este ReEmu está enviando controles como convidado de uma live.
+pub fn set_live_seat_guest_active(active: bool) {
+    let prev = LIVE_SEAT_GUEST_ACTIVE.swap(active, Ordering::AcqRel);
+    if prev && !active {
+        PARENT_PAD.clear();
+        PARENT_ANALOG.clear();
+        KEYBOARD_PAD.clear();
+        KEYBOARD_ANALOG.clear();
+        input_desktop::keymap::release_sticks();
+    }
+}
+
+/// Informa se este ReEmu está capturando controles como convidado de uma live.
+pub fn is_live_seat_guest_active() -> bool {
+    LIVE_SEAT_GUEST_ACTIVE.load(Ordering::Acquire)
 }
 
 /// Guarda uma opção que o core trocou sozinho, pro app gravar.
@@ -1273,14 +1350,26 @@ fn merge_test_input(ports: &mut [PortInput; 4], test: &[PortInput; 4]) {
 }
 
 fn snapshot_input() -> [PortInput; 4] {
-    std::array::from_fn(|port| PortInput {
-        joypad_mask: PARENT_PAD.mask(port) | KEYBOARD_PAD.mask(port) | REMOTE_PAD.mask(port),
-        sticks: {
+    let mute_port0 = is_local_port0_muted();
+    std::array::from_fn(|port| {
+        let local_muted = port == 0 && mute_port0;
+        let local_mask = if local_muted {
+            0
+        } else {
+            PARENT_PAD.mask(port) | KEYBOARD_PAD.mask(port) | REMOTE_PAD.mask(port)
+        };
+        let seat_mask = LIVE_SEAT_PAD.mask(port);
+        let seat_sticks = LIVE_SEAT_ANALOG.sticks(port);
+        let sticks = if local_muted {
+            seat_sticks
+        } else {
             let pad = PARENT_ANALOG.sticks(port);
             let kb = KEYBOARD_ANALOG.sticks(port);
             let rem = REMOTE_ANALOG.sticks(port);
             std::array::from_fn(|i| {
-                if kb[i] != (0, 0) {
+                if seat_sticks[i] != (0, 0) {
+                    seat_sticks[i]
+                } else if kb[i] != (0, 0) {
                     kb[i]
                 } else if rem[i] != (0, 0) {
                     rem[i]
@@ -1288,12 +1377,23 @@ fn snapshot_input() -> [PortInput; 4] {
                     pad[i]
                 }
             })
-        },
-        triggers: {
+        };
+        let seat_trig = LIVE_SEAT_ANALOG.triggers(port);
+        let triggers = if local_muted {
+            seat_trig
+        } else {
             let local = PARENT_ANALOG.triggers(port);
             let rem = REMOTE_ANALOG.triggers(port);
-            (local.0.max(rem.0), local.1.max(rem.1))
-        },
+            (
+                local.0.max(rem.0).max(seat_trig.0),
+                local.1.max(rem.1).max(seat_trig.1),
+            )
+        };
+        PortInput {
+            joypad_mask: local_mask | seat_mask,
+            sticks,
+            triggers,
+        }
     })
 }
 
@@ -1504,7 +1604,7 @@ fn gamepad_loop(shared: Arc<Shared>) {
                 .unwrap_or_else(|p| p.into_inner())
                 .extend(outcome.captured);
         }
-        if !outcome.nav.is_empty() {
+        if !outcome.nav.is_empty() && !is_live_seat_guest_active() {
             shared
                 .nav
                 .lock()
@@ -1531,7 +1631,7 @@ fn gamepad_loop(shared: Arc<Shared>) {
                 .unwrap_or_else(|p| p.into_inner())
                 .extend(outcome.disconnected);
         }
-        if !shared.game_focused.load(Ordering::Relaxed) {
+        if !shared.game_focused.load(Ordering::Relaxed) && !is_live_seat_guest_active() {
             // no menu, nada de input de jogo
             PARENT_PAD.clear();
             KEYBOARD_PAD.clear();
@@ -2943,6 +3043,7 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 }
             }
             Command::Unload(reply) => {
+                clear_live_seat_inputs();
                 pre_load_netplay = false;
                 shared.rewinding.store(false, Ordering::Release);
                 shared.ra_gen.fetch_add(1, Ordering::AcqRel);
@@ -3106,6 +3207,52 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         _ => false,
                     }
                 };
+                let _ = reply.send(ok);
+            }
+            Command::GetSaveRam(reply) => {
+                let bytes = if shared.vk_local_active.load(Ordering::Acquire) {
+                    let sh = Arc::clone(&shared);
+                    on_vk_thread(&shared, move || {
+                        sh.vk_local
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .as_ref()
+                            .and_then(|lc| lc.save_ram())
+                    })
+                } else {
+                    match (proc.as_ref(), events.as_ref()) {
+                        (Some(p), Some(erx)) => {
+                            request_save_ram(p, erx, &shared, &mut sink, &mut ring)
+                        }
+                        _ => None,
+                    }
+                };
+                let _ = reply.send(bytes);
+            }
+            Command::SetSaveRam(data, reply) => {
+                let ok = if shared.vk_local_active.load(Ordering::Acquire) {
+                    let clone = data.clone();
+                    let sh = Arc::clone(&shared);
+                    on_vk_thread(&shared, move || {
+                        sh.vk_local
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .as_mut()
+                            .is_some_and(|lc| lc.restore_save_ram(&clone))
+                    })
+                } else if let Some(p) = proc.as_ref() {
+                    p.channel
+                        .send(&ToChild::SetSaveRam(data.clone()), &[])
+                        .is_ok()
+                } else {
+                    false
+                };
+                if ok {
+                    if let Some(path) = current_srm.as_ref() {
+                        write_srm(path, &data);
+                        last_srm_flush = Instant::now();
+                    }
+                }
                 let _ = reply.send(ok);
             }
             Command::ReloadAudio(make, reply) => {
@@ -3654,8 +3801,14 @@ mod input_merge_tests {
     use super::*;
     use domain::input::RetroPadButton;
 
+    static GLOBAL_PAD_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn keyboard_and_gamepad_do_not_release_each_other() {
+        let _guard = GLOBAL_PAD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        clear_live_seat_inputs();
         // porta 3: não disputa os globais com outros testes
         KEYBOARD_PAD.set(3, RetroPadButton::Left, true);
         PARENT_PAD.set(3, RetroPadButton::Left, true); // stick passou do limiar
@@ -3676,6 +3829,98 @@ mod input_merge_tests {
         );
         KEYBOARD_PAD.clear();
         PARENT_PAD.clear();
+    }
+
+    #[test]
+    fn live_seat_coop_merges_ports_1_to_3_while_keeping_host_on_port_0() {
+        let _guard = GLOBAL_PAD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        PARENT_PAD.clear();
+        PARENT_ANALOG.clear();
+        KEYBOARD_PAD.clear();
+        KEYBOARD_ANALOG.clear();
+        clear_live_seat_inputs();
+
+        let bit_a = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::A);
+        let bit_b = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::B);
+        let bit_x = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::X);
+        let bit_y = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::Y);
+
+        PARENT_PAD.set(0, RetroPadButton::A, true);
+        PARENT_ANALOG.set_stick(0, 0, 1200, -800);
+        live_seat_pad().set_mask(1, bit_b);
+        live_seat_analog().set_stick(1, 0, -4000, 5000);
+        live_seat_analog().set_triggers(1, 1000, 2000);
+        live_seat_pad().set_mask(2, bit_x);
+        live_seat_pad().set_mask(3, bit_y);
+
+        let snap = snapshot_input();
+        assert_eq!(snap[0].joypad_mask, bit_a);
+        assert_eq!(snap[0].sticks[0], (1200, -800));
+        assert_eq!(snap[1].joypad_mask, bit_b);
+        assert_eq!(snap[1].sticks[0], (-4000, 5000));
+        assert_eq!(snap[1].triggers, (1000, 2000));
+        assert_eq!(snap[2].joypad_mask, bit_x);
+        assert_eq!(snap[3].joypad_mask, bit_y);
+
+        PARENT_PAD.clear();
+        PARENT_ANALOG.clear();
+        clear_live_seat_inputs();
+    }
+
+    #[test]
+    fn live_seat_takeover_mutes_local_port_0_and_unmute_restores_immediately() {
+        let _guard = GLOBAL_PAD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        PARENT_PAD.clear();
+        PARENT_ANALOG.clear();
+        KEYBOARD_PAD.clear();
+        KEYBOARD_ANALOG.clear();
+        REMOTE_PAD.clear();
+        REMOTE_ANALOG.clear();
+        clear_live_seat_inputs();
+
+        let bit_a = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::A);
+        let bit_start = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::Start);
+        let bit_right = 1u16 << core_loader_desktop::libretro_joypad_id(RetroPadButton::Right);
+
+        // Host aperta A no controle, Start no teclado e move os sticks/gatilhos na porta 0.
+        PARENT_PAD.set(0, RetroPadButton::A, true);
+        KEYBOARD_PAD.set(0, RetroPadButton::Start, true);
+        PARENT_ANALOG.set_stick(0, 0, 9000, -9000);
+        KEYBOARD_ANALOG.set_stick(0, 1, 3000, 3000);
+        PARENT_ANALOG.set_triggers(0, 4000, 5000);
+
+        // Convidado em takeover alimenta `live_seat_pad`/`live_seat_analog` na porta 0.
+        live_seat_pad().set_mask(0, bit_right);
+        live_seat_analog().set_stick(0, 0, -1234, 5678);
+        live_seat_analog().set_triggers(0, 777, 888);
+        set_local_port0_muted(true);
+        assert!(is_local_port0_muted());
+
+        let muted_snap = snapshot_input();
+        assert_eq!(
+            muted_snap[0].joypad_mask, bit_right,
+            "controle e teclado locais da porta 0 ficam mudos durante takeover"
+        );
+        assert_eq!(muted_snap[0].sticks, [(-1234, 5678), (0, 0)]);
+        assert_eq!(muted_snap[0].triggers, (777, 888));
+
+        // Retomar o controle restaura a porta 0 do host imediatamente.
+        clear_live_seat_port(0);
+        assert!(!is_local_port0_muted());
+        let restored_snap = snapshot_input();
+        assert_eq!(restored_snap[0].joypad_mask, bit_a | bit_start);
+        assert_eq!(restored_snap[0].sticks, [(9000, -9000), (3000, 3000)]);
+        assert_eq!(restored_snap[0].triggers, (4000, 5000));
+
+        PARENT_PAD.clear();
+        PARENT_ANALOG.clear();
+        KEYBOARD_PAD.clear();
+        KEYBOARD_ANALOG.clear();
+        clear_live_seat_inputs();
     }
 
     #[test]

@@ -1419,6 +1419,13 @@ fn run_one_frame(
             fps,
             core_sample_rate
         );
+        let _ = channel.send(
+            &ToParent::AvInfoChanged {
+                fps,
+                sample_rate: t.sample_rate,
+            },
+            &[],
+        );
     }
 
     let t0 = diag.as_mut().map(|d| {

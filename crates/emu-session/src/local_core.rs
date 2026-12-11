@@ -349,6 +349,10 @@ impl LocalCore {
         self.core.save_ram()
     }
 
+    pub(crate) fn restore_save_ram(&mut self, data: &[u8]) -> bool {
+        self.core.restore_save_ram(data)
+    }
+
     pub(crate) fn core_options(&self) -> (Vec<CoreOptionDefinition>, HashMap<String, String>) {
         (
             core_loader_desktop::core_options(),

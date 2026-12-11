@@ -11,6 +11,7 @@ mod commands;
 mod covers;
 mod credentials;
 mod decoration;
+mod deep_link;
 mod gamelog;
 mod gas;
 mod gpu;
@@ -26,6 +27,7 @@ mod gpu;
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
 mod live;
+mod live_seats;
 mod netplay;
 mod netplay_dev;
 mod parties;
@@ -67,6 +69,14 @@ fn env_flag(key: &str, default: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let cli_args: Vec<String> = std::env::args().collect();
+    let early_dir = deep_link::early_data_dir();
+    let primary_guard = match deep_link::claim_or_forward(&early_dir, &cli_args) {
+        deep_link::InstanceClaim::Primary(guard) => guard,
+        deep_link::InstanceClaim::ForwardedToRunning => return,
+    };
+    deep_link::register_url_scheme_best_effort();
+
     // Pânico em qualquer thread vai pro log com o nome dela, além do stderr
     // de sempre. Sem isso, a thread do vídeo morria (ex.: erro do wgpu
     // tratado como fatal, ver `gpu::install_gpu_error_handler`) e o log só
@@ -89,6 +99,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .manage(deep_link::DeepLinkState::new(primary_guard))
         .manage(live::notice::NoticeState::default())
         .manage(updates::UpdateState::default())
         .manage(ra::RaState::default())
@@ -227,6 +238,9 @@ pub fn run() {
             netplay_dev::init(app.handle());
             netplay::init(app.handle());
             parties::init(app.handle());
+            live_seats::init(app.handle(), base.clone());
+            app.state::<deep_link::DeepLinkState>()
+                .attach_app(app.handle().clone());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -728,6 +742,21 @@ pub fn run() {
             commands::set_device_port,
             commands::clear_device_port,
             commands::list_device_ports,
+            deep_link::deep_link_take_pending,
+            live_seats::live_seats_host_state,
+            live_seats::live_seats_accept,
+            live_seats::live_seats_decline,
+            live_seats::live_seats_block,
+            live_seats::live_seats_remove,
+            live_seats::live_seats_restore_control,
+            live_seats::live_seats_set_requests_open,
+            live_seats::live_seats_restore_backup,
+            live_seats::live_seat_guest_state,
+            live_seats::live_seat_guest_preview,
+            live_seats::live_seat_guest_start,
+            live_seats::live_seat_guest_whep_start,
+            live_seats::live_seat_guest_whep_stop,
+            live_seats::live_seat_guest_leave,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao construir o app Tauri");

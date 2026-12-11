@@ -289,6 +289,7 @@ impl Engine {
             local::rom_slot_files_with_uuid(&rom, library.rom_game_uuid(rom_id), &self.dirs.saves);
         let platform = platform_for_system(&rom.system_id);
         files.extend(local::system_saves(&self.dirs.system, platform).map_err(failed)?);
+        files.extend(local::save_card_saves(&self.dirs.saves, platform).map_err(failed)?);
         files.extend(
             local::rom_folder_saves(&self.roms, &rom, &self.dirs.saves)
                 .await

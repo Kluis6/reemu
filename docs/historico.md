@@ -568,6 +568,52 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Predefinicoes reais para Dolphin e ParaLLEl PS2, dica de reinicio, ajustes de transmissao (`live/end` + `Date`) e correcao de jogos PAL 50 Hz no Dolphin**.
+  `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` acrescentam
+  predefinicoes completas para `dolphin_libretro` e `pcsx2_libretro` (chaves e valores
+  conferidos nos schemas reais das DLLs instaladas), incluem `efb_scale` em
+  `RESOLUTION_KEY` e mostram dica localizada (`game.preset.restartHint`) quando o preset
+  altera opcoes que so passam a valer ao reabrir o jogo. Na transmissao ao vivo,
+  `live/session.rs` amplia o orcamento do `live/end` para 6 s (2 s na saida do app) e
+  remove o prazo interno duplicado no `reqwest` para registrar qualquer estouro como
+  estouro de orcamento em vez de `Refusal::Network`, enquanto
+  `Client::authed_json_with_server_date` extrai o cabecalho HTTP `Date` em
+  `StartAnswer.server_now` para medir a validade da credencial WHIP sem depender do
+  relogio local. No `core-loader-desktop` e `core-host-desktop`,
+  `refresh_fps_from_av_info` passa a rodar ao fim de cada quadro quando `fps_from_av_info`
+  esta ativo e propaga `ToParent::AvInfoChanged`, corrigindo jogos PAL 50 Hz de GameCube
+  que ficavam presos em 59,94 Hz apos o boot. Atualiza `TASKS.md` e `docs/ai-context/`
+  concluindo tambem os itens entregues de Cheats e Rewind.
+
+- **2026-12-11: Cloud Saves do Dolphin (GameCube e Wii) e fechamento das Partes 1 a 4 com o Alvanista**.
+  `sync/platform.rs` mapeia `gamecube` para `gcn` (`SavePlatform::GameCube` do GameKave,
+  teto de 16 MB e leitura nativa de banners/icones em `gcn_card.rs` e `gcn.rs`).
+  `sync/local.rs` e `sync/engine.rs` passam a sincronizar cartoes de memoria brutos
+  (`.raw`, `.gcp`) e arquivos `.gci` do Dolphin em `dolphin-emu/User/GC` (raiz, `USA`,
+  `EUR`, `JAP` e subpastas `Card A`/`Card B`), preservando exatamente o campo `core` da
+  porta WebDAV do Alvanista (`savedav/path.go`), alem das pastas de titulo da NAND do
+  Wii (`dolphin-emu/User/Wii/title/00010000/<title_hex>`) empacotadas em `.zip`
+  deterministico e casadas ao serial de 4 bytes do disco (`524d4345` <-> `RMCE01`).
+  Fecha os itens das Partes 1 a 4 de Saves na nuvem em `TASKS.md`.
+
+- **2026-12-11: Jogar junto pela live no ReEmu (Planos 4 e 5: host, convidado, `reemu://` e instancia unica por pasta de dados)**.
+  `apps/desktop/src-tauri/src/deep_link.rs` reivindica `instance.lock` por `data_dir`
+  (`REEMU_DATA_DIR`, preservando duas instancias lado a lado no mesmo PC para testes),
+  encaminha argumentos `reemu://live/<uuid>/seat?mode=coop|takeover` validados por porta
+  local autenticada em `127.0.0.1` e registra `HKCU\Software\Classes\reemu` no Windows.
+  No host (`apps/desktop/src-tauri/src/live_seats/`), a entrada em `Live` anuncia
+  `supported` e `ports` do jogo aberto, escuta eventos `live_seat_*` pelo stream SSE do
+  parceiro (`realtime.rs` com `SCOPE_LIVE`), dispara o aviso sonoro `liveSeatRequest`,
+  grava copia atomica pre-assento de SRAM + save state (ate 3 por ROM em
+  `save-backups/live-seats/<rom_id>/`) antes de `POST .../ready`, abre `SeatHost` sobre
+  relay TURN, alimenta `emu_session::live_seat_pad()`/`live_seat_analog()` (com porta 0
+  local silenciada em `takeover` e retomada imediata em `restore_control`), contabiliza
+  `played_seconds` descontando pausas e oferece restauracao consciente do modo Hardcore
+  em `LiveSeatsHostSection.tsx`. No convidado, `LiveSeatDeepLinkDialog.tsx` exige
+  confirmacao explicita antes de iniciar o pedido e `LiveSeatGuestScreen.tsx`
+  (`/live-seat/:liveId`) exibe o video WHEP da live (SDP negociado via Rust sem abrir a
+  CSP do WebView2) enquanto transmite o controle/teclado local por `SeatGuest`.
+
 - **2026-12-11: Partidas marcadas em 17 sistemas, filtro de sistemas de disco e endurecimento assincrono do Netplay**.
   `PARTY_SYSTEMS` (`screens/parties/partySystems.ts`) passa de 10 para 17 sistemas,
   espelhando `NetplaySystems` do Alvanista com a entrada de `pcengine`, `supergrafx`,

@@ -414,6 +414,22 @@ impl Client {
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
     ) -> Result<(u16, serde_json::Value)> {
+        self.authed_json_with_server_date(method, path, body, timeout)
+            .await
+            .map(|(status, val, _)| (status, val))
+    }
+
+    pub(crate) async fn authed_json_with_server_date(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Option<Duration>,
+    ) -> Result<(
+        u16,
+        serde_json::Value,
+        Option<chrono::DateTime<chrono::Utc>>,
+    )> {
         match self.store.has_session().await {
             Ok(true) => {}
             Ok(false) => return Err(ClientError::AuthEnded),
@@ -586,7 +602,14 @@ impl Client {
         path: &str,
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
-    ) -> std::result::Result<(u16, serde_json::Value), MeError> {
+    ) -> std::result::Result<
+        (
+            u16,
+            serde_json::Value,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+        MeError,
+    > {
         let mut req = self
             .http
             .request(method, format!("{}{path}", self.api))
@@ -601,7 +624,17 @@ impl Client {
             .send()
             .await
             .map_err(|e| MeError::Failed(transport(e)))?;
-        Self::parse_partner_response(path, resp).await
+        let server_date = Self::response_server_date(&resp);
+        let (status, val) = Self::parse_partner_response(path, resp).await?;
+        Ok((status, val, server_date))
+    }
+
+    fn response_server_date(resp: &reqwest::Response) -> Option<chrono::DateTime<chrono::Utc>> {
+        resp.headers()
+            .get(reqwest::header::DATE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
+            .map(|dt| dt.with_timezone(&chrono::Utc))
     }
 
     async fn send_authed_multipart(
