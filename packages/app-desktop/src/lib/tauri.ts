@@ -2654,3 +2654,134 @@ export function onPartyRequest(cb: (r: PartyRequestEventDto) => void): () => voi
 export function onPartyUpdated(cb: (u: PartyUpdatedEventDto) => void): () => void {
   return listenAppEvent<PartyUpdatedEventDto>('party-updated', cb)
 }
+
+// --- Jogar junto pela live (`deep_link.rs` + `live_seats/`) -----------------
+
+export interface DeepLinkAction {
+  liveId: string
+  mode: 'coop' | 'takeover' | string
+}
+
+export interface HostSeatEntryDto {
+  seatId: string | null
+  port: number
+  mode: 'coop' | 'takeover' | string
+  alvaId: string
+  username: string
+  avatarUrl: string | null
+}
+
+export interface HostSeatRequestDto {
+  id: string
+  alvaId: string
+  username: string
+  avatarUrl: string | null
+  mode: 'coop' | 'takeover' | string
+  client: 'browser' | 'reemu' | string
+  state: string
+  port: number
+  seatId: string | null
+}
+
+export interface HostSeatBackupDto {
+  backupId: string
+  romId: string
+  seatId: string
+  guestUsername: string
+  createdAtMs: number
+  hasSram: boolean
+  hasState: boolean
+}
+
+export interface HostLiveSeatsStateDto {
+  available: boolean
+  liveId: string | null
+  supported: boolean
+  requestsOpen: boolean
+  ports: number
+  canCoop: boolean
+  canTakeover: boolean
+  seats: HostSeatEntryDto[]
+  requests: HostSeatRequestDto[]
+  backups: HostSeatBackupDto[]
+}
+
+export interface RestoreBackupReportDto {
+  restoredSram: boolean
+  restoredState: boolean
+  hardcoreBlockedState: boolean
+}
+
+export interface GuestLivePreviewDto {
+  liveId: string
+  postId: string
+  state: string
+  hostAlvaId: string
+  hostUsername: string
+  gameTitle: string
+  viewers: number
+  supported: boolean
+  requestsOpen: boolean
+  canCoop: boolean
+  canTakeover: boolean
+}
+
+export interface GuestLiveSeatStateDto {
+  phase: 'idle' | 'joining' | 'pending' | 'accepted' | 'connecting' | 'playing' | 'closed' | 'error' | string
+  liveId: string | null
+  hostUsername: string | null
+  gameTitle: string | null
+  mode: string | null
+  port: number | null
+  seatId: string | null
+  reason: string | null
+  whepReady: boolean
+}
+
+export const deepLinkTakePending = () => invoke<DeepLinkAction | null>('deep_link_take_pending')
+
+export function onDeepLink(cb: (action: DeepLinkAction) => void): () => void {
+  return listenAppEvent<DeepLinkAction>('reemu-deep-link', cb)
+}
+
+export const liveSeatsHostState = (refresh = false) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_host_state', { refresh })
+export const liveSeatsAccept = (requestId: string, port?: number) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_accept', { requestId, port: port ?? null })
+export const liveSeatsDecline = (requestId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_decline', { requestId })
+export const liveSeatsBlock = (requestId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_block', { requestId })
+export const liveSeatsRemove = (seatId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_remove', { seatId })
+export const liveSeatsRestoreControl = (seatId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_restore_control', { seatId })
+export const liveSeatsSetRequestsOpen = (requestsOpen: boolean) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_set_requests_open', { requestsOpen })
+export const liveSeatsRestoreBackup = (backupId: string) =>
+  invoke<RestoreBackupReportDto>('live_seats_restore_backup', { backupId })
+
+export function onLiveSeatsHostChanged(cb: (st: HostLiveSeatsStateDto) => void): () => void {
+  return listenAppEvent<HostLiveSeatsStateDto>('live-seats-host-changed', cb)
+}
+export function onLiveSeatRequestChime(cb: () => void): () => void {
+  return listenAppEvent<null>('live-seat-request-arrived', () => cb())
+}
+
+export const liveSeatGuestState = () => invoke<GuestLiveSeatStateDto>('live_seat_guest_state')
+export const liveSeatGuestPreview = (liveId: string) =>
+  invoke<GuestLivePreviewDto>('live_seat_guest_preview', { liveId })
+export const liveSeatGuestStart = (
+  liveId: string,
+  mode: string,
+  hostUsername: string,
+  gameTitle: string,
+) => invoke<GuestLiveSeatStateDto>('live_seat_guest_start', { liveId, mode, hostUsername, gameTitle })
+export const liveSeatGuestWhepStart = (offerSdp: string) =>
+  invoke<string>('live_seat_guest_whep_start', { offerSdp })
+export const liveSeatGuestWhepStop = () => invoke<void>('live_seat_guest_whep_stop')
+export const liveSeatGuestLeave = () => invoke<void>('live_seat_guest_leave')
+
+export function onLiveSeatGuestChanged(cb: (st: GuestLiveSeatStateDto) => void): () => void {
+  return listenAppEvent<GuestLiveSeatStateDto>('live-seats-guest-changed', cb)
+}

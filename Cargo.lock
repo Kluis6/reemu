@@ -5881,6 +5881,7 @@ dependencies = [
  "library-scan",
  "live-feed",
  "live-publish",
+ "live-seat",
  "log",
  "md-5 0.10.6",
  "net",

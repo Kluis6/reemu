@@ -800,6 +800,7 @@ fn has_realtime_scope_for(st: &crate::alvanista::AlvanistaStatus) -> bool {
             s == config::SCOPE_NOTIFICATIONS
                 || s == config::SCOPE_CHAT
                 || s == config::SCOPE_NETPLAY
+                || s == config::SCOPE_LIVE
         })
 }
 
@@ -887,6 +888,15 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                                                 app.try_state::<crate::parties::PartiesState>()
                                             {
                                                 ps.on_frame(&app, &frame).await;
+                                            }
+                                        }
+                                        if frame.event_type == "live_seats"
+                                            || frame.event_type.starts_with("live_seat_")
+                                        {
+                                            if let Some(ls) =
+                                                app.try_state::<crate::live_seats::LiveSeatsState>()
+                                            {
+                                                ls.on_frame(&app, &frame).await;
                                             }
                                         }
                                         let maybe_ev = rt.apply_frame(&frame);

@@ -6,6 +6,7 @@ import { BindingCapture } from '../components/BindingCapture'
 import { OnScreenKeyboard } from '../components/OnScreenKeyboard'
 import { Splash, SPLASH_EXIT_MS } from '../components/Splash'
 import { FilePicker } from '../components/FilePicker'
+import { LiveSeatDeepLinkDialog } from '../components/LiveSeatDeepLinkDialog'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
 import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
@@ -89,6 +90,7 @@ export function RootLayout() {
       <PodcastDockPlayer />
       <NetplayInviteDialog />
       <PartyInviteDialog />
+      <LiveSeatDeepLinkDialog />
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />

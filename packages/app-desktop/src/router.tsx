@@ -55,6 +55,7 @@ export const router = createHashRouter([
               { path: 'radar', lazy: page(() => import('./screens/CreatorRadar'), (m) => m.CreatorRadar) },
               { path: 'mensagens', lazy: page(() => import('./screens/Messages'), (m) => m.Messages) },
               { path: 'perfil', lazy: page(() => import('./screens/ProfilePage'), (m) => m.ProfilePage) },
+              { path: 'live-seat/:liveId', lazy: page(() => import('./screens/LiveSeatGuestScreen'), (m) => m.LiveSeatGuestScreen) },
               {
                 path: 'settings',
                 lazy: page(() => import('./layouts/SettingsLayout'), (m) => m.SettingsLayout),

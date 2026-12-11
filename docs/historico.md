@@ -568,6 +568,24 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Jogar junto pela live no ReEmu (Planos 4 e 5: host, convidado, `reemu://` e instancia unica por pasta de dados)**.
+  `apps/desktop/src-tauri/src/deep_link.rs` reivindica `instance.lock` por `data_dir`
+  (`REEMU_DATA_DIR`, preservando duas instancias lado a lado no mesmo PC para testes),
+  encaminha argumentos `reemu://live/<uuid>/seat?mode=coop|takeover` validados por porta
+  local autenticada em `127.0.0.1` e registra `HKCU\Software\Classes\reemu` no Windows.
+  No host (`apps/desktop/src-tauri/src/live_seats/`), a entrada em `Live` anuncia
+  `supported` e `ports` do jogo aberto, escuta eventos `live_seat_*` pelo stream SSE do
+  parceiro (`realtime.rs` com `SCOPE_LIVE`), dispara o aviso sonoro `liveSeatRequest`,
+  grava copia atomica pre-assento de SRAM + save state (ate 3 por ROM em
+  `save-backups/live-seats/<rom_id>/`) antes de `POST .../ready`, abre `SeatHost` sobre
+  relay TURN, alimenta `emu_session::live_seat_pad()`/`live_seat_analog()` (com porta 0
+  local silenciada em `takeover` e retomada imediata em `restore_control`), contabiliza
+  `played_seconds` descontando pausas e oferece restauracao consciente do modo Hardcore
+  em `LiveSeatsHostSection.tsx`. No convidado, `LiveSeatDeepLinkDialog.tsx` exige
+  confirmacao explicita antes de iniciar o pedido e `LiveSeatGuestScreen.tsx`
+  (`/live-seat/:liveId`) exibe o video WHEP da live (SDP negociado via Rust sem abrir a
+  CSP do WebView2) enquanto transmite o controle/teclado local por `SeatGuest`.
+
 - **2026-12-11: Partidas marcadas em 17 sistemas, filtro de sistemas de disco e endurecimento assincrono do Netplay**.
   `PARTY_SYSTEMS` (`screens/parties/partySystems.ts`) passa de 10 para 17 sistemas,
   espelhando `NetplaySystems` do Alvanista com a entrada de `pcengine`, `supergrafx`,

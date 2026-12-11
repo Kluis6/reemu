@@ -324,7 +324,9 @@ pub(crate) fn install(app: &AppHandle) {
     // espera este laço) e não entra em pânico (um pânico aqui mataria o laço em silêncio).
     let on_change: Arc<dyn Fn(View) + Send + Sync> = Arc::new(move |view: View| {
         keeper.hold(holds_background_workload(&view.phase));
-        if let Err(e) = for_change.emit(LIVE_STATE_EVENT, dto_from(&view)) {
+        let dto = dto_from(&view);
+        crate::live_seats::notify_live_phase(&for_change, dto.phase == LivePhase::Live);
+        if let Err(e) = for_change.emit(LIVE_STATE_EVENT, dto) {
             log::warn!(target: "live", "não avisou a interface da mudança: {e}");
         }
     });

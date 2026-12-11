@@ -14,9 +14,12 @@ import {
   alvanistaOpenSite,
   liveEnd,
   liveOpenPage,
+  liveSeatsHostState,
   liveStart,
   liveState,
+  onLiveSeatsHostChanged,
   onLiveStateChanged,
+  type HostSeatEntryDto,
   type LiveState,
 } from '../lib/tauri'
 
@@ -90,6 +93,7 @@ export function LiveBroadcastCard({
   const { t, i18n } = useTranslation()
   const { connect, connecting } = useAlvanistaConnect({ scopes: ['live', 'gamelog'] })
   const [state, setState] = useState<LiveState | null>(null)
+  const [seats, setSeats] = useState<HostSeatEntryDto[]>([])
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
@@ -158,8 +162,21 @@ export function LiveBroadcastCard({
   const phase = state?.phase
   useEffect(() => {
     if (phase !== 'live') return
+    let alive = true
+    const off = onLiveSeatsHostChanged((next) => {
+      if (alive) setSeats(next.seats)
+    })
+    void liveSeatsHostState(false)
+      .then((snap) => {
+        if (alive) setSeats(snap.seats)
+      })
+      .catch(() => {})
     const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
+    return () => {
+      alive = false
+      off()
+      clearInterval(id)
+    }
   }, [phase])
 
   // Um comando por vez: o segundo toque antes de o primeiro voltar, ou antes de
@@ -366,6 +383,11 @@ export function LiveBroadcastCard({
         </Body1>
         {clockText && <Body1>{clockText}</Body1>}
         <Caption1 className={s.muted}>{t('live.viewers', { count: state.viewers })}</Caption1>
+        {seats.map((seat) => (
+          <Caption1 key={`${seat.port}-${seat.alvaId}`} className={s.muted}>
+            {`P${seat.port + 1} @${seat.username || t('live.seats.unknownGamer')}`}
+          </Caption1>
+        ))}
       </div>
     )
   }

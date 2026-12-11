@@ -36,6 +36,7 @@ import { CheatsPanel } from "../../components/CheatsPanel";
 import { CloseButton } from "../../components/CloseButton";
 import { GameAchievementsPanel } from "../../components/GameAchievementsPanel";
 import { GameLogPanel } from "../../components/GameLogPanel";
+import { LiveSeatsHostSection } from "../../components/LiveSeatsHostSection";
 import { SaveStateThumb } from "../../components/SaveStateThumb";
 import { SelectBlock } from "../../components/SettingBlock";
 import { isUserPreset, useUserShaderPresets } from "../../components/UserShaderPresets";
@@ -465,6 +466,8 @@ export function PauseMenu({
                 )}
               </div>
             )}
+
+          {!inMatch && <LiveSeatsHostSection open={open} />}
 
           {tab === "states" && !inMatch && (
             <>

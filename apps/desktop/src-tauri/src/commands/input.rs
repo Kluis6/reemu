@@ -58,7 +58,7 @@ pub fn input_key(
 
     // Teclado → porta 1: botões e direções de analógico (mapa configurável).
     use input_desktop::keymap::{self, KeyTarget};
-    let down = pressed && game_focused;
+    let down = pressed && (game_focused || emu_session::is_live_seat_guest_active());
     for target in keymap::resolve(&code) {
         match target {
             KeyTarget::Button(button) => emu_session::keyboard_pad().set(0, button, down),

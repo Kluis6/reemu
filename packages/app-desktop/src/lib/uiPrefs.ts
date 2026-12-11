@@ -35,7 +35,14 @@ export function setReduceMotion(on: boolean) {
   applyReduceMotion(on)
 }
 
-export type UiSound = 'move' | 'confirm' | 'back' | 'liveStart' | 'liveEnding' | 'liveEnd'
+export type UiSound =
+  | 'move'
+  | 'confirm'
+  | 'back'
+  | 'liveStart'
+  | 'liveEnding'
+  | 'liveEnd'
+  | 'liveSeatRequest'
 
 // Tons curtos e baixos, gerados na hora: sem arquivo de áudio para distribuir.
 const TONES: Record<UiSound, { freq: number; ms: number }> = {
@@ -45,6 +52,7 @@ const TONES: Record<UiSound, { freq: number; ms: number }> = {
   liveStart: { freq: 880, ms: 120 },
   liveEnding: { freq: 660, ms: 200 },
   liveEnd: { freq: 440, ms: 200 },
+  liveSeatRequest: { freq: 784, ms: 95 },
 }
 
 let audio: AudioContext | null = null

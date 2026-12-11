@@ -1172,3 +1172,32 @@ Das decisões do cartão (a terceira e a quarta rodadas acima):
 - **O foco movido ao seletor** com um leitor de tela ou um controle.
 - **Qualquer coisa contra o Alvanista de produção,** que continua valendo para
   tudo acima.
+
+---
+
+## 9. Jogar junto pela live (Planos 4 e 5 no ReEmu)
+
+- **Porta `reemu://` e instancia unica por pasta de dados (`apps/desktop/src-tauri/src/deep_link.rs`):**
+  a trava `instance.lock` vive dentro de `data_dir` (`REEMU_DATA_DIR`), nunca global na
+  maquina (D347). Um segundo processo na mesma pasta encaminha a acao validada por TCP
+  autenticado em `127.0.0.1` (`instance.addr`) e sai antes de abrir janela. Apenas
+  `reemu://live/<uuid>/seat?mode=coop|takeover` passa pelo parser, e nenhuma chamada de
+  rede acontece antes da confirmacao da pessoa em `LiveSeatDeepLinkDialog.tsx`.
+- **Host (`apps/desktop/src-tauri/src/live_seats/`, `LiveSeatsHostSection.tsx`):**
+  ao entrar na fase `Live`, o ReEmu publica `supported` (exige jogo com arquivo `.srm`/SRAM
+  ou suporte a save state) e `ports` (`1..=4`). Eventos `live_seat_request`,
+  `live_seat_update`, `live_seat_open`, `live_seat_signal` e `live_seat_closed` chegam
+  pelo stream SSE (`realtime.rs`, habilitado tambem com `SCOPE_LIVE`). Antes de responder
+  `POST /api/partner/v1/live/seats/:seat_id/ready`, o host grava uma copia atomica de
+  SRAM e save state em `save-backups/live-seats/<rom_id>/` (mantendo as 3 mais recentes
+  por ROM). O `PadReader` de `SeatHost` alimenta `emu_session::live_seat_pad()` e
+  `live_seat_analog()` a ~60 Hz; em `takeover` (porta 0), `set_local_port0_muted(true)`
+  silencia o controle local do host ate `Retomar o controle` ou o encerramento do assento.
+  `played_seconds` so avanca enquanto a sessao nao esta pausada e e reportado a cada 15 s
+  em `/played` e no `/close`.
+- **Convidado no ReEmu (`LiveSeatGuestScreen.tsx`, rota `/live-seat/:liveId`):**
+  entra na sala por `/api/partner/v1/live/watch/:id/join`, negocia o SDP recvonly do WHEP
+  pelo proxy Rust (`live_seat_guest_whep_start` / `live_seat_guest_whep_stop`, mantendo
+  intacta a CSP `'self' ipc: http://ipc.localhost` do WebView2 e o token WHEP fora do JS)
+  e envia o controle/teclado local da porta 0 a ~60 Hz por `PendingGuest` / `SeatGuest`
+  sobre relay TURN.
