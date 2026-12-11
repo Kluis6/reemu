@@ -1,10 +1,10 @@
 # 34 - Partidas marcadas
 
-**Status:** implementado no ReEmu (branch `netplay/9-parties`), esperando uma versão publicada do ReEmu. O servidor está em produção: o lugar de jogo `reemu` no Alvanista desde a versão 2.238.0 e as rotas de parceiro, o `party_id` no netplay e os quadros `party_*` desde a 2.243.0.
+**Status:** implementado no ReEmu (`main` do fork, PR #23), esperando uma versão publicada do ReEmu. O servidor está em produção: o lugar de jogo `reemu` no Alvanista desde a versão 2.238.0 e as rotas de parceiro, o `party_id` no netplay e os quadros `party_*` desde a 2.243.0. Os dez sistemas de partida e o `member`/`by_host` do `party_updated` chegam com o PR #1312 do Alvanista; antes dele, o servidor aceita só os cinco primeiros sistemas e o ReEmu cai no caminho da lista guardada (seção 5).
 
 ## 1. O que é e para quem
 
-Uma partida marcada é uma Co-op Party do Alvanista com o lugar de jogo (`venue`) `reemu`: duas pessoas que são Gamers conectadas combinam um dia e uma hora para jogar um título de 8 ou 16 bits pelo netplay do doc [33](33-netplay-rollback.md). É uma party como as outras (o mesmo post no feed, o mesmo check-in no fim, as mesmas badges, o mesmo karma de presença e as mesmas regras de falta), com travas que o servidor impõe: dois jogadores, só Gamers, uma plataforma (a do sistema da ROM) e a conta Alvanista como contato, sem usuário de plataforma e sem chave de cofre.
+Uma partida marcada é uma Co-op Party do Alvanista com o lugar de jogo (`venue`) `reemu`: duas pessoas que são Gamers conectadas combinam um dia e uma hora para jogar um título dos sistemas de partida (D326) pelo netplay do doc [33](33-netplay-rollback.md). É uma party como as outras (o mesmo post no feed, o mesmo check-in no fim, as mesmas badges, o mesmo karma de presença e as mesmas regras de falta), com travas que o servidor impõe: dois jogadores, só Gamers, uma plataforma (a do sistema da ROM) e a conta Alvanista como contato, sem usuário de plataforma e sem chave de cofre.
 
 O ReEmu entra de duas formas: quem marca (botão "Marcar partida" na página da ROM) e quem recebe (convite, lembretes, "Jogar com @fulano"). Uma party marcada no site com "Pelo ReEmu, online" aparece no ReEmu do mesmo jeito.
 
@@ -56,7 +56,7 @@ O fim, na prática: o servidor fecha a party quando uma sessão conectada termin
 
 ### Estado e eventos no frontend
 
-`stores/usePartiesStore.ts` guarda o convite pendente, o status mais recente por party (`statusById`, que nunca regride: `closed` não volta para `live`) e os convites automáticos do lobby. `hooks/useParties.ts` é a consulta (react-query com o `staleTime` padrão do app e um `refetchInterval` de 5 min; a aba chama `refetch()` ao abrir; reconexão do stream e eventos `party-*` invalidam). Os toasts do `party-updated` nomeiam quem agiu pela partida na lista guardada de antes do evento: o quadro de cada membro só traz `requested`, `invited` e `confirmed` (quem recusou some dele) e chega também a quem agiu, então ninguém é avisado do próprio ato e uma recusa sem nome conhecido sai sem nome. `hooks/usePartyEvents.ts` liga os três eventos abaixo ao store, aos toasts e à invalidação.
+`stores/usePartiesStore.ts` guarda o convite pendente, o status mais recente por party (`statusById`, que nunca regride: `closed` não volta para `live`) e os convites automáticos do lobby. `hooks/useParties.ts` é a consulta (react-query com o `staleTime` padrão do app e um `refetchInterval` de 5 min; a aba chama `refetch()` ao abrir; reconexão do stream e eventos `party-*` invalidam). Os toasts do `party-updated` de uma mudança de membro usam o `member` e o `by_host` do quadro (seção 6): o nome vem do quadro, ninguém é avisado do próprio ato (nem o host que aceitou ou recusou um pedido) e quem pediu para entrar ouve que o host recusou o pedido. Num quadro sem os dois (servidor anterior ao Alvanista que os manda, ou quem não vê a linha da pessoa e recebe só o motivo), o nome vem da partida na lista guardada de antes do evento: o quadro de cada membro só traz `requested`, `invited` e `confirmed` (quem recusou some dele) e chega também a quem agiu, então uma recusa sem nome conhecido sai sem nome. `hooks/usePartyEvents.ts` liga os três eventos abaixo ao store, aos toasts e à invalidação.
 
 ## 6. Contrato com o Alvanista
 
@@ -87,7 +87,7 @@ Mais três comandos que não são rotas: `party_set_rom(partyId, romId)` (grava 
 |---|---|---|
 | `party_invite` | `party-invite` | ao convidado, quando a party é marcada para depois (não para "agora" com convidado, D340) |
 | `party_request` | `party-request` | ao host, quando alguém pede para entrar numa party aberta |
-| `party_updated` | `party-updated` | a todos os membros, com `reason` em `confirmed`, `declined`, `left`, `removed`, `rescheduled`, `started`, `closed`, `cancelled` |
+| `party_updated` | `party-updated` | a todos os membros, com `reason` em `confirmed`, `declined`, `left`, `removed`, `rescheduled`, `started`, `closed`, `cancelled`; nos quatro primeiros, `member` (`{alva_id, username, avatar_url}` de quem a mudança envolve) e `by_host` (se o host fez a mudança), sempre juntos e só para quem veria a linha dessa pessoa: o host, a própria pessoa e, numa confirmação, outro confirmado; quem não vê recebe só o motivo |
 
 No `party-invite`, o pai já resolve se o convidado tem a ROM (`hasContent`) por `rom_md5`.
 
@@ -111,7 +111,7 @@ Do desenho (`superpowers/specs/2026-12-10-reemu-scheduled-parties-design.md` no 
 
 - **D324.** A party ganha um lugar de jogo (`venue`): `platform` ou `reemu`.
 - **D325.** Party pelo ReEmu: dois jogadores, só Gamers, o contato é a conta Alvanista.
-- **D326.** A plataforma é o sistema da ROM, só entre os cinco sistemas de partida do servidor (`NetplaySystems` em `internal/service/coopparty/venue.go`: NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance). O netplay em si verifica mais sistemas (Mega Drive, Master System, Game Gear, SG-1000, Atari 2600), onde "Jogar online" vale; o ReEmu desabilita "Marcar partida" fora da lista do servidor (`screens/parties/partySystems.ts`, com um teste que fixa a lista), com explicação.
+- **D326.** A plataforma é o sistema da ROM, só entre os sistemas de partida do servidor (`NetplaySystems` em `internal/service/coopparty/venue.go`): NES, Super Nintendo, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive, Master System, Game Gear, SG-1000 e Atari 2600, os sistemas que os cores de `NETPLAY_VERIFIED` declaram, menos o Sega CD. O ClownMDEmu abre Sega CD, mas o harness só rodou Mega Drive nele, e uma partida de disco esbarra em mais coisas: precisa de BIOS, que a oferta de ROM nunca transfere (D199), a imagem passa do teto de 64 MiB da oferta e um par cue/bin não tem um `rom_md5` único. O registro do gearsystem não diz qual ROM o harness rodou; Master System, Game Gear e SG-1000 entram porque a certificação é por core e o "Jogar online" já os oferece pelo mesmo core, e uma rodada do `verify_core` com uma ROM de Game Gear e uma de SG-1000 fica pendente. O ReEmu desabilita "Marcar partida" fora da lista do servidor (`screens/parties/partySystems.ts`, com um teste que fixa a lista), com explicação; a lista do ReEmu e a do servidor mudam juntas.
 - **D327.** As duas portas de entrada valem: "Marcar partida" no ReEmu e "Onde jogar" no site.
 - **D328.** Só o host liga a partida, e o horário é combinado, não trava.
 - **D329.** A conexão põe a party ao vivo; só o host encerra (na prática, ver R18 na seção 4).

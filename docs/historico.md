@@ -568,6 +568,18 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Partidas marcadas em dez sistemas e toasts com quem mudou**.
+  "Marcar partida" passa a valer também para Mega Drive, Master System, Game Gear,
+  SG-1000 e Atari 2600 (`screens/parties/partySystems.ts`, espelho de
+  `NetplaySystems` do servidor), os sistemas dos cores certificados em 2026-12-10;
+  o Sega CD fica de fora (D326). O `party-updated` ganha `member` e `byHost`, que o
+  Alvanista manda juntos a quem veria a linha da pessoa: o host ouve quem aceitou,
+  recusou ou saiu pelo nome do quadro, ninguém ouve do próprio ato e quem pediu para
+  entrar ouve que o host recusou o pedido (`parties.toast.requestDeclined`). Sem os
+  dois campos o toast segue o caminho antigo, pela lista guardada. O servidor sai
+  no PR #1312 do Alvanista, que vai para produção antes deste; detalhes em
+  `docs/ai-context/34-partidas-marcadas.md`.
+
 - **2026-12-11: Expansao do Netplay para 41 cores certificados e opcoes deterministicas automaticas**.
   Varredura sistematica em ondas do harness `verify_core` (10.000 frames em duas
   portas, gemeos com rollback e defasagem de relogio, 50 pontos de fidelidade,
