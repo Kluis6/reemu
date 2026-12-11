@@ -111,15 +111,30 @@ Na documentação, Vulkan é o mais rápido e OpenGL o mais compatível.
 
 O arquivo não descreve o impacto dessas opções.
 
-## PS2: LRPS2 (`pcsx2_libretro` no catálogo)
+## PS2: ParaLLEl PS2 (`pcsx2_libretro` no catálogo, schema conferido na DLL `v2.0.0-77f2b7e`)
 
-Na documentação: ParaLLEl-GS tem alta precisão e é recomendado se rodar em velocidade total, com
-GPU dedicada; integrados Intel não seriam rápidos o bastante quando o texto foi escrito. Software
-serve aos jogos que exigem mais precisão, e no modo por hardware os erros são mais comuns. A
-GameIndex embutida aplica correções por jogo.
+| Chave | Valores e efeito |
+|---|---|
+| `pcsx2_upscale_multiplier` | `1x (Native)`, `2x`, `4x`, `8x`; exige reabrir o jogo (`(Restart)`) |
+| `pcsx2_anisotropic_filtering` | `disabled` a `16x`; melhora texturas em ângulo oblíquo |
+| `pcsx2_trilinear_filtering` | `disabled` em Desempenho, `Automatic` em Qualidade |
+| `pcsx2_blending_accuracy` | `Basic` preserva transparências padrão sem o custo de `High` (usado em Qualidade) |
+| `pcsx2_dithering` | `Unscaled` em 1x; `Scaled` acompanha a resolução interna ampliada |
+| `pcsx2_mtvu` | `enabled` move a VU1 para outra thread; exige reabrir o jogo (`(Restart)`) |
 
-**Não verificado:** as chaves das opções. O caminho do repositório não respondeu e a página não
-as lista. Deve ser o último core a receber predefinição.
+Opções de underclock/overclock (`pcsx2_ee_cycle_rate`, `pcsx2_ee_cycle_skip`), widescreen (`pcsx2_widescreen_hint`) e hacks manuais (`pcsx2_enable_hw_hacks`) ficam fora das predefinições gerais.
+
+## GameCube e Wii: Dolphin (`dolphin_libretro`, schema conferido na DLL `2609.0.159+a91b1d311d`)
+
+| Chave | Valores e efeito |
+|---|---|
+| `dolphin_efb_scale` | `1` a `12` (`1` em Desempenho, `4` em Qualidade) |
+| `dolphin_anti_aliasing` | `0` (desligado) em Desempenho, `2` (4x MSAA) em Qualidade |
+| `dolphin_max_anisotropy` | `0` (1x) a `4` (16x) |
+| `dolphin_pixel_lighting` | `disabled` em Desempenho, `enabled` em Qualidade |
+| `dolphin_force_true_color` | `disabled` em Desempenho, `enabled` em Qualidade |
+| `dolphin_fast_depth_calculation` | `enabled` nos dois níveis |
+| `dolphin_main_cpu_thread` | `enabled` (Dual Core) nos dois níveis |
 
 ## Fontes
 

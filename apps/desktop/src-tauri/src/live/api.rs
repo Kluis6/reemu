@@ -77,6 +77,9 @@ pub(crate) struct StartAnswer {
     pub post_id: String,
     pub state: LiveState,
     pub ingest: Ingest,
+    /// Hora do servidor no cabeçalho HTTP `Date` da resposta, usada para medir
+    /// quanto falta da credencial sem depender do relógio de parede local.
+    pub server_now: Option<DateTime<Utc>>,
     pub max_seconds: Option<u32>,
     pub unlimited: bool,
     pub watch_url: String,
@@ -221,7 +224,26 @@ fn ingest_is_acceptable(protocol: &str, url: &str) -> bool {
     }
 }
 
-/// Faz o pedido e separa o sucesso (2xx, com o corpo) da recusa já traduzida.
+/// Faz o pedido e separa o sucesso (2xx, com o corpo e a data do servidor) da recusa já traduzida.
+async fn call_with_date(
+    alva: &Alvanista,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<&Value>,
+    timeout: Option<Duration>,
+) -> Result<(Value, Option<DateTime<Utc>>), Refusal> {
+    let (status, val, server_now) = alva
+        .partner_json_with_server_date(method, path, body, timeout)
+        .await
+        .map_err(refusal_from_client)?;
+    if (200..300).contains(&status) {
+        return Ok((val, server_now));
+    }
+    let refusal = refusal_from(status, &val);
+    log::debug!("live: {path} recusada: {refusal:?}");
+    Err(refusal)
+}
+
 async fn call(
     alva: &Alvanista,
     method: reqwest::Method,
@@ -229,16 +251,9 @@ async fn call(
     body: Option<&Value>,
     timeout: Option<Duration>,
 ) -> Result<Value, Refusal> {
-    let (status, val) = alva
-        .partner_json_with_timeout(method, path, body, timeout)
+    call_with_date(alva, method, path, body, timeout)
         .await
-        .map_err(refusal_from_client)?;
-    if (200..300).contains(&status) {
-        return Ok(val);
-    }
-    let refusal = refusal_from(status, &val);
-    log::debug!("live: {path} recusada: {refusal:?}");
-    Err(refusal)
+        .map(|(val, _)| val)
 }
 
 #[derive(Deserialize)]
@@ -304,7 +319,8 @@ struct StartWire {
 /// Pede ao servidor para começar a transmitir a sessão de jogo `session_id`.
 pub(crate) async fn start(alva: &Alvanista, session_id: i64) -> Result<StartAnswer, Refusal> {
     let body = serde_json::json!({ "session_id": session_id, "trigger": "manual" });
-    let val = call(alva, reqwest::Method::POST, START_PATH, Some(&body), None).await?;
+    let (val, server_now) =
+        call_with_date(alva, reqwest::Method::POST, START_PATH, Some(&body), None).await?;
     let wire: StartWire = serde_json::from_value(val).map_err(|_| Refusal::Unavailable)?;
     if !ingest_is_acceptable(&wire.ingest.protocol, &wire.ingest.url) {
         return Err(Refusal::Unavailable);
@@ -320,6 +336,7 @@ pub(crate) async fn start(alva: &Alvanista, session_id: i64) -> Result<StartAnsw
             token: Secret::new(wire.ingest.token),
             token_expires_at,
         },
+        server_now,
         max_seconds: wire.max_seconds,
         unlimited: wire.limits.unlimited,
         watch_url: wire.watch_url,
@@ -872,5 +889,23 @@ mod tests {
         let result = end(&alva, Some(Duration::from_millis(300))).await;
         assert_eq!(result, Err(Refusal::Network));
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn start_reads_the_http_date_header_into_server_now() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(START_PATH))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Date", "Sun, 06 Dec 2026 17:00:02 GMT")
+                    .set_body_json(start_limited()),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let alva = alva_connected(&server).await;
+        let answer = start(&alva, 123).await.unwrap();
+        assert_eq!(answer.server_now, Some(utc("2026-12-06T17:00:02Z")));
     }
 }

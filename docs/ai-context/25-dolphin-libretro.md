@@ -13,7 +13,10 @@ D3D11 depende do [projeto de Direct3D por core](24-direct3d-por-core.md).
   arquivos `dolphin-emu/Sys` no diretório de sistema. O perfil gravável
   fica sob `dolphin-emu/User` no diretório de saves. IPL de GameCube é
   opcional para a maior parte dos jogos e pode ser importado pelo usuário
-  quando necessário. [Documentação do Dolphin libretro](https://docs.libretro.com/library/dolphin/)
+  quando necessário. Jogos PAL 50 Hz que oscilam para 59,94 Hz durante o boot
+  e voltam a 50 Hz sem `SET_GEOMETRY` têm o `fps` relido a cada quadro por
+  `DesktopCore::refresh_fps_from_av_info` e propagado por `ToParent::AvInfoChanged`.
+  [Documentação do Dolphin libretro](https://docs.libretro.com/library/dolphin/)
 - O arquivo de informações do core lista GameCube e Wii e declara extensões
   de discos, executáveis e listas. Conferir `retro_get_system_info`, opções
   de renderização e controles na DLL ou no SO exato antes de publicar

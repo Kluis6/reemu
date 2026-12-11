@@ -568,6 +568,23 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Predefinicoes reais para Dolphin e ParaLLEl PS2, dica de reinicio, ajustes de transmissao (`live/end` + `Date`) e correcao de jogos PAL 50 Hz no Dolphin**.
+  `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` acrescentam
+  predefinicoes completas para `dolphin_libretro` e `pcsx2_libretro` (chaves e valores
+  conferidos nos schemas reais das DLLs instaladas), incluem `efb_scale` em
+  `RESOLUTION_KEY` e mostram dica localizada (`game.preset.restartHint`) quando o preset
+  altera opcoes que so passam a valer ao reabrir o jogo. Na transmissao ao vivo,
+  `live/session.rs` amplia o orcamento do `live/end` para 6 s (2 s na saida do app) e
+  remove o prazo interno duplicado no `reqwest` para registrar qualquer estouro como
+  estouro de orcamento em vez de `Refusal::Network`, enquanto
+  `Client::authed_json_with_server_date` extrai o cabecalho HTTP `Date` em
+  `StartAnswer.server_now` para medir a validade da credencial WHIP sem depender do
+  relogio local. No `core-loader-desktop` e `core-host-desktop`,
+  `refresh_fps_from_av_info` passa a rodar ao fim de cada quadro quando `fps_from_av_info`
+  esta ativo e propaga `ToParent::AvInfoChanged`, corrigindo jogos PAL 50 Hz de GameCube
+  que ficavam presos em 59,94 Hz apos o boot. Atualiza `TASKS.md` e `docs/ai-context/`
+  concluindo tambem os itens entregues de Cheats e Rewind.
+
 - **2026-12-11: Cloud Saves do Dolphin (GameCube e Wii) e fechamento das Partes 1 a 4 com o Alvanista**.
   `sync/platform.rs` mapeia `gamecube` para `gcn` (`SavePlatform::GameCube` do GameKave,
   teto de 16 MB e leitura nativa de banners/icones em `gcn_card.rs` e `gcn.rs`).

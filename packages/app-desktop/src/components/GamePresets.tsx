@@ -2,7 +2,14 @@ import { Button, Caption1, Text, makeStyles, mergeClasses, tokens } from "@fluen
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { corePreset, detectLevel, presetChanges, presetHasOptions, type PresetLevel } from "../lib/corePresets";
+import {
+  corePreset,
+  detectLevel,
+  presetChanges,
+  presetHasOptions,
+  presetRequiresRestart,
+  type PresetLevel,
+} from "../lib/corePresets";
 import { getCoreOptions, setCoreOption } from "../lib/tauri";
 import { errorToast } from "../lib/toast";
 import { useToastStore } from "../stores/useToastStore";
@@ -74,6 +81,12 @@ export function GamePresets({ coreId, romId }: { coreId: string; romId: string }
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
   const needsRun = options.isSuccess && list.length === 0;
+  const requiresRestart = !needsRun && hasOptions && presetRequiresRestart(preset, list);
+  const hintKey = needsRun
+    ? "game.preset.needsRun"
+    : requiresRestart
+      ? "game.preset.restartHint"
+      : "game.preset.supportHint";
   const button = (p: PresetLevel, onClick: () => void, disabled = false) => (
     <Button
       key={p}
@@ -93,7 +106,7 @@ export function GamePresets({ coreId, romId }: { coreId: string; romId: string }
       <div className={s.header}>
         <Text id={titleId} weight="semibold">{t("game.preset.title")}</Text>
         <Caption1 id={hintId} className={s.hint}>
-          {t(needsRun ? "game.preset.needsRun" : "game.preset.supportHint")}
+          {t(hintKey)}
         </Caption1>
       </div>
       <div className={s.row} role="radiogroup" aria-labelledby={titleId} aria-describedby={hintId}>

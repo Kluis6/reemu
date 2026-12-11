@@ -396,23 +396,18 @@ impl DesktopCore {
         g.base_width = w;
         g.base_height = h;
         g.aspect_ratio = ar;
-        if self.fps_from_av_info {
-            self.refresh_fps_from_av_info();
-        }
     }
 
-    /// O Dolphin muda o fps sem `SET_SYSTEM_AV_INFO`. No primeiro quadro ele
-    /// manda `SET_SYSTEM_AV_INFO` com o fps do boot (119,88 Hz em NTSC); ao
-    /// assentar em 59,94 Hz manda só `SET_GEOMETRY`, e o
-    /// `SET_SYSTEM_AV_INFO` só volta quando a taxa cruza 50/60 Hz
-    /// (`Source/Core/DolphinLibretro/Main.cpp`, `retro_run`, libretro/dolphin
-    /// `master`). Sem isto o app seguia chamando o core a 119,88 Hz e o jogo
-    /// corria no dobro da velocidade (Vulkan e OpenGL; no D3D o core usa
-    /// `SET_GEOMETRY` no primeiro quadro também e o app fica nos 59,94 do
-    /// load). O `retro_get_system_av_info` dele devolve a taxa atual, e o
-    /// libretro.h permite chamá-lo a qualquer hora depois do
-    /// `retro_load_game`. Só o fps é relido: a taxa de áudio fica a última
-    /// pedida.
+    /// O Dolphin muda o fps sem `SET_SYSTEM_AV_INFO` e nem sempre manda
+    /// `SET_GEOMETRY` junto (em jogos PAL de GameCube, declara 50 Hz no load,
+    /// sobe para 59,94 Hz durante o boot e volta a 50 Hz sem mudar a
+    /// geometria). No primeiro quadro NTSC ele manda `SET_SYSTEM_AV_INFO` com
+    /// 119,88 Hz e depois assenta em 59,94 Hz (`Source/Core/DolphinLibretro/Main.cpp`,
+    /// `retro_run`, libretro/dolphin `master`). Como `retro_get_system_av_info`
+    /// apenas lê a taxa alvo atual em memória e o `libretro.h` permite
+    /// chamá-lo a qualquer hora depois do `retro_load_game`, conferimos ao fim
+    /// de cada quadro quando `fps_from_av_info` está ativo. Só o fps é relido:
+    /// a taxa de áudio fica a última pedida.
     fn refresh_fps_from_av_info(&mut self) {
         let mut av: sys::retro_system_av_info = unsafe { std::mem::zeroed() };
         unsafe { (self.raw.get_system_av_info)(&mut av) };
@@ -604,6 +599,9 @@ impl DesktopCore {
         unsafe { (self.raw.run)() };
         self.run_audio_callback();
         self.apply_geometry_update();
+        if self.fps_from_av_info {
+            self.refresh_fps_from_av_info();
+        }
 
         if ffi_state::lock().as_ref().is_some_and(|st| st.headless) {
             return None;

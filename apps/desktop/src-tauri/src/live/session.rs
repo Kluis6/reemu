@@ -150,9 +150,9 @@ impl Timing {
     pub(crate) const fn product() -> Self {
         Self {
             tick: Duration::from_millis(250),
-            end_budget: Duration::from_secs(2),
+            end_budget: Duration::from_secs(6),
             me_max_age: Duration::from_secs(5 * 60),
-            exit_end_budget: Duration::from_secs(1),
+            exit_end_budget: Duration::from_secs(2),
             start_back_warning: Duration::from_secs(3),
         }
     }
@@ -908,10 +908,11 @@ async fn media_returns(call: &mut Option<MediaCall>) -> Result<(), MediaProblem>
     }
 }
 
-/// O `live/end`, limitado ao orçamento duas vezes: no prazo do pedido e num teto em volta (uma
-/// renovação do par faria outro pedido).
+/// O `live/end`, limitado por um único teto em volta (que cobre também uma eventual renovação do
+/// par e registra o estouro como estouro de orçamento, sem que o prazo interno do `reqwest`
+/// devolva `Refusal::Network` antes).
 async fn end_live(alva: &Alvanista, budget: Duration) {
-    match tokio::time::timeout(budget, api::end(alva, Some(budget))).await {
+    match tokio::time::timeout(budget, api::end(alva, None)).await {
         Ok(Ok(())) => debug!(target: "live", "live/end respondeu"),
         Ok(Err(refusal)) => warn!(target: "live", "live/end falhou: {refusal:?}"),
         Err(_) => warn!(
@@ -924,8 +925,8 @@ async fn end_live(alva: &Alvanista, budget: Duration) {
 
 /// Registra a transmissão aberta no servidor, ou a falha de uma chamada, antes de a resposta ir
 /// para a máquina. Da resposta do `start` só saem os identificadores: a ingestão fica de fora.
-/// `now` é a hora de parede local, para avisar quando a credencial de um plano sem limite já
-/// chega perto do fim por ela.
+/// A validade restante é comparada com `answer.server_now` (cabeçalho `Date`) e só cai para `now`
+/// local quando a resposta não traz `Date`.
 fn note(input: &Input, now: DateTime<Utc>) {
     match input {
         Input::StartAnswered(Ok(answer)) => {
@@ -937,15 +938,16 @@ fn note(input: &Input, now: DateTime<Utc>) {
                 answer.post_id,
                 answer.state
             );
-            let short = (answer.ingest.token_expires_at - now)
+            let reference = answer.server_now.unwrap_or(now);
+            let short = (answer.ingest.token_expires_at - reference)
                 .to_std()
                 .map_or(true, |left| left < RENEW_BEFORE);
             if answer.unlimited && short {
                 warn!(
                     target: "live",
                     "a credencial da transmissão sem limite chegou com menos de {} min de \
-                     validade pelo relógio local: o relógio do computador pode estar errado, ou \
-                     o servidor não estendeu a credencial",
+                     validade: o servidor não estendeu a credencial (ou não enviou Date e o \
+                     relógio local está adiantado)",
                     RENEW_BEFORE.as_secs() / 60
                 );
             }
@@ -2107,6 +2109,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_slow_live_end_does_not_hold_the_unload_past_the_budget() {
+        const OVERFLOW: &str = "live/end passou do orçamento de 300 ms";
+        const NETWORK_FAIL: &str = "live/end falhou: Network";
+        let before = crate::sync::test_support::captured_logs().len();
         let rig = Rig::with(
             &ALL_SCOPES,
             Timing {
@@ -2124,6 +2129,18 @@ mod tests {
         assert!(began.elapsed() < s(1), "{:?}", began.elapsed());
         assert!(rig.requests().await.contains(&hit("POST", END)));
         assert!(rig.stops().contains(&false));
+        let new_logs: Vec<String> = crate::sync::test_support::captured_logs()
+            .into_iter()
+            .skip(before)
+            .collect();
+        assert!(
+            new_logs.iter().any(|line| line.contains(OVERFLOW)),
+            "esperava registro de estouro de orçamento, viu: {new_logs:?}"
+        );
+        assert!(
+            !new_logs.iter().any(|line| line.contains(NETWORK_FAIL)),
+            "estouro de orçamento não deve parecer falha de rede: {new_logs:?}"
+        );
     }
 
     #[tokio::test]

@@ -552,6 +552,7 @@ const en: Messages = {
       customTitle: 'Core options for this game',
       needsRun: 'Play once to unlock the presets for this core.',
       supportHint: 'Availability varies by core.',
+      restartHint: 'Some settings in this preset take effect next time you open the game.',
     },
     image: {
       aspect: 'Image aspect ratio',

@@ -552,6 +552,7 @@ const es: Messages = {
       customTitle: 'Opciones del core para este juego',
       needsRun: 'Juega una vez para activar las predefiniciones de este core.',
       supportHint: 'La disponibilidad varía según el core.',
+      restartHint: 'Algunos ajustes de esta predefinición se aplican al volver a abrir el juego.',
     },
     image: {
       aspect: 'Proporción de la imagen',

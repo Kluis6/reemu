@@ -553,6 +553,7 @@ const ptBR = {
       customTitle: 'Opções do core para este jogo',
       needsRun: 'Jogue uma vez para liberar as predefinições deste core.',
       supportHint: 'A disponibilidade varia conforme o core.',
+      restartHint: 'Alguns ajustes desta predefinição passam a valer ao reabrir o jogo.',
     },
     image: {
       aspect: 'Proporção da imagem',

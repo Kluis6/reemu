@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { CoreOption } from './bindings/CoreOption'
-import { corePreset, detectLevel, presetChanges, presetHasOptions, type CorePreset } from './corePresets'
+import {
+  corePreset,
+  detectLevel,
+  presetChanges,
+  presetHasOptions,
+  presetRequiresRestart,
+  type CorePreset,
+} from './corePresets'
 
 const preset: CorePreset = {
   performance: { res: '1x', skip: 'on' },
@@ -136,6 +143,29 @@ describe('corePresets', () => {
         option('melonds_opengl_scale_factor', ['1', '2', '4', '8']),
       ],
     ],
+    [
+      'dolphin_libretro',
+      [
+        option('dolphin_efb_scale', ['1', '2', '3', '4', '8']),
+        option('dolphin_anti_aliasing', ['0', '1', '2', '3']),
+        option('dolphin_max_anisotropy', ['0', '1', '2', '3', '4']),
+        option('dolphin_pixel_lighting', ['disabled', 'enabled']),
+        option('dolphin_force_true_color', ['disabled', 'enabled']),
+        option('dolphin_fast_depth_calculation', ['disabled', 'enabled']),
+        option('dolphin_main_cpu_thread', ['disabled', 'enabled']),
+      ],
+    ],
+    [
+      'pcsx2_libretro',
+      [
+        option('pcsx2_upscale_multiplier', ['1x (Native)', '2x', '4x', '8x']),
+        option('pcsx2_anisotropic_filtering', ['disabled', '2x', '4x', '8x', '16x']),
+        option('pcsx2_trilinear_filtering', ['Automatic', 'disabled', 'Trilinear (PS2)', 'Trilinear (Forced)']),
+        option('pcsx2_blending_accuracy', ['Minimum', 'Basic', 'Medium', 'High', 'Full']),
+        option('pcsx2_dithering', ['disabled', 'Scaled', 'Unscaled', 'Force 32bit']),
+        option('pcsx2_mtvu', ['disabled', 'enabled']),
+      ],
+    ],
   ])('applies and detects performance, quality, and normal round-trip for %s', (coreId, initial) => {
     const p = corePreset(coreId, initial)
     expect(p.resolutionOnly).toBeUndefined()
@@ -212,6 +242,23 @@ describe('corePresets', () => {
     expect(quality('beetle_psx_hw_internal_resolution', ['1x', '2x', '4x', '8x'])).toBe('4x')
     expect(quality('swanstation_GPU_ResolutionScale', ['1', '2', '4', '8'])).toBe('4')
     expect(quality('virtualjaguar_internal_resolution', ['1x', '2x'])).toBe('2x')
+    expect(quality('custom_efb_scale', ['1', '2', '4', '8'])).toBe('4')
+  })
+
+  it('detects when preset keys require reopening the game', () => {
+    const pspOpts = [option('ppsspp_internal_resolution', ['480x272', '1920x1088'])]
+    expect(presetRequiresRestart(corePreset('ppsspp_libretro', pspOpts), pspOpts)).toBe(false)
+
+    const pcsx2Opts = [
+      {
+        ...option('pcsx2_upscale_multiplier', ['1x (Native)', '4x']),
+        displayName: 'Video > Internal Resolution (Restart)',
+      },
+    ]
+    expect(presetRequiresRestart(corePreset('pcsx2_libretro', pcsx2Opts), pcsx2Opts)).toBe(true)
+
+    const flyOpts = [option('reicast_internal_resolution', ['640x480', '1920x1440'])]
+    expect(presetRequiresRestart(corePreset('flycast_libretro', flyOpts), flyOpts)).toBe(true)
   })
 
   it('a 2D core has nothing to change', () => {

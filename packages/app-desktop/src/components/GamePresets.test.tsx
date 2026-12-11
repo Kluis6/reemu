@@ -120,4 +120,15 @@ describe('GamePresets', () => {
     await mount('ppsspp_libretro')
     expect(radio('Personalizado').getAttribute('aria-checked')).toBe('true')
   })
+
+  it('shows the restart hint when preset options require reopening the game', async () => {
+    api.getCoreOptions.mockResolvedValue([
+      {
+        ...option('pcsx2_upscale_multiplier', ['1x (Native)', '4x']),
+        displayName: 'Video > Internal Resolution (Restart)',
+      },
+    ])
+    await mount('pcsx2_libretro')
+    expect(host.textContent).toContain('passam a valer ao reabrir o jogo')
+  })
 })

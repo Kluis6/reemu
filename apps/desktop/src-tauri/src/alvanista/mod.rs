@@ -332,12 +332,31 @@ impl Alvanista {
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
     ) -> Result<(u16, serde_json::Value), ClientError> {
+        self.partner_json_with_server_date(method, path, body, timeout)
+            .await
+            .map(|(status, val, _)| (status, val))
+    }
+
+    pub(crate) async fn partner_json_with_server_date(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Option<Duration>,
+    ) -> Result<
+        (
+            u16,
+            serde_json::Value,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+        ClientError,
+    > {
         if !self.has_session().await {
             return Err(ClientError::AuthEnded);
         }
         let res = self
             .client
-            .authed_json_with_timeout(method, path, body, timeout)
+            .authed_json_with_server_date(method, path, body, timeout)
             .await;
         if matches!(res, Err(ClientError::AuthEnded)) {
             let _ = self.store().mirror_clear().await;
