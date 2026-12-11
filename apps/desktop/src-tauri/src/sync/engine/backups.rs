@@ -14,6 +14,7 @@ impl Engine {
     pub(super) fn sweep_temps(&self) {
         let mut dirs = vec![self.dirs.saves.clone()];
         dirs.extend(local::system_dirs(&self.dirs.system));
+        dirs.extend(local::save_card_dirs(&self.dirs.saves));
         dirs.extend(local::folder_group_dirs(&self.dirs.saves));
         for dir in dirs {
             let Ok(entries) = std::fs::read_dir(&dir) else {

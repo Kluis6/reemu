@@ -1,0 +1,53 @@
+v=0
+o=- 2544910134565389374 1796464139 IN IP4 0.0.0.0
+s=-
+t=0 0
+a=msid-semantic:WMS *
+a=fingerprint:sha-256 2A:82:25:5B:5C:DB:47:8C:98:AB:21:A5:1E:60:D7:CF:EE:14:A6:F5:4F:7F:B8:A5:ED:45:DB:B6:DF:6C:EF:BC
+a=extmap-allow-mixed
+a=group:BUNDLE Y2e 1nx
+m=video 9 UDP/TLS/RTP/SAVPF 127 121 108 109
+c=IN IP4 0.0.0.0
+a=setup:active
+a=mid:Y2e
+a=ice-ufrag:UBHKfECqxjyLInHk
+a=ice-pwd:bRNHbgdUtZenPualzEjEjpoXifqlXhRM
+a=rtcp-mux
+a=rtcp-rsize
+a=rtpmap:127 H264/90000
+a=fmtp:127 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f
+a=rtcp-fb:127 nack
+a=rtcp-fb:127 nack pli
+a=rtcp-fb:127 transport-cc
+a=rtpmap:121 rtx/90000
+a=fmtp:121 apt=127
+a=rtpmap:108 H264/90000
+a=fmtp:108 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
+a=rtcp-fb:108 nack
+a=rtcp-fb:108 nack pli
+a=rtcp-fb:108 transport-cc
+a=rtpmap:109 rtx/90000
+a=fmtp:109 apt=108
+a=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
+a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid
+a=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id
+a=recvonly
+a=candidate:550359986 1 udp 2130706431 127.0.0.1 8189 typ host
+a=candidate:550359986 2 udp 2130706431 127.0.0.1 8189 typ host
+a=candidate:3755778176 1 tcp 1671430143 127.0.0.1 8189 typ host tcptype passive
+a=candidate:3755778176 2 tcp 1671430143 127.0.0.1 8189 typ host tcptype passive
+a=end-of-candidates
+m=audio 9 UDP/TLS/RTP/SAVPF 111
+c=IN IP4 0.0.0.0
+a=setup:active
+a=mid:1nx
+a=ice-ufrag:UBHKfECqxjyLInHk
+a=ice-pwd:bRNHbgdUtZenPualzEjEjpoXifqlXhRM
+a=rtcp-mux
+a=rtcp-rsize
+a=rtpmap:111 opus/48000/2
+a=fmtp:111 minptime=10;useinbandfec=1
+a=rtcp-fb:111 transport-cc
+a=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01
+a=recvonly

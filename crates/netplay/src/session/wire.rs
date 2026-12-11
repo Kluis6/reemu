@@ -161,7 +161,8 @@ impl Session {
             let used = frame
                 .checked_sub(self.used_base)
                 .and_then(|i| self.used.get(i as usize));
-            if used.is_some_and(|used| used[self.remote_port] != input) {
+            let rp = self.remote_port_at(frame);
+            if used.is_some_and(|used| used[rp] != input) {
                 self.schedule_rollback(frame);
             }
         }

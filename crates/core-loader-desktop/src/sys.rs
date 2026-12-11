@@ -29,6 +29,7 @@ pub const RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: c_uint = 8;
 pub const RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
 pub const RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: c_uint = 11;
+pub const RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
 pub const RETRO_ENVIRONMENT_SET_HW_RENDER: c_uint = 14;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE: c_uint = 15;
 pub const RETRO_ENVIRONMENT_SET_VARIABLES: c_uint = 16;
@@ -66,6 +67,8 @@ pub const RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE: c_int = 1;
 pub const RETRO_ENVIRONMENT_SET_GEOMETRY: c_uint = 37;
 pub const RETRO_ENVIRONMENT_GET_LANGUAGE: c_uint = 39;
 pub const RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: c_uint = 56;
+pub const RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION: c_uint = 57;
+pub const RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE: c_uint = 58;
 pub const RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: c_uint = 52;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS: c_uint = 53;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL: c_uint = 54;
@@ -181,12 +184,63 @@ pub struct retro_system_timing {
     pub sample_rate: f64,
 }
 
-/// `struct retro_controller_info` (libretro.h) — um por porta do console
+/// `struct retro_controller_description` (`libretro.h`).
+#[repr(C)]
+pub struct retro_controller_description {
+    pub desc: *const c_char,
+    pub id: c_uint,
+}
+
+/// `struct retro_controller_info` (libretro.h) - um por porta do console
 /// emulado; o array do `SET_CONTROLLER_INFO` termina num elemento zerado.
 #[repr(C)]
 pub struct retro_controller_info {
-    pub types: *const c_void,
+    pub types: *const retro_controller_description,
     pub num_types: c_uint,
+}
+
+pub type retro_set_eject_state_t = Option<unsafe extern "C" fn(ejected: bool) -> bool>;
+pub type retro_get_eject_state_t = Option<unsafe extern "C" fn() -> bool>;
+pub type retro_get_image_index_t = Option<unsafe extern "C" fn() -> c_uint>;
+pub type retro_set_image_index_t = Option<unsafe extern "C" fn(index: c_uint) -> bool>;
+pub type retro_get_num_images_t = Option<unsafe extern "C" fn() -> c_uint>;
+pub type retro_replace_image_index_t =
+    Option<unsafe extern "C" fn(index: c_uint, info: *const retro_game_info) -> bool>;
+pub type retro_add_image_index_t = Option<unsafe extern "C" fn() -> bool>;
+pub type retro_set_initial_image_t =
+    Option<unsafe extern "C" fn(index: c_uint, path: *const c_char) -> bool>;
+pub type retro_get_image_path_t =
+    Option<unsafe extern "C" fn(index: c_uint, path: *mut c_char, len: usize) -> bool>;
+pub type retro_get_image_label_t =
+    Option<unsafe extern "C" fn(index: c_uint, label: *mut c_char, len: usize) -> bool>;
+
+/// `struct retro_disk_control_callback` (`libretro.h`, comando 13).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct retro_disk_control_callback {
+    pub set_eject_state: retro_set_eject_state_t,
+    pub get_eject_state: retro_get_eject_state_t,
+    pub get_image_index: retro_get_image_index_t,
+    pub set_image_index: retro_set_image_index_t,
+    pub get_num_images: retro_get_num_images_t,
+    pub replace_image_index: retro_replace_image_index_t,
+    pub add_image_index: retro_add_image_index_t,
+}
+
+/// `struct retro_disk_control_ext_callback` (`libretro.h`, comando 58, v1).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct retro_disk_control_ext_callback {
+    pub set_eject_state: retro_set_eject_state_t,
+    pub get_eject_state: retro_get_eject_state_t,
+    pub get_image_index: retro_get_image_index_t,
+    pub set_image_index: retro_set_image_index_t,
+    pub get_num_images: retro_get_num_images_t,
+    pub replace_image_index: retro_replace_image_index_t,
+    pub add_image_index: retro_add_image_index_t,
+    pub set_initial_image: retro_set_initial_image_t,
+    pub get_image_path: retro_get_image_path_t,
+    pub get_image_label: retro_get_image_label_t,
 }
 
 /// `struct retro_memory_descriptor` (`libretro.h`).

@@ -62,6 +62,21 @@ describe('describeError', () => {
     expect(d.technical).toBe('algo estranho aconteceu')
     expect(d.hint).toMatch(/relate/)
   })
+
+  it('maps netplay codes to their rules', () => {
+    for (const code of [
+      'invitee_busy',
+      'expired',
+      'rom_missing',
+      'core_missing',
+      'unverified_core',
+    ] as const) {
+      expect(describeError(code, 'netplay').title).toBe(
+        i18n.t(`netplay.errors.${code}`),
+      )
+    }
+    expect(describeError('core_missing', 'netplay').fix).toBe('cores')
+  })
 })
 
 describe('errorText', () => {
@@ -81,5 +96,30 @@ describe('describeError em outro idioma', () => {
     await i18n.changeLanguage('es')
     expect(describeError('algo raro', 'saveHotkey').title).toBe('No se pudo guardar el atajo')
     await i18n.changeLanguage('pt-BR')
+  })
+})
+
+describe('describeError, partidas marcadas', () => {
+  it.each([
+    ['game_unresolved', /ainda não identificou este jogo/],
+    ['not_friend', /Gamers conectados/],
+    ['party_mismatch', /mudou ou já terminou/],
+    ['member_limit', /participa de partidas demais/],
+    ['bad_state', /já mudou/],
+    ['already_member', /já está nessa partida/],
+    ['account_muted', /silenciada/],
+    ['party_not_found', /não encontrada/],
+    ['venue_locked', /dois jogadores/],
+  ])('%s tem texto proprio', (code, title) => {
+    const d = describeError(new Error(code), 'openGame')
+    expect(d.title).toMatch(title)
+    expect(d.technical).toBe(code)
+  })
+
+  it('game_unresolved leva a escolher o jogo no catálogo, não a abrir o jogo', () => {
+    // Abrir o jogo não preenche o gameUuid; escolher no catálogo, sim.
+    const d = describeError('game_unresolved', 'party')
+    expect(d.hint).toContain(`${i18n.t('game.info')} › ${i18n.t('catalog.pick.button')}`)
+    expect(`${d.title} ${d.hint}`).not.toMatch(/abr(a|ir) o jogo/i)
   })
 })

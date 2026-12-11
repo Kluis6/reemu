@@ -61,6 +61,23 @@ pub struct Me {
 pub struct Entitlements {
     #[serde(default)]
     pub save_sync: bool,
+    /// O que o plano inclui da transmissão ao vivo. Ausente em servidores
+    /// sem a função.
+    #[serde(default)]
+    pub live: Option<LiveEntitlement>,
+}
+
+/// A transmissão ao vivo no plano da conta, como o `/me` a manda. Com
+/// `enabled: false` os demais campos não vêm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct LiveEntitlement {
+    pub enabled: bool,
+    #[serde(default)]
+    pub unlimited: Option<bool>,
+    #[serde(default)]
+    pub promo: Option<bool>,
+    #[serde(default)]
+    pub max_seconds: Option<u32>,
 }
 
 /// Resposta pública de `GET /api/partner/v1/home?lang=<lang>`.
@@ -165,6 +182,31 @@ impl Client {
             .map_err(|err| ClientError::Transient(err.to_string()))?
             .json()
             .await
+            .map_err(|err| ClientError::Transient(err.to_string()))
+    }
+
+    pub(crate) async fn public_profile(&self, username: &str) -> Result<Option<serde_json::Value>> {
+        let mut target = url::Url::parse(&format!("{}/api/v1/public/profiles", self.api))
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        target
+            .path_segments_mut()
+            .map_err(|()| ClientError::Transient("url invalida".into()))?
+            .push(username);
+        let resp = self
+            .http
+            .get(target)
+            .send()
+            .await
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = resp
+            .error_for_status()
+            .map_err(|err| ClientError::Transient(err.to_string()))?;
+        resp.json()
+            .await
+            .map(Some)
             .map_err(|err| ClientError::Transient(err.to_string()))
     }
 
@@ -352,10 +394,9 @@ impl Client {
     ///
     /// Sem sessão marcada, devolve `AuthEnded` sem tocar no chaveiro nem na
     /// rede. Em 404 genérico, 429 ou 5xx devolve `Transient` (exceto 503
-    /// `rom_resolve_disabled` e 404 `game_not_found`, devolvidos com status e
+    /// `rom_resolve_disabled` e 404 `game_not_found`, `party_not_found`, `member_not_found`, devolvidos com status e
     /// corpo para quem chamou tratar como regra de negócio, assim como os
     /// demais 4xx).
-    #[cfg(test)]
     pub(crate) async fn authed_json(
         &self,
         method: reqwest::Method,
@@ -373,6 +414,22 @@ impl Client {
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
     ) -> Result<(u16, serde_json::Value)> {
+        self.authed_json_with_server_date(method, path, body, timeout)
+            .await
+            .map(|(status, val, _)| (status, val))
+    }
+
+    pub(crate) async fn authed_json_with_server_date(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Option<Duration>,
+    ) -> Result<(
+        u16,
+        serde_json::Value,
+        Option<chrono::DateTime<chrono::Utc>>,
+    )> {
         match self.store.has_session().await {
             Ok(true) => {}
             Ok(false) => return Err(ClientError::AuthEnded),
@@ -545,7 +602,14 @@ impl Client {
         path: &str,
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
-    ) -> std::result::Result<(u16, serde_json::Value), MeError> {
+    ) -> std::result::Result<
+        (
+            u16,
+            serde_json::Value,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+        MeError,
+    > {
         let mut req = self
             .http
             .request(method, format!("{}{path}", self.api))
@@ -560,7 +624,17 @@ impl Client {
             .send()
             .await
             .map_err(|e| MeError::Failed(transport(e)))?;
-        Self::parse_partner_response(path, resp).await
+        let server_date = Self::response_server_date(&resp);
+        let (status, val) = Self::parse_partner_response(path, resp).await?;
+        Ok((status, val, server_date))
+    }
+
+    fn response_server_date(resp: &reqwest::Response) -> Option<chrono::DateTime<chrono::Utc>> {
+        resp.headers()
+            .get(reqwest::header::DATE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
+            .map(|dt| dt.with_timezone(&chrono::Utc))
     }
 
     async fn send_authed_multipart(
@@ -609,12 +683,35 @@ impl Client {
         }
         let parsed = resp.json::<serde_json::Value>().await.ok();
         let code = parsed.as_ref().and_then(partner_error_code);
-        if (status == StatusCode::SERVICE_UNAVAILABLE && code == Some("rom_resolve_disabled"))
+        // A exceção que guarda o corpo é por código de erro, não por rota: um código destes
+        // que o servidor passe a dar noutra rota também guarda o corpo lá.
+        if (status == StatusCode::SERVICE_UNAVAILABLE
+            && matches!(
+                code,
+                Some(
+                    "rom_resolve_disabled"
+                        | "netplay_unavailable"
+                        | "live_unavailable"
+                        | "live_paused"
+                        | "billing_unavailable"
+                        | "capacity"
+                )
+            ))
+            || (status == StatusCode::INTERNAL_SERVER_ERROR
+                && code == Some("billing_not_configured"))
             || (status == StatusCode::NOT_FOUND
                 && matches!(
                     code,
-                    Some("game_not_found" | "not_found" | "session_not_found")
+                    Some(
+                        "game_not_found"
+                            | "not_found"
+                            | "session_not_found"
+                            | "netplay_not_found"
+                            | "party_not_found"
+                            | "member_not_found"
+                    )
                 ))
+            || (status == StatusCode::TOO_MANY_REQUESTS && code == Some("rate_limited"))
             || (status.as_u16() == 507 && code == Some("quota_exceeded"))
         {
             return Ok((status.as_u16(), parsed.unwrap_or(serde_json::Value::Null)));
@@ -1380,11 +1477,57 @@ mod tests {
             r#"{"id":"a","username":"u","profile_url":"https://x/u","entitlements":{"save_sync":true}}"#,
         )
         .unwrap();
-        assert_eq!(with.entitlements, Some(Entitlements { save_sync: true }));
+        assert_eq!(
+            with.entitlements,
+            Some(Entitlements {
+                save_sync: true,
+                live: None
+            })
+        );
         let without: Me =
             serde_json::from_str(r#"{"id":"a","username":"u","profile_url":"https://x/u"}"#)
                 .unwrap();
         assert_eq!(without.entitlements, None);
+    }
+
+    const ME_WITH_LIVE: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true,"live":{"enabled":true,"unlimited":false,"promo":false,"max_seconds":180}}}"#;
+    const ME_LIVE_OFF: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true,"live":{"enabled":false}}}"#;
+    const ME_OLD_SERVER: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true}}"#;
+
+    #[test]
+    fn me_reads_the_live_entitlement() {
+        let me: Me = serde_json::from_str(ME_WITH_LIVE).unwrap();
+        assert_eq!(
+            me.entitlements.unwrap().live,
+            Some(LiveEntitlement {
+                enabled: true,
+                unlimited: Some(false),
+                promo: Some(false),
+                max_seconds: Some(180)
+            })
+        );
+    }
+
+    #[test]
+    fn me_reads_a_disabled_live_entitlement() {
+        let me: Me = serde_json::from_str(ME_LIVE_OFF).unwrap();
+        assert_eq!(
+            me.entitlements.unwrap().live,
+            Some(LiveEntitlement {
+                enabled: false,
+                unlimited: None,
+                promo: None,
+                max_seconds: None
+            })
+        );
+    }
+
+    #[test]
+    fn me_without_the_live_key_still_parses() {
+        let me: Me = serde_json::from_str(ME_OLD_SERVER).unwrap();
+        let ent = me.entitlements.unwrap();
+        assert_eq!(ent.live, None);
+        assert!(ent.save_sync);
     }
 
     #[tokio::test]

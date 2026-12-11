@@ -335,3 +335,119 @@ fn guest_delay_choice_is_only_a_request() {
     assert_eq!(out, vec![Action::Notify(Notice::InputDelay(3))]);
     assert_eq!(guest.stats().input_delay, 3);
 }
+
+#[test]
+fn swap_sides_is_host_authoritative_and_flips_ports_cleanly() {
+    let mut host = running_host();
+    let mut guest = running_guest();
+    assert_eq!(host.active_local_port(), 0);
+    assert_eq!(guest.active_local_port(), 1);
+
+    // Convidado pede a troca: só sai `SwapSidesReq`, sem mudar localmente.
+    let mut out = Vec::new();
+    guest.swap_sides(&mut out);
+    assert_eq!(out, vec![Action::SendControl(Control::SwapSidesReq)]);
+    assert_eq!(guest.active_local_port(), 1);
+
+    // Host recebe o pedido, agenda o frame futuro e notifica a nova porta (1).
+    let mut host_out = Vec::new();
+    host.receive_control(Control::SwapSidesReq, 1, &mut host_out);
+    assert_eq!(host.active_local_port(), 1);
+    let swap_ctrl = host_out
+        .iter()
+        .find_map(|a| match a {
+            Action::SendControl(c @ Control::SwapSides { .. }) => Some(c.clone()),
+            _ => None,
+        })
+        .expect("o host emite Control::SwapSides");
+    let Control::SwapSides {
+        effective_frame,
+        swapped,
+    } = swap_ctrl
+    else {
+        unreachable!();
+    };
+    assert!(swapped);
+    assert!(
+        host_out.contains(&Action::Notify(Notice::SidesSwapped { local_port: 1 })),
+        "o host avisa que foi para a porta 1"
+    );
+
+    // Convidado recebe `SwapSides` e passa para a porta 0.
+    let mut guest_out = Vec::new();
+    guest.receive_control(swap_ctrl, 2, &mut guest_out);
+    assert_eq!(guest.active_local_port(), 0);
+    assert!(guest_out.contains(&Action::Notify(Notice::SidesSwapped { local_port: 0 })));
+
+    // Avança os dois lados trocando pacotes reais além de `effective_frame`:
+    // antes dele, host=0x11 sai na porta 0 e guest=0x22 na porta 1; a partir
+    // dele, guest=0x22 sai na porta 0 e host=0x11 na porta 1.
+    let total_frames = effective_frame + 6;
+    let mut host_applied = vec![[0; MAX_PORTS]; total_frames as usize];
+    let mut guest_applied = vec![[0; MAX_PORTS]; total_frames as usize];
+    let record_runs = |actions: &[Action], table: &mut Vec<[Input; MAX_PORTS]>| {
+        for a in actions {
+            if let Action::RunFrame { frame, inputs, .. } = a {
+                if let Some(slot) = table.get_mut(*frame as usize) {
+                    *slot = *inputs;
+                }
+            }
+        }
+    };
+    for f in 0..total_frames {
+        let t = (f as u64 + 1) * FRAME;
+        let mut h_actions = Vec::new();
+        host.tick(0x11, t, &mut h_actions);
+        let h_actions = exec(&mut host, h_actions);
+        record_runs(&h_actions, &mut host_applied);
+
+        let mut g_actions = Vec::new();
+        guest.tick(0x22, t, &mut g_actions);
+        let g_actions = exec(&mut guest, g_actions);
+        record_runs(&g_actions, &mut guest_applied);
+
+        for a in &h_actions {
+            if let Action::Send(bytes) = a {
+                let mut r = Vec::new();
+                guest.receive(bytes, t, &mut r);
+                let r = exec(&mut guest, r);
+                record_runs(&r, &mut guest_applied);
+            }
+        }
+        for a in &g_actions {
+            if let Action::Send(bytes) = a {
+                let mut r = Vec::new();
+                host.receive(bytes, t, &mut r);
+                let r = exec(&mut host, r);
+                record_runs(&r, &mut host_applied);
+            }
+        }
+    }
+    // Executa qualquer rollback pendente agendado no último datagrama recebido.
+    for side in [
+        (&mut host, &mut host_applied),
+        (&mut guest, &mut guest_applied),
+    ] {
+        let mut extra = Vec::new();
+        side.0
+            .tick(0, (total_frames as u64 + 1) * FRAME, &mut extra);
+        let extra = exec(side.0, extra);
+        record_runs(&extra, side.1);
+    }
+
+    for check_f in 0..(effective_frame + 4) {
+        let expected = if check_f < effective_frame {
+            [0x11, 0x22]
+        } else {
+            [0x22, 0x11]
+        };
+        assert_eq!(
+            host_applied[check_f as usize], expected,
+            "host frame {check_f}"
+        );
+        assert_eq!(
+            guest_applied[check_f as usize], expected,
+            "guest frame {check_f}"
+        );
+    }
+}

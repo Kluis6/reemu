@@ -30,7 +30,7 @@ import {
   VideoRegular,
 } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
@@ -69,6 +69,7 @@ import {
 } from '../lib/tauri'
 import { errorToast, sysToast } from '../lib/toast'
 import { useToastStore } from '../stores/useToastStore'
+import { LiveBroadcastCard } from './LiveBroadcastCard'
 
 const VISIBILITY_OPTIONS: GamelogVisibility[] = ['friends', 'public', 'private']
 
@@ -247,6 +248,9 @@ export function GameLogPanel({
   const [tickNow, setTickNow] = useState(0)
   const [localFilter, setLocalFilter] = useState<'pending' | 'all'>('pending')
   const [selectedRelPaths, setSelectedRelPaths] = useState<string[]>([])
+  // O cartão da transmissão leva o foco até este controle.
+  const autoCheckinRef = useRef<HTMLInputElement>(null)
+  const visibilityRef = useRef<HTMLSelectElement>(null)
 
   const metaQuery = useQuery({
     queryKey: ['rom-metadata', romId, i18n.resolvedLanguage ?? i18n.language],
@@ -790,6 +794,13 @@ export function GameLogPanel({
         )}
       </div>
 
+      {inGame && (
+        <LiveBroadcastCard
+          onFocusAutoCheckin={() => autoCheckinRef.current?.focus()}
+          onFocusVisibility={currentVis === 'private' ? () => visibilityRef.current?.focus() : undefined}
+        />
+      )}
+
       {/* Screenshots locais salvas para este jogo */}
       {enrichedLocalShots.length > 0 && (
         <div className={s.card} data-testid="gamelog-local-screenshots">
@@ -1002,6 +1013,7 @@ export function GameLogPanel({
         <Caption1 className={s.muted}>{t('gamelog.sessionThreadHint')}</Caption1>
 
         <Switch
+          ref={autoCheckinRef}
           checked={prefs?.autoSessionCheckin ?? true}
           label={t('gamelog.autoSessionCheckin')}
           onChange={(_, d) => prefsMut.mutate({ autoSessionCheckin: d.checked })}
@@ -1016,6 +1028,7 @@ export function GameLogPanel({
           <Caption1>{t('gamelog.visibilityLabel')}</Caption1>
           <Select
             size="small"
+            ref={visibilityRef}
             aria-label={t('gamelog.visibilityLabel')}
             value={currentVis}
             onChange={(_, d) =>

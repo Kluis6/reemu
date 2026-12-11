@@ -150,6 +150,7 @@ pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Re
         .ok_or("nenhuma atualização pendente — verifique de novo")?;
 
     // Descarrega o jogo antes (flush da save RAM), como no fechamento normal.
+    crate::live::on_game_unloaded(&app).await;
     let _ = app.state::<crate::commands::AppState>().session.unload();
 
     let mut downloaded = 0u64;

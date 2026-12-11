@@ -1,4 +1,4 @@
-import type { InstalledCore } from './tauri'
+import type { InstalledCore, RomEntry } from './tauri'
 import { isLibretroScanPlatform } from './platform'
 
 // Cores validados com um arquivo de jogo e a BIOS na pasta do sistema.
@@ -65,5 +65,60 @@ export function rankCores(
   return [...available].sort((a, b) =>
     score(a) - score(b) || arcadePriority(a) - arcadePriority(b) || cdPriority(a) - cdPriority(b)
     || a.name.localeCompare(b.name),
+  )
+}
+
+/** O que a escolha do core lê de uma ROM. */
+export type CoreChoiceRom = Pick<RomEntry, 'systemId' | 'filePath'> &
+  Partial<Pick<RomEntry, 'contentExtension' | 'arcadeBoard'>>
+
+/** Extensão que decide o core: a interna (jogo compactado) ou a do arquivo. */
+export function romExtension(rom: CoreChoiceRom | undefined): string {
+  return rom?.contentExtension ?? rom?.filePath.split('.').pop()?.toLowerCase() ?? ''
+}
+
+/**
+ * O core que abre uma ROM: a escolha da pessoa (`override`), o padrão do
+ * sistema (`sysDefaults`) ou o 1º de `rankCores`. Quando o sistema exige um
+ * core compatível, só vale um candidato que esteja na lista ranqueada.
+ * Vazio quando nada serve.
+ */
+export function chooseCore(
+  rom: CoreChoiceRom | undefined,
+  cores: readonly InstalledCore[],
+  sysDefaults: Readonly<Record<string, string>>,
+  override = '',
+): string {
+  const ext = romExtension(rom)
+  const ranked = rankCores(cores, rom?.systemId, ext, rom?.arcadeBoard)
+  const systemDefault = rom ? (sysDefaults[rom.systemId] ?? '') : ''
+  if (requiresCompatibleCore(rom?.systemId, ext, rom?.arcadeBoard)) {
+    return (
+      [override, systemDefault, ranked[0]?.coreId].find((id) =>
+        ranked.some((core) => core.coreId === id),
+      ) ?? ''
+    )
+  }
+  return override || systemDefault || ranked[0]?.coreId || ''
+}
+
+/**
+ * Os cores que podem abrir uma ROM numa partida online, na ordem em que
+ * valem: o padrão do sistema e depois a lista de `rankCores`, só entre os
+ * instalados que atendem o sistema da ROM (o último recurso de `chooseCore`,
+ * um core de outro sistema, não serve ao netplay). Quem escolhe entre eles é
+ * a verificação de netplay (`netplayCoreVerified`): o primeiro verificado.
+ */
+export function netplayCoreCandidates(
+  rom: CoreChoiceRom,
+  cores: readonly InstalledCore[],
+  sysDefaults: Readonly<Record<string, string>>,
+): string[] {
+  const ranked = rankCores(cores, rom.systemId, romExtension(rom), rom.arcadeBoard).filter((c) =>
+    c.systems.includes(rom.systemId),
+  )
+  const ids = [sysDefaults[rom.systemId] ?? '', ...ranked.map((c) => c.coreId)]
+  return ids.filter(
+    (id, i) => id !== '' && ids.indexOf(id) === i && ranked.some((c) => c.coreId === id),
   )
 }

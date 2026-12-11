@@ -28,7 +28,14 @@ import {
   useAlvanistaStatusSync,
 } from '../../hooks/useAlvanistaStatusSync'
 import { errorToast, sysToast } from '../../lib/toast'
-import { useAlvanistaConnect, useAlvanistaDisconnect } from '../../hooks/useAlvanistaConnect'
+import {
+  useAlvanistaConnect,
+  useAlvanistaDisconnect,
+} from '../../hooks/useAlvanistaConnect'
+import {
+  isNetplayAuthorized,
+  useNetplayConsent,
+} from '../../hooks/useNetplayConsent'
 import {
   alvanistaCachedStatus,
   alvanistaOpenSite,
@@ -122,6 +129,7 @@ export function SettingsProfile() {
   const homeHighlights = useAlvanistaHome(uiLang)
   const setHomeHighlights = useSetAlvanistaHomeEnabled()
   const { connect, cancel, connecting, outcome } = useAlvanistaConnect()
+  const netplayConsent = useNetplayConsent()
   const { disconnect, disconnecting } = useAlvanistaDisconnect()
 
   const status = alva.data ?? cached.data ?? DISCONNECTED
@@ -234,6 +242,33 @@ export function SettingsProfile() {
           </div>
         </div>
         <AlvanistaRealtimeSettings status={status} />
+        {!isNetplayAuthorized(status) && (
+          <BlockGroup title={t('netplay.settings.title')}>
+            <div className={s.block}>
+              <Caption1>{t('netplay.settings.needsScopeDesc')}</Caption1>
+              {netplayConsent.connecting ? (
+                <div className={s.waiting}>
+                  <Spinner size="tiny" />
+                  <Body1Strong>{t('alvanista.waiting')}</Body1Strong>
+                  <Button appearance="secondary" onClick={netplayConsent.cancel}>
+                    {t('alvanista.cancel')}
+                  </Button>
+                </div>
+              ) : (
+                <Button appearance="primary" onClick={netplayConsent.connect}>
+                  {t('netplay.authorizeAction')}
+                </Button>
+              )}
+              {netplayConsent.outcome && (
+                <MessageBar intent="warning">
+                  <MessageBarBody>
+                    {t(`alvanista.${netplayConsent.outcome}`)}
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+            </div>
+          </BlockGroup>
+        )}
         {competitiveToggle}
       </div>
     )

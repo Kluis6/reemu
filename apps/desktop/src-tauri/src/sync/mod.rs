@@ -1866,7 +1866,10 @@ mod tests {
                 bio: None,
                 profile_url: "https://www.alvanista.com/u/toy".into(),
                 card: None,
-                entitlements: Some(Entitlements { save_sync: false }),
+                entitlements: Some(Entitlements {
+                    save_sync: false,
+                    live: None,
+                }),
             })
             .await
             .unwrap();
@@ -2919,7 +2922,10 @@ mod tests {
                 bio: None,
                 profile_url: "https://www.alvanista.com/u/toy".into(),
                 card: None,
-                entitlements: Some(Entitlements { save_sync: false }),
+                entitlements: Some(Entitlements {
+                    save_sync: false,
+                    live: None,
+                }),
             })
             .await
             .unwrap();

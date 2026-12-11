@@ -201,13 +201,19 @@ export function SettingsBios() {
     list.push(b)
     bySystem.set(b.systemId, list)
   }
+  for (const dolphinSys of ['gamecube', 'wii', 'triforce']) {
+    if (!bySystem.has(dolphinSys)) {
+      bySystem.set(dolphinSys, [])
+    }
+  }
+  const isDolphinSystem = (s: string) => s === 'gamecube' || s === 'wii' || s === 'triforce'
 
   const allSystems = [...bySystem.keys(), 'psp']
   const visible = [...bySystem.entries()].filter(([systemId, files]) =>
     shows(
       systemId,
       [
-        ...(systemId === 'gamecube' ? ['dolphin-emu/Sys', t('bios.dolphinNote')] : []),
+        ...(isDolphinSystem(systemId) ? ['dolphin-emu/Sys', t('bios.dolphinNote')] : []),
         ...files.flatMap((f) => [shownName(f), biosNote(t, f.anyOfFolder ?? f.filename, f.note, f.systemId)]),
       ],
     ),
@@ -276,7 +282,7 @@ export function SettingsBios() {
               <Text as="strong" weight="semibold">{platformLabel(systemId).toUpperCase()}</Text>
             </Body1>
             <div className={styles.list}>
-              {systemId === 'gamecube' && (
+              {isDolphinSystem(systemId) && (
                 <div className={styles.row}>
                   <span className={styles.lead}>
                     <span className={itemStyles.tile} aria-hidden>

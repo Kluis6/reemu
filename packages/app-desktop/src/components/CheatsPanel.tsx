@@ -7,6 +7,7 @@ import {
   MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
+  SearchBox,
   Switch,
   Text,
   makeStyles,
@@ -114,6 +115,7 @@ export function CheatsPanel({ romId }: { romId: string }) {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editDesc, setEditDesc] = useState('')
   const [editCode, setEditCode] = useState('')
+  const [search, setSearch] = useState('')
   const key = ['cheats', romId]
   const list = useQuery({ queryKey: key, queryFn: () => listCheats(romId), retry: false })
   const ra = useQuery({ queryKey: RA_STATUS_KEY, queryFn: raStatus, retry: false })
@@ -192,6 +194,15 @@ export function CheatsPanel({ romId }: { romId: string }) {
   })
 
   const cheats = list.data ?? []
+  const searchTrimmed = search.trim()
+  const searchLower = searchTrimmed.toLocaleLowerCase()
+  const filteredCheats = searchLower
+    ? cheats.filter(
+        (c) =>
+          c.description.toLocaleLowerCase().includes(searchLower) ||
+          c.code.toLocaleLowerCase().includes(searchLower),
+      )
+    : cheats
   return (
     <div className={s.root}>
       {hardcoreActive && (
@@ -229,11 +240,24 @@ export function CheatsPanel({ romId }: { romId: string }) {
         </Button>
       </div>
 
+      {cheats.length >= 6 && (
+        <SearchBox
+          className="reemu-no-ring reemu-list-search"
+          appearance="filled-darker"
+          placeholder={t('cheats.searchPlaceholder')}
+          aria-label={t('cheats.searchPlaceholder')}
+          value={search}
+          onChange={(_, d) => setSearch(d.value)}
+        />
+      )}
+
       {cheats.length === 0 ? (
         <Text>{t('cheats.empty')}</Text>
+      ) : filteredCheats.length === 0 ? (
+        <Text>{t('cheats.noSearchMatch', { query: searchTrimmed })}</Text>
       ) : (
         <div className={s.list} role="list" aria-label={t('cheats.title')}>
-          {cheats.map((c) =>
+          {filteredCheats.map((c) =>
             editingId === c.id ? (
               <div key={c.id} className={s.editRow} role="listitem">
                 <Field label={t('cheats.description')}>

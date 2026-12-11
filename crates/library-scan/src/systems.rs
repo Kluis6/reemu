@@ -16,8 +16,8 @@ use std::io::Read;
 /// `system_from_folder_name`). Deliberadamente **sem** `.bin` — usado por
 /// lixo demais fora de contexto de disco pra arriscar reconhecer sozinho.
 pub const AMBIGUOUS_DISC_EXTS: &[&str] = &[
-    "iso", "cue", "chd", "pbp", "gdi", "cdi", "mdf", "m3u", "img", "ccd", "nrg", "cso", "rvz",
-    "wia",
+    "iso", "cue", "chd", "pbp", "gdi", "cdi", "mdf", "m3u", "img", "ccd", "nrg", "cso", "ciso",
+    "rvz", "wia",
 ];
 
 pub(crate) const X68000_DISK_EXTS: &[&str] = &[
@@ -94,7 +94,9 @@ pub fn system_for_extension(ext: &str) -> Option<&'static str> {
         "gdi" | "cdi" => "dreamcast",
         "pbp" | "cso" => "psp",
         "gcm" | "gcz" | "tgc" => "gamecube",
-        "iso" | "cue" | "chd" | "mdf" | "m3u" | "img" | "ccd" | "nrg" | "rvz" | "wia" => "disc",
+        "iso" | "cue" | "chd" | "mdf" | "m3u" | "img" | "ccd" | "nrg" | "ciso" | "rvz" | "wia" => {
+            "disc"
+        }
         _ => return crate::libretro_platforms::by_extension(ext),
     })
 }
@@ -478,6 +480,7 @@ fn libretro_thumbnail_system(system_id: &str) -> Option<&'static str> {
         "gba" => "Nintendo - Game Boy Advance",
         "n64" => "Nintendo - Nintendo 64",
         "gamecube" => "Nintendo - GameCube",
+        "wii" => "Nintendo - Wii",
         "vb" => "Nintendo - Virtual Boy",
         "megadrive" => "Sega - Mega Drive - Genesis",
         "mastersystem" => "Sega - Master System - Mark III",

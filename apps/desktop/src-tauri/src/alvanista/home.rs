@@ -23,11 +23,15 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// Validade da cópia local por idioma: 4 horas.
 pub const HOME_CACHE_TTL_SECS: i64 = 4 * 60 * 60;
-/// Limite de novidades entregues ao carrossel da tela inicial.
+/// Limite de novidades editoriais entregues ao carrossel da tela inicial.
 pub const MAX_HOME_ITEMS: usize = 2;
+/// Limite de eventos/coop parties publicos entregues a secao Em destaque.
+pub const MAX_HOME_EVENTS: usize = 3;
+/// Limite de transmissoes ao vivo publicas entregues a secao Em destaque.
+pub const MAX_HOME_LIVES: usize = 3;
 /// Máximo de linhas válidas guardadas por idioma no SQLite (permite que o 3º
-/// assuma se o 1º vencer antes da próxima atualização).
-const MAX_STORED_PER_LANG: usize = 16;
+/// assuma se o 1º vencer antes da próxima atualização, mais eventos e lives).
+const MAX_STORED_PER_LANG: usize = 24;
 /// Evento disparado quando a abertura do app atualiza as novidades em segundo plano.
 pub const HOME_EVENT: &str = "alvanista-home";
 const LAST_LANG_KEY: &str = "home.lang";
@@ -40,6 +44,8 @@ pub struct AlvanistaHomeItem {
     pub title: String,
     pub summary: String,
     pub image_url: Option<String>,
+    #[serde(default)]
+    pub starts_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,14 +53,22 @@ pub struct AlvanistaHomeItem {
 pub struct AlvanistaHomeView {
     pub enabled: bool,
     pub items: Vec<AlvanistaHomeItem>,
+    #[serde(default)]
+    pub events: Vec<AlvanistaHomeItem>,
+    #[serde(default)]
+    pub lives: Vec<AlvanistaHomeItem>,
 }
 
 pub fn normalize_lang(raw: Option<&str>) -> &'static str {
     Lang::from_tag(raw.unwrap_or("pt-BR")).as_tag()
 }
 
-fn is_allowed_kind(kind: &str) -> bool {
+fn is_editorial_kind(kind: &str) -> bool {
     matches!(kind, "article" | "review")
+}
+
+fn is_allowed_kind(kind: &str) -> bool {
+    matches!(kind, "article" | "review" | "event" | "live")
 }
 
 fn parse_rfc3339_secs(raw: &str) -> Option<i64> {
@@ -74,6 +88,21 @@ pub(crate) fn is_active_at(starts_at: Option<&str>, ends_at: Option<&str>, now_s
         }
     }
     is_not_expired(ends_at, now_secs)
+}
+
+/// Eventos futuros (`kind == "event"`) usam `starts_at` como data agendada da
+/// partida/evento, portanto permanecem visiveis antes do inicio contanto que
+/// nao tenham expirado em `ends_at`.
+pub(crate) fn is_item_active_for_kind(
+    kind: &str,
+    starts_at: Option<&str>,
+    ends_at: Option<&str>,
+    now_secs: i64,
+) -> bool {
+    if kind.trim() == "event" {
+        return is_not_expired(ends_at, now_secs);
+    }
+    is_active_at(starts_at, ends_at, now_secs)
 }
 
 fn is_not_expired(ends_at: Option<&str>, now_secs: i64) -> bool {
@@ -156,29 +185,60 @@ fn sanitize_wire_items(
     out
 }
 
-fn filter_visible_rows(
+fn partition_visible_rows(
     rows: Vec<AlvanistaHomeFeedRow>,
     now_secs: i64,
     site_base: &str,
-) -> Vec<AlvanistaHomeItem> {
-    rows.into_iter()
-        .filter(|r| {
-            !r.id.trim().is_empty()
-                && !r.title.trim().is_empty()
-                && !r.sponsored
-                && is_allowed_kind(r.kind.trim())
-                && is_site_url_against(r.url.trim(), site_base)
-                && is_active_at(r.starts_at.as_deref(), r.ends_at.as_deref(), now_secs)
-        })
-        .take(MAX_HOME_ITEMS)
-        .map(|r| AlvanistaHomeItem {
+) -> (
+    Vec<AlvanistaHomeItem>,
+    Vec<AlvanistaHomeItem>,
+    Vec<AlvanistaHomeItem>,
+) {
+    let mut items = Vec::with_capacity(MAX_HOME_ITEMS);
+    let mut events = Vec::with_capacity(MAX_HOME_EVENTS);
+    let mut lives = Vec::with_capacity(MAX_HOME_LIVES);
+
+    for r in rows {
+        let kind = r.kind.trim();
+        if r.id.trim().is_empty()
+            || r.title.trim().is_empty()
+            || r.sponsored
+            || !is_allowed_kind(kind)
+            || !is_site_url_against(r.url.trim(), site_base)
+            || !is_item_active_for_kind(
+                kind,
+                r.starts_at.as_deref(),
+                r.ends_at.as_deref(),
+                now_secs,
+            )
+        {
+            continue;
+        }
+        let item = AlvanistaHomeItem {
             id: r.id,
-            kind: r.kind,
+            kind: kind.to_owned(),
             title: r.title,
             summary: r.summary,
             image_url: clean_image_url(r.image_url.as_deref()),
-        })
-        .collect()
+            starts_at: r
+                .starts_at
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+        };
+        if is_editorial_kind(kind) {
+            if items.len() < MAX_HOME_ITEMS {
+                items.push(item);
+            }
+        } else if kind == "event" {
+            if events.len() < MAX_HOME_EVENTS {
+                events.push(item);
+            }
+        } else if kind == "live" && lives.len() < MAX_HOME_LIVES {
+            lives.push(item);
+        }
+    }
+
+    (items, events, lives)
 }
 
 pub(crate) fn is_game_running(app: &AppHandle) -> bool {
@@ -231,6 +291,8 @@ impl Alvanista {
                 AlvanistaHomeView {
                     enabled: false,
                     items: Vec::new(),
+                    events: Vec::new(),
+                    lives: Vec::new(),
                 },
                 false,
             ));
@@ -246,6 +308,8 @@ impl Alvanista {
                     AlvanistaHomeView {
                         enabled: false,
                         items: Vec::new(),
+                        events: Vec::new(),
+                        lives: Vec::new(),
                     },
                     false,
                 ));
@@ -267,11 +331,13 @@ impl Alvanista {
         }
 
         let rows = repo.list_home_feed(lang).await?;
-        let items = filter_visible_rows(rows, now_secs, site_base);
+        let (items, events, lives) = partition_visible_rows(rows, now_secs, site_base);
         Ok((
             AlvanistaHomeView {
                 enabled: true,
                 items,
+                events,
+                lives,
             },
             refreshed,
         ))
@@ -309,7 +375,12 @@ impl Alvanista {
         if row.sponsored || !is_allowed_kind(row.kind.trim()) {
             return Err(AppError::from("destaque indisponível"));
         }
-        if !is_active_at(row.starts_at.as_deref(), row.ends_at.as_deref(), now_secs) {
+        if !is_item_active_for_kind(
+            row.kind.trim(),
+            row.starts_at.as_deref(),
+            row.ends_at.as_deref(),
+            now_secs,
+        ) {
             return Err(AppError::from("destaque expirado"));
         }
         let url = row.url.trim();
@@ -392,6 +463,31 @@ pub async fn alvanista_set_home_highlights_enabled(
 pub async fn alvanista_open_home_item(app: AppHandle, id: String) -> Result<(), AppError> {
     let alva = alva_for_cmd(&app)?;
     alva.open_home_item(&id).await
+}
+
+pub(crate) fn resolve_home_section_url(site_base: &str, section: &str) -> Result<String, AppError> {
+    let base = site_base.trim_end_matches('/');
+    let suffix = match section.trim() {
+        "articles" => "/articles",
+        "coop" => "/coop",
+        "communities" => "/communities",
+        "home" => "",
+        _ => return Err(AppError::from("secao do Alvanista invalida")),
+    };
+    let target = format!("{base}{suffix}");
+    if !is_site_url_against(&target, site_base) {
+        return Err(AppError::from("URL fora do site do Alvanista"));
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub fn alvanista_open_home_section(section: String) -> Result<(), AppError> {
+    let target = resolve_home_section_url(&config::base_urls().0, &section)?;
+    open_in_browser(&target).map_err(|e| {
+        log::warn!("alvanista: nao abriu a secao {section}: {e}");
+        AppError::from(e)
+    })
 }
 
 #[cfg(test)]
@@ -792,5 +888,86 @@ mod tests {
             assert!(res.is_err(), "deveria recusar {bad_id}");
         }
         assert_eq!(opened.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn partitions_upcoming_events_and_active_lives_without_displacing_editorial_items() {
+        let now = 1_760_000_000; // 2025-10-09T08:53:20Z
+        let payload = serde_json::json!({
+            "items": [
+                {
+                    "id": "art-1",
+                    "kind": "article",
+                    "title": "Artigo de capa",
+                    "summary": "Resumo editorial.",
+                    "image_url": "https://cdn.alvanista.com/art1.jpg",
+                    "url": "https://www.alvanista.com/articles/art1",
+                    "starts_at": "2025-10-09T08:00:00Z",
+                    "ends_at": null,
+                    "sponsored": false
+                },
+                {
+                    "id": "ev-future",
+                    "kind": "event",
+                    "title": "Super Mario Kart Co-op",
+                    "summary": "2/4 gamers",
+                    "image_url": "https://cdn.alvanista.com/mk.jpg",
+                    "url": "https://www.alvanista.com/posts/ev-future",
+                    "starts_at": "2025-10-10T21:00:00Z",
+                    "ends_at": "2025-10-11T03:00:00Z",
+                    "sponsored": false
+                },
+                {
+                    "id": "live-1",
+                    "kind": "live",
+                    "title": "Donkey Kong Country 2",
+                    "summary": "102% ao vivo",
+                    "image_url": "https://cdn.alvanista.com/dkc2.jpg",
+                    "url": "https://www.alvanista.com/live/live-1",
+                    "starts_at": "2025-10-09T08:30:00Z",
+                    "ends_at": "2025-10-09T12:00:00Z",
+                    "sponsored": false
+                }
+            ]
+        })
+        .to_string();
+
+        let (api, _, _) = spawn_home_server(move |_| (200, payload.clone()));
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let alva = Alvanista::new(Client::with_api(api, store));
+
+        let (view, refreshed) = alva
+            .home_highlights_at(Some("pt-BR"), false, now, SITE_PROD)
+            .await
+            .unwrap();
+        assert!(refreshed);
+        assert_eq!(view.items.len(), 1);
+        assert_eq!(view.events.len(), 1);
+        assert_eq!(view.events[0].id, "ev-future");
+        assert_eq!(
+            view.events[0].starts_at.as_deref(),
+            Some("2025-10-10T21:00:00Z")
+        );
+        assert_eq!(view.lives.len(), 1);
+        assert_eq!(view.lives[0].id, "live-1");
+
+        let opened = Arc::new(Mutex::new(Vec::<String>::new()));
+        let opened_ev = opened.clone();
+        alva.open_home_item_with("ev-future", now, SITE_PROD, move |u| {
+            opened_ev.lock().unwrap().push(u.to_owned());
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            opened.lock().unwrap().as_slice(),
+            &["https://www.alvanista.com/posts/ev-future"]
+        );
+
+        assert_eq!(
+            resolve_home_section_url(SITE_PROD, "coop").unwrap(),
+            "https://www.alvanista.com/coop"
+        );
+        assert!(resolve_home_section_url(SITE_PROD, "unknown").is_err());
     }
 }

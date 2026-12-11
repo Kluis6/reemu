@@ -215,13 +215,39 @@ fn msf_frames(at: &str) -> Option<u32> {
 const GC_MAGIC: [u8; 4] = [0xC2, 0x33, 0x9F, 0x3D];
 const WII_MAGIC: [u8; 4] = [0x5D, 0x1C, 0x9E, 0xA3];
 pub(crate) const RVZ_HEADER_MIN: usize = 0xD8;
+pub(crate) const CISO_HEADER_SIZE: usize = 0x8000;
 
 pub(crate) fn is_rvz_or_wia(b: &[u8]) -> bool {
     b.starts_with(b"RVZ\x01") || b.starts_with(b"WIA\x01")
 }
 
+/// Compact ISO do Dolphin (`.ciso`): magia `CISO`, `block_size` LE em `0x04..0x08`
+/// (diferente de `0x18`, que é o `header_size` do `.cso` de PSP) e 1º bloco
+/// descomprimido a partir de `0x8000`.
+pub(crate) fn is_dolphin_ciso(b: &[u8]) -> bool {
+    b.starts_with(b"CISO")
+        && b.len() >= CISO_HEADER_SIZE + 0x20
+        && u32::from_le_bytes([b[4], b[5], b[6], b[7]]) != 0x18
+}
+
+/// Cabeçalho do 1º disco dentro de um contêiner `.wbfs`: `wbfs_disc_info_t`
+/// começa em `1 << hd_sec_sz_s` (`b[8]`, entre `9` e `16`) com os primeiros
+/// 256 bytes do disco de Wii.
+pub(crate) fn wbfs_disc_header(b: &[u8]) -> Option<&[u8]> {
+    if !b.starts_with(b"WBFS") || b.len() < 0x10 {
+        return None;
+    }
+    let shift = b[8];
+    if !(9..=16).contains(&shift) {
+        return None;
+    }
+    let off = 1usize << shift;
+    let dhead = b.get(off..off.checked_add(0x80)?)?;
+    (dhead.get(0x18..0x1C) == Some(&WII_MAGIC)).then_some(dhead)
+}
+
 /// Devolve o cabeçalho do disco de GameCube (até `0x80` bytes a partir do Game
-/// ID em `0x00..0x06`), tanto em `.iso`/`.gcm` quanto em `.rvz`/`.wia`.
+/// ID em `0x00..0x06`), em `.iso`/`.gcm`, `.rvz`/`.wia` ou `.ciso` do Dolphin.
 pub(crate) fn gc_disc_header(b: &[u8]) -> Option<&[u8]> {
     if is_rvz_or_wia(b) {
         if b.len() < RVZ_HEADER_MIN {
@@ -234,7 +260,46 @@ pub(crate) fn gc_disc_header(b: &[u8]) -> Option<&[u8]> {
         }
         return None;
     }
+    if is_dolphin_ciso(b) {
+        let end = (CISO_HEADER_SIZE + 0x80).min(b.len());
+        let dhead = &b[CISO_HEADER_SIZE..end];
+        if dhead[0x18..0x1C] != WII_MAGIC && dhead[0x1C..0x20] == GC_MAGIC {
+            return Some(dhead);
+        }
+        return None;
+    }
     if b.len() >= 0x20 && b[0x18..0x1C] != WII_MAGIC && b[0x1C..0x20] == GC_MAGIC {
+        return Some(&b[..b.len().min(0x80)]);
+    }
+    None
+}
+
+/// Devolve o cabeçalho do disco de Wii (até `0x80` bytes a partir do Game ID
+/// em `0x00..0x06`), em `.iso`, `.rvz`/`.wia`, `.wbfs` ou `.ciso` do Dolphin.
+pub(crate) fn wii_disc_header(b: &[u8]) -> Option<&[u8]> {
+    if is_rvz_or_wia(b) {
+        if b.len() < RVZ_HEADER_MIN {
+            return None;
+        }
+        let disc_type = u32::from_be_bytes([b[0x48], b[0x49], b[0x4A], b[0x4B]]);
+        let dhead = &b[0x58..RVZ_HEADER_MIN];
+        if disc_type == 2 && dhead[0x18..0x1C] == WII_MAGIC {
+            return Some(dhead);
+        }
+        return None;
+    }
+    if let Some(dhead) = wbfs_disc_header(b) {
+        return Some(dhead);
+    }
+    if is_dolphin_ciso(b) {
+        let end = (CISO_HEADER_SIZE + 0x80).min(b.len());
+        let dhead = &b[CISO_HEADER_SIZE..end];
+        if dhead[0x18..0x1C] == WII_MAGIC {
+            return Some(dhead);
+        }
+        return None;
+    }
+    if b.len() >= 0x20 && b[0x18..0x1C] == WII_MAGIC {
         return Some(&b[..b.len().min(0x80)]);
     }
     None
@@ -245,18 +310,14 @@ fn sniff_bytes(b: &[u8]) -> Option<&'static str> {
     if b.len() >= 7 && b[0] == 0x01 && &b[1..6] == b"ZZZZZ" {
         return Some("3do");
     }
-    // RVZ / WIA: o cabeçalho já traz `disc_type` (1 = GameCube, 2 = Wii).
-    if is_rvz_or_wia(b) {
-        if b.get(0x48..0x4C) == Some(&2u32.to_be_bytes()) && b.get(0x70..0x74) == Some(&WII_MAGIC) {
-            return Some("wii");
-        }
-        return gc_disc_header(b).map(|_| "gamecube");
-    }
-    if b.get(0x18..0x1C) == Some(&WII_MAGIC) {
+    if wii_disc_header(b).is_some() {
         return Some("wii");
     }
     if gc_disc_header(b).is_some() {
         return Some("gamecube");
+    }
+    if is_rvz_or_wia(b) {
+        return None;
     }
     // Sega — string no começo da trilha de dados (offset 0 pra 2048/ISO, +16
     // pra .bin 2352). Procuro nos primeiros 4 KiB pra cobrir os dois.
@@ -681,5 +742,36 @@ mod tests {
         let chd_path = dir.path().join("Silent Hill 2.chd");
         std::fs::write(&chd_path, &chd).unwrap();
         assert_eq!(identify(&chd_path), Some("ps2"));
+    }
+
+    #[test]
+    fn sniffs_wii_wbfs_and_dolphin_ciso_without_colliding_with_psp_cso() {
+        // WBFS com hd_sec_sz_s = 9 (512 bytes) e magia de Wii em 0x200 + 0x18.
+        let mut wbfs = vec![0u8; 0x300];
+        wbfs[0..4].copy_from_slice(b"WBFS");
+        wbfs[8] = 9;
+        wbfs[0x200..0x206].copy_from_slice(b"RMCE01");
+        wbfs[0x218..0x21C].copy_from_slice(&WII_MAGIC);
+        assert_eq!(sniff_bytes(&wbfs), Some("wii"));
+
+        // CISO do Dolphin (block_size = 0x8000) para Wii e para GameCube.
+        let mut wii_ciso = vec![0u8; CISO_HEADER_SIZE + 0x80];
+        wii_ciso[0..4].copy_from_slice(b"CISO");
+        wii_ciso[4..8].copy_from_slice(&0x8000u32.to_le_bytes());
+        wii_ciso[CISO_HEADER_SIZE..CISO_HEADER_SIZE + 6].copy_from_slice(b"RSBE01");
+        wii_ciso[CISO_HEADER_SIZE + 0x18..CISO_HEADER_SIZE + 0x1C].copy_from_slice(&WII_MAGIC);
+        assert_eq!(sniff_bytes(&wii_ciso), Some("wii"));
+
+        let mut gc_ciso = vec![0u8; CISO_HEADER_SIZE + 0x80];
+        gc_ciso[0..4].copy_from_slice(b"CISO");
+        gc_ciso[4..8].copy_from_slice(&0x8000u32.to_le_bytes());
+        gc_ciso[CISO_HEADER_SIZE..CISO_HEADER_SIZE + 6].copy_from_slice(b"GZLE01");
+        gc_ciso[CISO_HEADER_SIZE + 0x1C..CISO_HEADER_SIZE + 0x20].copy_from_slice(&GC_MAGIC);
+        assert_eq!(sniff_bytes(&gc_ciso), Some("gamecube"));
+
+        // CSO de PSP (header_size = 0x18) nunca é confundido com CISO do Dolphin.
+        let mut psp_cso = gc_ciso.clone();
+        psp_cso[4..8].copy_from_slice(&0x18u32.to_le_bytes());
+        assert_eq!(sniff_bytes(&psp_cso), None);
     }
 }

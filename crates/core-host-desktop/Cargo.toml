@@ -15,6 +15,7 @@ domain = { path = "../domain" }
 library-scan = { path = "../library-scan" }
 netplay = { path = "../netplay" }
 netplay-link = { path = "../netplay-link" }
+netplay-transport = { path = "../netplay-transport" }
 flate2 = "1"
 thiserror.workspace = true
 log = "0.4"

@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   gamelogUploadLocalScreenshots: vi.fn(),
   listSystemHotkeys: vi.fn(),
   getRomMetadata: vi.fn(),
+  liveState: vi.fn(),
 }))
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -48,6 +49,8 @@ vi.mock('../lib/tauri', async (importOriginal) => {
     gamelogUploadLocalScreenshots: mocks.gamelogUploadLocalScreenshots,
     listSystemHotkeys: mocks.listSystemHotkeys,
     getRomMetadata: mocks.getRomMetadata,
+    liveState: mocks.liveState,
+    onLiveStateChanged: () => Promise.resolve(() => {}),
     onGamelogStateChanged: () => Promise.resolve(() => {}),
     onGamelogUpdated: () => Promise.resolve(() => {}),
   }
@@ -104,6 +107,19 @@ describe('GameLogPanel', () => {
         autoAttachCaptures: true,
         visibility: 'friends',
       },
+    })
+    mocks.liveState.mockResolvedValue({
+      phase: 'ready',
+      block: null,
+      end: null,
+      unlimited: true,
+      maxSeconds: null,
+      dailySecondsLeft: null,
+      resetsAt: null,
+      startedAt: null,
+      endsAt: null,
+      viewers: 0,
+      canOpenPage: false,
     })
     mocks.listSystemHotkeys.mockResolvedValue([
       { action: 'capture_screenshot', trigger: [{ Keyboard: { scancode: 0xd90c87bc } }] },
@@ -177,6 +193,100 @@ describe('GameLogPanel', () => {
     })
 
     expect(mocks.gamelogCaptureScreenshot).toHaveBeenCalledTimes(1)
+    await view.unmount()
+  })
+
+  it('mounts the live card only in game', async () => {
+    const inGame = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: true,
+    })
+    expect(inGame.host.querySelector('[data-testid="live-broadcast-card"]')).toBeTruthy()
+    await inGame.unmount()
+
+    mocks.liveState.mockClear()
+    const outside = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: false,
+    })
+    expect(outside.host.querySelector('[data-testid="live-broadcast-card"]')).toBeNull()
+    expect(mocks.liveState).not.toHaveBeenCalled()
+    await outside.unmount()
+  })
+
+  it('the live card does not point at the visibility selector while it is not private', async () => {
+    mocks.liveState.mockResolvedValue({
+      phase: 'blocked',
+      block: 'visibilityPrivate',
+      end: null,
+      unlimited: true,
+      maxSeconds: null,
+      dailySecondsLeft: null,
+      resetsAt: null,
+      startedAt: null,
+      endsAt: null,
+      viewers: 0,
+      canOpenPage: false,
+    })
+    const view = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: true,
+    })
+    const fix = Array.from(view.host.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Ir à visibilidade',
+    )
+    expect(fix).toBeUndefined()
+    await view.unmount()
+  })
+
+  it('the live card\x27s visibility fix puts the focus on the visibility selector', async () => {
+    mocks.gamelogState.mockResolvedValue({
+      audioRecording: false,
+      audioElapsedMs: 0,
+      videoRecording: false,
+      videoElapsedMs: 0,
+      ffmpegAvailable: true,
+      activeRomId: 'rom-1',
+      activeGameId: '11111111-2222-3333-4444-555555555555',
+      activeSessionPostId: 'post_sess_1',
+      activeRaGameId: 0,
+      prefs: {
+        autoSessionCheckin: true,
+        autoAttachCaptures: true,
+        visibility: 'private',
+      },
+    })
+    mocks.liveState.mockResolvedValue({
+      phase: 'blocked',
+      block: 'visibilityPrivate',
+      end: null,
+      unlimited: true,
+      maxSeconds: null,
+      dailySecondsLeft: null,
+      resetsAt: null,
+      startedAt: null,
+      endsAt: null,
+      viewers: 0,
+      canOpenPage: false,
+    })
+    const view = await renderPanel({
+      romId: 'rom-1',
+      gameUuid: '11111111-2222-3333-4444-555555555555',
+      inGame: true,
+    })
+    const fix = Array.from(view.host.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Ir à visibilidade',
+    )
+    expect(fix).toBeTruthy()
+    await act(async () => {
+      fix!.click()
+    })
+    const selector = view.host.querySelector('select')
+    expect(selector).toBeTruthy()
+    expect(document.activeElement).toBe(selector)
     await view.unmount()
   })
 

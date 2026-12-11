@@ -112,6 +112,16 @@ pub struct Alvanista {
     home_lock: tokio::sync::Mutex<()>,
     /// Coordenador de presenca: avisa `"offline"` antes de revogar a sessao.
     presence: OnceLock<crate::presence::ActivityCoordinator>,
+    /// O que a transmissão ao vivo do plano era na última leitura do `/me`, e
+    /// quando foi lida (relógio monotônico). Só em memória: sai com a conta.
+    live_reading: std::sync::Mutex<Option<LiveReading>>,
+}
+
+/// Uma leitura do `/me`: a chave `live` (ausente vira `None`) e o instante.
+#[derive(Clone, Copy)]
+struct LiveReading {
+    live: Option<client::LiveEntitlement>,
+    read_at: std::time::Instant,
 }
 
 impl Alvanista {
@@ -122,6 +132,58 @@ impl Alvanista {
             sync: OnceLock::new(),
             home_lock: tokio::sync::Mutex::new(()),
             presence: OnceLock::new(),
+            live_reading: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn set_live_reading(&self, reading: Option<LiveReading>) {
+        *self
+            .live_reading
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = reading;
+    }
+
+    fn live_reading(&self) -> Option<LiveReading> {
+        *self
+            .live_reading
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// O plano libera a transmissão? Devolve a última leitura se for mais nova
+    /// que `max_age`; senão relê o `/me` pelo mesmo caminho de `status`. Se a
+    /// releitura falhar, vale a leitura anterior. `None` sem sessão, sem a
+    /// chave `live` no `/me`, ou sem nenhuma leitura que tenha dado certo.
+    pub(crate) async fn live_entitlement(
+        &self,
+        max_age: Duration,
+    ) -> Option<client::LiveEntitlement> {
+        if let Some(r) = self.live_reading() {
+            if r.read_at.elapsed() < max_age {
+                return r.live;
+            }
+        }
+        match self.stored_session().await {
+            Ok(Some(session)) => {
+                let _ = self.status_from(session.tokens, None).await;
+            }
+            Ok(None) => self.set_live_reading(None),
+            Err(e) => log::warn!("alvanista: não leu a sessão: {e}"),
+        }
+        self.live_reading().and_then(|r| r.live)
+    }
+
+    /// A sessão guardada tem este escopo? Sem sessão, `false`.
+    pub(crate) async fn has_scope(&self, scope: &str) -> bool {
+        if !self.has_session().await {
+            return false;
+        }
+        match self.store().scopes().await {
+            Ok(scopes) => scopes.iter().any(|s| s == scope),
+            Err(e) => {
+                log::warn!("alvanista: escopos ilegíveis: {e}");
+                false
+            }
         }
     }
 
@@ -156,6 +218,10 @@ impl Alvanista {
     #[cfg(not(test))]
     fn store(&self) -> &Store {
         self.client.store()
+    }
+
+    pub(crate) fn client(&self) -> Client {
+        self.client.clone()
     }
 
     pub(crate) fn repo(&self) -> db::AlvanistaRepo {
@@ -266,15 +332,35 @@ impl Alvanista {
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
     ) -> Result<(u16, serde_json::Value), ClientError> {
+        self.partner_json_with_server_date(method, path, body, timeout)
+            .await
+            .map(|(status, val, _)| (status, val))
+    }
+
+    pub(crate) async fn partner_json_with_server_date(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Option<Duration>,
+    ) -> Result<
+        (
+            u16,
+            serde_json::Value,
+            Option<chrono::DateTime<chrono::Utc>>,
+        ),
+        ClientError,
+    > {
         if !self.has_session().await {
             return Err(ClientError::AuthEnded);
         }
         let res = self
             .client
-            .authed_json_with_timeout(method, path, body, timeout)
+            .authed_json_with_server_date(method, path, body, timeout)
             .await;
         if matches!(res, Err(ClientError::AuthEnded)) {
             let _ = self.store().mirror_clear().await;
+            self.set_live_reading(None);
             self.forget_save_device(true).await;
         }
         res
@@ -296,6 +382,7 @@ impl Alvanista {
         let res = self.client.authed_multipart(method, path, make_form).await;
         if matches!(res, Err(ClientError::AuthEnded)) {
             let _ = self.store().mirror_clear().await;
+            self.set_live_reading(None);
             self.forget_save_device(true).await;
         }
         res
@@ -319,6 +406,7 @@ impl Alvanista {
         let res = self.client.open_authed_sse(path).await;
         if matches!(res, Err(ClientError::AuthEnded)) {
             let _ = self.store().mirror_clear().await;
+            self.set_live_reading(None);
             self.forget_save_device(true).await;
         }
         res
@@ -614,6 +702,7 @@ impl Alvanista {
             Ok(None) => {
                 if mirror.is_some() {
                     let _ = self.store().mirror_clear().await;
+                    self.set_live_reading(None);
                 }
                 return AlvanistaStatus::default();
             }
@@ -634,24 +723,31 @@ impl Alvanista {
     async fn status_from(&self, mut tokens: Tokens, mirror: Option<Mirror>) -> AlvanistaStatus {
         let connected_at = self.connected_at().await;
         match self.client.me(&mut tokens).await {
-            Ok(me) => AlvanistaStatus {
-                connected: true,
-                username: Some(me.username),
-                avatar_url: me.avatar_url,
-                hero_url: me.hero_url,
-                bio: me.bio,
-                profile_url: Some(me.profile_url),
-                offline: false,
-                ended: false,
-                card: me.card,
-                fetched_at: Some(store::now_secs()),
-                connected_at,
-                device_label: Some(config::device_label().to_owned()),
-                save_sync: me.entitlements.map(|e| e.save_sync),
-                scopes: Vec::new(),
-            },
+            Ok(me) => {
+                self.set_live_reading(Some(LiveReading {
+                    live: me.entitlements.and_then(|e| e.live),
+                    read_at: std::time::Instant::now(),
+                }));
+                AlvanistaStatus {
+                    connected: true,
+                    username: Some(me.username),
+                    avatar_url: me.avatar_url,
+                    hero_url: me.hero_url,
+                    bio: me.bio,
+                    profile_url: Some(me.profile_url),
+                    offline: false,
+                    ended: false,
+                    card: me.card,
+                    fetched_at: Some(store::now_secs()),
+                    connected_at,
+                    device_label: Some(config::device_label().to_owned()),
+                    save_sync: me.entitlements.map(|e| e.save_sync),
+                    scopes: Vec::new(),
+                }
+            }
             Err(ClientError::AuthEnded) => {
                 let _ = self.store().mirror_clear().await;
+                self.set_live_reading(None);
                 // `client.me` já devolveu: o trinco de renovação não está preso
                 // aqui. O par do parceiro acabou, mas o DELETE do aparelho usa o
                 // token dele (401 e 404 valem como já revogado).
@@ -696,6 +792,7 @@ impl Alvanista {
             if let Err(e) = self.store().mirror_clear().await {
                 log::warn!("alvanista: espelho não apagado: {e}");
             }
+            self.set_live_reading(None);
             return Ok(());
         }
         let (revoked, nothing_alive_in_keyring) = match self.store().load().await {
@@ -728,6 +825,7 @@ impl Alvanista {
         if let Err(e) = self.store().mirror_clear().await {
             log::warn!("alvanista: espelho não apagado: {e}");
         }
+        self.set_live_reading(None);
         let _ = db::RomResolutionRepo::new(self.store().db().clone())
             .clear_pending()
             .await;
@@ -770,6 +868,56 @@ impl Alvanista {
             .await
             .map_err(|_| "offline")?;
         Ok((mirror.id, data))
+    }
+
+    async fn require_friends_read(&self) -> Result<(), String> {
+        if !self.has_session().await {
+            return Err("no_account".into());
+        }
+        let scopes = self
+            .store()
+            .scopes()
+            .await
+            .map_err(|_| "failed".to_owned())?;
+        if !scopes.iter().any(|s| s == config::SCOPE_FRIENDS_READ) {
+            return Err("needs_consent".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn contact_checkins(
+        &self,
+        author_id: &str,
+        page: u32,
+    ) -> Result<serde_json::Value, String> {
+        self.require_friends_read().await?;
+        let clean = author_id.trim();
+        if clean.is_empty() {
+            return Err("invalid_request".into());
+        }
+        self.client
+            .public_checkins(clean, page)
+            .await
+            .map_err(|_| "offline".to_owned())
+    }
+
+    pub(crate) async fn contact_profile(
+        &self,
+        username: &str,
+    ) -> Result<Option<serde_json::Value>, String> {
+        self.require_friends_read().await?;
+        let clean = username.trim();
+        if clean.is_empty()
+            || clean.len() > 80
+            || clean.contains('/')
+            || clean.chars().any(char::is_control)
+        {
+            return Err("invalid_request".into());
+        }
+        self.client
+            .public_profile(clean)
+            .await
+            .map_err(|_| "offline".to_owned())
     }
 }
 
@@ -860,6 +1008,8 @@ fn allowed_extra_scope(s: &str) -> Option<&'static str> {
         config::SCOPE_ROSTER => Some(config::SCOPE_ROSTER),
         config::SCOPE_NOTIFICATIONS => Some(config::SCOPE_NOTIFICATIONS),
         config::SCOPE_CHAT => Some(config::SCOPE_CHAT),
+        config::SCOPE_NETPLAY => Some(config::SCOPE_NETPLAY),
+        config::SCOPE_LIVE => Some(config::SCOPE_LIVE),
         _ => None,
     }
 }
@@ -900,6 +1050,7 @@ pub async fn alvanista_connect(
     if res.is_ok() {
         crate::presence::notify_connected(&app);
         crate::realtime::notify_auth_changed(&app);
+        crate::live::notify_account_changed(&app);
         crate::catalog::trigger_in_background(&app, crate::catalog::PassScope::All);
         crate::radar::notify_connected(&app);
     }
@@ -921,6 +1072,7 @@ pub async fn alvanista_cached_status(app: AppHandle) -> Result<AlvanistaStatus, 
 pub async fn alvanista_disconnect(app: AppHandle) -> Result<(), String> {
     let res = state_of(&app)?.disconnect().await;
     crate::realtime::notify_auth_changed(&app);
+    crate::live::notify_account_changed(&app);
     res
 }
 
@@ -1017,6 +1169,11 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn netplay_is_an_allowed_extra_scope() {
+        assert_eq!(allowed_extra_scope("netplay"), Some("netplay"));
+    }
 
     /// "API" que só conta as conexões que recebe (qualquer uma é um
     /// `exchange` que não devia ter acontecido).
@@ -1676,7 +1833,10 @@ mod tests {
             .await
             .unwrap();
         let mut me = me_named("toy");
-        me.entitlements = Some(client::Entitlements { save_sync: true });
+        me.entitlements = Some(client::Entitlements {
+            save_sync: true,
+            live: None,
+        });
         alva.store().mirror_put(&me).await.unwrap();
         let st = alva.cached_status().await;
         assert_eq!(st.scopes, vec!["profile:read", "saves"]);
@@ -2085,5 +2245,228 @@ mod tests {
             alva.store().scopes().await.unwrap(),
             vec!["profile:read", "saves", "collection"]
         );
+    }
+
+    const ME_WITH_LIVE: &str = r#"{"id":"alva_1","username":"toy","avatar_url":null,"hero_url":null,"bio":null,"profile_url":"https://www.alvanista.com/users/toy","card":null,"entitlements":{"save_sync":true,"live":{"enabled":true,"unlimited":false,"promo":false,"max_seconds":180}}}"#;
+
+    async fn alva_connected_to(server: &wiremock::MockServer) -> Alvanista {
+        let alva = alva_against(server.uri()).await;
+        alva.store()
+            .start_session(&tokens("live"), &["profile:read", "live"])
+            .await
+            .unwrap();
+        alva
+    }
+
+    async fn me_hits(server: &wiremock::MockServer) -> usize {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/api/partner/v1/me")
+            .count()
+    }
+
+    fn live_on() -> client::LiveEntitlement {
+        client::LiveEntitlement {
+            enabled: true,
+            unlimited: Some(false),
+            promo: Some(false),
+            max_seconds: Some(180),
+        }
+    }
+
+    #[test]
+    fn live_is_an_allowed_extra_scope() {
+        assert_eq!(allowed_extra_scope("live"), Some(config::SCOPE_LIVE));
+    }
+
+    #[tokio::test]
+    async fn live_refusals_with_a_503_keep_their_body() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/partner/v1/live/start"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .set_body_raw(r#"{"error":{"code":"live_paused"}}"#, "application/json"),
+            )
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        let (status, body) = alva
+            .partner_json(reqwest::Method::POST, "/api/partner/v1/live/start", None)
+            .await
+            .unwrap();
+        assert_eq!(status, 503);
+        assert_eq!(client::partner_error_code(&body), Some("live_paused"));
+    }
+
+    #[tokio::test]
+    async fn the_other_live_codes_also_keep_their_body() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        for (http, raw, code) in [
+            (
+                503,
+                r#"{"error":{"code":"live_unavailable"}}"#,
+                "live_unavailable",
+            ),
+            (
+                503,
+                r#"{"error":{"code":"billing_unavailable"}}"#,
+                "billing_unavailable",
+            ),
+            (503, r#"{"error":{"code":"capacity"}}"#, "capacity"),
+            (
+                500,
+                r#"{"error":{"code":"billing_not_configured","quota_key":"live_stream_max_minutes"}}"#,
+                "billing_not_configured",
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/api/partner/v1/live/start"))
+                .respond_with(ResponseTemplate::new(http).set_body_raw(raw, "application/json"))
+                .mount(&server)
+                .await;
+            let alva = alva_connected_to(&server).await;
+            let (status, body) = alva
+                .partner_json(reqwest::Method::POST, "/api/partner/v1/live/start", None)
+                .await
+                .unwrap();
+            assert_eq!(status, http);
+            assert_eq!(client::partner_error_code(&body), Some(code));
+        }
+    }
+
+    #[tokio::test]
+    async fn any_other_503_is_still_transient() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/partner/v1/live/start"))
+            .respond_with(
+                ResponseTemplate::new(503)
+                    .set_body_raw(r#"{"error":"temporarily_unavailable"}"#, "application/json"),
+            )
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        let res = alva
+            .partner_json(reqwest::Method::POST, "/api/partner/v1/live/start", None)
+            .await;
+        assert!(matches!(res, Err(ClientError::Transient(_))), "{res:?}");
+    }
+
+    #[tokio::test]
+    async fn the_live_entitlement_is_reread_only_when_stale() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(ME_WITH_LIVE, "application/json"))
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        let five_min = Duration::from_secs(300);
+        assert_eq!(alva.live_entitlement(five_min).await, Some(live_on()));
+        assert_eq!(alva.live_entitlement(five_min).await, Some(live_on()));
+        assert_eq!(me_hits(&server).await, 1);
+        assert_eq!(alva.live_entitlement(Duration::ZERO).await, Some(live_on()));
+        assert_eq!(me_hits(&server).await, 2);
+    }
+
+    #[tokio::test]
+    async fn the_status_read_also_feeds_the_live_entitlement() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(ME_WITH_LIVE, "application/json"))
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        let _ = alva.status().await;
+        assert_eq!(
+            alva.live_entitlement(Duration::from_secs(300)).await,
+            Some(live_on())
+        );
+        assert_eq!(me_hits(&server).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_reread_keeps_the_last_reading() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(ME_WITH_LIVE, "application/json"))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/me"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        assert_eq!(alva.live_entitlement(Duration::ZERO).await, Some(live_on()));
+        assert_eq!(alva.live_entitlement(Duration::ZERO).await, Some(live_on()));
+        assert_eq!(me_hits(&server).await, 2);
+    }
+
+    #[tokio::test]
+    async fn without_a_session_there_is_no_live_entitlement_and_no_scope() {
+        let _serial = SERIAL.lock().await;
+        let alva = alva_against("http://127.0.0.1:1".into()).await;
+        assert_eq!(alva.live_entitlement(Duration::ZERO).await, None);
+        assert!(!alva.has_scope("live").await);
+    }
+
+    #[tokio::test]
+    async fn has_scope_reads_the_stored_scopes() {
+        let _serial = SERIAL.lock().await;
+        let alva = alva_against("http://127.0.0.1:1".into()).await;
+        alva.store()
+            .start_session(&tokens("sc"), &["profile:read", "live"])
+            .await
+            .unwrap();
+        assert!(alva.has_scope("live").await);
+        assert!(!alva.has_scope("saves").await);
+    }
+
+    #[tokio::test]
+    async fn disconnecting_clears_the_live_entitlement() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/me"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(ME_WITH_LIVE, "application/json"))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/partner/oauth/revoke"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        assert_eq!(alva.live_entitlement(Duration::ZERO).await, Some(live_on()));
+        alva.disconnect().await.unwrap();
+        assert_eq!(alva.live_entitlement(Duration::from_secs(300)).await, None);
     }
 }

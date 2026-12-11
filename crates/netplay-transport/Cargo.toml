@@ -1,0 +1,28 @@
+[package]
+name = "netplay-transport"
+description = "Transporte de internet do netplay: STUN, TURN, QUIC com certificado por partida e o link entre duas casas"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rcgen = "0.14"
+bytes = "1"
+socket2 = "0.6"
+hmac = "0.12"
+sha1 = "0.10"
+md-5 = "0.10"
+sha2 = "0.10"
+crc32fast = "1"
+bincode = { version = "2", features = ["serde"] }
+serde = { workspace = true }
+thiserror.workspace = true
+log = "0.4"
+netplay-link = { path = "../netplay-link" }
+netplay = { path = "../netplay" }
+core-ipc = { path = "../core-ipc" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

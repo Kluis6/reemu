@@ -362,14 +362,15 @@ impl RateEstimator {
 }
 
 /// Resample linear estéreo com razão variável, mantendo estado entre chamadas.
+/// A transmissão ao vivo também o usa.
 #[derive(Default)]
-struct Resampler {
+pub struct Resampler {
     input: Vec<[f32; 2]>,
     pos: f64,
 }
 
 impl Resampler {
-    fn process(&mut self, new: &[[f32; 2]], ratio: f64, out: &mut Vec<f32>) {
+    pub fn process(&mut self, new: &[[f32; 2]], ratio: f64, out: &mut Vec<f32>) {
         self.input.extend_from_slice(new);
         let step = 1.0 / ratio.max(1e-6);
         while self.pos + 1.0 < self.input.len() as f64 {

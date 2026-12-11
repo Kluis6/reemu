@@ -61,6 +61,7 @@ impl From<RomHashes> for Identity {
 /// hash.
 const SERIAL_ONLY_EXTS: &[&str] = &[
     "cso",
+    "ciso",
     "chd",
     "ogv",
     "dirksimple",

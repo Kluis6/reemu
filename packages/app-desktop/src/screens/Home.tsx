@@ -19,19 +19,26 @@ import {
 import { Shelf } from "../components/Shelf";
 import { useAlvanistaHome } from "../hooks/useAlvanistaHome";
 import { ALVANISTA_CACHED_KEY } from "../hooks/useEffectiveProfile";
+import { useParties, usePartiesEnabled } from "../hooks/useParties";
 import {
   alvanistaCachedStatus,
   alvanistaOpenHomeItem,
   listRoms,
   scanLibrary,
+  type PartyDto,
   type ScanProgress,
 } from "../lib/tauri";
 import { archivesHint } from "../lib/useLibraryScan";
+import { effectiveStatus, selectNextParty, usePartiesStore } from "../stores/usePartiesStore";
+import { useRealtimeStore } from "../stores/useRealtimeStore";
 import { useToastStore } from "../stores/useToastStore";
 import { useBrowseStyles, useMotionStyles } from "../styles/xbox";
 import { errorPatch } from "../lib/toast";
 import { useTranslation } from "react-i18next";
 import { useAutoMetadataScan } from "../lib/useAutoMetadataScan";
+import { otherMember, partyStartsLabel } from "./parties/partyTime";
+import { useNow } from "./parties/useNow";
+import { usePartyPlay } from "./parties/usePartyPlay";
 
 /** Uma faixa curada da Início (cabeçalho + prateleira). */
 function Row({
@@ -90,6 +97,24 @@ export function Home() {
     staleTime: 0,
   });
   const alvaHome = useAlvanistaHome(uiLang);
+  const partiesEnabled = usePartiesEnabled();
+  const parties = useParties(partiesEnabled);
+  const myAlvaId = useRealtimeStore((st) => st.selfId);
+  const partyStatusById = usePartiesStore((st) => st.statusById);
+  // O status que a tela mostra é o da store (um refetch atrasado não
+  // ressuscita uma partida encerrada); ele escolhe a próxima e o rótulo.
+  const partyList = useMemo(() => {
+    const data = parties.data;
+    if (!data) return null;
+    const shown = (ps: PartyDto[]) =>
+      ps.map((p) => ({ ...p, status: effectiveStatus(p, partyStatusById) }));
+    return { ...data, hosting: shown(data.hosting), member: shown(data.member) };
+  }, [parties.data, partyStatusById]);
+  // Só anda o relógio (e re-renderiza a Início) quando há partida por vir.
+  const hasParties = (partyList?.hosting.length ?? 0) + (partyList?.member.length ?? 0) > 0;
+  const nowMs = useNow(30_000, hasParties);
+  // A Início não tem "Qual ROM?": sem a ROM da partida, vai para a aba Partidas.
+  const playParty = usePartyPlay(() => navigate("/rede?aba=partidas"));
   const all = useMemo(
     () => groupRoms(roms.data ?? [], uiLang),
     [roms.data, uiLang],
@@ -182,6 +207,30 @@ export function Home() {
     return out;
   }, [recent, all]);
 
+  const nextParty = selectNextParty(partyList, nowMs);
+  const partyOther = nextParty ? otherMember(nextParty, myAlvaId) : null;
+  const partyUser = partyOther ? (partyOther.username ?? partyOther.alvaId) : null;
+  const translate = t as unknown as (k: string, o?: Record<string, unknown>) => string;
+  const partySlide = {
+    next: nextParty,
+    sub: nextParty
+      ? [
+          partyStartsLabel(nextParty, nowMs, translate),
+          partyUser && t("parties.home.with", { user: partyUser }),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "",
+    onOpen: () => navigate("/rede?aba=partidas"),
+    play:
+      nextParty?.canPlay && nextParty.viewerRole === "host" && partyUser
+        ? {
+            label: t("parties.actions.play", { user: partyUser }),
+            onClick: () => playParty(nextParty),
+          }
+        : undefined,
+  };
+
   const card = (r: GroupedRomEntry) => (
     <GameCard
       key={r.id}
@@ -236,6 +285,7 @@ export function Home() {
               }
             : undefined
         }
+        party={partySlide}
       />
 
       <div className={s.toolbar} style={{ marginTop: 12 }}>

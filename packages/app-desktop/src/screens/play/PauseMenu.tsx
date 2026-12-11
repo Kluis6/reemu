@@ -1,6 +1,7 @@
 import {
   Badge,
   Button,
+  Caption1,
   DrawerBody,
   DrawerFooter,
   DrawerHeader,
@@ -18,7 +19,9 @@ import {
   FullScreenMaximizeRegular,
   FullScreenMinimizeRegular,
   HistoryRegular,
+  PeopleRegular,
   PlayRegular,
+  PlugDisconnectedRegular,
   SaveCopyRegular,
   SaveEditRegular,
   SaveRegular,
@@ -33,7 +36,10 @@ import { CheatsPanel } from "../../components/CheatsPanel";
 import { CloseButton } from "../../components/CloseButton";
 import { GameAchievementsPanel } from "../../components/GameAchievementsPanel";
 import { GameLogPanel } from "../../components/GameLogPanel";
+import { LiveSeatsHostSection } from "../../components/LiveSeatsHostSection";
 import { SaveStateThumb } from "../../components/SaveStateThumb";
+import { SelectBlock } from "../../components/SettingBlock";
+import { isUserPreset, useUserShaderPresets } from "../../components/UserShaderPresets";
 import { LocalStateNote } from "../../components/sync/LocalStateNote";
 import { RemoteStateList } from "../../components/sync/RemoteStateList";
 import { useFullscreen } from "../../hooks/useFullscreen";
@@ -42,8 +48,24 @@ import { focusFromNav, moveFocus } from "../../lib/focusNav";
 import { formatPlayTime } from "../../lib/playTime";
 import { errorToast, sysToast } from "../../lib/toast";
 import { TOOLTIP_POSITION } from "../../lib/tooltip";
-import { deleteSaveState, listSaveStates, loadSaveState, saveState } from "../../lib/tauri";
+import {
+  deleteSaveState,
+  getControllerPorts,
+  getDiskState,
+  getRomShader,
+  listSaveStates,
+  loadSaveState,
+  netplayCoreVerified,
+  netplayLeave,
+  netplaySetInputDelay,
+  netplaySwapSides,
+  saveState,
+  setControllerPortDevice,
+  setShader,
+  switchDisk,
+} from "../../lib/tauri";
 import { useGamepadStore } from "../../stores/useGamepadStore";
+import { selectInMatch, useNetplayStore } from "../../stores/useNetplayStore";
 import { useToastStore } from "../../stores/useToastStore";
 import { useModalButtonStyles } from "../../styles/buttons";
 import { usePauseStyles } from "../../styles/xbox";
@@ -58,11 +80,15 @@ import { usePauseStyles } from "../../styles/xbox";
 export function PauseMenu({
   open,
   romId,
+  coreId,
+  onInviteGamer,
   onResume,
   onQuit,
 }: {
   open: boolean;
   romId: string;
+  coreId?: string;
+  onInviteGamer?: () => void;
   onResume: () => void;
   onQuit: () => void;
 }) {
@@ -73,6 +99,15 @@ export function PauseMenu({
   const push = useToastStore((s) => s.push);
   const padConnected = useGamepadStore((st) => st.devices.length > 0);
   const { on: fullscreen, toggle: toggleFullscreen } = useFullscreen();
+  const netplayStatus = useNetplayStore((st) => st.status);
+  const inMatch = useNetplayStore(selectInMatch);
+  const verifiedCore = useQuery({
+    queryKey: ["netplay-core-verified", coreId ?? ""],
+    queryFn: () => netplayCoreVerified(coreId!),
+    enabled: open && Boolean(coreId),
+    staleTime: Infinity,
+    retry: false,
+  });
 
   // Abas só ícone, como o guia do Xbox (print do usuário, 2026-10-29); volta
   // pra 1ª a cada vez que o menu abre. Continuar, tela cheia e sair ficam fora
@@ -80,14 +115,36 @@ export function PauseMenu({
   // jogo da biblioteca (precisa do id).
   const tabs = useMemo(
     () => [
-      { id: "states" as const, label: "play.tabStates" as const, icon: <SaveRegular /> },
+      {
+        id: "states" as const,
+        label: "play.tabStates" as const,
+        icon: <SaveRegular />,
+        locked: inMatch,
+      },
       ...(romId
-        ? [{ id: "cheats" as const, label: "play.cheats" as const, icon: <WandRegular /> }]
+        ? [
+            {
+              id: "cheats" as const,
+              label: "play.cheats" as const,
+              icon: <WandRegular />,
+              locked: inMatch,
+            },
+          ]
         : []),
-      { id: "achievements" as const, label: "play.achievements" as const, icon: <TrophyRegular /> },
-      { id: "gamelog" as const, label: "play.gamelog" as const, icon: <CameraRegular /> },
+      {
+        id: "achievements" as const,
+        label: "play.achievements" as const,
+        icon: <TrophyRegular />,
+        locked: false,
+      },
+      {
+        id: "gamelog" as const,
+        label: "play.gamelog" as const,
+        icon: <CameraRegular />,
+        locked: false,
+      },
     ],
-    [romId],
+    [romId, inMatch],
   );
   type PauseTab = (typeof tabs)[number]["id"];
   const [tab, setTab] = useState<PauseTab>("states");
@@ -99,9 +156,12 @@ export function PauseMenu({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setTab("states");
+      setTab(inMatch ? "achievements" : "states");
       setConfirmSlot(null);
     }
+  }
+  if (inMatch && (tab === "states" || tab === "cheats")) {
+    setTab("achievements");
   }
 
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -112,8 +172,12 @@ export function PauseMenu({
     if (!open) return;
     const onTab = (e: Event) => {
       const step = (e as CustomEvent<number>).detail;
-      const ids = tabs.map((x) => x.id);
-      setTab((cur) => ids[(ids.indexOf(cur) + step + ids.length) % ids.length]);
+      const ids = tabs.filter((x) => !x.locked).map((x) => x.id);
+      if (ids.length === 0) return;
+      setTab((cur) => {
+        const idx = ids.indexOf(cur);
+        return ids[((idx === -1 ? 0 : idx) + step + ids.length) % ids.length];
+      });
       focusBody.current = true;
     };
     window.addEventListener(REEMU_TAB, onTab);
@@ -158,7 +222,7 @@ export function PauseMenu({
   const stateList = useQuery({
     queryKey: ["save-states", romId],
     queryFn: () => listSaveStates(romId),
-    enabled: open,
+    enabled: open && Boolean(romId),
     retry: false,
   });
   const loadAny = useMutation({
@@ -196,6 +260,93 @@ export function PauseMenu({
     onError: (e) => push(errorToast(e, "deleteSaveState")),
   });
 
+  // Troca de disco (.m3u / jogos multidisco com SET_DISK_CONTROL_*).
+  const diskState = useQuery({
+    queryKey: ["disk-state"],
+    queryFn: getDiskState,
+    enabled: open && !inMatch,
+    retry: false,
+  });
+  const changeDisk = useMutation({
+    mutationFn: (index: number) => switchDisk(index),
+    onSuccess: (next) => {
+      qc.setQueryData(["disk-state"], next);
+      push(sysToast(t("play.diskSwitched", { n: (next.currentIndex ?? 0) + 1 }), "Success"));
+    },
+    onError: (e) => push(errorToast(e, "switchDisk")),
+  });
+
+  // Subtipos de controle por porta (ex.: Dolphin Wii Wiimote / Classic Controller, PS1 DualShock).
+  const controllerPorts = useQuery({
+    queryKey: ["controller-ports"],
+    queryFn: getControllerPorts,
+    enabled: open && !inMatch,
+    retry: false,
+  });
+  const changeControllerType = useMutation({
+    mutationFn: ({ port, deviceId }: { port: number; deviceId: number; label: string }) =>
+      setControllerPortDevice(port, deviceId),
+    onSuccess: (_, vars) => {
+      void qc.invalidateQueries({ queryKey: ["controller-ports"] });
+      push(
+        sysToast(
+          t("play.controllerTypeChanged", { n: vars.port + 1, label: vars.label }),
+          "Success",
+        ),
+      );
+    },
+    onError: (e) => push(errorToast(e, "setControllerType")),
+  });
+
+  // Escolha rápida de preset de shader salvo pelo usuário (sem editar parâmetros).
+  const userPresets = useUserShaderPresets(open && Boolean(romId));
+  const romShader = useQuery({
+    queryKey: ["rom-shader", romId],
+    queryFn: () => getRomShader(romId),
+    enabled: open && Boolean(romId),
+    retry: false,
+  });
+  const availableUserPresets = useMemo(
+    () => (userPresets.data ?? []).filter((p) => p.baseAvailable),
+    [userPresets.data],
+  );
+  const activeUserPresetValue = useMemo(() => {
+    const atRom = romShader.data?.atRom;
+    if (atRom && isUserPreset(atRom)) return atRom;
+    if (!atRom) {
+      const resolved = romShader.data?.sourcePath;
+      if (resolved && isUserPreset(resolved)) return resolved;
+      return "";
+    }
+    return "__custom__";
+  }, [romShader.data]);
+  const applyShaderPreset = useMutation({
+    mutationFn: async (presetId: string) => {
+      await setShader(presetId, "rom", romId);
+      return presetId;
+    },
+    onSuccess: (presetId) => {
+      for (const queryKey of [
+        ["rom-shader"],
+        ["shader-info"],
+        ["shader-assignments"],
+        ["shader-user-presets"],
+      ]) {
+        void qc.invalidateQueries({ queryKey });
+      }
+      const picked = availableUserPresets.find((p) => p.id === presetId);
+      if (picked) {
+        push(sysToast(t("play.shaderPresetApplied", { name: picked.name }), "Success"));
+      }
+    },
+    onError: (e) => push(errorToast(e, "changeGameShader")),
+  });
+
+  const multiChoicePorts = useMemo(
+    () => (controllerPorts.data ?? []).filter((p) => p.choices.length > 1),
+    [controllerPorts.data],
+  );
+
   return (
     <OverlayDrawer
       open={open}
@@ -222,11 +373,30 @@ export function PauseMenu({
             size="large"
             aria-label={t("play.tabs")}
             selectedValue={tab}
-            onTabSelect={(_, d) => setTab(d.value as PauseTab)}
+            onTabSelect={(_, d) => {
+              const next = d.value as PauseTab;
+              if (inMatch && (next === "states" || next === "cheats")) return;
+              setTab(next);
+            }}
           >
             {tabs.map((x) => (
-              <Tooltip positioning={TOOLTIP_POSITION} key={x.id} content={t(x.label)} relationship="label">
-                <Tab value={x.id} icon={x.icon} />
+              <Tooltip
+                positioning={TOOLTIP_POSITION}
+                key={x.id}
+                content={
+                  x.locked ? t("netplay.pause.lockedDuringMatch") : t(x.label)
+                }
+                relationship="label"
+              >
+                <Tab
+                  value={x.id}
+                  icon={x.icon}
+                  disabled={x.locked}
+                  aria-label={t(x.label)}
+                  title={
+                    x.locked ? t("netplay.pause.lockedDuringMatch") : undefined
+                  }
+                />
               </Tooltip>
             ))}
           </TabList>
@@ -246,7 +416,60 @@ export function PauseMenu({
 
       <DrawerBody className={pause.drawerBody}>
         <div ref={bodyRef} className={pause.body} role="tabpanel" data-nav-group>
-          {tab === "states" && (
+          {netplayStatus.phase === "running" && (
+            <div>
+              <Caption1>
+                {t("netplay.pause.connection", {
+                  path:
+                    netplayStatus.path === "direct6"
+                      ? t("netplay.pause.pathDirect6")
+                      : netplayStatus.path === "direct4"
+                        ? t("netplay.pause.pathDirect4")
+                        : t("netplay.pause.pathRelay"),
+                  rtt: netplayStatus.rttMs ?? 0,
+                  rb: Number((netplayStatus.rollbackAvg ?? 0).toFixed(1)),
+                })}
+              </Caption1>
+              <SelectBlock
+                compact
+                label={t("netplay.pause.inputDelay")}
+                value={String(netplayStatus.inputDelay ?? 0)}
+                options={[
+                  { value: "0", label: t("netplay.lobby.inputDelayAuto") },
+                  { value: "1", label: t("netplay.lobby.inputDelayFrames", { n: 1 }) },
+                  { value: "2", label: t("netplay.lobby.inputDelayFrames", { n: 2 }) },
+                  { value: "3", label: t("netplay.lobby.inputDelayFrames", { n: 3 }) },
+                  { value: "4", label: t("netplay.lobby.inputDelayFrames", { n: 4 }) },
+                ]}
+                onChange={(v) => {
+                  const frames = Number(v);
+                    if (!Number.isNaN(frames)) {
+                      void netplaySetInputDelay(frames).catch(() => {});
+                    }
+                  }}
+                />
+                {netplayStatus.swapSidesSupported && (
+                  <Button
+                    size="large"
+                    appearance="subtle"
+                    className={pause.item}
+                    icon={<PeopleRegular />}
+                    data-testid="netplay-swap-sides"
+                    onClick={() => {
+                      void netplaySwapSides().catch(() => {});
+                    }}
+                  >
+                    {t("netplay.pause.swapSides", {
+                      port: (netplayStatus.localPort ?? 0) + 1,
+                    })}
+                  </Button>
+                )}
+              </div>
+            )}
+
+          {!inMatch && <LiveSeatsHostSection open={open} />}
+
+          {tab === "states" && !inMatch && (
             <>
               <Button
                 size="large"
@@ -278,6 +501,78 @@ export function PauseMenu({
               >
                 {t("play.saveNewSlot")}
               </Button>
+              {((diskState.data?.numImages ?? 0) > 1 ||
+                multiChoicePorts.length > 0 ||
+                (Boolean(romId) && availableUserPresets.length > 0)) && (
+                <div style={{ display: "flex", flexDirection: "column", rowGap: "8px" }}>
+                  {(diskState.data?.numImages ?? 0) > 1 && diskState.data && (
+                    <SelectBlock
+                      compact
+                      label={t("play.diskLabel")}
+                      value={String(diskState.data.currentIndex ?? 0)}
+                      disabled={changeDisk.isPending}
+                      options={Array.from({ length: diskState.data.numImages }, (_, idx) => {
+                        const rawLabel = diskState.data?.labels[idx]?.trim() ?? "";
+                        return {
+                          value: String(idx),
+                          label: rawLabel
+                            ? t("play.diskOptionNamed", { n: idx + 1, label: rawLabel })
+                            : t("play.diskOption", { n: idx + 1 }),
+                        };
+                      })}
+                      onChange={(val) => {
+                        const nextIdx = Number(val);
+                        if (nextIdx !== diskState.data?.currentIndex) {
+                          changeDisk.mutate(nextIdx);
+                        }
+                      }}
+                    />
+                  )}
+                  {multiChoicePorts.map((p) => (
+                    <SelectBlock
+                      key={p.port}
+                      compact
+                      label={t("play.controllerTypePort", { n: p.port + 1 })}
+                      value={String(p.currentId)}
+                      disabled={changeControllerType.isPending}
+                      options={p.choices.map((c) => ({
+                        value: String(c.id),
+                        label: c.label,
+                      }))}
+                      onChange={(val) => {
+                        const deviceId = Number(val);
+                        const chosen = p.choices.find((c) => c.id === deviceId);
+                        if (chosen && deviceId !== p.currentId) {
+                          changeControllerType.mutate({
+                            port: p.port,
+                            deviceId,
+                            label: chosen.label,
+                          });
+                        }
+                      }}
+                    />
+                  ))}
+                  {Boolean(romId) && availableUserPresets.length > 0 && (
+                    <SelectBlock
+                      compact
+                      label={t("play.shaderPresetLabel")}
+                      value={activeUserPresetValue}
+                      disabled={applyShaderPreset.isPending}
+                      options={[
+                        ...(activeUserPresetValue === "__custom__"
+                          ? [{ value: "__custom__", label: t("play.shaderPresetKeep") }]
+                          : []),
+                        { value: "", label: t("play.shaderPresetInherited") },
+                        ...availableUserPresets.map((p) => ({ value: p.id, label: p.name })),
+                      ]}
+                      onChange={(val) => {
+                        if (val === "__custom__" || val === activeUserPresetValue) return;
+                        applyShaderPreset.mutate(val);
+                      }}
+                    />
+                  )}
+                </div>
+              )}
               {(stateList.data?.length ?? 0) > 0 && (
                 <div className={pause.states}>
                   {stateList.data!.map((st) => (
@@ -376,7 +671,7 @@ export function PauseMenu({
             </>
           )}
 
-          {tab === "cheats" && romId && <CheatsPanel romId={romId} />}
+          {tab === "cheats" && !inMatch && romId && <CheatsPanel romId={romId} />}
 
           {tab === "achievements" && <GameAchievementsPanel romId={romId} compact />}
 
@@ -390,6 +685,38 @@ export function PauseMenu({
       <DrawerFooter className={pause.footer}>
         {[
           { label: t("play.continue"), icon: <PlayRegular />, onClick: onResume },
+          ...(netplayStatus.phase === "idle" &&
+          onInviteGamer &&
+          verifiedCore.data != null
+            ? [
+                {
+                  label: t("netplay.pause.inviteGamer"),
+                  icon: <PeopleRegular />,
+                  onClick: onInviteGamer,
+                },
+              ]
+            : []),
+          ...(inMatch
+            ? [
+                // Host de partida marcada: sair encerra a partida para os
+                // dois e fecha no Alvanista, então pergunta antes.
+                netplayStatus.partyId && netplayStatus.role === "host"
+                  ? {
+                      label: t("netplay.pause.endParty"),
+                      icon: <PlugDisconnectedRegular />,
+                      onClick: () => {
+                        if (window.confirm(t("netplay.pause.endPartyConfirm"))) {
+                          void netplayLeave().catch(() => {});
+                        }
+                      },
+                    }
+                  : {
+                      label: t("netplay.pause.leave"),
+                      icon: <PlugDisconnectedRegular />,
+                      onClick: () => void netplayLeave().catch(() => {}),
+                    },
+              ]
+            : []),
           {
             label: fullscreen ? t("shell.exitFullscreen") : t("shell.fullscreen"),
             icon: fullscreen ? <FullScreenMinimizeRegular /> : <FullScreenMaximizeRegular />,
@@ -400,6 +727,7 @@ export function PauseMenu({
           <Tooltip key={a.label} content={a.label} relationship="label" positioning="above">
             <Button
               size="large"
+              aria-label={a.label}
               className={mergeClasses(pause.iconAction, btn.secondary)}
               icon={a.icon}
               onClick={a.onClick}

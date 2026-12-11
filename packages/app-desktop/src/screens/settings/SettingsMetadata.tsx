@@ -25,6 +25,7 @@ import { LoadingState } from '../../components/EmptyState'
 import { BlockGroup, FieldBlock, ToggleBlock } from '../../components/SettingBlock'
 import { useCatalogStatus, useRunCatalogNow, useSetCatalogEnabled } from '../../hooks/useCatalog'
 import {
+  alvanistaCollectionSyncLibrary,
   cancelMetadataScan,
   getMetadataConfig,
   listPendingMatches,
@@ -181,6 +182,25 @@ export function SettingsMetadata() {
     onSuccess: () => progress.refetch(),
     onError: (e) => push(errorToast(e, 'fetchMetadata')),
   })
+  const syncCollection = useMutation({
+    mutationFn: alvanistaCollectionSyncLibrary,
+    onSuccess: (report) => {
+      void qc.invalidateQueries({ queryKey: ['alvanista-collection'] })
+      if (report.scanned === 0) {
+        push(sysToast(t('collection.syncLibraryEmpty'), 'Info'))
+      } else if (report.added > 0 || report.updatedPlaytime > 0) {
+        push(
+          sysToast(
+            t('collection.syncLibraryDone', { added: report.added, total: report.scanned }),
+            'Success',
+          ),
+        )
+      } else {
+        push(sysToast(t('collection.syncLibraryUpToDate', { total: report.scanned }), 'Info'))
+      }
+    },
+    onError: () => push(sysToast(t('collection.updateFailed'), 'Error')),
+  })
 
   const matches = pending.data ?? []
   const p = progress.data
@@ -249,27 +269,43 @@ export function SettingsMetadata() {
                   }
                 />
                 {catalog.data.enabled && !catalog.data.disabledByServer && (
-                  <Button
-                    className={s.catalogSync}
-                    appearance="secondary"
-                    disabledFocusable={catalogBusy}
-                    aria-busy={catalogBusy || undefined}
-                    icon={catalogBusy ? <Spinner size="tiny" /> : undefined}
-                    onClick={() =>
-                      runCatalog.mutate(undefined, {
-                        onSuccess: (st) =>
-                          push(
-                            sysToast(
-                              t('catalog.syncedToast', { found: st.found, pending: st.pending }),
-                              'Success',
+                  <div className={s.scanActions}>
+                    <Button
+                      className={s.catalogSync}
+                      appearance="secondary"
+                      disabledFocusable={catalogBusy}
+                      aria-busy={catalogBusy || undefined}
+                      icon={catalogBusy ? <Spinner size="tiny" /> : undefined}
+                      onClick={() =>
+                        runCatalog.mutate(undefined, {
+                          onSuccess: (st) =>
+                            push(
+                              sysToast(
+                                t('catalog.syncedToast', { found: st.found, pending: st.pending }),
+                                'Success',
+                              ),
                             ),
-                          ),
-                        onError: (e) => push(errorToast(e, 'fetchMetadata')),
-                      })
-                    }
-                  >
-                    {catalogBusy ? t('catalog.syncing') : t('catalog.syncNow')}
-                  </Button>
+                          onError: (e) => push(errorToast(e, 'fetchMetadata')),
+                        })
+                      }
+                    >
+                      {catalogBusy ? t('catalog.syncing') : t('catalog.syncNow')}
+                    </Button>
+                    {catalog.data.found > 0 && (
+                      <Button
+                        className={s.catalogSync}
+                        appearance="secondary"
+                        data-testid="metadata-sync-collection"
+                        disabledFocusable={syncCollection.isPending}
+                        icon={syncCollection.isPending ? <Spinner size="tiny" /> : undefined}
+                        onClick={() => syncCollection.mutate()}
+                      >
+                        {syncCollection.isPending
+                          ? t('collection.syncingLibrary')
+                          : t('collection.syncLibraryButton')}
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
               {catalog.data.enabled && (

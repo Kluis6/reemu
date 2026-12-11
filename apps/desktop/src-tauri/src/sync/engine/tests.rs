@@ -2373,7 +2373,10 @@ async fn mirror_as(r: &Rig, alva_id: &str) {
             bio: None,
             profile_url: "https://www.alvanista.com/u/toy".into(),
             card: None,
-            entitlements: Some(Entitlements { save_sync: true }),
+            entitlements: Some(Entitlements {
+                save_sync: true,
+                live: None,
+            }),
         })
         .await
         .unwrap();

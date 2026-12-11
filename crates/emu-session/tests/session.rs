@@ -5,7 +5,7 @@
 //! teste sobe/mata processos reais (evita competir por porta/socket entre
 //! testes paralelos).
 
-mod common;
+pub mod common;
 
 use common::{load, lock, rom, session};
 use domain::focus::{FocusManager, InputFocus};
@@ -647,6 +647,7 @@ fn killed_child_fails_the_netplay_prepare_at_once() {
             role: netplay::Role::Guest,
             system: "nes".into(),
             buttons: 0x0fff,
+            forced_options: Vec::new(),
             stun_servers: Vec::new(),
             relay: None,
             rom_offer: false,

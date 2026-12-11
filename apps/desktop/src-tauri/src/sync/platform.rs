@@ -19,6 +19,7 @@ pub fn platform_for_system(system_id: &str) -> &'static str {
         "gamegear" => "gamegear",
         "saturn" => "saturn",
         "dreamcast" => "dreamcast",
+        "gamecube" => "gcn",
         "atari2600" => "atari2600",
         _ => "other",
     }
@@ -44,11 +45,14 @@ mod tests {
             ("gamegear", "gamegear"),
             ("saturn", "saturn"),
             ("dreamcast", "dreamcast"),
+            ("gamecube", "gcn"),
             ("atari2600", "atari2600"),
         ] {
             assert_eq!(platform_for_system(system), platform, "{system}");
         }
-        for other in ["psp", "nds", "dos", "arcade", "neogeocd", "pcengine", ""] {
+        for other in [
+            "wii", "psp", "nds", "dos", "arcade", "neogeocd", "pcengine", "",
+        ] {
             assert_eq!(platform_for_system(other), "other", "{other}");
         }
     }

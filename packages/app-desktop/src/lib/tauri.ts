@@ -11,6 +11,7 @@ import type { InputFocus } from '../stores/useFocusStore'
 import type { CatalogCore } from './bindings/CatalogCore'
 import type { CatalogSearchGame } from './bindings/CatalogSearchGame'
 import type { CatalogStatus } from './bindings/CatalogStatus'
+import type { LiveState } from './bindings/LiveState'
 import type { AspectInfo } from './bindings/AspectInfo'
 import type { AspectSettings } from './bindings/AspectSettings'
 import type { AudioConfig } from './bindings/AudioConfig'
@@ -20,10 +21,13 @@ import type { BiosStatus } from './bindings/BiosStatus'
 import type { BiosScanResult } from './bindings/BiosScanResult'
 import type { Cheat } from './bindings/Cheat'
 import type { ControllerDriverSettings } from './bindings/ControllerDriverSettings'
+import type { ControllerPortState } from './bindings/ControllerPortState'
+import type { ControllerTypeChoice } from './bindings/ControllerTypeChoice'
 import type { CoreOption } from './bindings/CoreOption'
 import type { CuratedPreset } from './bindings/CuratedPreset'
 import type { DevicePort } from './bindings/DevicePort'
 import type { DirListing } from './bindings/DirListing'
+import type { DiskControlState } from './bindings/DiskControlState'
 import type { GameMetadata } from './bindings/GameMetadata'
 import type { Gamepad } from './bindings/Gamepad'
 import type { HardwareInfo } from './bindings/HardwareInfo'
@@ -69,6 +73,7 @@ import type { ShaderParam } from './bindings/ShaderParam'
 import type { UserShaderPreset } from './bindings/UserShaderPreset'
 import type { SlangpEntry } from './bindings/SlangpEntry'
 import type { RewindSettings } from './bindings/RewindSettings'
+import type { RunAheadSettings } from './bindings/RunAheadSettings'
 import type { SystemSettings } from './bindings/SystemSettings'
 import type { BackgroundStatus } from './bindings/BackgroundStatus'
 import type { BackgroundWorkload } from './bindings/BackgroundWorkload'
@@ -101,12 +106,26 @@ import type { RaPauseBlockedEvent } from './bindings/RaPauseBlockedEvent'
 import type { RaStatus } from './bindings/RaStatus'
 import type { RaTracker } from './bindings/RaTracker'
 import type { RaUnlockEvent } from './bindings/RaUnlockEvent'
+import type { PartnerGameAchievementItem } from './bindings/PartnerGameAchievementItem'
+import type { PartnerGameAchievements } from './bindings/PartnerGameAchievements'
 import type { PartnerGameRankingEntry } from './bindings/PartnerGameRankingEntry'
 import type { PartnerGameRankings } from './bindings/PartnerGameRankings'
 import type { PartnerGameRankingYourPosition } from './bindings/PartnerGameRankingYourPosition'
 import type { PartnerRankingEntry } from './bindings/PartnerRankingEntry'
 import type { PartnerRankingsPage } from './bindings/PartnerRankingsPage'
 import type { PartnerRankingYourPosition } from './bindings/PartnerRankingYourPosition'
+import type { NetplayInviteDto } from './bindings/NetplayInviteDto'
+import type { NetplayPeerDto } from './bindings/NetplayPeerDto'
+import type { NetplayPhase } from './bindings/NetplayPhase'
+import type { NetplaySettings } from './bindings/NetplaySettings'
+import type { NetplayStatusDto } from './bindings/NetplayStatusDto'
+import type { NetplayTransferDto } from './bindings/NetplayTransferDto'
+import type { NetplayVerifiedDto } from './bindings/NetplayVerifiedDto'
+import type { PartyInviteEventDto } from './bindings/PartyInviteEventDto'
+import type { PartyListDto } from './bindings/PartyListDto'
+import type { PartyRequestEventDto } from './bindings/PartyRequestEventDto'
+import type { PartyUpdatedEventDto } from './bindings/PartyUpdatedEventDto'
+import type { PartyDto } from './bindings/PartyDto'
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -136,6 +155,14 @@ export const loadGame = (coreId: string, romPath: string, romId?: string, decide
   invoke<LoadedGame>('load_game', { coreId, romPath, romId: romId ?? null, decideLater })
 export const unloadGame = () => invoke<void>('unload_game')
 
+export type { ControllerPortState, ControllerTypeChoice, DiskControlState }
+
+export const getDiskState = () => invoke<DiskControlState | null>('get_disk_state')
+export const switchDisk = (index: number) => invoke<DiskControlState>('switch_disk', { index })
+export const getControllerPorts = () => invoke<ControllerPortState[]>('get_controller_ports')
+export const setControllerPortDevice = (port: number, deviceId: number) =>
+  invoke<boolean>('set_controller_port_device', { port, deviceId })
+
 /** Quadro do jogo: cabeçalho de `FRAME_HEADER` bytes (`[w][h][decoGen]
  *  [cx cy hw hh f32][proporção f32][zoom da moldura f32]`, LE) + RGBA8.
  *  Vazio = sem quadro novo. */
@@ -159,7 +186,13 @@ export const nativeVideoActive = () => invoke<boolean>('native_video_active')
 export const nativeVideoOverlay = () => invoke<boolean>('native_video_overlay')
 
 // Configurações › Sistema (src-tauri/src/system.rs) e segundo plano (`background.rs`).
-export type { BackgroundStatus, BackgroundWorkload, RewindSettings, SystemSettings }
+export type {
+  BackgroundStatus,
+  BackgroundWorkload,
+  RewindSettings,
+  RunAheadSettings,
+  SystemSettings,
+}
 export const getSystemSettings = () => invoke<SystemSettings>('get_system_settings')
 export const getBackgroundStatus = () => invoke<BackgroundStatus>('background_status')
 export async function onBackgroundState(
@@ -172,6 +205,9 @@ export async function onBackgroundState(
 export const getRewindSettings = () => invoke<RewindSettings>('get_rewind_settings')
 export const setRewindSettings = (enabled: boolean, budgetMb: number) =>
   invoke<RewindSettings>('set_rewind_settings', { enabled, budgetMb })
+export const getRunAheadSettings = () => invoke<RunAheadSettings>('get_run_ahead_settings')
+export const setRunAheadSettings = (frames: number) =>
+  invoke<RunAheadSettings>('set_run_ahead_settings', { frames })
 export async function onRewindState(cb: (active: boolean) => void): Promise<() => void> {
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
@@ -377,6 +413,10 @@ export const duplicateUserShaderPreset = (id: string, name: string) =>
  *  Devolve quantos lugares foram convertidos. */
 export const deleteUserShaderPreset = (id: string) =>
   invoke<number>('delete_shader_user_preset', { id })
+export const exportUserShaderPreset = (id: string, destDir: string) =>
+  invoke<string>('export_shader_user_preset', { id, destDir })
+export const importUserShaderPreset = (srcPath: string, name?: string) =>
+  invoke<UserShaderPreset>('import_shader_user_preset', { srcPath, name: name ?? null })
 
 /** Importa uma pasta de bezels (formato Bezel Project/RetroBat). Devolve
  *  quantas atribuições foram gravadas. */
@@ -722,9 +762,13 @@ export interface AlvanistaTierColors {
 
 /** O cartão do perfil, como o servidor o manda: todo campo é opcional. */
 export interface AlvanistaCard {
+  state?: 'public' | 'restricted' | string
   /** O ano em que a conta começou (2010), não um instante Unix. */
   member_since?: number
   identity?: {
+    avatar_url?: string
+    hero_url?: string
+    bio?: string
     location?: string
     level?: number
     hero_position_x?: number
@@ -739,6 +783,7 @@ export interface AlvanistaCard {
   }
   ledger?: { hours?: number; finished?: number; checkins?: number; gamers?: number }
   badges?: { count: number; recent: { name: string; icon_url: string; names?: Record<string, string> }[] }
+  platforms?: { label: string; count: number }[]
   playing_now?: { title: string; cover_url?: string }
   competitive?: {
     participate_rankings?: boolean
@@ -925,6 +970,22 @@ export const alvanistaRankings = (args: {
     perPage: args.perPage ?? 50,
   })
 
+export type {
+  PartnerGameAchievementItem,
+  PartnerGameAchievements,
+}
+
+export const alvanistaGameAchievements = (args: {
+  gameId: string
+  platform?: string | null
+  preferPlatform?: string | null
+}) =>
+  invoke<PartnerGameAchievements>('alvanista_game_achievements', {
+    gameId: args.gameId,
+    platform: args.platform ?? null,
+    preferPlatform: args.preferPlatform ?? null,
+  })
+
 export const alvanistaGameRankings = (args: {
   gameId: string
   scope: 'global' | 'friends'
@@ -949,6 +1010,15 @@ export interface AlvanistaProfileCheckin {
 
 export const alvanistaProfileCheckins = (page: number) =>
   invoke<{ items: AlvanistaProfileCheckin[]; nextPage: number | null }>('alvanista_profile_checkins', { page })
+
+export const alvanistaContactCheckins = (authorId: string, page: number) =>
+  invoke<{ items: AlvanistaProfileCheckin[]; nextPage: number | null }>('alvanista_contact_checkins', {
+    authorId,
+    page,
+  })
+
+export const alvanistaContactProfile = (username: string) =>
+  invoke<AlvanistaCard | null>('alvanista_contact_profile', { username })
 /** Resultado da renovação que o app faz sozinho ao abrir (evento do Rust). */
 export async function onAlvanistaStatus(cb: (st: AlvanistaStatus) => void): Promise<() => void> {
   if (!inTauri) return () => {}
@@ -956,7 +1026,7 @@ export async function onAlvanistaStatus(cb: (st: AlvanistaStatus) => void): Prom
   return listen<AlvanistaStatus>('alvanista-status', (e) => cb(e.payload))
 }
 
-export type AlvanistaHomeItemKind = 'article' | 'review'
+export type AlvanistaHomeItemKind = 'article' | 'review' | 'event' | 'live'
 
 export interface AlvanistaHomeItem {
   id: string
@@ -964,11 +1034,16 @@ export interface AlvanistaHomeItem {
   title: string
   summary: string
   imageUrl: string | null
+  startsAt?: string | null
 }
+
+export type AlvanistaHomeSection = 'articles' | 'coop' | 'communities' | 'home'
 
 export interface AlvanistaHomeView {
   enabled: boolean
   items: AlvanistaHomeItem[]
+  events?: AlvanistaHomeItem[]
+  lives?: AlvanistaHomeItem[]
 }
 
 export const alvanistaHomeHighlights = (lang: string = i18n.language) =>
@@ -979,6 +1054,9 @@ export const alvanistaSetHomeHighlightsEnabled = (enabled: boolean) =>
 
 export const alvanistaOpenHomeItem = (id: string) =>
   invoke<void>('alvanista_open_home_item', { id })
+
+export const alvanistaOpenHomeSection = (section: AlvanistaHomeSection) =>
+  invoke<void>('alvanista_open_home_section', { section })
 
 export async function onAlvanistaHome(cb: (view: AlvanistaHomeView) => void): Promise<() => void> {
   if (!inTauri) return () => {}
@@ -1075,6 +1153,17 @@ export const alvanistaCollectionStatus = (gameIds: string[]) =>
 
 export const alvanistaCollectionUpdate = (gameId: string, patch: CollectionPatch) =>
   invoke<CollectionItem>('alvanista_collection_update', { gameId, patch })
+
+export interface CollectionSyncReport {
+  scanned: number
+  alreadyInCollection: number
+  added: number
+  updatedPlaytime: number
+  failed: number
+}
+
+export const alvanistaCollectionSyncLibrary = () =>
+  invoke<CollectionSyncReport>('alvanista_collection_sync_library')
 
 // --- cloud save: esta máquina como aparelho da conta --------------------
 
@@ -1954,6 +2043,35 @@ export async function onGamelogUpdated(
   return listen<{ gameId: string | null }>('gamelog-updated', (e) => cb(e.payload))
 }
 
+// --- Transmissao ao vivo pelo Alvanista (`live`) ---------------------------
+
+export type { LiveState }
+export type { LiveBlock } from './bindings/LiveBlock'
+export type { LiveEnd } from './bindings/LiveEnd'
+export type { LivePhase } from './bindings/LivePhase'
+
+/** O estado da transmissão. `refresh` manda o Rust reler os fatos no servidor. */
+export const liveState = (refresh?: boolean) =>
+  invoke<LiveState>('live_state', { refresh: refresh ?? null })
+export const liveStart = () => invoke<void>('live_start')
+export const liveEnd = () => invoke<void>('live_end')
+/** Abre a página pública da live no navegador; o endereço fica no Rust. */
+export const liveOpenPage = () => invoke<void>('live_open_page')
+/** Os textos do aviso do sistema (bandeja no ar e fim por prazo), no idioma da interface, com
+ *  `{minutes}` intacto: o Rust põe o número. */
+export const liveSetNoticeLabels = (
+  stillLiveTitle: string,
+  stillLiveBody: string,
+  endedTitle: string,
+  endedBody: string,
+) => invoke<void>('live_set_notice_labels', { stillLiveTitle, stillLiveBody, endedTitle, endedBody })
+
+export async function onLiveStateChanged(cb: (s: LiveState) => void): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<LiveState>('live-state-changed', (e) => cb(e.payload))
+}
+
 // --- Radar de Criadores & Podcast Player (Alvanista Partner `roster`) ----
 
 export type {
@@ -2357,6 +2475,10 @@ export const alvanistaChatTyping = (recipientId: string) =>
 export const alvanistaChatUploadImage = (path: string) =>
   invoke<{ url: string }>('alvanista_chat_upload_image', { path })
 
+/** Prepara uma imagem colada com Ctrl+V (Base64) num arquivo temporário validado. */
+export const alvanistaStageChatImage = (dataBase64: string) =>
+  invoke<string>('alvanista_stage_chat_image', { dataBase64 })
+
 /** Abre uma imagem do chat no navegador (só as do CDN do Alvanista). */
 export const alvanistaOpenChatImage = (url: string) =>
   invoke<void>('alvanista_open_chat_image', { url })
@@ -2400,4 +2522,266 @@ export async function onAlvanistaRealtimeEvent(
   if (!inTauri) return () => {}
   const { listen } = await import('@tauri-apps/api/event')
   return listen<RealtimeEvent>('alvanista-realtime-event', (e) => cb(e.payload))
+}
+
+export type {
+  NetplayInviteDto,
+  NetplayPeerDto,
+  NetplayPhase,
+  NetplaySettings,
+  NetplayStatusDto,
+  NetplayTransferDto,
+  NetplayVerifiedDto,
+}
+
+export const netplayInvite = (
+  alvaId: string,
+  romId: string,
+  romOffer?: boolean,
+  partyId?: string | null,
+) =>
+  invoke<NetplayStatusDto>('netplay_invite', {
+    alvaId,
+    romId,
+    romOffer: romOffer ?? null,
+    partyId: partyId ?? null,
+  })
+export const netplayCancel = () => invoke<void>('netplay_cancel')
+export const netplayAccept = (sessionId: string) =>
+  invoke<NetplayStatusDto>('netplay_accept', { sessionId })
+export const netplayDecline = (sessionId: string) =>
+  invoke<void>('netplay_decline', { sessionId })
+export const netplayLeave = () => invoke<void>('netplay_leave')
+export const netplaySetInputDelay = (frames: number) =>
+  invoke<void>('netplay_set_input_delay', { frames })
+export const netplaySwapSides = () => invoke<void>('netplay_swap_sides')
+export const netplayState = () => invoke<NetplayStatusDto>('netplay_state')
+export const netplayCoreVerified = (coreId: string, romId?: string | null) =>
+  invoke<NetplayVerifiedDto | null>('netplay_core_verified', {
+    coreId,
+    romId: romId ?? null,
+  })
+export const getNetplaySettings = () => invoke<NetplaySettings>('get_netplay_settings')
+export const setNetplaySettings = (settings: NetplaySettings) =>
+  invoke<NetplaySettings>('set_netplay_settings', { settings })
+
+function listenAppEvent<T>(eventName: string, cb: (payload: T) => void): () => void {
+  if (!inTauri) return () => {}
+  let cancelled = false
+  let off: (() => void) | null = null
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) =>
+      listen<T>(eventName, (e) => {
+        if (!cancelled) cb(e.payload)
+      }),
+    )
+    .then((fn) => {
+      if (cancelled) fn()
+      else off = fn
+    })
+    .catch(() => {})
+  return () => {
+    cancelled = true
+    off?.()
+  }
+}
+
+export function onNetplayStatus(cb: (s: NetplayStatusDto) => void): () => void {
+  return listenAppEvent<NetplayStatusDto>('netplay-status', cb)
+}
+
+export function onNetplayInvite(cb: (i: NetplayInviteDto) => void): () => void {
+  return listenAppEvent<NetplayInviteDto>('netplay-invite', cb)
+}
+
+export function onNetplayToast(cb: (kind: string) => void): () => void {
+  return listenAppEvent<string>('netplay-toast', cb)
+}
+
+export function onNetplaySettingsChanged(cb: (s: NetplaySettings) => void): () => void {
+  return listenAppEvent<NetplaySettings>('netplay-settings-changed', cb)
+}
+
+export type {
+  PartyDto,
+  PartyInviteEventDto,
+  PartyListDto,
+  PartyRequestEventDto,
+  PartyUpdatedEventDto,
+}
+export type { PartyGameDto } from './bindings/PartyGameDto'
+export type { PartyMemberDto } from './bindings/PartyMemberDto'
+
+// Partidas marcadas. Os erros sobem como códigos (`account_muted`,
+// `party_not_found`, `game_unresolved`, `forbidden`...): o texto é de `errors.rules.*`.
+export const partyList = () => invoke<PartyListDto>('party_list')
+export const partyBoard = (limit?: number) =>
+  invoke<PartyDto[]>('party_board', { limit: limit ?? null })
+export const partyCreate = (
+  romId: string,
+  startsAt: string | null,
+  inviteeAlvaId: string | null,
+  note: string | null,
+) => invoke<PartyDto>('party_create', { romId, startsAt, inviteeAlvaId, note })
+export const partyGet = (partyId: string) => invoke<PartyDto>('party_get', { partyId })
+export const partyReschedule = (partyId: string, startsAt: string | null, note: string | null) =>
+  invoke<PartyDto>('party_reschedule', { partyId, startsAt, note })
+export const partyCancel = (partyId: string) => invoke<void>('party_cancel', { partyId })
+export const partyAcceptInvite = (partyId: string) =>
+  invoke<void>('party_accept_invite', { partyId })
+export const partyDeclineInvite = (partyId: string) =>
+  invoke<void>('party_decline_invite', { partyId })
+export const partyJoin = (partyId: string, note: string | null) =>
+  invoke<string>('party_join', { partyId, note })
+export const partyLeave = (partyId: string) => invoke<void>('party_leave', { partyId })
+export const partyAcceptRequest = (partyId: string, alvaId: string) =>
+  invoke<void>('party_accept_request', { partyId, alvaId })
+export const partyDeclineRequest = (partyId: string, alvaId: string) =>
+  invoke<void>('party_decline_request', { partyId, alvaId })
+export const partySetRom = (partyId: string, romId: string) =>
+  invoke<void>('party_set_rom', { partyId, romId })
+export const partyArmLaunch = (partyId: string, romId: string, inviteAlvaId: string | null) =>
+  invoke<void>('party_arm_launch', { partyId, romId, inviteAlvaId })
+/** Abre a publicação da partida no navegador; o Rust monta a URL. */
+export const partyOpenPost = (postId: string) => invoke<void>('party_open_post', { postId })
+
+export function onPartyInvite(cb: (i: PartyInviteEventDto) => void): () => void {
+  return listenAppEvent<PartyInviteEventDto>('party-invite', cb)
+}
+export function onPartyRequest(cb: (r: PartyRequestEventDto) => void): () => void {
+  return listenAppEvent<PartyRequestEventDto>('party-request', cb)
+}
+export function onPartyUpdated(cb: (u: PartyUpdatedEventDto) => void): () => void {
+  return listenAppEvent<PartyUpdatedEventDto>('party-updated', cb)
+}
+
+// --- Jogar junto pela live (`deep_link.rs` + `live_seats/`) -----------------
+
+export interface DeepLinkAction {
+  liveId: string
+  mode: 'coop' | 'takeover' | string
+}
+
+export interface HostSeatEntryDto {
+  seatId: string | null
+  port: number
+  mode: 'coop' | 'takeover' | string
+  alvaId: string
+  username: string
+  avatarUrl: string | null
+}
+
+export interface HostSeatRequestDto {
+  id: string
+  alvaId: string
+  username: string
+  avatarUrl: string | null
+  mode: 'coop' | 'takeover' | string
+  client: 'browser' | 'reemu' | string
+  state: string
+  port: number
+  seatId: string | null
+}
+
+export interface HostSeatBackupDto {
+  backupId: string
+  romId: string
+  seatId: string
+  guestUsername: string
+  createdAtMs: number
+  hasSram: boolean
+  hasState: boolean
+}
+
+export interface HostLiveSeatsStateDto {
+  available: boolean
+  liveId: string | null
+  supported: boolean
+  requestsOpen: boolean
+  ports: number
+  canCoop: boolean
+  canTakeover: boolean
+  seats: HostSeatEntryDto[]
+  requests: HostSeatRequestDto[]
+  backups: HostSeatBackupDto[]
+}
+
+export interface RestoreBackupReportDto {
+  restoredSram: boolean
+  restoredState: boolean
+  hardcoreBlockedState: boolean
+}
+
+export interface GuestLivePreviewDto {
+  liveId: string
+  postId: string
+  state: string
+  hostAlvaId: string
+  hostUsername: string
+  gameTitle: string
+  viewers: number
+  supported: boolean
+  requestsOpen: boolean
+  canCoop: boolean
+  canTakeover: boolean
+}
+
+export interface GuestLiveSeatStateDto {
+  phase: 'idle' | 'joining' | 'pending' | 'accepted' | 'connecting' | 'playing' | 'closed' | 'error' | string
+  liveId: string | null
+  hostUsername: string | null
+  gameTitle: string | null
+  mode: string | null
+  port: number | null
+  seatId: string | null
+  reason: string | null
+  whepReady: boolean
+}
+
+export const deepLinkTakePending = () => invoke<DeepLinkAction | null>('deep_link_take_pending')
+
+export function onDeepLink(cb: (action: DeepLinkAction) => void): () => void {
+  return listenAppEvent<DeepLinkAction>('reemu-deep-link', cb)
+}
+
+export const liveSeatsHostState = (refresh = false) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_host_state', { refresh })
+export const liveSeatsAccept = (requestId: string, port?: number) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_accept', { requestId, port: port ?? null })
+export const liveSeatsDecline = (requestId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_decline', { requestId })
+export const liveSeatsBlock = (requestId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_block', { requestId })
+export const liveSeatsRemove = (seatId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_remove', { seatId })
+export const liveSeatsRestoreControl = (seatId: string) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_restore_control', { seatId })
+export const liveSeatsSetRequestsOpen = (requestsOpen: boolean) =>
+  invoke<HostLiveSeatsStateDto>('live_seats_set_requests_open', { requestsOpen })
+export const liveSeatsRestoreBackup = (backupId: string) =>
+  invoke<RestoreBackupReportDto>('live_seats_restore_backup', { backupId })
+
+export function onLiveSeatsHostChanged(cb: (st: HostLiveSeatsStateDto) => void): () => void {
+  return listenAppEvent<HostLiveSeatsStateDto>('live-seats-host-changed', cb)
+}
+export function onLiveSeatRequestChime(cb: () => void): () => void {
+  return listenAppEvent<null>('live-seat-request-arrived', () => cb())
+}
+
+export const liveSeatGuestState = () => invoke<GuestLiveSeatStateDto>('live_seat_guest_state')
+export const liveSeatGuestPreview = (liveId: string) =>
+  invoke<GuestLivePreviewDto>('live_seat_guest_preview', { liveId })
+export const liveSeatGuestStart = (
+  liveId: string,
+  mode: string,
+  hostUsername: string,
+  gameTitle: string,
+) => invoke<GuestLiveSeatStateDto>('live_seat_guest_start', { liveId, mode, hostUsername, gameTitle })
+export const liveSeatGuestWhepStart = (offerSdp: string) =>
+  invoke<string>('live_seat_guest_whep_start', { offerSdp })
+export const liveSeatGuestWhepStop = () => invoke<void>('live_seat_guest_whep_stop')
+export const liveSeatGuestLeave = () => invoke<void>('live_seat_guest_leave')
+
+export function onLiveSeatGuestChanged(cb: (st: GuestLiveSeatStateDto) => void): () => void {
+  return listenAppEvent<GuestLiveSeatStateDto>('live-seats-guest-changed', cb)
 }

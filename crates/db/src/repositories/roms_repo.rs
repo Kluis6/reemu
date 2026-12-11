@@ -11,6 +11,19 @@ pub struct RomsRepo {
 }
 
 impl RomsRepo {
+    /// ROM da biblioteca pelo md5 do conteúdo, sem diferenciar caixa (o convite
+    /// da partida online traz o md5 do anfitrião).
+    pub async fn find_by_md5(&self, md5: &str) -> Result<Option<Rom>, RepoError> {
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "{SELECT_COLS} WHERE lower(md5) = lower(?1) LIMIT 1"
+        )))
+        .bind(md5)
+        .fetch_optional(&self.db)
+        .await
+        .map_err(be)?;
+        row.as_ref().map(row_to_rom).transpose()
+    }
+
     pub fn new(db: Db) -> Self {
         Self { db }
     }

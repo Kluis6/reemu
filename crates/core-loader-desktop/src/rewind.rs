@@ -16,7 +16,7 @@
 
 use crate::core::DesktopCore;
 use crate::ffi_state;
-use domain::frame_source::Frame;
+use domain::frame_source::{Frame, FrameSource};
 use domain::rewind::check_rewind_quirks;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
@@ -355,6 +355,8 @@ pub struct RewindController {
     enabled: bool,
     stride: u32,
     rewinding: bool,
+    run_ahead_frames: u8,
+    run_ahead_buf: Vec<u8>,
     frames_until_capture: u32,
     untracked_frames: u32,
     buffer: RewindBuffer,
@@ -385,10 +387,25 @@ impl RewindController {
             enabled: enabled && stride > 0,
             stride,
             rewinding: false,
+            run_ahead_frames: 0,
+            run_ahead_buf: Vec::new(),
             frames_until_capture: 0,
             untracked_frames: 0,
             buffer: RewindBuffer::new(budget_bytes),
         }
+    }
+
+    /// Define quantos quadros especulativos de Run-Ahead (`0..=2`) rodar para
+    /// reduzir a latência de entrada em cores de software.
+    pub fn set_run_ahead_frames(&mut self, frames: u8) {
+        self.run_ahead_frames = frames.min(2);
+        if self.run_ahead_frames == 0 {
+            self.run_ahead_buf = Vec::new();
+        }
+    }
+
+    pub fn run_ahead_frames(&self) -> u8 {
+        self.run_ahead_frames
     }
 
     pub fn configure(&mut self, enabled: bool, budget_bytes: usize, stride: u32) {
@@ -432,6 +449,7 @@ impl RewindController {
         self.rewinding = false;
         self.frames_until_capture = 0;
         self.untracked_frames = 0;
+        self.run_ahead_buf.clear();
         self.buffer.clear();
     }
 
@@ -487,10 +505,53 @@ impl RewindController {
             }
         }
 
-        let frame = core.next_realtime_frame();
+        let real_frame = core.next_realtime_frame();
         let audio = core.drain_audio();
+
+        let ahead = self.run_ahead_frames;
+        if ahead > 0 && !core.renders_in_hardware() && check_rewind_quirks(quirks).is_ok() {
+            let size = core.rewind_serialize_size();
+            if size > 0 {
+                resize_exact(&mut self.run_ahead_buf, size);
+                if core.serialize_rewind_into(&mut self.run_ahead_buf) {
+                    let mut best_frame = real_frame;
+                    for _ in 0..ahead {
+                        if let Some(spec) = core.next_frame() {
+                            if let Some(Frame {
+                                origin:
+                                    domain::frame_source::FrameOrigin::SoftwareRawBuffer {
+                                        data, ..
+                                    },
+                                ..
+                            }) = best_frame.replace(spec)
+                            {
+                                core.recycle_frame_buffer(data);
+                            }
+                        }
+                        let _ = core.drain_audio();
+                    }
+                    if core.restore_rewind_state(&self.run_ahead_buf) {
+                        return RewindStepOutcome {
+                            frame: best_frame,
+                            audio,
+                            rewound: false,
+                        };
+                    }
+                    log::warn!(
+                        "run-ahead: core recusou restaurar estado especulativo; desativando na partida"
+                    );
+                    self.set_run_ahead_frames(0);
+                    return RewindStepOutcome {
+                        frame: best_frame,
+                        audio,
+                        rewound: false,
+                    };
+                }
+            }
+        }
+
         RewindStepOutcome {
-            frame,
+            frame: real_frame,
             audio,
             rewound: false,
         }

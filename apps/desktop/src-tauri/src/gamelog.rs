@@ -337,6 +337,8 @@ struct ActivePlaySession {
     checkin_id: Option<String>,
     post_id: Option<String>,
     started_at: Option<Instant>,
+    /// Partida marcada armada para esta ROM; vai em todo `sync` e no `end`.
+    party_id: Option<String>,
 }
 
 struct ActiveMicNote {
@@ -358,6 +360,18 @@ struct ActiveVideoCapture {
     temp_video_mp4: PathBuf,
     final_mp4: PathBuf,
     encoder_thread: Option<JoinHandle<Result<u64, String>>>,
+}
+
+/// A sessão de jogo como a transmissão ao vivo a vê (`GamelogState::live_session_facts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LiveSessionFacts {
+    pub in_game: bool,
+    pub catalog_game: bool,
+    pub auto_checkin: bool,
+    /// A visibilidade das preferências é `private` (o seletor do painel é a do cartão).
+    pub visibility_private: bool,
+    pub session_id: Option<i64>,
+    pub has_card: bool,
 }
 
 pub struct GamelogState {
@@ -629,6 +643,33 @@ impl GamelogState {
 
     pub fn prefs_snapshot(&self) -> GamelogPrefsFile {
         self.prefs.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// O que a transmissão ao vivo precisa saber da sessão de jogo, sem rede. Em jogo é a
+    /// sessão aberta por `on_game_launched` (e zerada no descarregar); do catálogo é a que tem
+    /// `game_id`; com cartão é a que já tem o post do check-in.
+    pub(crate) fn live_session_facts(&self) -> LiveSessionFacts {
+        let prefs = self.prefs_snapshot();
+        let auto_checkin = prefs.auto_session_checkin;
+        let visibility_private = prefs.visibility == PRIVATE_VISIBILITY;
+        let s = self.session.lock().unwrap_or_else(|p| p.into_inner());
+        LiveSessionFacts {
+            in_game: s.started_at.is_some(),
+            catalog_game: s.game_id.is_some(),
+            auto_checkin,
+            visibility_private,
+            session_id: s.session_id,
+            has_card: s.post_id.is_some(),
+        }
+    }
+
+    /// A ROM da sessão de jogo aberta, se houver.
+    pub(crate) fn active_rom_id(&self) -> Option<String> {
+        self.session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rom_id
+            .clone()
     }
 
     pub fn runtime_dto(&self) -> GamelogRuntimeStateDto {
@@ -957,7 +998,12 @@ async fn has_gamelog_scope(alva: &Alvanista) -> bool {
     st.connected && !st.ended && st.scopes.iter().any(|s| s == "gamelog")
 }
 
-async fn resolve_rom_mapping(
+/// A ROM da sessão de jogo aberta agora (a que está carregada).
+pub(crate) fn active_session_rom_id<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.try_state::<Arc<GamelogState>>()?.active_rom_id()
+}
+
+pub(crate) async fn resolve_rom_mapping(
     pool: &db::Db,
     rom_id: &str,
 ) -> (Option<String>, Option<String>, Option<String>) {
@@ -1017,7 +1063,7 @@ fn emit_items_updated<R: tauri::Runtime>(app: &AppHandle<R>, game_id: Option<&st
 
 // --- Sincronia da sessao unificada (Check-in + RetroAchievements + Midia) --
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct SyncUnlockPayload {
     id: u32,
     title: String,
@@ -1026,6 +1072,149 @@ struct SyncUnlockPayload {
     badge_name: String,
     hardcore: bool,
     unlocked_at: String,
+}
+
+/// O `sync` recusou o `party_id`: o chamador não é o anfitrião daquela partida.
+fn is_party_mismatch(status: u16, body: &serde_json::Value) -> bool {
+    status == 409 && partner_error_code(body) == Some("party_mismatch")
+}
+
+/// O corpo do `sync` da sessão de jogo. `party_id` vem depois de
+/// `netplay_session_id` e só quando a sessão guarda uma partida armada.
+fn sync_payload_for(
+    snap: &ActivePlaySession,
+    visibility: &str,
+    playtime_min: i64,
+    netplay_sid: Option<String>,
+    unlocks: Vec<SyncUnlockPayload>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut payload = serde_json::Map::new();
+    if let Some(gid) = &snap.game_id {
+        payload.insert("game_id".into(), serde_json::Value::String(gid.clone()));
+    }
+    if snap.ra_game_id > 0 {
+        payload.insert("ra_game_id".into(), serde_json::json!(snap.ra_game_id));
+    }
+    if let Some(title) = &snap.game_title {
+        payload.insert(
+            "game_title".into(),
+            serde_json::Value::String(title.clone()),
+        );
+    }
+    if let Some(sys) = &snap.system_id {
+        payload.insert(
+            "platform_slug".into(),
+            serde_json::Value::String(sys.clone()),
+        );
+    }
+    payload.insert("hardcore".into(), serde_json::Value::Bool(snap.hardcore));
+    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    payload.insert(
+        "visibility".into(),
+        serde_json::Value::String(visibility.to_owned()),
+    );
+    if let Some(netplay_sid) = netplay_sid {
+        payload.insert(
+            "netplay_session_id".into(),
+            serde_json::Value::String(netplay_sid),
+        );
+    }
+    if let Some(party_id) = &snap.party_id {
+        payload.insert(
+            "party_id".into(),
+            serde_json::Value::String(party_id.clone()),
+        );
+    }
+    if !unlocks.is_empty() {
+        let arr: Vec<serde_json::Value> = unlocks
+            .into_iter()
+            .map(|u| {
+                serde_json::json!({
+                    "id": u.id,
+                    "title": u.title,
+                    "description": u.description,
+                    "points": u.points,
+                    "badge_name": u.badge_name,
+                    "hardcore": u.hardcore,
+                    "unlocked_at": u.unlocked_at,
+                })
+            })
+            .collect();
+        payload.insert(
+            "unlocked_achievements".into(),
+            serde_json::Value::Array(arr),
+        );
+    }
+    payload
+}
+
+/// Envia o `sync`; se o servidor recusa o `party_id` com `409 party_mismatch`,
+/// limpa a partida da sessão e repete uma vez como sync comum, para o check-in
+/// nunca se perder.
+async fn send_sync_with_party_retry<F, Fut>(
+    gl: &GamelogState,
+    mut snap: ActivePlaySession,
+    visibility: &str,
+    playtime_min: i64,
+    netplay_sid: Option<String>,
+    unlocks: &[SyncUnlockPayload],
+    mut send: F,
+) -> Result<serde_json::Value, String>
+where
+    F: FnMut(serde_json::Map<String, serde_json::Value>) -> Fut,
+    Fut: std::future::Future<Output = Result<(u16, serde_json::Value), String>>,
+{
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let payload = sync_payload_for(
+            &snap,
+            visibility,
+            playtime_min,
+            netplay_sid.clone(),
+            unlocks.to_vec(),
+        );
+        let (status, val) = send(payload).await?;
+        if (200..300).contains(&status) {
+            return Ok(val);
+        }
+        if attempt == 1 && snap.party_id.is_some() && is_party_mismatch(status, &val) {
+            gl.session
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .party_id = None;
+            snap.party_id = None;
+            continue;
+        }
+        return Err(map_non_success(status, &val));
+    }
+}
+
+/// A sessão de jogo nova de `on_game_launched`. O arme só vale para a mesma
+/// ROM (`take_armed` recebe a ROM lançada); o `ra_game_id` e o hardcore da
+/// sessão anterior ficam quando é a mesma ROM.
+fn begin_play_session(
+    prev: &ActivePlaySession,
+    rom_id: Option<&str>,
+    game_id: Option<String>,
+    game_title: Option<String>,
+    system_id: Option<String>,
+    take_armed: impl FnOnce(Option<&str>) -> Option<crate::parties::ArmedParty>,
+) -> ActivePlaySession {
+    let same_rom = prev.rom_id.as_deref() == rom_id && rom_id.is_some();
+    ActivePlaySession {
+        rom_id: rom_id.map(str::to_owned),
+        game_id,
+        game_title,
+        system_id,
+        ra_game_id: if same_rom { prev.ra_game_id } else { 0 },
+        hardcore: same_rom && prev.hardcore,
+        session_id: None,
+        checkin_id: None,
+        post_id: None,
+        started_at: Some(Instant::now()),
+        party_id: take_armed(rom_id).map(|a| a.party_id),
+    }
 }
 
 async fn sync_active_play_session<R: tauri::Runtime>(
@@ -1058,63 +1247,25 @@ async fn sync_active_play_session<R: tauri::Runtime>(
         .map(|t| (t.elapsed().as_secs() / 60) as i64)
         .unwrap_or(0);
 
-    let mut payload = serde_json::Map::new();
-    if let Some(gid) = &snap.game_id {
-        payload.insert("game_id".into(), serde_json::Value::String(gid.clone()));
-    }
-    if snap.ra_game_id > 0 {
-        payload.insert("ra_game_id".into(), serde_json::json!(snap.ra_game_id));
-    }
-    if let Some(title) = &snap.game_title {
-        payload.insert(
-            "game_title".into(),
-            serde_json::Value::String(title.clone()),
-        );
-    }
-    if let Some(sys) = &snap.system_id {
-        payload.insert(
-            "platform_slug".into(),
-            serde_json::Value::String(sys.clone()),
-        );
-    }
-    payload.insert("hardcore".into(), serde_json::Value::Bool(snap.hardcore));
-    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
-    payload.insert(
-        "visibility".into(),
-        serde_json::Value::String(prefs.visibility),
-    );
-    if !unlocks.is_empty() {
-        let arr: Vec<serde_json::Value> = unlocks
-            .into_iter()
-            .map(|u| {
-                serde_json::json!({
-                    "id": u.id,
-                    "title": u.title,
-                    "description": u.description,
-                    "points": u.points,
-                    "badge_name": u.badge_name,
-                    "hardcore": u.hardcore,
-                    "unlocked_at": u.unlocked_at,
-                })
-            })
-            .collect();
-        payload.insert(
-            "unlocked_achievements".into(),
-            serde_json::Value::Array(arr),
-        );
-    }
-
-    let (status, val) = alva
-        .partner_json(
-            reqwest::Method::POST,
-            "/api/partner/v1/play-sessions/sync",
-            Some(&serde_json::Value::Object(payload)),
-        )
-        .await
-        .map_err(map_client_error)?;
-    if !(200..300).contains(&status) {
-        return Err(map_non_success(status, &val));
-    }
+    let netplay_sid = crate::netplay::active_session_id(app);
+    let val = send_sync_with_party_retry(
+        &gl,
+        snap,
+        &prefs.visibility,
+        playtime_min,
+        netplay_sid,
+        &unlocks,
+        |payload| async {
+            alva.partner_json(
+                reqwest::Method::POST,
+                "/api/partner/v1/play-sessions/sync",
+                Some(&serde_json::Value::Object(payload)),
+            )
+            .await
+            .map_err(map_client_error)
+        },
+    )
+    .await?;
     let parsed: PlaySessionSyncRespWire =
         serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
     {
@@ -1131,6 +1282,23 @@ async fn sync_active_play_session<R: tauri::Runtime>(
     }
     emit_state(app);
     Ok(parsed.post_id)
+}
+
+/// Dispara uma sincronia imediata da sessao de jogo quando a partida online
+/// entra em `Running`, para amarrar o `netplay_session_id` ao check-in.
+pub(crate) fn notify_netplay_connected(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = sync_active_play_session(&handle, Vec::new()).await;
+    });
+}
+
+/// A sincronização da sessão de jogo, sem conquistas, para a transmissão ao vivo: a mesma de
+/// sempre, inclusive a regra de não chamar o servidor com o check-in automático desligado.
+pub(crate) async fn sync_play_session_for_live<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), String> {
+    sync_active_play_session(app, Vec::new()).await.map(|_| ())
 }
 
 async fn attach_item_to_active_session<R: tauri::Runtime>(
@@ -1217,10 +1385,13 @@ async fn attach_item_to_active_session<R: tauri::Runtime>(
 /// Chamado em `load_game` quando qualquer ROM abre.
 pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
     let state = app.state::<AppState>();
-    let (game_id, game_title, system_id) = match (state.db.as_ref(), rom_id) {
+    let (mut game_id, game_title, system_id) = match (state.db.as_ref(), rom_id) {
         (Some(pool), Some(rid)) => resolve_rom_mapping(pool, rid).await,
         _ => (None, None, None),
     };
+    if let Some(host_gid) = crate::netplay::invited_guest_game_id(app, rom_id) {
+        game_id = Some(host_gid);
+    }
     let ra_hardcore = app
         .try_state::<crate::ra::RaState>()
         .is_some_and(|r| r.is_hardcore_active());
@@ -1237,24 +1408,11 @@ pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
         return;
     };
 
-    // Preserva eventual `ra_game_id` caso o `GameLoaded` do rcheevos ja tenha chegado.
     {
         let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
-        let same_rom = s.rom_id.as_deref() == rom_id && rom_id.is_some();
-        let kept_ra = if same_rom { s.ra_game_id } else { 0 };
-        let kept_hc = if same_rom { s.hardcore } else { false };
-        *s = ActivePlaySession {
-            rom_id: rom_id.map(str::to_owned),
-            game_id,
-            game_title,
-            system_id,
-            ra_game_id: kept_ra,
-            hardcore: kept_hc,
-            session_id: None,
-            checkin_id: None,
-            post_id: None,
-            started_at: Some(Instant::now()),
-        };
+        *s = begin_play_session(&s, rom_id, game_id, game_title, system_id, |r| {
+            crate::parties::take_armed_for(app, r)
+        });
     }
     emit_state(app);
 
@@ -1262,6 +1420,74 @@ pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
             log::debug!("meu-log: sync inicial da sessao ignorado: {e}");
+        }
+    });
+}
+
+/// Chamado quando o convidado abre uma cópia temporária da ROM oferecida pelo
+/// host no netplay (`rom_id == None`), preservando presença, GAS, RetroAchievements
+/// em softcore e o check-in compartilhado ("Jogando online com") sem gravar o
+/// arquivo na biblioteca local.
+pub(crate) async fn on_ephemeral_netplay_game_launched(
+    app: &AppHandle,
+    game_id: Option<String>,
+    ra_game_id: u32,
+    game_title: Option<String>,
+    system_id: Option<String>,
+) {
+    let clean_game_id = game_id
+        .filter(|u| is_valid_uuid(u))
+        .map(|u| u.to_ascii_lowercase());
+    let clean_title = game_title.filter(|t| !t.trim().is_empty());
+    let clean_system = system_id.filter(|s| !s.trim().is_empty());
+
+    crate::gas::on_game_launched(
+        app,
+        None,
+        clean_game_id.clone(),
+        clean_system.clone(),
+        false,
+    );
+    crate::presence::on_game_launched(
+        app,
+        None,
+        clean_game_id.clone(),
+        clean_title.clone(),
+        clean_system.clone(),
+    );
+
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return;
+    };
+
+    let active_ra = app
+        .try_state::<crate::ra::RaState>()
+        .and_then(|r| r.active_game_id())
+        .unwrap_or(0);
+    {
+        let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
+        let resolved_ra = active_ra.max(s.ra_game_id).max(ra_game_id);
+        let resolved_title = clean_title.or_else(|| s.game_title.clone());
+        *s = ActivePlaySession {
+            rom_id: None,
+            game_id: clean_game_id,
+            game_title: resolved_title,
+            system_id: clean_system,
+            ra_game_id: resolved_ra,
+            hardcore: false,
+            session_id: None,
+            checkin_id: None,
+            post_id: None,
+            started_at: Some(Instant::now()),
+            party_id: None,
+        };
+    }
+    emit_state(app);
+
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
+            log::debug!("meu-log: sync inicial da sessao efemera ignorado: {e}");
         }
     });
 }
@@ -1390,6 +1616,9 @@ pub async fn on_game_unloaded(app: &AppHandle) {
         payload.insert("ra_game_id".into(), serde_json::json!(prev.ra_game_id));
     }
     payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    if let Some(party_id) = prev.party_id {
+        payload.insert("party_id".into(), serde_json::Value::String(party_id));
+    }
 
     let alva_owned = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -2328,6 +2557,54 @@ pub fn gamelog_state(app: AppHandle) -> Result<GamelogRuntimeStateDto, AppError>
     Ok(gl.runtime_dto())
 }
 
+/// A visibilidade que bloqueia a transmissão: o servidor recusa começar num cartão privado.
+const PRIVATE_VISIBILITY: &str = "private";
+
+/// Uma mudança de preferências interessa ao portão da transmissão quando traz o check-in
+/// automático ou a visibilidade.
+fn prefs_change_concerns_live_gate(
+    auto_session_checkin: Option<bool>,
+    visibility: Option<&str>,
+) -> bool {
+    auto_session_checkin.is_some() || visibility.is_some()
+}
+
+/// Aplica a visibilidade pedida à preferência, com a mesma normalização de sempre (valor
+/// inválido mantém o atual), e diz se o valor mudou de verdade.
+fn apply_visibility_pref(prefs: &mut GamelogPrefsFile, requested: Option<&str>) -> bool {
+    let Some(requested) = requested else {
+        return false;
+    };
+    let next = normalize_visibility(Some(requested), &prefs.visibility);
+    let changed = next != prefs.visibility;
+    prefs.visibility = next;
+    changed
+}
+
+/// Aplica as mudanças pedidas a uma cópia das preferências, grava a cópia no arquivo e só então
+/// a guarda na memória: se a gravação falhar, a memória (que o portão e as sincronizações leem)
+/// segue com os valores de antes. Devolve as preferências novas e se a visibilidade mudou.
+fn store_prefs(
+    prefs: &Mutex<GamelogPrefsFile>,
+    data_dir: &Path,
+    auto_session_checkin: Option<bool>,
+    auto_attach_captures: Option<bool>,
+    visibility: Option<&str>,
+) -> Result<(GamelogPrefsFile, bool), String> {
+    let mut held = prefs.lock().unwrap_or_else(|p| p.into_inner());
+    let mut next = held.clone();
+    if let Some(v) = auto_session_checkin {
+        next.auto_session_checkin = v;
+    }
+    if let Some(v) = auto_attach_captures {
+        next.auto_attach_captures = v;
+    }
+    let visibility_changed = apply_visibility_pref(&mut next, visibility);
+    write_prefs_file(data_dir, &next)?;
+    *held = next.clone();
+    Ok((next, visibility_changed))
+}
+
 #[tauri::command]
 pub fn gamelog_set_prefs(
     app: AppHandle,
@@ -2338,21 +2615,31 @@ pub fn gamelog_set_prefs(
     let gl = app
         .try_state::<Arc<GamelogState>>()
         .ok_or_else(|| AppError::from("Meu Log indisponivel"))?;
-    let next = {
-        let mut prefs = gl.prefs.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(v) = auto_session_checkin {
-            prefs.auto_session_checkin = v;
-        }
-        if let Some(v) = auto_attach_captures {
-            prefs.auto_attach_captures = v;
-        }
-        if let Some(vis) = visibility.as_deref() {
-            prefs.visibility = normalize_visibility(Some(vis), &prefs.visibility);
-        }
-        write_prefs_file(&gl.data_dir, &prefs).map_err(AppError::from)?;
-        GamelogPrefsDto::from(&*prefs)
-    };
+    let (next, visibility_changed) = store_prefs(
+        &gl.prefs,
+        &gl.data_dir,
+        auto_session_checkin,
+        auto_attach_captures,
+        visibility.as_deref(),
+    )
+    .map_err(AppError::from)?;
+    let next = GamelogPrefsDto::from(&next);
     emit_state(&app);
+    // O check-in automático e a visibilidade são fatos do portão da transmissão: o cartão
+    // acompanha a mudança sem esperar o painel abrir de novo.
+    if prefs_change_concerns_live_gate(auto_session_checkin, visibility.as_deref()) {
+        crate::live::notify_gamelog_prefs_changed(&app);
+    }
+    // Só uma troca de verdade da visibilidade leva o valor novo ao servidor na hora, em
+    // segundo plano e depois de gravada a preferência; o comando não espera por isso.
+    if visibility_changed {
+        let app_bg = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
+                log::debug!("meu-log: sync da troca de visibilidade ignorado: {e}");
+            }
+        });
+    }
     Ok(next)
 }
 
@@ -3062,6 +3349,228 @@ pub async fn gamelog_upload_local_screenshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preferences_change_with_check_in_or_visibility_concerns_the_live_gate() {
+        assert!(prefs_change_concerns_live_gate(Some(false), None));
+        assert!(prefs_change_concerns_live_gate(None, Some("private")));
+        assert!(prefs_change_concerns_live_gate(Some(true), Some("public")));
+        assert!(!prefs_change_concerns_live_gate(None, None));
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_preferences_in_memory_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A pasta de dados não existe: a gravação falha.
+        let missing = tmp.path().join("nao-existe");
+        let prefs = Mutex::new(GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        });
+        let stored = store_prefs(&prefs, &missing, Some(false), None, Some("private"));
+        assert!(stored.is_err());
+        let held = prefs.lock().unwrap();
+        assert_eq!(held.visibility, "friends");
+        assert!(held.auto_session_checkin);
+    }
+
+    #[test]
+    fn a_good_write_stores_the_new_preferences_and_reports_the_visibility_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Mutex::new(GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        });
+        let (next, changed) =
+            store_prefs(&prefs, tmp.path(), None, Some(false), Some("private")).unwrap();
+        assert!(changed);
+        assert_eq!(next.visibility, "private");
+        assert_eq!(prefs.lock().unwrap().visibility, "private");
+        assert!(!prefs.lock().unwrap().auto_attach_captures);
+        let (_, again) = store_prefs(&prefs, tmp.path(), None, None, Some("private")).unwrap();
+        assert!(!again);
+    }
+
+    #[test]
+    fn apply_visibility_pref_reports_only_a_real_change() {
+        let mut prefs = GamelogPrefsFile {
+            visibility: "friends".to_owned(),
+            ..GamelogPrefsFile::default()
+        };
+        assert!(apply_visibility_pref(&mut prefs, Some("private")));
+        assert_eq!(prefs.visibility, "private");
+        assert!(!apply_visibility_pref(&mut prefs, Some("private")));
+        assert!(!apply_visibility_pref(&mut prefs, Some("todos")));
+        assert_eq!(prefs.visibility, "private");
+        assert!(!apply_visibility_pref(&mut prefs, None));
+        assert_eq!(prefs.visibility, "private");
+        assert!(apply_visibility_pref(&mut prefs, Some(" PUBLIC ")));
+        assert_eq!(prefs.visibility, "public");
+    }
+
+    #[test]
+    fn live_session_facts_follow_the_session_and_the_preference() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let nothing = gl.live_session_facts();
+        assert!(!nothing.in_game);
+        assert!(!nothing.catalog_game);
+        assert_eq!(nothing.session_id, None);
+        assert!(!nothing.has_card);
+
+        *gl.session.lock().unwrap() = ActivePlaySession {
+            rom_id: Some("rom_1".into()),
+            game_id: Some("11111111-2222-3333-4444-555555555555".into()),
+            session_id: Some(123),
+            checkin_id: Some("456".into()),
+            post_id: Some("22222222-2222-2222-2222-222222222222".into()),
+            started_at: Some(Instant::now()),
+            ..ActivePlaySession::default()
+        };
+        assert_eq!(
+            gl.live_session_facts(),
+            LiveSessionFacts {
+                in_game: true,
+                catalog_game: true,
+                auto_checkin: true,
+                visibility_private: false,
+                session_id: Some(123),
+                has_card: true,
+            }
+        );
+
+        gl.prefs.lock().unwrap().auto_session_checkin = false;
+        assert!(!gl.live_session_facts().auto_checkin);
+
+        gl.prefs.lock().unwrap().visibility = "private".into();
+        assert!(gl.live_session_facts().visibility_private);
+        gl.prefs.lock().unwrap().visibility = "friends".into();
+        assert!(!gl.live_session_facts().visibility_private);
+
+        *gl.session.lock().unwrap() = ActivePlaySession {
+            rom_id: Some("rom_2".into()),
+            ra_game_id: 1234,
+            started_at: Some(Instant::now()),
+            ..ActivePlaySession::default()
+        };
+        let ra_only = gl.live_session_facts();
+        assert!(ra_only.in_game);
+        assert!(!ra_only.catalog_game);
+        assert!(!ra_only.has_card);
+    }
+
+    #[test]
+    fn sync_payload_carries_party_id_after_the_netplay_session() {
+        let mut snap = ActivePlaySession {
+            game_id: Some("g1".into()),
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        let with = sync_payload_for(&snap, "friends", 3, Some("s1".into()), Vec::new());
+        assert_eq!(with["netplay_session_id"], "s1");
+        assert_eq!(with["party_id"], "p1");
+        let keys: Vec<&String> = with.keys().collect();
+        let pos = |k: &str| keys.iter().position(|x| x.as_str() == k).unwrap();
+        assert!(pos("netplay_session_id") < pos("party_id"));
+        snap.party_id = None;
+        let without = sync_payload_for(&snap, "friends", 3, Some("s1".into()), Vec::new());
+        assert!(without.get("party_id").is_none());
+    }
+
+    #[tokio::test]
+    async fn party_mismatch_retries_once_without_party_and_clears_the_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let snap = ActivePlaySession {
+            game_id: Some("g1".into()),
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        *gl.session.lock().unwrap() = snap.clone();
+        let sent = std::sync::Mutex::new(Vec::new());
+        let val = send_sync_with_party_retry(&gl, snap, "friends", 1, None, &[], |payload| {
+            let n = {
+                let mut v = sent.lock().unwrap();
+                v.push(payload);
+                v.len()
+            };
+            async move {
+                if n == 1 {
+                    Ok((
+                        409,
+                        serde_json::json!({"error": {"code": "party_mismatch"}}),
+                    ))
+                } else {
+                    Ok((200, serde_json::json!({"session_id": 7})))
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(val["session_id"], 7);
+        let sent = sent.into_inner().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["party_id"], "p1");
+        assert!(sent[1].get("party_id").is_none());
+        assert_eq!(gl.session.lock().unwrap().party_id, None);
+    }
+
+    #[tokio::test]
+    async fn party_mismatch_twice_gives_up_and_other_errors_do_not_retry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let snap = ActivePlaySession {
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let err = send_sync_with_party_retry(&gl, snap.clone(), "friends", 1, None, &[], |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Ok((
+                    409,
+                    serde_json::json!({"error": {"code": "party_mismatch"}}),
+                ))
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "party_mismatch");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        let err = send_sync_with_party_retry(&gl, snap, "friends", 1, None, &[], |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok((500, serde_json::json!({}))) }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "failed");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn arm_for_another_rom_does_not_reach_the_session() {
+        let slot = crate::parties::ArmedSlot::default();
+        let arm = |slot: &crate::parties::ArmedSlot| {
+            slot.arm(crate::parties::ArmedParty {
+                party_id: "p1".into(),
+                rom_id: "rom-a".into(),
+                invite_alva_id: None,
+            });
+        };
+        let prev = ActivePlaySession::default();
+        arm(&slot);
+        let other =
+            begin_play_session(&prev, Some("rom-b"), None, None, None, |r| slot.take_for(r));
+        assert_eq!(other.party_id, None);
+        arm(&slot);
+        let same = begin_play_session(&prev, Some("rom-a"), None, None, None, |r| slot.take_for(r));
+        assert_eq!(same.party_id.as_deref(), Some("p1"));
+        arm(&slot);
+        let none = begin_play_session(&prev, None, None, None, None, |r| slot.take_for(r));
+        assert_eq!(none.party_id, None);
+    }
 
     #[test]
     fn play_session_sync_response_accepts_a_numeric_checkin_id() {

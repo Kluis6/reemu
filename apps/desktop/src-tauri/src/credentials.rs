@@ -22,6 +22,46 @@ use serde::{Deserialize, Serialize};
 
 const SERVICE: &str = "com.reemu.desktop";
 
+const SERVICE_VAR: &str = "REEMU_KEYRING_SERVICE";
+
+/// Decide o nome do serviço no chaveiro. Em release é sempre o padrão; em
+/// debug, um valor preenchido (sem os espaços das pontas) o substitui. Um valor
+/// igual ao padrão sem diferenciar maiúsculas de minúsculas conta como não
+/// definido: o Gerenciador de Credenciais do Windows pode comparar os nomes sem
+/// diferenciar caixa, e esse valor tocaria a conta instalada sem a linha de
+/// aviso no log que diz o contrário.
+fn service_from(debug: bool, over: Option<&str>) -> String {
+    match over.map(str::trim) {
+        Some(name) if debug && !name.is_empty() && !name.eq_ignore_ascii_case(SERVICE) => {
+            name.to_owned()
+        }
+        _ => SERVICE.to_owned(),
+    }
+}
+
+/// Nome do serviço em uso, resolvido uma vez por processo. Em release a
+/// variável de ambiente nem é lida, para uma instalação real nunca trocar de
+/// chaveiro por causa do ambiente.
+fn service() -> &'static str {
+    static IN_USE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IN_USE.get_or_init(|| {
+        #[cfg(debug_assertions)]
+        let over = std::env::var(SERVICE_VAR).ok();
+        #[cfg(not(debug_assertions))]
+        let over: Option<String> = None;
+        service_from(cfg!(debug_assertions), over.as_deref())
+    })
+}
+
+/// Avisa no log quando o serviço não é o padrão, para quem roda uma instância
+/// de teste conferir a troca antes de conectar qualquer conta.
+pub(crate) fn log_keyring_service() {
+    let name = service();
+    if name != SERVICE {
+        log::warn!("chaveiro: usando o serviço `{name}` (definido por {SERVICE_VAR})");
+    }
+}
+
 pub const ACCOUNT_SCREENSCRAPER: &str = "screenscraper";
 pub const ACCOUNT_THEGAMESDB: &str = "thegamesdb";
 pub const ACCOUNT_RETROACHIEVEMENTS: &str = "retroachievements";
@@ -57,7 +97,7 @@ pub struct OsKeyring;
 
 impl OsKeyring {
     fn entry(account: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, account).map_err(|e| e.to_string())
+        keyring::Entry::new(service(), account).map_err(|e| e.to_string())
     }
 }
 
@@ -916,6 +956,55 @@ mod tests {
         assert_eq!(
             ra_after.linked_alvanista_username.as_deref(),
             Some("edward")
+        );
+    }
+
+    #[test]
+    fn a_release_build_always_uses_the_real_service() {
+        assert_eq!(
+            service_from(false, Some("com.reemu.teste")),
+            "com.reemu.desktop"
+        );
+    }
+
+    #[test]
+    fn a_debug_build_without_the_variable_uses_the_real_service() {
+        assert_eq!(service_from(true, None), "com.reemu.desktop");
+    }
+
+    #[test]
+    fn a_debug_build_uses_the_service_the_variable_names() {
+        assert_eq!(
+            service_from(true, Some("com.reemu.teste")),
+            "com.reemu.teste"
+        );
+        assert_eq!(
+            service_from(true, Some("  com.reemu.teste \t")),
+            "com.reemu.teste"
+        );
+    }
+
+    #[test]
+    fn a_blank_variable_is_ignored() {
+        assert_eq!(service_from(true, Some("")), "com.reemu.desktop");
+        assert_eq!(service_from(true, Some("   ")), "com.reemu.desktop");
+    }
+
+    /// O nome resolvido é exatamente o padrão, então a linha de aviso não sai: ninguém lê no log
+    /// que a instância está isolada quando ela pode estar tocando a conta instalada.
+    #[test]
+    fn the_real_name_in_other_case_counts_as_not_set() {
+        for name in [
+            "COM.REEMU.DESKTOP",
+            "Com.ReEmu.Desktop",
+            "  com.reemu.DESKTOP\t",
+            "com.reemu.desktop",
+        ] {
+            assert_eq!(service_from(true, Some(name)), SERVICE, "{name:?}");
+        }
+        assert_eq!(
+            service_from(true, Some("com.reemu.desktop-teste")),
+            "com.reemu.desktop-teste"
         );
     }
 

@@ -1,25 +1,36 @@
 import { RewindRegular } from "@fluentui/react-icons";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { ConflictDialog } from "../components/sync/ConflictDialog";
 import { useFocusBridge } from "../hooks/useFocusBridge";
 import { useKeyboardInput } from "../hooks/useKeyboardInput";
+import { errorText } from "../lib/errors";
 import {
+  listInstalledCores,
   nativeVideoActive,
   nativeVideoOverlay,
+  netplayAccept,
   onRewindState,
   toggleFocus,
   unloadGame,
 } from "../lib/tauri";
+import { sysToast } from "../lib/toast";
 import { useFocusStore } from "../stores/useFocusStore";
+import { useNetplayStore } from "../stores/useNetplayStore";
+import { useToastStore } from "../stores/useToastStore";
+import { NetplayLobby } from "./netplay/NetplayLobby";
 import { LaunchError, LaunchSplash, NoTarget } from "./play/LaunchScreens";
+import { NetplayHud } from "./play/NetplayHud";
 import { PauseMenu } from "./play/PauseMenu";
 import { usePlayStyles } from "./play/styles";
 import { useCanvasVideo } from "./play/useCanvasVideo";
 import { useGameSession, useQuickStateToasts } from "./play/useGameSession";
-import { useLaunchInfo } from "./play/useLaunchInfo";
+import {
+  EPHEMERAL_NETPLAY_ROM_ID,
+  useLaunchInfo,
+} from "./play/useLaunchInfo";
 import { usePauseBackground } from "./play/usePauseBackground";
 
 /**
@@ -53,11 +64,12 @@ export function PlayScreen() {
       retry: false,
     }).data === true;
   const { romId = "" } = useParams();
+  const isEphemeral = romId === EPHEMERAL_NETPLAY_ROM_ID;
   // "Voltar" = tela anterior do histórico. Só cai num destino fixo se não
   // houver histórico (reload direto na URL /play/...).
   const goBack = () => {
     if (window.history.length > 1) navigate(-1);
-    else navigate(romId ? `/rom/${romId}` : "/");
+    else navigate(romId && !isEphemeral ? `/rom/${romId}` : "/");
   };
 
   useKeyboardInput();
@@ -67,6 +79,71 @@ export function PlayScreen() {
 
   const { launch, loading: launchLoading } = useLaunchInfo(romId);
   const { status, aspect, setAspect, declaredAspect, answerConflict } = useGameSession(launch, romId);
+  const pushToast = useToastStore((s) => s.push);
+  const netplayPhase = useNetplayStore((s) => s.status.phase);
+  const installedCores = useQuery({
+    queryKey: ["installed-cores"],
+    queryFn: listInstalledCores,
+    retry: false,
+  });
+  const activeCoreVersion =
+    installedCores.data?.find((c) => c.coreId === launch?.coreId)?.version ?? null;
+
+  const [lobbyOpen, setLobbyOpen] = useState(false);
+  const [hostIntentHandledFor, setHostIntentHandledFor] = useState<string | null>(null);
+  if (
+    status === "ready" &&
+    launch?.netplay?.kind === "host" &&
+    hostIntentHandledFor !== romId
+  ) {
+    setHostIntentHandledFor(romId);
+    setLobbyOpen(true);
+  }
+  if (lobbyOpen && (netplayPhase === "connecting" || netplayPhase === "running")) {
+    setLobbyOpen(false);
+  }
+
+  const acceptedSessionRef = useRef<string | null>(null);
+  const ephemeralActiveSeenRef = useRef(false);
+  useEffect(() => {
+    if (!isEphemeral) return;
+    if (
+      netplayPhase === "accepting" ||
+      netplayPhase === "connecting" ||
+      netplayPhase === "running"
+    ) {
+      ephemeralActiveSeenRef.current = true;
+      return;
+    }
+    if (
+      ephemeralActiveSeenRef.current &&
+      (netplayPhase === "ended" || netplayPhase === "idle")
+    ) {
+      ephemeralActiveSeenRef.current = false;
+      void unloadGame().catch(() => {});
+      if (window.history.length > 1) navigate(-1);
+      else navigate("/");
+    }
+  }, [isEphemeral, netplayPhase, navigate]);
+  useEffect(() => {
+    if (status !== "ready" || launch?.netplay?.kind !== "accept") return;
+    const sid = launch.netplay.sessionId;
+    if (acceptedSessionRef.current === sid) return;
+    acceptedSessionRef.current = sid;
+    void netplayAccept(sid).catch((err: unknown) => {
+      const code = errorText(err).replace(/^Error:\s*/i, "").trim();
+      const translate = t as unknown as (key: string) => string;
+      const key = `netplay.errors.${code}`;
+      const msg = translate(key);
+      pushToast(
+        sysToast(
+          msg && msg !== key ? msg : t("netplay.errors.failed"),
+          "Error",
+        ),
+      );
+    });
+  }, [status, launch?.netplay, pushToast, t]);
+
   useQuickStateToasts(romId);
   const { canvasRef, decoCanvasRef, deco } = useCanvasVideo({
     running: status === "ready",
@@ -163,13 +240,32 @@ export function PlayScreen() {
           {pauseBg.bg && <img className={styles.pauseBg} src={pauseBg.bg} alt="" />}
         </div>
       )}
+      {!menuOpen && <NetplayHud />}
       {rewinding && !menuOpen && (
         <div className={styles.rewindBadge} role="status" aria-live="polite">
           <RewindRegular />
           <span>{t("play.rewinding")}</span>
         </div>
       )}
-      <PauseMenu open={menuOpen} romId={romId} onResume={resume} onQuit={quit} />
+      <PauseMenu
+        open={menuOpen}
+        romId={isEphemeral ? "" : romId}
+        coreId={launch?.coreId}
+        onInviteGamer={isEphemeral ? undefined : () => setLobbyOpen(true)}
+        onResume={resume}
+        onQuit={quit}
+      />
+      {launch && !isEphemeral && (
+        <NetplayLobby
+          open={lobbyOpen}
+          onClose={() => setLobbyOpen(false)}
+          romId={romId}
+          coreId={launch.coreId}
+          coreVersion={activeCoreVersion}
+          partyId={launch.netplay?.kind === "host" ? launch.netplay.partyId ?? null : null}
+          inviteAlvaId={launch.netplay?.kind === "host" ? launch.netplay.inviteAlvaId ?? null : null}
+        />
+      )}
     </div>
   );
 }

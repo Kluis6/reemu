@@ -97,8 +97,10 @@ export function useMenuNav() {
     // A tela de jogo pergunta algo antes de o jogo abrir (o conflito do save):
     // sem core rodando, o controle e as setas navegam no diálogo e o B o fecha.
     const launchAsk = () => document.querySelector('[data-launch-ask]') !== null
+    const liveSeatPlaying = () => document.querySelector('[data-live-seat-playing]') !== null
     const onPlayIdle = () =>
-      locRef.current.startsWith('/play/') && focusRef.current !== 'MenuFocused' && !launchAsk()
+      (locRef.current.startsWith('/play/') && focusRef.current !== 'MenuFocused' && !launchAsk()) ||
+      liveSeatPlaying()
     const findLocalSearchInput = (): HTMLInputElement | null => {
       const root: ParentNode = topmostModalSurface() ?? document
       const el = root.querySelector<HTMLInputElement>(
@@ -172,6 +174,7 @@ export function useMenuNav() {
           (e.altKey && e.key === 'ArrowLeft') ||
           (e.key === 'Escape' && !e.defaultPrevented && !topmostOverlay())) &&
         !locRef.current.startsWith('/play/') &&
+        !liveSeatPlaying() &&
         locRef.current !== '/onboarding' &&
         locRef.current !== '/'
       ) {

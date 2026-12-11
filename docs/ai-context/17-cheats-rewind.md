@@ -1,7 +1,6 @@
 # 17 — Cheats e rewind
 
-**Estado:** base de serialização e cheats por código implementados. Rewind
-em backlog desde 2026-11-18, com implementação pendente.
+**Estado:** fases 0, 1, 2, 3 e 5 entregues (cheats por código com edição inline, busca, download sob demanda do `libretro-database` com crédito CC-BY-SA 4.0 e importação de `.cht`; rewind em tempo real com deltas XOR em LZ4, intervalo por sistema/core e bloqueio em Hardcore e Netplay). Resta apenas a Fase 4 (cheats de memória) como evolução futura.
 
 **Depende de:** 01 (core libretro), 06/07 (sessão e processo do core), save
 states, atalhos (`input_desktop::hotkeys`) e, para cheats de memória, o mapa de
@@ -170,55 +169,46 @@ só manda "começar/parar rewind".
 - [x] Aviso: o `libretro.h` não tem como o core dizer se aceita códigos, então
       a tela avisa que quem aplica é o core ("se ele não entender o código,
       nada muda").
-- [ ] Editar um cheat na tela (o comando `update_cheat` já existe; hoje dá
-      para apagar e acrescentar de novo).
+- [x] Editar um cheat na tela (`CheatsPanel.tsx` -> `update_cheat`).
 - **Testado:** num core real (`tests/cheats_real.rs`, ignorado), o snes9x
   com `7E0100AB` (Pro Action Replay) escreve `0xAB` na WRAM `0x0100`.
   Repositório (`crates/db/tests/cheats.rs`) e a tela na página de teste.
 
-### Fase 2 — Banco de cheats do libretro
-- [ ] Baixar o `.cht` do jogo sob demanda do `libretro-database`, pelo
+### Fase 2: Banco de cheats do libretro (feita)
+- [x] Baixar o `.cht` do jogo sob demanda do `libretro-database`, pelo
       sistema e pelo nome no padrão No-Intro, como as molduras. Mostrar o
       crédito (CC-BY-SA 4.0) na tela e em Informações e licenças.
-- [ ] Parser próprio do `.cht` (`cheats`, `cheatN_desc`, `cheatN_code`,
-      `cheatN_enable`; campos de memória mais novos, se houver), com testes.
-- [ ] Importar um `.cht` do disco.
+- [x] Parser próprio do `.cht` (`cheats`, `cheatN_desc`, `cheatN_code`,
+      `cheatN_enable`; deduplicação em `domain::cheats`), com testes.
+- [x] Importar um `.cht` do disco (`import_cheats_cht`).
 
-### Fase 3 — Rewind (backlog)
+### Fase 3: Rewind (feita)
 
-**Entrega inicial:** suporte opcional a NES, SNES, Mega Drive e GBA. O
-jogador segura um atalho de teclado ou controle para voltar e solta para
-retomar o jogo naquele ponto.
+**Entregue:** suporte em tempo real para sistemas 8/16-bit e portáteis leves (`stride = 1`) e intermediários (`stride = 3`), desligado nos sistemas pesados (`crates/domain/src/rewind.rs` e `crates/core-loader-desktop/src/rewind.rs`).
 
-- [ ] Buffer circular com deltas comprimidos junto à instância do core.
+- [x] Buffer circular com deltas XOR comprimidos em LZ4 junto à instância do core.
       O limite de RAM inclui o histórico e os buffers temporários.
       O intervalo de captura varia por core. O histórico dura só a sessão,
       sem ocupar slots de save state ou entrar na sincronização do Alvanista.
-- [ ] Atalho de segurar pelo `ComboHotkeyResolver` e indicador durante o
+- [x] Atalho de segurar pelo `ComboHotkeyResolver` e indicador durante o
       retrocesso. Silenciar e limpar o áudio ao alternar entre os modos.
       Descartar o histórico ao carregar um save state externo, reiniciar ou
       trocar de jogo.
-- [ ] Opção para ativar o recurso, desligado por padrão na primeira entrega.
-      Aplicar os quirks de serialização e bloquear no modo hardcore quando
-      a integração com RetroAchievements estiver disponível.
-- [ ] Testar com cores reais. Verificar que a restauração recupera o
-      estado esperado, a RAM fica dentro do limite e o histórico é descartado
-      nas transições previstas. Medir tempo de quadro p95/p99 com o recurso
-      ligado e desligado, além do custo de captura, compressão e restauração.
-- [ ] Após a validação inicial, avaliar PS1 e N64 por core. Dreamcast e PSP
-      ficam para uma rodada própria, dentro do ReEmu, cobrindo OpenGL e Vulkan
-      conforme o suporte de cada core. Medir o PPSSPP nessa rodada.
+- [x] Opção para ativar o recurso e configurar o orçamento de RAM.
+      Aplicar os quirks de serialização (`INCOMPLETE` e `SINGLE_SESSION` recusados)
+      e bloquear no modo hardcore do RetroAchievements e em partidas Netplay.
+- [ ] Rodada futura opcional: avaliar Dreamcast e PSP dentro do ReEmu cobrindo OpenGL e Vulkan.
 
-### Fase 4 — Cheats de memória
+### Fase 4: Cheats de memória (futura)
 - [ ] Com o mapa de memória (fase 1 das conquistas), aplicar cheats de
       endereço e valor a cada quadro no processo do core.
 - [ ] Busca na memória (opcional): filtrar endereços por valor igual, maior
       ou menor entre quadros.
 
-### Fase 5 — Conquistas (hardcore)
-- [ ] Quando o hardcore do RetroAchievements estiver ligado: cheats e rewind
-      desligados e escondidos, e ligar um deles pede para sair do hardcore
-      (`rc_client_set_hardcore_enabled(false)`). Ver o doc 16, fase 5.
+### Fase 5: Conquistas (hardcore, feita)
+- [x] Quando o hardcore do RetroAchievements estiver ligado: cheats e rewind
+      ficam bloqueados (`apply_cheats` zera o core com `retro_cheat_reset` e o
+      `CheatsPanel` oferece botão para sair do hardcore). Ver o doc 16, fase 5.
 
 ## Riscos e pontos em aberto
 

@@ -15,7 +15,7 @@ use crate::alvanista::{config, open_in_browser, Alvanista};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -747,7 +747,7 @@ fn is_valid_alva_id(raw: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn map_client_error(err: ClientError) -> String {
+pub(crate) fn map_client_error(err: ClientError) -> String {
     match err {
         ClientError::AuthEnded => "no_account".to_owned(),
         ClientError::Transient(_) => "offline".to_owned(),
@@ -761,16 +761,31 @@ fn map_client_error(err: ClientError) -> String {
     }
 }
 
-fn map_non_success(status: u16, body: &serde_json::Value) -> String {
-    let code = body
-        .get("error")
+pub(crate) fn map_non_success(status: u16, body: &serde_json::Value) -> String {
+    // O servidor manda `error` como texto (formato antigo) ou como objeto
+    // `{ "code": ... }` (formato da partida em rede).
+    let error = body.get("error");
+    let code = error
         .and_then(|v| v.as_str())
+        .or_else(|| error.and_then(|v| v.get("code")).and_then(|v| v.as_str()))
         .unwrap_or_default();
     match (status, code) {
         (401, _) => "no_account".into(),
         (403, "insufficient_scope") => "needs_consent".into(),
         (403, "not_friends") => "not_friends".into(),
+        (422, "invitee_busy") => "invitee_busy".into(),
+        (409, "already_invited") => "already_invited".into(),
+        (409, "invalid_state") => "invalid_state".into(),
+        (410, "expired") => "expired".into(),
+        (503, "netplay_unavailable") => "netplay_unavailable".into(),
+        (
+            403,
+            "not_friend" | "account_muted" | "email_not_verified" | "not_host" | "not_member"
+            | "blocked",
+        )
+        | (404, "party_not_found" | "member_not_found" | "game_not_found") => code.to_owned(),
         (403, _) => "forbidden".into(),
+        (404, "netplay_not_found") => "netplay_not_found".into(),
         (404, _) => "not_found".into(),
         (429, _) => "rate_limited".into(),
         _ if !code.is_empty() => code.to_owned(),
@@ -778,17 +793,22 @@ fn map_non_success(status: u16, body: &serde_json::Value) -> String {
     }
 }
 
+fn has_realtime_scope_for(st: &crate::alvanista::AlvanistaStatus) -> bool {
+    st.connected
+        && !st.ended
+        && st.scopes.iter().any(|s| {
+            s == config::SCOPE_NOTIFICATIONS
+                || s == config::SCOPE_CHAT
+                || s == config::SCOPE_NETPLAY
+                || s == config::SCOPE_LIVE
+        })
+}
+
 async fn has_realtime_scope(alva: &Alvanista) -> bool {
     if !alva.has_session().await {
         return false;
     }
-    let st = alva.cached_status().await;
-    st.connected
-        && !st.ended
-        && st
-            .scopes
-            .iter()
-            .any(|s| s == config::SCOPE_NOTIFICATIONS || s == config::SCOPE_CHAT)
+    has_realtime_scope_for(&alva.cached_status().await)
 }
 
 fn emit_state<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -856,6 +876,29 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                             match chunk_res {
                                 Ok(Ok(Some(bytes))) => {
                                     for frame in parser.push_chunk(&bytes) {
+                                        if frame.event_type.starts_with("netplay_") {
+                                            if let Some(np) =
+                                                app.try_state::<crate::netplay::NetplayState>()
+                                            {
+                                                np.on_frame(&app, &frame).await;
+                                            }
+                                        }
+                                        if frame.event_type.starts_with("party_") {
+                                            if let Some(ps) =
+                                                app.try_state::<crate::parties::PartiesState>()
+                                            {
+                                                ps.on_frame(&app, &frame).await;
+                                            }
+                                        }
+                                        if frame.event_type == "live_seats"
+                                            || frame.event_type.starts_with("live_seat_")
+                                        {
+                                            if let Some(ls) =
+                                                app.try_state::<crate::live_seats::LiveSeatsState>()
+                                            {
+                                                ls.on_frame(&app, &frame).await;
+                                            }
+                                        }
                                         let maybe_ev = rt.apply_frame(&frame);
                                         emit_state(&app);
                                         if let Some(ev) = maybe_ev {
@@ -1451,9 +1494,144 @@ pub async fn alvanista_chat_upload_image(
     Ok(ChatImageUploadDto { url })
 }
 
+static CHAT_PASTE_SEQ: AtomicU64 = AtomicU64::new(0);
+const CHAT_PASTE_MAX_AGE: Duration = Duration::from_secs(3600);
+
+fn stage_chat_image_bytes(bytes: &[u8], dir: &Path) -> Result<PathBuf, String> {
+    if bytes.is_empty() {
+        return Err("image_unreadable".into());
+    }
+    if bytes.len() as u64 > CHAT_IMAGE_MAX_BYTES {
+        return Err("image_too_large".into());
+    }
+    let (_, ext) = sniff_chat_image(bytes).ok_or_else(|| "image_unsupported".to_owned())?;
+    std::fs::create_dir_all(dir).map_err(|_| "image_unreadable".to_owned())?;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let now = std::time::SystemTime::now();
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata() {
+                let stale = meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| now.duration_since(m).ok())
+                    .is_some_and(|age| age > CHAT_PASTE_MAX_AGE);
+                if stale && meta.is_file() {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let seq = CHAT_PASTE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_path = dir.join(format!("colada-{ts}-{seq}.{ext}"));
+    std::fs::write(&file_path, bytes).map_err(|_| "image_unreadable".to_owned())?;
+    Ok(file_path)
+}
+
+/// Recebe uma imagem colada da área de transferência (Ctrl+V) em Base64,
+/// valida o formato e o limite de 10 MB e devolve um caminho temporário para o
+/// fluxo normal de anexo do chat.
+#[tauri::command]
+pub async fn alvanista_stage_chat_image(data_base64: String) -> Result<String, String> {
+    use base64::Engine as _;
+    let clean = data_base64.trim();
+    if clean.is_empty() {
+        return Err("image_unreadable".into());
+    }
+    let max_b64 = ((CHAT_IMAGE_MAX_BYTES * 4) / 3) + 64;
+    if clean.len() as u64 > max_b64 {
+        return Err("image_too_large".into());
+    }
+    let clean_owned = clean.to_owned();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(clean_owned)
+            .map_err(|_| "image_unreadable".to_owned())?;
+        let dir = std::env::temp_dir().join("reemu-chat-paste");
+        stage_chat_image_bytes(&bytes, &dir)
+    })
+    .await
+    .map_err(|_| "image_unreadable".to_owned())??;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alvanista::AlvanistaStatus;
+
+    #[test]
+    fn netplay_scope_alone_opens_the_stream() {
+        let status = AlvanistaStatus {
+            connected: true,
+            ended: false,
+            scopes: vec![config::SCOPE_NETPLAY.to_owned()],
+            ..Default::default()
+        };
+        assert!(has_realtime_scope_for(&status));
+    }
+
+    #[test]
+    fn netplay_server_codes_map_to_ui_codes() {
+        let body = |code: &str| serde_json::json!({"error": {"code": code}});
+        assert_eq!(map_non_success(422, &body("invitee_busy")), "invitee_busy");
+        assert_eq!(
+            map_non_success(409, &body("already_invited")),
+            "already_invited"
+        );
+        assert_eq!(
+            map_non_success(409, &body("invalid_state")),
+            "invalid_state"
+        );
+        assert_eq!(map_non_success(410, &body("expired")), "expired");
+        assert_eq!(
+            map_non_success(503, &body("netplay_unavailable")),
+            "netplay_unavailable"
+        );
+        assert_eq!(map_non_success(403, &body("not_friends")), "not_friends");
+        // O formato antigo (`error` como texto) segue valendo.
+        assert_eq!(
+            map_non_success(403, &serde_json::json!({"error": "not_friends"})),
+            "not_friends"
+        );
+    }
+
+    #[test]
+    fn party_server_codes_map_to_ui_codes() {
+        let nested = |code: &str| serde_json::json!({"error": {"code": code}});
+        for (status, code) in [
+            (403, "not_friend"),
+            (403, "account_muted"),
+            (403, "email_not_verified"),
+            (403, "not_host"),
+            (403, "not_member"),
+            (403, "blocked"),
+            (404, "party_not_found"),
+            (404, "member_not_found"),
+            (404, "game_not_found"),
+        ] {
+            assert_eq!(map_non_success(status, &nested(code)), code);
+        }
+        // Os gates compartilhados mandam o corpo plano.
+        let flat = serde_json::json!({
+            "error": "account_muted",
+            "muted_until": "2026-12-20T00:00:00Z",
+            "message": "m"
+        });
+        assert_eq!(map_non_success(403, &flat), "account_muted");
+        assert_eq!(
+            map_non_success(403, &serde_json::json!({"error": "email_not_verified"})),
+            "email_not_verified"
+        );
+        for code in ["party_mismatch", "game_unresolved", "party_full"] {
+            assert_eq!(map_non_success(409, &nested(code)), code);
+        }
+        assert_eq!(map_non_success(403, &nested("other")), "forbidden");
+        assert_eq!(map_non_success(404, &nested("other")), "not_found");
+    }
 
     #[test]
     fn chat_image_is_checked_before_the_upload() {
@@ -1473,6 +1651,13 @@ mod tests {
         // A extensão não decide: um texto chamado .jpg é recusado.
         let fake = dir.join("fake.jpg");
         std::fs::write(&fake, b"not a picture at all").unwrap();
+        assert_eq!(
+            stage_chat_image_bytes(b"not a picture at all", &dir).unwrap_err(),
+            "image_unsupported"
+        );
+        let staged = stage_chat_image_bytes(&bytes, &dir).unwrap();
+        assert!(staged.extension().is_some_and(|e| e == "png"));
+        assert_eq!(std::fs::read(&staged).unwrap(), bytes);
         assert_eq!(
             read_chat_image(&fake).err().as_deref(),
             Some("image_unsupported")

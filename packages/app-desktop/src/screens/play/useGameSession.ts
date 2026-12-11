@@ -10,13 +10,17 @@ import {
   loadGame,
   loadSaveState,
   onHotkeyAction,
+  partyArmLaunch,
   toggleFocus,
   unloadGame,
   type SyncConflict,
 } from "../../lib/tauri";
 import { useFocusStore } from "../../stores/useFocusStore";
 import { useToastStore } from "../../stores/useToastStore";
-import type { LaunchInfo } from "./useLaunchInfo";
+import {
+  EPHEMERAL_NETPLAY_ROM_ID,
+  type LaunchInfo,
+} from "./useLaunchInfo";
 
 /** `conflict`: a checagem da nuvem achou o save deste jogo mudado aqui e em
  *  outra máquina, e o jogo espera a pessoa escolher (D118). */
@@ -74,13 +78,36 @@ export function useGameSession(launch: LaunchInfo | null, romId: string) {
       }, 200);
     };
 
-    // Já é este jogo (remonta do StrictMode, ou o load em voo ainda vale) —
+    // Já é este jogo (remonta do StrictMode, ou o load em voo ainda vale):
     // não recarrega; a promise em voo checa `loadedKey` e continua.
     if (loadedKey.current !== key) {
       loadedKey.current = key;
+      const isEphemeral =
+        romId === EPHEMERAL_NETPLAY_ROM_ID ||
+        launch.netplay?.kind === "ephemeral";
+      if (isEphemeral) {
+        setStatus("ready");
+        void (async () => {
+          const f = await currentFocus().catch(() => "GameFocused" as const);
+          if (loadedKey.current !== key) return;
+          if (f === "MenuFocused") await toggleFocus().catch(() => {});
+          setFocus("GameFocused");
+        })();
+        return scheduleUnload;
+      }
       setStatus("loading");
       void (async () => {
         try {
+          // Partida marcada: arma antes de cada load (vale também no reload e
+          // na nova tentativa por conflito). Falhar no arme não impede o jogo,
+          // mas avisa: sem o arme o convidado não é chamado.
+          const intent = launch.netplay;
+          if (intent?.kind === "host" && intent.partyId && romId) {
+            await partyArmLaunch(intent.partyId, romId, intent.inviteAlvaId ?? null).catch((e) =>
+              push(errorToast(e, "party")),
+            );
+            if (loadedKey.current !== key) return; // navegou pra outro jogo
+          }
           const g = await loadGame(launch.coreId, launch.romPath, romId || undefined, attempt.later);
           if (loadedKey.current !== key) return; // navegou pra outro jogo
           const a = g.aspectRatio > 0 ? g.aspectRatio : g.baseWidth / g.baseHeight || 4 / 3;

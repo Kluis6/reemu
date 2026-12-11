@@ -1,0 +1,20 @@
+[package]
+name = "live-feed"
+version.workspace = true
+edition.workspace = true
+description = "ReEmu: alimentador da transmissão ao vivo. Normaliza imagem e som do jogo e entrega ao FFmpeg."
+license = "MIT"
+
+[dependencies]
+thiserror = { workspace = true }
+log = "0.4"
+domain = { path = "../domain" }
+audio-desktop = { path = "../audio-desktop" }
+
+[dev-dependencies]
+live-publish = { path = "../live-publish" }
+
+# Os testes do exemplo rodam com os da crate.
+[[example]]
+name = "pattern"
+test = true

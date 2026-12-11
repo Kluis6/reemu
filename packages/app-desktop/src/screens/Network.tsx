@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Caption1,
+  CounterBadge,
   Menu,
   MenuButton,
   MenuItemRadio,
@@ -9,6 +10,8 @@ import {
   MenuPopover,
   MenuTrigger,
   SearchBox,
+  Tab,
+  TabList,
   Text,
   makeStyles,
   mergeClasses,
@@ -17,6 +20,7 @@ import {
 import {
   ArrowSortRegular,
   ArrowSyncRegular,
+  ChatRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   DismissRegular,
@@ -26,11 +30,12 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import { FilterSwitch } from '../components/FilterSwitch'
-import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
+import { messagesRouteFor } from '../hooks/useAlvanistaRealtime'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
+import { useParties, usePartiesEnabled } from '../hooks/useParties'
 import {
   socialErrorCode,
   useAlvanistaFriends,
@@ -43,16 +48,30 @@ import {
   type NetworkScopeFilter,
   type NetworkSortMode,
 } from '../lib/networkCatalog'
+import { isAlvaId } from '../lib/realtimeChat'
 import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
 import { usePagePanelStyles } from '../styles/pagePanel'
+import { useTabStyles } from '../styles/xbox'
+import { ConnectPrompt } from './network/ConnectPrompt'
+import { PartiesTab } from './parties/PartiesTab'
 
 const PAGE_SIZE = 36
+/** A lista de Gamers só lê a rede. */
+const DIRECTORY_SCOPES = ['friends:read']
 const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
+  // Sobre o papel de parede: no hover/foco o fundo da aba clareia, e o texto
+  // volta à cor do tema (como as abas da Biblioteca).
+  tabs: {
+    '& .fui-Tab:is(:hover, :focus, :active)': {
+      '--reemuWallpaperText': tokens.colorNeutralForeground1,
+    },
+  },
+  tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   header: {
     display: 'flex',
     flexDirection: 'column',
@@ -84,7 +103,21 @@ const useStyles = makeStyles({
   pane: { minHeight: 0 },
   contactGrid: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
-  contactCard: { backgroundColor: 'var(--reemuSurface2)' },
+  contactRow: {
+    display: 'flex',
+    alignItems: 'stretch',
+    gap: tokens.spacingHorizontalXS,
+    minWidth: 0,
+  },
+  contactCard: {
+    backgroundColor: 'var(--reemuSurface2)',
+    flex: '1 1 0',
+    minWidth: 0,
+  },
+  messageBtn: {
+    alignSelf: 'center',
+    flexShrink: 0,
+  },
   avatarWrap: {
     position: 'relative',
     width: '52px',
@@ -167,10 +200,12 @@ function GamerCard({
   friend,
   showOnline,
   onSelect,
+  onMessage,
 }: {
   friend: PartnerFriend
   showOnline: boolean
   onSelect: (friend: PartnerFriend) => void
+  onMessage: (friend: PartnerFriend) => void
 }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
@@ -179,6 +214,7 @@ function GamerCard({
   const initial = (friend.username.trim()[0] ?? '?').toUpperCase()
   const visibleOnline = showOnline && friend.online
   const activityLine = formatFriendActivity(friend, showOnline)
+  const canMessage = isAlvaId(friend.id)
   const ariaLabel = activityLine
     ? t('network.cardAriaPlaying', { user: friend.username, game: activityLine })
     : visibleOnline
@@ -186,74 +222,120 @@ function GamerCard({
       : t('network.cardAriaOffline', { user: friend.username })
 
   return (
-    <button
-      type="button"
-      className={mergeClasses(hub.interactiveCard, s.contactCard)}
-      data-testid={`gamer-card-${friend.username}`}
-      aria-label={ariaLabel}
-      onClick={() => onSelect(friend)}
-    >
-      <span className={s.avatarWrap}>
-        {friend.avatarUrl ? (
-          <img
-            className={mergeClasses(s.avatar, visibleOnline && s.avatarOnlineRing)}
-            src={friend.avatarUrl}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <span
-            className={mergeClasses(s.avatarInitial, visibleOnline && s.avatarOnlineRing)}
-            aria-hidden
-          >
-            {initial}
-          </span>
-        )}
-        {visibleOnline && <span className={s.onlineDot} aria-hidden />}
-      </span>
+    <div className={s.contactRow}>
+      <button
+        type="button"
+        className={mergeClasses(hub.interactiveCard, s.contactCard)}
+        data-testid={`gamer-card-${friend.username}`}
+        aria-label={ariaLabel}
+        onClick={() => onSelect(friend)}
+      >
+        <span className={s.avatarWrap}>
+          {friend.avatarUrl ? (
+            <img
+              className={mergeClasses(s.avatar, visibleOnline && s.avatarOnlineRing)}
+              src={friend.avatarUrl}
+              alt=""
+              loading="lazy"
+            />
+          ) : (
+            <span
+              className={mergeClasses(s.avatarInitial, visibleOnline && s.avatarOnlineRing)}
+              aria-hidden
+            >
+              {initial}
+            </span>
+          )}
+          {visibleOnline && <span className={s.onlineDot} aria-hidden />}
+        </span>
 
-      <span className={s.cardBody}>
-        <span className={s.nameLine}>
-          <span className={s.username}>{friend.username}</span>
-          {visibleOnline && (
-            <Badge size="small" appearance="tint" color="success">
-              {t('network.onlineBadge')}
-            </Badge>
+        <span className={s.cardBody}>
+          <span className={s.nameLine}>
+            <span className={s.username}>{friend.username}</span>
+            {visibleOnline && (
+              <Badge size="small" appearance="tint" color="success">
+                {t('network.onlineBadge')}
+              </Badge>
+            )}
+          </span>
+
+          {activityLine ? (
+            <span className={hub.surfacePill}>
+              <GamesRegular className={s.activityPillIcon} aria-hidden />
+              <span className={s.activityText}>
+                {t('network.playingNow', { game: activityLine })}
+              </span>
+            </span>
+          ) : (
+            <Caption1 className={s.dim}>@{friend.username}</Caption1>
           )}
         </span>
 
-        {activityLine ? (
-          <span className={hub.surfacePill}>
-            <GamesRegular className={s.activityPillIcon} aria-hidden />
-            <span className={s.activityText}>
-              {t('network.playingNow', { game: activityLine })}
-            </span>
-          </span>
-        ) : (
-          <Caption1 className={s.dim}>@{friend.username}</Caption1>
-        )}
-      </span>
-
-      <span className={hub.cardTrailing} aria-hidden>
-        <ChevronRightRegular />
-      </span>
-    </button>
+        <span className={hub.cardTrailing} aria-hidden>
+          <ChevronRightRegular />
+        </span>
+      </button>
+      {canMessage && (
+        <Button
+          appearance="subtle"
+          className={s.messageBtn}
+          icon={<ChatRegular />}
+          data-testid={`gamer-message-${friend.username}`}
+          aria-label={t('network.messageAria', { user: friend.username })}
+          title={t('network.sendMessage')}
+          onClick={() => onMessage(friend)}
+        />
+      )}
+    </div>
   )
 }
 
-/** Tela Minha rede (`/rede`): Gamers conectados no Alvanista, somente leitura (D166, D169). */
+type NetworkTab = 'gamers' | 'partidas'
+
+/**
+ * Tela Minha rede (`/rede`): a aba Gamers (conectados no Alvanista, somente
+ * leitura, D166, D169) e a aba Partidas (`?aba=partidas`, as partidas marcadas).
+ */
 export function Network() {
   const { t } = useTranslation()
   const panel = usePagePanelStyles()
+  const tb = useTabStyles()
   const s = useStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
+  const [params, setParams] = useSearchParams()
+  const tab: NetworkTab = params.get('aba') === 'partidas' ? 'partidas' : 'gamers'
+  const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0
+  const partiesLabel = t('network.tabs.parties')
+  const pane = mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)
 
   return (
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
+        <TabList
+          className={mergeClasses(tb.tabs, s.tabs, 'reemu-on-wallpaper')}
+          selectedValue={tab}
+          onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
+        >
+          <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
+          <Tab
+            value="partidas"
+            aria-label={
+              partyInvites > 0
+                ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
+                : undefined
+            }
+          >
+            <span className={s.tabContent}>
+              {partiesLabel}
+              {partyInvites > 0 && (
+                <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
+              )}
+            </span>
+          </Tab>
+        </TabList>
         <div className={mergeClasses(panel.card, s.panel)}>
-          <NetworkDirectory pane={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)} />
+          {tab === 'partidas' ? <PartiesTab pane={pane} /> : <NetworkDirectory pane={pane} />}
         </div>
       </div>
     </div>
@@ -267,6 +349,9 @@ function NetworkDirectory({ pane }: { pane: string }) {
   const navigate = useNavigate()
   const openContact = (friend: PartnerFriend) => {
     navigate(`/rede/${encodeURIComponent(friend.id)}`)
+  }
+  const messageContact = (friend: PartnerFriend) => {
+    navigate(messagesRouteFor(friend.id))
   }
   const [showOnline, setShowOnline] = useNetworkShowOnline()
   const [query, setQuery] = useState('')
@@ -286,10 +371,6 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   const connected = Boolean(alva.data?.connected && !alva.data?.ended)
   const hasScope = Boolean(alva.data?.scopes?.includes('friends:read'))
-
-  const { connect, cancel, connecting } = useAlvanistaConnect({
-    scopes: ['friends:read'],
-  })
 
   const friends = useAlvanistaFriends(
     connected && hasScope,
@@ -339,53 +420,17 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   if (alva.isLoading) return <LoadingState />
 
-  if (!connected) {
+  if (!connected || needsConsent) {
     return (
-      <div className={pane}>
-        <EmptyState
-          className={s.empty}
-          onCard
-          size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t('nav.network')}
-          action={
-            <Button appearance="primary" onClick={() => navigate('/settings/perfil')}>
-              {t('network.openProfileSettings')}
-            </Button>
-          }
-        >
-          {t('network.notConnectedHint')}
-        </EmptyState>
-      </div>
-    )
-  }
-
-  if (needsConsent) {
-    return (
-      <div className={pane}>
-        <EmptyState
-          className={s.empty}
-          onCard
-          size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t('nav.network')}
-          action={
-            connecting ? (
-              <Button appearance="secondary" onClick={cancel}>
-                {t('network.cancelConnect')}
-              </Button>
-            ) : (
-              <Button appearance="primary" onClick={connect}>
-                {t('network.connectButton')}
-              </Button>
-            )
-          }
-        >
-          {connecting ? t('network.connecting') : t('network.consentHint')}
-        </EmptyState>
-      </div>
+      <ConnectPrompt
+        pane={pane}
+        connected={connected}
+        scopes={DIRECTORY_SCOPES}
+        title={t('nav.network')}
+        notConnectedHint={t('network.notConnectedHint')}
+        consentHint={t('network.consentHint')}
+        connectLabel={t('network.connectButton')}
+      />
     )
   }
 
@@ -545,7 +590,13 @@ function NetworkDirectory({ pane }: { pane: string }) {
         ) : (
           <div className={mergeClasses(hub.grid, s.contactGrid)}>
             {pageItems.map((friend) => (
-              <GamerCard key={friend.id} friend={friend} showOnline={showOnline} onSelect={openContact} />
+              <GamerCard
+                key={friend.id}
+                friend={friend}
+                showOnline={showOnline}
+                onSelect={openContact}
+                onMessage={messageContact}
+              />
             ))}
           </div>
         )}

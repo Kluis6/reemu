@@ -2,14 +2,16 @@ import {
   Badge, Body1, Button, Caption1, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
   Title1, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components'
-import { ArrowClockwiseRegular, CloudRegular, MoreHorizontalRegular } from '@fluentui/react-icons'
+import { ArrowClockwiseRegular, ChatRegular, CloudRegular, MoreHorizontalRegular } from '@fluentui/react-icons'
 import { useEffect, useState, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import symbol from '../../assets/alvanista-symbol.svg'
 import { ProfileAvatar } from '../../components/ProfileAvatar'
+import { messagesRouteFor } from '../../hooks/useAlvanistaRealtime'
 import type { EffectiveProfile } from '../../hooks/useEffectiveProfile'
-import { alvanistaOpenProfile, alvanistaOpenSite, alvanistaOpenUser, type AlvanistaStatus } from '../../lib/tauri'
+import { isAlvaId } from '../../lib/realtimeChat'
+import { alvanistaOpenProfile, alvanistaOpenSite, alvanistaOpenUser, type AlvanistaCard, type AlvanistaStatus } from '../../lib/tauri'
 import { tierAccent } from '../../lib/tierRing'
 import { PAGE_PAD_L, PAGE_TOP } from '../../styles/metrics'
 import { pickText, readableInk } from './profileData'
@@ -115,16 +117,20 @@ export function ProfileHero({
   heroRef,
   profile,
   status,
+  card: contactCard,
   onRefresh,
   refreshing,
   contactUsername,
+  contactId,
 }: {
   heroRef: Ref<HTMLElement>
   profile: EffectiveProfile
   status?: AlvanistaStatus
+  card?: AlvanistaCard | null
   onRefresh?: () => void
   refreshing?: boolean
   contactUsername?: string
+  contactId?: string
 }) {
   const { t, i18n } = useTranslation()
   const s = useStyles()
@@ -136,7 +142,7 @@ export function ProfileHero({
     const id = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(id)
   }, [])
-  const card = connected ? status?.card : null
+  const card = contactCard ?? (connected ? status?.card : null)
   const identity = card?.identity
   const palette = card?.palette
   const isColor = (value: unknown): value is string =>
@@ -222,13 +228,26 @@ export function ProfileHero({
       </div>
       <div className={s.actions}>
         {contactUsername ? (
-          <Button
-            className={s.action}
-            appearance="primary"
-            onClick={() => void alvanistaOpenUser(contactUsername).catch(() => {})}
-          >
-            {t('profilePage.viewOnAlvanista')}
-          </Button>
+          <>
+            <Button
+              className={s.action}
+              appearance="primary"
+              onClick={() => void alvanistaOpenUser(contactUsername).catch(() => {})}
+            >
+              {t('profilePage.viewOnAlvanista')}
+            </Button>
+            {isAlvaId(contactId) && (
+              <Button
+                className={s.action}
+                appearance="secondary"
+                icon={<ChatRegular />}
+                data-testid="contact-message-button"
+                onClick={() => navigate(messagesRouteFor(contactId))}
+              >
+                {t('network.sendMessage')}
+              </Button>
+            )}
+          </>
         ) : connected ? (
           <>
             <Button className={s.action} appearance="primary" onClick={() => void alvanistaOpenProfile().catch(() => {})}>

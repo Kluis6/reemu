@@ -2,7 +2,7 @@
 //! Corpo serializado com `bincode`; fds (memfd do anel de frame, dma_buf de
 //! interop) viajam FORA de banda como `SCM_RIGHTS` — nunca inline aqui.
 
-use domain::core_loader::SystemAvInfo;
+use domain::core_loader::{ControllerPortState, DiskControlState, SystemAvInfo};
 use domain::core_options::CoreOptionDefinition;
 use domain::frame_source::{FrameMetadata, SoftwarePixelFormat};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,21 @@ pub enum ToChild {
     SetRewinding(bool),
     /// Descarta todo o histórico de rewind em RAM.
     ClearRewind,
+    /// Define quantos quadros especulativos de Run-Ahead (`0..=2`) rodar em cores de software.
+    SetRunAhead(u8),
+    /// Consulta o estado atual da bandeja e dos discos registrados pelo core.
+    GetDiskState,
+    /// Troca para o disco `index` (`0..num_images`) na thread do core.
+    SwitchDisk {
+        index: u32,
+    },
+    /// Consulta as portas e subtipos de controle anunciados em `SET_CONTROLLER_INFO`.
+    GetControllerPorts,
+    /// Altera o dispositivo emulado na porta `port` (`0..4`).
+    SetControllerPortDevice {
+        port: u32,
+        device_id: u32,
+    },
     SaveState,
     RestoreState(Vec<u8>),
     /// Lista de cheats do jogo (doc 17): o filho troca a do core.
@@ -126,10 +141,12 @@ pub enum ToChild {
     /// core, servidores STUN e relay opcional. `rom_offer` e `relay_only`
     /// ajustam o fluxo de conexão.
     NetplayPrepare {
+        request_id: u64,
         session_id: String,
         role: netplay::Role,
         system: String,
         buttons: u16,
+        forced_options: Vec<(String, String)>,
         stun_servers: Vec<String>,
         relay: Option<RelayCredentials>,
         rom_offer: bool,
@@ -141,6 +158,10 @@ pub enum ToChild {
         fingerprint: String,
         candidates: Vec<String>,
     },
+    /// Pai para filho: depois de `NeedsLoad` com a ROM oferecida pelo host e de
+    /// carregar o core neste mesmo filho (`Load`), liga o core aberto ao link
+    /// já conectado para concluir o handshake e entrar na partida.
+    NetplayAttachLoaded,
     /// Pai para filho: inicia a partida depois de `NetplayEvent::Connected`.
     /// `input_delay` vazio deixa o motor escolher pelo RTT; `local_port` é a
     /// porta do controle local (0 host, 1 convidado).
@@ -150,6 +171,8 @@ pub enum ToChild {
     },
     /// Pai para filho: o jogador mudou o atraso de input durante a partida (0 a 4).
     NetplaySetInputDelay(u8),
+    /// Pai para filho: inverte as portas de controle 0 e 1 entre host e convidado.
+    NetplaySwapSides,
     /// Pai para filho: o jogador pausou (`true`) ou retomou (`false`) a partida.
     NetplayPause(bool),
     /// Pai para filho: encerra a partida de netplay pelo motivo dado.
@@ -205,6 +228,10 @@ pub enum ToParent {
         values: HashMap<String, String>,
     },
     SetCoreOptionResult(bool),
+    DiskStateResult(Option<DiskControlState>),
+    SwitchDiskResult(Result<DiskControlState, String>),
+    ControllerPortsResult(Vec<ControllerPortState>),
+    SetControllerPortDeviceResult(bool),
     /// Confirmação do `SetPaused`, mandada DEPOIS de aplicar. Tudo que o
     /// filho mandou antes (um `FrameReady` do frame que estava rodando) chega
     /// antes dela no canal — o pai espera por ela, então quando o
@@ -265,8 +292,10 @@ pub enum ToParent {
     /// Evento em tempo real disparado pelo `rcheevos` (`AchievementTriggered`, etc.).
     RaEvent(Box<achievements::AchievementEvent>),
     /// Filho para pai: impressão digital e candidatos locais, mandados depois de
-    /// `NetplayPrepare` para o pai entregar ao outro jogador.
+    /// `NetplayPrepare` (amarrados pelo mesmo `request_id`) para o pai entregar
+    /// ao outro jogador.
     NetplayLocal {
+        request_id: u64,
         fingerprint: String,
         candidates: Vec<String>,
     },
@@ -359,6 +388,8 @@ pub enum NetplayEvent {
     Resynced,
     /// O outro jogador pausou (`true`) ou retomou (`false`).
     PeerPaused(bool),
+    /// As portas 0 e 1 foram trocadas; `local_port` é a nova porta deste lado (0 = P1, 1 = P2).
+    SidesSwapped { local_port: u8 },
     /// O outro jogador saiu da partida.
     PeerLeft,
     /// A partida terminou pelo motivo dado.
@@ -440,10 +471,12 @@ mod tests {
             credential: "senha-secreta".into(),
         };
         let msg = ToChild::NetplayPrepare {
+            request_id: 7,
             session_id: "s1".into(),
             role: netplay::Role::Host,
             system: "snes".into(),
             buttons: 0x0fff,
+            forced_options: Vec::new(),
             stun_servers: Vec::new(),
             relay: Some(relay.clone()),
             rom_offer: false,
@@ -466,10 +499,12 @@ mod tests {
     #[test]
     fn netplay_messages_round_trip_through_bincode() {
         let to_child = ToChild::NetplayPrepare {
+            request_id: 42,
             session_id: "s1".into(),
             role: netplay::Role::Guest,
             system: "snes".into(),
             buttons: 0x0fff,
+            forced_options: vec![("sameboy_rtc".into(), "accurate".into())],
             stun_servers: vec![
                 "stun.cloudflare.com:3478".into(),
                 "stun.l.google.com:19302".into(),
@@ -479,10 +514,12 @@ mod tests {
             relay_only: false,
         };
         let ToChild::NetplayPrepare {
+            request_id,
             session_id,
             role,
             system,
             buttons,
+            forced_options,
             stun_servers,
             relay,
             rom_offer,
@@ -491,16 +528,25 @@ mod tests {
         else {
             panic!("variante trocada no caminho");
         };
+        assert_eq!(request_id, 42);
         assert_eq!(session_id, "s1");
         assert_eq!(role, netplay::Role::Guest);
         assert_eq!(system, "snes");
         assert_eq!(buttons, 0x0fff);
+        assert_eq!(
+            forced_options,
+            vec![("sameboy_rtc".to_owned(), "accurate".to_owned())]
+        );
         assert_eq!(
             stun_servers,
             ["stun.cloudflare.com:3478", "stun.l.google.com:19302"]
         );
         assert!(relay.is_none());
         assert!(!rom_offer && !relay_only);
+        assert!(matches!(
+            round_trip(&ToChild::NetplayAttachLoaded),
+            ToChild::NetplayAttachLoaded
+        ));
 
         let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
             kind: PathKind::Direct6,

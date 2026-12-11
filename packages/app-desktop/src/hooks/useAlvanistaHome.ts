@@ -26,7 +26,15 @@ export function useSetAlvanistaHomeEnabled() {
     mutationFn: (enabled: boolean) => alvanistaSetHomeHighlightsEnabled(enabled),
     onSuccess: (_, enabled) => {
       qc.setQueriesData<AlvanistaHomeView>({ queryKey: ALVANISTA_HOME_KEY }, (prev) =>
-        prev ? { ...prev, enabled, items: enabled ? prev.items : [] } : prev,
+        prev
+          ? {
+              ...prev,
+              enabled,
+              items: enabled ? prev.items : [],
+              events: enabled ? prev.events : [],
+              lives: enabled ? prev.lives : [],
+            }
+          : prev,
       )
       void qc.invalidateQueries({ queryKey: ALVANISTA_HOME_KEY })
     },

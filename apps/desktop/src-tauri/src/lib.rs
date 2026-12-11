@@ -11,6 +11,7 @@ mod commands;
 mod covers;
 mod credentials;
 mod decoration;
+mod deep_link;
 mod gamelog;
 mod gas;
 mod gpu;
@@ -25,7 +26,11 @@ mod gpu;
 /// **Não verificado:** a validar no Windows. No Linux, a subsurface do
 /// Wayland troca o buffer no commit: 1 basta.
 const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 };
+mod live;
+mod live_seats;
+mod netplay;
 mod netplay_dev;
+mod parties;
 mod perf;
 mod play_clock;
 pub mod presence;
@@ -64,6 +69,14 @@ fn env_flag(key: &str, default: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let cli_args: Vec<String> = std::env::args().collect();
+    let early_dir = deep_link::early_data_dir();
+    let primary_guard = match deep_link::claim_or_forward(&early_dir, &cli_args) {
+        deep_link::InstanceClaim::Primary(guard) => guard,
+        deep_link::InstanceClaim::ForwardedToRunning => return,
+    };
+    deep_link::register_url_scheme_best_effort();
+
     // Pânico em qualquer thread vai pro log com o nome dela, além do stderr
     // de sempre. Sem isso, a thread do vídeo morria (ex.: erro do wgpu
     // tratado como fatal, ver `gpu::install_gpu_error_handler`) e o log só
@@ -85,6 +98,9 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .manage(deep_link::DeepLinkState::new(primary_guard))
+        .manage(live::notice::NoticeState::default())
         .manage(updates::UpdateState::default())
         .manage(ra::RaState::default())
         .manage(gas::GasState::default())
@@ -161,12 +177,15 @@ pub fn run() {
             // "Entrar com Alvanista": um cliente e um armazenamento para todos os
             // comandos (sem SQLite não há onde guardar a sessão: ficam sem estado).
             if let Some(pool) = db.clone() {
+                credentials::log_keyring_service();
                 let keyring: alvanista::store::SharedSecrets =
                     std::sync::Arc::new(credentials::OsKeyring);
                 let store = alvanista::store::Store::new(pool.clone(), keyring.clone());
                 app.manage(alvanista::Alvanista::new(alvanista::client::Client::new(
                     store,
                 )));
+                // A transmissão ao vivo alcança a conta pelo estado, então vem depois dela.
+                live::commands::install(app.handle());
                 // O cloud save: a máquina vira um aparelho da conta. O token do
                 // aparelho vai para o mesmo chaveiro, em outra conta.
                 let sync_service = std::sync::Arc::new(sync::SyncService::new(
@@ -217,6 +236,11 @@ pub fn run() {
             }
             remote_play::init(app.handle(), &base);
             netplay_dev::init(app.handle());
+            netplay::init(app.handle());
+            parties::init(app.handle());
+            live_seats::init(app.handle(), base.clone());
+            app.state::<deep_link::DeepLinkState>()
+                .attach_app(app.handle().clone());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -403,10 +427,16 @@ pub fn run() {
 
             #[cfg(feature = "dev-autoload")]
             dev_autoload(&app.state::<AppState>().session);
+            live::dev::spawn_if_requested(app.handle());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            live::commands::live_state,
+            live::commands::live_start,
+            live::commands::live_end,
+            live::commands::live_open_page,
+            live::notice::live_set_notice_labels,
             alvanista::alvanista_connect,
             alvanista::alvanista_status,
             alvanista::alvanista_cached_status,
@@ -417,6 +447,7 @@ pub fn run() {
             alvanista::home::alvanista_home_highlights,
             alvanista::home::alvanista_set_home_highlights_enabled,
             alvanista::home::alvanista_open_home_item,
+            alvanista::home::alvanista_open_home_section,
             presence::alvanista_set_ui_active,
             catalog::catalog_status,
             catalog::catalog_set_enabled,
@@ -425,11 +456,15 @@ pub fn run() {
             catalog::catalog_pick,
             collection::alvanista_collection_status,
             collection::alvanista_collection_update,
+            collection::alvanista_collection_sync_library,
             alvanista::alvanista_open_user,
             alvanista::alvanista_open_game,
             social::alvanista_friends,
             social::alvanista_profile_checkins,
+            social::alvanista_contact_checkins,
+            social::alvanista_contact_profile,
             social::alvanista_achievements,
+            social::alvanista_game_achievements,
             social::alvanista_rankings_enabled,
             social::alvanista_set_rankings_enabled,
             social::alvanista_rankings,
@@ -491,6 +526,10 @@ pub fn run() {
             commands::toggle_focus,
             commands::load_game,
             commands::unload_game,
+            commands::get_disk_state,
+            commands::switch_disk,
+            commands::get_controller_ports,
+            commands::set_controller_port_device,
             commands::poll_frame,
             commands::set_video_viewport,
             commands::native_video_active,
@@ -523,6 +562,8 @@ pub fn run() {
             commands::rename_shader_user_preset,
             commands::duplicate_shader_user_preset,
             commands::delete_shader_user_preset,
+            commands::export_shader_user_preset,
+            commands::import_shader_user_preset,
             commands::import_decoration_pack,
             commands::clear_decorations,
             commands::bezel_catalog,
@@ -569,6 +610,30 @@ pub fn run() {
             netplay_dev::netplay_dev_start,
             netplay_dev::netplay_dev_state,
             netplay_dev::netplay_dev_leave,
+            netplay::netplay_invite,
+            netplay::netplay_cancel,
+            netplay::netplay_accept,
+            netplay::netplay_decline,
+            netplay::netplay_leave,
+            netplay::netplay_set_input_delay,
+            netplay::netplay_swap_sides,
+            netplay::netplay_state,
+            netplay::netplay_core_verified,
+            parties::party_list,
+            parties::party_board,
+            parties::party_create,
+            parties::party_get,
+            parties::party_reschedule,
+            parties::party_cancel,
+            parties::party_accept_invite,
+            parties::party_decline_invite,
+            parties::party_join,
+            parties::party_leave,
+            parties::party_accept_request,
+            parties::party_decline_request,
+            parties::party_set_rom,
+            parties::party_arm_launch,
+            parties::party_open_post,
             realtime::alvanista_realtime_state,
             realtime::alvanista_set_realtime_prefs,
             realtime::alvanista_realtime_reconnect,
@@ -584,6 +649,7 @@ pub fn run() {
             realtime::alvanista_chat_delete_message,
             realtime::alvanista_chat_typing,
             realtime::alvanista_chat_upload_image,
+            realtime::alvanista_stage_chat_image,
             realtime::alvanista_open_chat_image,
             system::get_system_settings,
             commands::get_hardware_info,
@@ -597,6 +663,10 @@ pub fn run() {
             system::enter_tray,
             system::get_rewind_settings,
             system::set_rewind_settings,
+            system::get_netplay_settings,
+            system::set_netplay_settings,
+            system::get_run_ahead_settings,
+            system::set_run_ahead_settings,
             system::get_controller_driver,
             system::set_controller_driver,
             system::set_tray_labels,
@@ -672,6 +742,21 @@ pub fn run() {
             commands::set_device_port,
             commands::clear_device_port,
             commands::list_device_ports,
+            deep_link::deep_link_take_pending,
+            live_seats::live_seats_host_state,
+            live_seats::live_seats_accept,
+            live_seats::live_seats_decline,
+            live_seats::live_seats_block,
+            live_seats::live_seats_remove,
+            live_seats::live_seats_restore_control,
+            live_seats::live_seats_set_requests_open,
+            live_seats::live_seats_restore_backup,
+            live_seats::live_seat_guest_state,
+            live_seats::live_seat_guest_preview,
+            live_seats::live_seat_guest_start,
+            live_seats::live_seat_guest_whep_start,
+            live_seats::live_seat_guest_whep_stop,
+            live_seats::live_seat_guest_leave,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao construir o app Tauri");
@@ -728,10 +813,21 @@ pub fn run() {
         // flush periódico (10s) protegia. Idempotente se já não há jogo.
         tauri::RunEvent::ExitRequested { .. } => {
             tauri::async_runtime::block_on(async {
+                // A transmissão primeiro, com teto: o app não espera mais que isto por ela.
+                if tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    crate::live::on_app_exit(app_handle),
+                )
+                .await
+                .is_err()
+                {
+                    log::warn!(target: "live", "o encerramento da transmissão passou de 2 s ao fechar o app");
+                }
                 gamelog::on_game_unloaded(app_handle).await;
                 presence::on_app_exit(app_handle).await;
             });
             let _ = app_handle.state::<AppState>().session.unload();
+            netplay::clear_ephemeral_rom(app_handle);
         }
         _ => {}
     });
@@ -974,6 +1070,7 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                                 presents_while_hidden = 0;
                             }
                         } else if let Some(f) = frame.as_ref() {
+                            live::offer_frame(f);
                             // Mostrar não é mais implícito no present (ver
                             // `video.rs::Subsurface::set_hidden`) — a
                             // subsurface foi mandada pra TRÁS do parent ao
