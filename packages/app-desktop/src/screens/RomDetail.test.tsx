@@ -634,7 +634,7 @@ describe('RomDetail Marcar partida', () => {
     expect(markButton()!.title).toBe(i18n.t('netplay.playOnlineHint.unverifiedCore'))
   })
 
-  it('a Mega Drive ROM with a verified core and a gameUuid is disabled: the server does not mark parties there', async () => {
+  it('a Mega Drive ROM with a verified core and a gameUuid is enabled', async () => {
     api.listRoms.mockResolvedValue([
       { ...ROM, title: 'Sonic', systemId: 'megadrive', filePath: 'C:/roms/Sonic.md' },
     ])
@@ -644,8 +644,20 @@ describe('RomDetail Marcar partida', () => {
     api.netplayCoreVerified.mockResolvedValue({ ...VERIFIED, coreId: 'clownmdemu_libretro' })
     api.getRomMetadata.mockResolvedValue(META)
     await mount()
-    // "Jogar online" segue valendo: o netplay verifica o clownmdemu.
-    expect(byText(i18n.t('netplay.playOnline'))!.disabled).toBe(false)
+    expect(markButton()!.disabled).toBe(false)
+    expect(markButton()!.title).toBe('')
+  })
+
+  it('a Sega CD disc with the same verified core is disabled: the server does not mark parties there', async () => {
+    api.listRoms.mockResolvedValue([
+      { ...ROM, title: 'Sonic CD', systemId: 'segacd', filePath: 'C:/roms/SonicCD.cue' },
+    ])
+    api.listInstalledCores.mockResolvedValue([
+      { ...CORE, coreId: 'clownmdemu_libretro', name: 'clownmdemu', extensions: ['cue'], systems: ['segacd'] },
+    ])
+    api.netplayCoreVerified.mockResolvedValue({ ...VERIFIED, coreId: 'clownmdemu_libretro' })
+    api.getRomMetadata.mockResolvedValue(META)
+    await mount()
     expect(markButton()!.disabled).toBe(true)
     expect(markButton()!.title).toBe(i18n.t('parties.mark.systemNotSupported'))
     await act(async () => markButton()!.click())

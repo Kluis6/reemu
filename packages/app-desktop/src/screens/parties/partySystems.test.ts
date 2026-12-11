@@ -7,18 +7,30 @@ describe('PARTY_SYSTEMS', () => {
     // Fonte: internal/service/coopparty/venue.go do Alvanista (NetplaySystems).
     // Fora desta lista o POST /parties responde 422 system_not_netplay. Mudou
     // lá, muda aqui e neste teste.
-    expect(PARTY_SYSTEMS).toEqual(['nes', 'snes', 'gb', 'gbc', 'gba'])
+    expect(PARTY_SYSTEMS).toEqual([
+      'nes',
+      'snes',
+      'gb',
+      'gbc',
+      'gba',
+      'megadrive',
+      'mastersystem',
+      'gamegear',
+      'sg1000',
+      'atari2600',
+    ])
   })
 
   it('usa os mesmos ids de sistema do ReEmu (cada um tem rótulo próprio)', () => {
     for (const id of PARTY_SYSTEMS) expect(platformLabel(id)).not.toBe(id.toUpperCase())
   })
 
-  it('o netplay verifica mais sistemas do que a partida marcada aceita', () => {
+  it('aceita os sistemas dos cores verificados, e não o que um deles também abre', () => {
     expect(isPartySystem('snes')).toBe(true)
-    expect(isPartySystem('gba')).toBe(true)
-    expect(isPartySystem('megadrive')).toBe(false)
-    expect(isPartySystem('mastersystem')).toBe(false)
-    expect(isPartySystem('atari2600')).toBe(false)
+    expect(isPartySystem('megadrive')).toBe(true)
+    expect(isPartySystem('atari2600')).toBe(true)
+    // O ClownMDEmu abre Sega CD, mas o harness só verificou Mega Drive.
+    expect(isPartySystem('segacd')).toBe(false)
+    expect(isPartySystem('psx')).toBe(false)
   })
 })
