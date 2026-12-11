@@ -393,7 +393,7 @@ export function SettingsSystem({
             />
           </BlockGroup>
 
-          <BlockGroup title={t("system.rewind.title")}>
+          <BlockGroup title={t("system.rewind.title")} measured>
             {hardcoreOn && (
               <MessageBar intent="warning" style={{ gridColumn: "1 / -1" }}>
                 <MessageBarBody>{t("system.rewind.hardcoreNotice")}</MessageBarBody>
@@ -402,6 +402,7 @@ export function SettingsSystem({
             <ToggleBlock
               label={t("system.rewind.enabled")}
               description={t("system.rewind.enabledHint")}
+              span2
               checked={!hardcoreOn && (rewind.data?.enabled ?? false)}
               disabled={hardcoreOn || rewind.isLoading || saveRewind.isPending}
               onChange={(enabled) =>

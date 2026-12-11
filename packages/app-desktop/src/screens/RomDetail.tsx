@@ -690,106 +690,113 @@ export function RomDetail() {
           </div>
 
           <div className={s.actions}>
-            <Button
-              ref={playRef}
-              appearance="primary"
-              size="large"
-              className={s.playBtn}
-              // `disabledFocusable` (não `disabled`): sem core o botão segue
-              // focável — recebe o foco e o leitor de tela diz que está
-              // indisponível, como o Fluent recomenda pra ação principal.
-              disabledFocusable={!chosenCore}
-              onClick={() => play()}
-            >
-              {hasQuick ? t("game.continue") : t("game.play")}
-            </Button>
-            <Button
-              appearance={isCoreVerified && !canPlayOnline ? "primary" : "secondary"}
-              size="large"
-              disabled={!isCoreVerified}
-              title={playOnlineReason}
-              icon={netplayConsent.connecting ? <Spinner size="tiny" /> : undefined}
-              onClick={handlePlayOnlineClick}
-            >
-              {playOnlineLabel}
-            </Button>
-            <Button
-              appearance="secondary"
-              size="large"
-              disabled={!canMark}
-              title={markReason}
-              onClick={handleMarkClick}
-            >
-              {t("parties.mark.button")}
-            </Button>
-            {/* Ações secundárias só com ícone (pedido do usuário); o nome vem
-                pelo tooltip e pelo aria-label. */}
-            <Tooltip positioning={TOOLTIP_POSITION}
-              content={isGroupFavorite ? t("game.favoriteRemove") : t("game.favoriteAdd")}
-              relationship="label"
-            >
+            {/* Linha 1: Jogar e as ações só com ícone; linha 2: as de rede. */}
+            <div className={s.actionsRow}>
               <Button
+                ref={playRef}
+                appearance="primary"
                 size="large"
-                appearance="secondary"
-                className={s.heroActionBtn}
-                icon={
-                  isGroupFavorite ? (
-                    <HeartFilled className={s.favIconOn} />
-                  ) : (
-                    <HeartRegular />
-                  )
-                }
-                aria-pressed={isGroupFavorite}
-                onClick={() => fav.mutate(!isGroupFavorite)}
-              />
-            </Tooltip>
-            <Tooltip positioning={TOOLTIP_POSITION} content={t("game.edit")} relationship="label">
-              <Button
-                size="large"
-                appearance="secondary"
-                className={s.heroActionBtn}
-                icon={<EditRegular />}
-                onClick={openEdit}
-              />
-            </Tooltip>
-            <Tooltip positioning={TOOLTIP_POSITION} content={t("game.info")} relationship="label">
-              <Button
-                size="large"
-                appearance="secondary"
-                className={s.heroActionBtn}
-                icon={<InfoRegular />}
-                onClick={() => setInfoOpen(true)}
-              />
-            </Tooltip>
-            <Tooltip positioning={TOOLTIP_POSITION}
-              content={
-                confirmRemove ? t("game.removeConfirm") : t("game.remove")
-              }
-              relationship="label"
-              // `visible`/`onVisibleChange`: visibilidade controlada (props
-              // do <Tooltip> do Fluent v9)
-              visible={confirmRemove || removeTipHover}
-              onVisibleChange={(_, d) => setRemoveTipHover(d.visible)}
-            >
-              <Button
-                size="large"
-                appearance={confirmRemove ? "primary" : "secondary"}
-                className={mergeClasses(
-                  s.heroActionBtn,
-                  confirmRemove && s.dangerConfirm,
-                )}
-                icon={confirmRemove ? <DeleteFilled /> : <DeleteRegular />}
-                disabled={remove.isPending}
-                onClick={() => {
-                  if (confirmRemove) remove.mutate();
-                  else {
-                    setConfirmRemove(true);
-                    // tempo pra ler a dica e apertar de novo
-                    window.setTimeout(() => setConfirmRemove(false), 5000);
+                className={s.playBtn}
+                // `disabledFocusable` (não `disabled`): sem core o botão segue
+                // focável — recebe o foco e o leitor de tela diz que está
+                // indisponível, como o Fluent recomenda pra ação principal.
+                disabledFocusable={!chosenCore}
+                onClick={() => play()}
+              >
+                {hasQuick ? t("game.continue") : t("game.play")}
+              </Button>
+              {/* Ações secundárias só com ícone (pedido do usuário); o nome vem
+                  pelo tooltip e pelo aria-label. */}
+              <Tooltip positioning={TOOLTIP_POSITION}
+                content={isGroupFavorite ? t("game.favoriteRemove") : t("game.favoriteAdd")}
+                relationship="label"
+              >
+                <Button
+                  size="large"
+                  appearance="secondary"
+                  className={s.heroActionBtn}
+                  icon={
+                    isGroupFavorite ? (
+                      <HeartFilled className={s.favIconOn} />
+                    ) : (
+                      <HeartRegular />
+                    )
                   }
-                }}
-              />
-            </Tooltip>
+                  aria-pressed={isGroupFavorite}
+                  onClick={() => fav.mutate(!isGroupFavorite)}
+                />
+              </Tooltip>
+              <Tooltip positioning={TOOLTIP_POSITION} content={t("game.edit")} relationship="label">
+                <Button
+                  size="large"
+                  appearance="secondary"
+                  className={s.heroActionBtn}
+                  icon={<EditRegular />}
+                  onClick={openEdit}
+                />
+              </Tooltip>
+              <Tooltip positioning={TOOLTIP_POSITION} content={t("game.info")} relationship="label">
+                <Button
+                  size="large"
+                  appearance="secondary"
+                  className={s.heroActionBtn}
+                  icon={<InfoRegular />}
+                  onClick={() => setInfoOpen(true)}
+                />
+              </Tooltip>
+              <Tooltip positioning={TOOLTIP_POSITION}
+                content={
+                  confirmRemove ? t("game.removeConfirm") : t("game.remove")
+                }
+                relationship="label"
+                // `visible`/`onVisibleChange`: visibilidade controlada (props
+                // do <Tooltip> do Fluent v9)
+                visible={confirmRemove || removeTipHover}
+                onVisibleChange={(_, d) => setRemoveTipHover(d.visible)}
+              >
+                <Button
+                  size="large"
+                  appearance={confirmRemove ? "primary" : "secondary"}
+                  className={mergeClasses(
+                    s.heroActionBtn,
+                    confirmRemove && s.dangerConfirm,
+                  )}
+                  icon={confirmRemove ? <DeleteFilled /> : <DeleteRegular />}
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (confirmRemove) remove.mutate();
+                    else {
+                      setConfirmRemove(true);
+                      // tempo pra ler a dica e apertar de novo
+                      window.setTimeout(() => setConfirmRemove(false), 5000);
+                    }
+                  }}
+                />
+              </Tooltip>
+            </div>
+            <div className={s.actionsRow}>
+              <Button
+                appearance={isCoreVerified && !canPlayOnline ? "primary" : "secondary"}
+                size="large"
+                className={s.heroNetBtn}
+                disabled={!isCoreVerified}
+                title={playOnlineReason}
+                icon={netplayConsent.connecting ? <Spinner size="tiny" /> : undefined}
+                onClick={handlePlayOnlineClick}
+              >
+                {playOnlineLabel}
+              </Button>
+              <Button
+                appearance="secondary"
+                size="large"
+                className={s.heroNetBtn}
+                disabled={!canMark}
+                title={markReason}
+                onClick={handleMarkClick}
+              >
+                {t("parties.mark.button")}
+              </Button>
+            </div>
           </div>
           <Card appearance="subtle" className={s.heroActivity}>
             {playTime.data !== undefined && (
