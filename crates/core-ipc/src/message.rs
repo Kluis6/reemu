@@ -145,6 +145,7 @@ pub enum ToChild {
         role: netplay::Role,
         system: String,
         buttons: u16,
+        forced_options: Vec<(String, String)>,
         stun_servers: Vec<String>,
         relay: Option<RelayCredentials>,
         rom_offer: bool,
@@ -471,6 +472,7 @@ mod tests {
             role: netplay::Role::Host,
             system: "snes".into(),
             buttons: 0x0fff,
+            forced_options: Vec::new(),
             stun_servers: Vec::new(),
             relay: Some(relay.clone()),
             rom_offer: false,
@@ -497,6 +499,7 @@ mod tests {
             role: netplay::Role::Guest,
             system: "snes".into(),
             buttons: 0x0fff,
+            forced_options: vec![("sameboy_rtc".into(), "accurate".into())],
             stun_servers: vec![
                 "stun.cloudflare.com:3478".into(),
                 "stun.l.google.com:19302".into(),
@@ -510,6 +513,7 @@ mod tests {
             role,
             system,
             buttons,
+            forced_options,
             stun_servers,
             relay,
             rom_offer,
@@ -522,6 +526,10 @@ mod tests {
         assert_eq!(role, netplay::Role::Guest);
         assert_eq!(system, "snes");
         assert_eq!(buttons, 0x0fff);
+        assert_eq!(
+            forced_options,
+            vec![("sameboy_rtc".to_owned(), "accurate".to_owned())]
+        );
         assert_eq!(
             stun_servers,
             ["stun.cloudflare.com:3478", "stun.l.google.com:19302"]

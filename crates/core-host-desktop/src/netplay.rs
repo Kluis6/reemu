@@ -148,6 +148,8 @@ pub struct NetplayConfig {
     pub system: String,
     /// Botões verificados do core (`NetplayVerified::buttons`, R1).
     pub buttons: u16,
+    /// Opções determinísticas forçadas durante a partida (`NetplayVerified::forced_options`).
+    pub forced_options: Vec<(String, String)>,
     pub core_id: String,
     pub library_version: String,
     pub rom_path: String,
@@ -347,6 +349,9 @@ pub struct NetplayHost {
     session: Session,
     link: Link,
     cfg: NetplayConfig,
+    /// Opções locais de antes da partida, restauradas ao sair quando o convidado
+    /// adotou as do host ou quando `forced_options` sobrescreveu alguma opção no host.
+    saved_options: Vec<(String, String)>,
     /// Manifesto do conteúdo aberto: o do host no handshake, o que o convidado
     /// compara no `LookUpContent`.
     manifest: Manifest,
@@ -386,7 +391,7 @@ impl NetplayHost {
     /// handshake (`Session::begin`, que manda o `Hello`). `cut` é só de teste:
     /// o interruptor do `link` e o frame depois do qual ele liga.
     pub fn new(
-        cfg: NetplayConfig,
+        mut cfg: NetplayConfig,
         link: Link,
         cut: Option<LinkCut>,
         core: &mut DesktopCore,
@@ -395,6 +400,23 @@ impl NetplayHost {
         // frame sem saída da re-simulação.
         if !core.set_headless(false) {
             return Err(Failure::HardwareRender.to_string());
+        }
+        let saved_options = cfg.options.clone();
+        if cfg.role == Role::Host && !cfg.forced_options.is_empty() {
+            let mut changed = false;
+            for (key, value) in &cfg.forced_options {
+                if core_loader_desktop::core_option_values().get(key) != Some(value) {
+                    if core_loader_desktop::set_core_option(key, value) {
+                        changed = true;
+                    } else {
+                        log::warn!("netplay: o core recusou a opção forçada {key}={value}");
+                    }
+                }
+            }
+            cfg.options = merge_forced_options(&cfg.options, &cfg.forced_options);
+            if changed {
+                let _ = core.run_headless_frame();
+            }
         }
         let state_size = core.rewind_serialize_size();
         let hello_size = u32::try_from(state_size)
@@ -428,6 +450,7 @@ impl NetplayHost {
             session,
             link,
             cfg,
+            saved_options,
             manifest,
             local_port,
             has_system_ram,
@@ -886,10 +909,19 @@ impl NetplayHost {
                 Ok(())
             }
             Action::ApplyOptions(options) => {
+                let mut changed = false;
+                let current = core_loader_desktop::core_option_values();
                 for (key, value) in &options {
-                    if !core_loader_desktop::set_core_option(key, value) {
-                        log::warn!("netplay: o core recusou a opção do host {key}={value}");
+                    if current.get(key) != Some(value) {
+                        if core_loader_desktop::set_core_option(key, value) {
+                            changed = true;
+                        } else {
+                            log::warn!("netplay: o core recusou a opção do host {key}={value}");
+                        }
                     }
+                }
+                if changed {
+                    let _ = core.run_headless_frame();
                 }
                 Ok(())
             }
@@ -1019,8 +1051,8 @@ impl NetplayHost {
                 self.unrestored_sram = Some(own);
             }
         }
-        if self.cfg.role == Role::Guest {
-            restore_options(&self.cfg.options);
+        if self.cfg.role == Role::Guest || !self.cfg.forced_options.is_empty() {
+            restore_options(&self.saved_options);
         }
         if *reason == EndReason::PeerLeft {
             emit(NetplayEvent::PeerLeft);
@@ -1049,6 +1081,18 @@ fn restore_options(before: &[(String, String)]) {
     }
 }
 
+/// Mescla `forced` sobre `base`, preservando a ordem por chave e sem duplicatas.
+fn merge_forced_options(
+    base: &[(String, String)],
+    forced: &[(String, String)],
+) -> Vec<(String, String)> {
+    let mut map: std::collections::BTreeMap<String, String> = base.iter().cloned().collect();
+    for (k, v) in forced {
+        map.insert(k.clone(), v.clone());
+    }
+    map.into_iter().collect()
+}
+
 /// Estado e SRAM do core agora, empacotados para cruzar o fio.
 fn pack_current(core: &mut DesktopCore) -> Result<Vec<u8>, Failure> {
     let state = core.serialize_state().ok_or(Failure::Serialize)?;
@@ -1065,6 +1109,7 @@ mod tests {
             session_id: "s1".into(),
             system: "snes".into(),
             buttons: 0x0fff,
+            forced_options: Vec::new(),
             core_id: "snes9x".into(),
             library_version: "1.62.3".into(),
             rom_path: String::new(),
@@ -1194,5 +1239,26 @@ mod tests {
         assert_eq!(held_cost(3), floor);
         assert_eq!(held_cost(1 << 20), 1 << 20);
         assert!(MAX_HELD_BYTES / floor < 1_000_000);
+    }
+
+    #[test]
+    fn merge_forced_options_overwrites_and_sorts_by_key() {
+        let base = vec![
+            ("z_opt".to_owned(), "1".to_owned()),
+            ("sameboy_rtc".to_owned(), "sync to system clock".to_owned()),
+        ];
+        let forced = vec![
+            ("sameboy_rtc".to_owned(), "accurate".to_owned()),
+            ("a_opt".to_owned(), "on".to_owned()),
+        ];
+        let merged = merge_forced_options(&base, &forced);
+        assert_eq!(
+            merged,
+            vec![
+                ("a_opt".to_owned(), "on".to_owned()),
+                ("sameboy_rtc".to_owned(), "accurate".to_owned()),
+                ("z_opt".to_owned(), "1".to_owned()),
+            ]
+        );
     }
 }

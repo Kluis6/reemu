@@ -1,6 +1,6 @@
 # 33 - Netplay por rollback
 
-**Status:** implementado de ponta a ponta (PRs 1 a 8, incluindo oferta temporária de ROM, troca coordenada de controles P1/P2 e 14 cores verificados).
+**Status:** implementado de ponta a ponta (PRs 1 a 9, incluindo oferta temporária de ROM, troca coordenada de controles P1/P2, opções determinísticas forçadas por core e 41 cores verificados).
 
 ## 1. O que é e para quem
 
@@ -62,7 +62,7 @@ Enquanto `netplay_active` está ligado (do `Connected` até `Ended`, `Error` ou 
 
 - **Rewind e cheats:** o filho desliga o rewind e limpa os cheats ao iniciar a partida; chamadas a `SetCheats`, `ConfigureRewind`, `SetRewinding` e `ClearRewind` são recusadas durante a partida, e `emu-session` restaura a última lista de cheats e a configuração de rewind quando `Ended` chega.
 - **Save states e opções do core:** `SaveState` devolve `None`, `RestoreState` devolve `false` e `SetCoreOption` é recusado. Na interface, o `PauseMenu` desabilita as abas de Save States e Cheats com a explicação `netplay.pause.lockedDuringMatch`.
-- **Opções alteradas pelo próprio core (`CoreOptionSet`):** durante a partida o convidado roda com as opções do host recebidas no handshake; o pai ignora gravações de `CoreOptionSet` enquanto `netplay_active` está ativo para não sobrescrever as preferências locais de nenhum dos dois jogadores.
+- **Opções alteradas pelo próprio core (`CoreOptionSet`) e opções determinísticas forçadas (`forced_options`):** na abertura da partida, o host aplica `NetplayVerified::forced_options` (como `sameboy_rtc=accurate` no SameBoy e `dcgb_rtc_use_system_clock=Off` no DoubleCherryGB), processa `GET_VARIABLE_UPDATE` em 1 frame headless quando alguma opção muda e envia as opções efetivas ao convidado no handshake (`ApplyOptions`, que também avança 1 frame headless antes de `LoadExternalState`); o pai ignora gravações de `CoreOptionSet` enquanto `netplay_active` está ativo e, ao encerrar a partida, host e convidado restauram as opções locais anteriores.
 - **SRAM do convidado (D214):** enquanto o papel ativo é `Guest`, o flush periódico de `.srm` fica suspenso para que a SRAM recebida do host na partida não sobrescreva o save local do convidado.
 - **Pausa compartilhada:** pausar em qualquer um dos lados envia `NetplayPause` ao par; o outro lado recebe `PeerPaused` e pausa áudio e execução juntos.
 

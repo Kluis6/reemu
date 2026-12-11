@@ -809,6 +809,11 @@ pub async fn netplay_invite(
         role: Role::Host,
         system: rom.system_id.clone(),
         buttons: verified.buttons,
+        forced_options: verified
+            .forced_options
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
         stun_servers: stun,
         relay: created.relay.clone(),
         rom_offer: offer,
@@ -992,6 +997,11 @@ pub async fn netplay_accept(
         role: Role::Guest,
         system: inv.system.clone(),
         buttons: verified.buttons,
+        forced_options: verified
+            .forced_options
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
         stun_servers: stun,
         relay,
         rom_offer: receive_offered_rom,

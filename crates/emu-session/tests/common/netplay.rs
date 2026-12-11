@@ -30,6 +30,7 @@ pub fn prepare_args(role: Role) -> NetplayPrepareArgs {
         role,
         system: "nes".into(),
         buttons: BUTTONS,
+        forced_options: Vec::new(),
         stun_servers: Vec::new(),
         relay: None,
         rom_offer: false,

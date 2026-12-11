@@ -208,6 +208,7 @@ fn match_config(core: &DesktopCore, game: &OpenGame, ask: MatchRequest) -> Netpl
         session_id: ask.session_id,
         system: ask.system,
         buttons: ask.buttons,
+        forced_options: ask.forced_options,
         core_id: game.core_id.clone(),
         library_version,
         rom_path,

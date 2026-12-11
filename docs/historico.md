@@ -568,6 +568,30 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Expansao do Netplay para 41 cores certificados e opcoes deterministicas automaticas**.
+  Varredura sistematica em ondas do harness `verify_core` (10.000 frames em duas
+  portas, gemeos com rollback e defasagem de relogio, 50 pontos de fidelidade,
+  orcamento de rollback de 4 frames e revalidacao cruzada em segunda ROM) amplia
+  `core_catalog::netplay::NETPLAY_VERIFIED` de 14 para 41 cores de software:
+  entram `fbneo_libretro` e `mame2003_plus_libretro` (Arcade/Neo Geo/CPS),
+  `pcsx_rearmed_libretro` e `mednafen_psx_libretro` (PlayStation),
+  `mednafen_pce_fast_libretro`, `mednafen_pce_libretro`,
+  `mednafen_supergrafx_libretro` e `geargrafx_libretro` (PC Engine e SuperGrafx),
+  `mesen2_libretro`, `mesen-s_libretro`, `bsnes_mercury_performance_libretro` e
+  `bsnes2014_performance_libretro` (NES e SNES), `tgbdual_libretro` e
+  `DoubleCherryGB_libretro` (cabo Link 2P de Game Boy/Color),
+  `mednafen_gba_libretro` e `meteor_libretro` (GBA, `0x0dfd`),
+  `mednafen_wswan_libretro`, `mednafen_ngp_libretro`, `mednafen_lynx_libretro` e
+  `gearlynx_libretro` (portateis), `tia_libretro` (Atari 2600),
+  `potator_libretro`, `sameduck_libretro`, `ardens_libretro`,
+  `gametank_libretro`, `tamalibretro_libretro` e `uzem_libretro`. `NetplayVerified`
+  ganha `forced_options` (repassadas em `ToChild::NetplayPrepare`, aplicadas no
+  host antes do handshake com 1 frame headless para processar
+  `GET_VARIABLE_UPDATE` e restauradas nos dois lados ao encerrar), garantindo
+  `sameboy_rtc=accurate` no SameBoy e `dcgb_rtc_use_system_clock=Off` no
+  DoubleCherryGB sem exigir ajuste manual, alem de habilitar
+  `tgbdual_gblink_enable=enabled` por padrao no TGB Dual.
+
 - **2026-12-11: Partidas marcadas entre dois ReEmus**.
   Uma party do Alvanista com lugar de jogo `reemu` agora se marca, se aceita e se
   joga pelo ReEmu: aba Partidas em Minha rede, "Marcar partida" na página da ROM,

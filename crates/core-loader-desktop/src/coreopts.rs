@@ -37,9 +37,13 @@ pub(crate) struct CoreOption {
 ///   taxa instável (Ecco, Unreal Tournament); aí o usuário desliga por jogo.
 /// - `mesen_gba_skip_boot_screen` (MesenCE): sem `gba_bios.bin`, o boot
 ///   original fica em tela preta. Iniciar no cartucho usa a opção do core.
+/// - `tgbdual_gblink_enable` (TGB Dual): o core existe especificamente para
+///   emular dois Game Boys ligados por cabo Link (local ou via netplay P1/P2),
+///   mas o padrão upstream vem `disabled`.
 const FRONTEND_DEFAULTS: &[(&str, &str)] = &[
     ("reicast_detect_vsync_swap_interval", "enabled"),
     ("mesen_gba_skip_boot_screen", "enabled"),
+    ("tgbdual_gblink_enable", "enabled"),
 ];
 
 /// Aplica `FRONTEND_DEFAULTS` ao schema declarado pelo core.

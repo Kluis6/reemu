@@ -166,6 +166,9 @@ pub struct NetplayPrepareArgs {
     pub system: String,
     /// Botões verificados da ficha do core (`NetplayVerified::buttons`, R1).
     pub buttons: u16,
+    /// Opções de core forçadas durante a partida para garantir determinismo
+    /// (`NetplayVerified::forced_options`), restauradas ao encerrar.
+    pub forced_options: Vec<(String, String)>,
     /// Servidores STUN, `host:porta`, na ordem de tentativa.
     pub stun_servers: Vec<String>,
     /// Credenciais do relay TURN, se houver.
@@ -309,6 +312,7 @@ pub(super) fn prepare_netplay(
         role,
         system,
         buttons,
+        forced_options,
         stun_servers,
         relay,
         rom_offer,
@@ -319,6 +323,7 @@ pub(super) fn prepare_netplay(
         role,
         system,
         buttons,
+        forced_options,
         stun_servers,
         relay,
         rom_offer,

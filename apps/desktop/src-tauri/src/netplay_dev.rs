@@ -329,7 +329,16 @@ async fn prepare(
     buttons: u16,
 ) -> Result<String, String> {
     let core_id = session.loaded_core().ok_or("nenhum jogo carregado")?;
-    let verified = core_catalog::netplay::netplay_verified(&core_id).map(|v| v.buttons);
+    let entry = core_catalog::netplay::netplay_verified(&core_id);
+    let verified = entry.map(|v| v.buttons);
+    let forced_options = entry
+        .map(|v| {
+            v.forced_options
+                .iter()
+                .map(|(k, val)| ((*k).to_owned(), (*val).to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
     let (mask, warning) = resolve_buttons(verified, buttons);
     let relay_only = crate::env_flag("REEMU_NETPLAY_RELAY_ONLY", false);
     let relay = relay_for(
@@ -343,6 +352,7 @@ async fn prepare(
         role,
         system,
         buttons: mask,
+        forced_options,
         stun_servers: stun_servers(env_text("REEMU_NETPLAY_STUN").as_deref()),
         relay,
         rom_offer: false,
