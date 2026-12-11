@@ -35,6 +35,7 @@ const DC_CORE: &str = "system/dc";
 pub const PSP_SAVEDATA_CORE: &str = "saves/PSP/SAVEDATA";
 pub const MELONDS_CORE: &str = "saves/melonDS DS";
 pub const DESMUME_CORE: &str = "saves/DeSmuME";
+pub const WII_NAND_CORE: &str = "saves/dolphin-emu/User/Wii/title/00010000";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveFile {
@@ -115,6 +116,23 @@ fn is_ps2_card(name: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("ps2"))
 }
 
+fn is_gc_raw_card(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("raw") || e.eq_ignore_ascii_case("gcp"))
+}
+
+fn is_gc_gci_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("gci"))
+}
+
+fn join_rel_path(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(base.to_path_buf(), |p, seg| p.join(seg))
+}
+
 fn io_err(path: &Path, e: &io::Error) -> String {
     format!("{}: {e}", path.display())
 }
@@ -187,14 +205,40 @@ pub fn system_dirs(system_dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Cartões de memória brutos (`.raw`, `.gcp`) e saves individuais (`.gci`) do
+/// Dolphin GameCube dentro de `<save_dir>/dolphin-emu/User/GC`. O campo `core`
+/// segue exatamente o caminho relativo à pasta `saves/` da porta WebDAV do
+/// Alvanista (`savedav/path.go`), mantendo plataforma `"gcn"`.
+pub const DOLPHIN_GC_GROUPS: [SystemGroup; 10] = [
+    ("gcn", "dolphin-emu/User/GC", is_gc_raw_card),
+    ("gcn", "dolphin-emu/User/GC/USA", is_gc_raw_card),
+    ("gcn", "dolphin-emu/User/GC/EUR", is_gc_raw_card),
+    ("gcn", "dolphin-emu/User/GC/JAP", is_gc_raw_card),
+    ("gcn", "dolphin-emu/User/GC/USA/Card A", is_gc_gci_file),
+    ("gcn", "dolphin-emu/User/GC/USA/Card B", is_gc_gci_file),
+    ("gcn", "dolphin-emu/User/GC/EUR/Card A", is_gc_gci_file),
+    ("gcn", "dolphin-emu/User/GC/EUR/Card B", is_gc_gci_file),
+    ("gcn", "dolphin-emu/User/GC/JAP/Card A", is_gc_gci_file),
+    ("gcn", "dolphin-emu/User/GC/JAP/Card B", is_gc_gci_file),
+];
+
+/// As pastas de cartões e `.gci` do Dolphin GameCube dentro de `<save_dir>`.
+pub fn save_card_dirs(save_dir: &Path) -> Vec<PathBuf> {
+    DOLPHIN_GC_GROUPS
+        .iter()
+        .map(|(_, core, _)| join_rel_path(save_dir, core))
+        .collect()
+}
+
 /// Sistema do ReEmu, `core` na nuvem e subpasta relativa a `<save_dir>` para
 /// saves gravados em diretórios (D171).
 type FolderGroup = (&'static str, &'static str, &'static str);
 
-const FOLDER_GROUPS: [FolderGroup; 3] = [
+const FOLDER_GROUPS: [FolderGroup; 4] = [
     ("psp", PSP_SAVEDATA_CORE, "PSP/SAVEDATA"),
     ("nds", MELONDS_CORE, "melonDS DS"),
     ("nds", DESMUME_CORE, "DeSmuME"),
+    ("wii", WII_NAND_CORE, "dolphin-emu/User/Wii/title/00010000"),
 ];
 
 /// As raízes de saves em pasta dentro de `<save_dir>` (onde temporários
@@ -202,7 +246,7 @@ const FOLDER_GROUPS: [FolderGroup; 3] = [
 pub fn folder_group_dirs(save_dir: &Path) -> Vec<PathBuf> {
     FOLDER_GROUPS
         .iter()
-        .map(|(_, _, rel)| save_dir.join(rel))
+        .map(|(_, _, rel)| join_rel_path(save_dir, rel))
         .collect()
 }
 
@@ -219,6 +263,24 @@ fn norm_alnum_upper(s: &str) -> String {
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase())
         .collect()
+}
+
+/// Converte um Title ID Low da NAND do Wii (`524d4345`, 8 dígitos hex) nos 4
+/// caracteres ASCII maiúsculos do código do disco (`RMCE`).
+fn decode_wii_title_code(slot_name: &str) -> Option<String> {
+    if slot_name.len() != 8 || !slot_name.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut code = String::with_capacity(4);
+    for chunk in slot_name.as_bytes().chunks_exact(2) {
+        let hex_str = std::str::from_utf8(chunk).ok()?;
+        let byte = u8::from_str_radix(hex_str, 16).ok()?;
+        if !byte.is_ascii_alphanumeric() {
+            return None;
+        }
+        code.push((byte as char).to_ascii_uppercase());
+    }
+    Some(code)
 }
 
 /// Nome de pasta extraído de `<SLOT>.zip`: exige `plain_name`, sufixo `.zip` e
@@ -405,6 +467,18 @@ impl LocalSaves {
         system_id: &str,
         slot_name: &str,
     ) -> (Option<String>, Option<String>) {
+        if system_id == "wii" {
+            if let Some(code4) = decode_wii_title_code(slot_name) {
+                if let Some(r) = self.folder_roms.iter().find(|r| {
+                    r.system_id == "wii"
+                        && r.norm_serial
+                            .as_deref()
+                            .is_some_and(|ser| ser.starts_with(&code4))
+                }) {
+                    return (Some(r.id.clone()), Some(r.crc32.clone()));
+                }
+            }
+        }
         let norm_slot = norm_alnum_upper(slot_name);
         if norm_slot.len() >= 8 {
             if let Some(r) = self.folder_roms.iter().find(|r| {
@@ -432,7 +506,7 @@ impl LocalSaves {
                 continue;
             }
             let platform = platform_for_system(sys);
-            for (slot_name, path) in folder_dirs(&self.save_dir.join(rel))? {
+            for (slot_name, path) in folder_dirs(&join_rel_path(&self.save_dir, rel))? {
                 let filename = format!("{slot_name}.zip");
                 let (rom_id, rom_crc32) = self.owner_for_folder(sys, &slot_name);
                 let game_uuid = rom_id
@@ -577,9 +651,31 @@ impl LocalSaves {
         })
     }
 
+    /// Onde fica um cartão ou `.gci` do Dolphin GameCube dentro de `<save_dir>`.
+    pub fn save_card_slot(&self, core: &str, filename: &str) -> Option<SaveFile> {
+        if !plain_name(filename) {
+            return None;
+        }
+        let (platform, grp_core, accept) = DOLPHIN_GC_GROUPS.iter().find(|g| g.1 == core)?;
+        if !accept(filename) {
+            return None;
+        }
+        Some(SaveFile {
+            key: format!("file:{platform}/{grp_core}/{filename}"),
+            rom_id: None,
+            rom_crc32: None,
+            game_uuid: None,
+            platform,
+            core: Some(grp_core),
+            filename: filename.to_owned(),
+            path: join_rel_path(&self.save_dir, grp_core).join(filename),
+            is_folder: false,
+        })
+    }
+
     /// Onde fica uma pasta de save empacotada em `.zip` (`saves/PSP/SAVEDATA`,
-    /// `saves/melonDS DS` ou `saves/DeSmuME`). `None` para `core` desconhecido
-    /// ou nome que não termina em `.zip` limpo.
+    /// `saves/melonDS DS`, `saves/DeSmuME` ou `saves/dolphin-emu/User/Wii/title/00010000`).
+    /// `None` para `core` desconhecido ou nome que não termina em `.zip` limpo.
     pub fn folder_slot(&self, core: &str, filename: &str) -> Option<SaveFile> {
         let slot_name = folder_slot_dir_name(filename)?;
         let (sys, grp_core, rel) = FOLDER_GROUPS.iter().find(|g| g.1 == core)?;
@@ -597,7 +693,7 @@ impl LocalSaves {
             platform,
             core: Some(grp_core),
             filename: filename.to_owned(),
-            path: self.save_dir.join(rel).join(slot_name),
+            path: join_rel_path(&self.save_dir, rel).join(slot_name),
             is_folder: true,
         })
     }
@@ -609,6 +705,9 @@ impl LocalSaves {
         match core {
             Some(core) if core.starts_with("saves/") => self
                 .folder_slot(core, filename)
+                .filter(|s| s.platform == platform),
+            Some(core) if core.starts_with("dolphin-emu/") => self
+                .save_card_slot(core, filename)
                 .filter(|s| s.platform == platform),
             Some(core) => self
                 .system_slot(core, filename)
@@ -681,6 +780,32 @@ pub fn rom_slot_files_with_uuid(
             }
         })
         .collect()
+}
+
+/// Os cartões e `.gci` do Dolphin GameCube em `<save_dir>/dolphin-emu/User/GC`
+/// para `platform` (`"gcn"`). Erro de leitura é erro.
+pub fn save_card_saves(save_dir: &Path, platform: &str) -> Result<Vec<SaveFile>, String> {
+    let mut out = Vec::new();
+    for (p, core, accept) in DOLPHIN_GC_GROUPS {
+        if p != platform {
+            continue;
+        }
+        let dir = join_rel_path(save_dir, core);
+        for (filename, path) in system_files(&dir, accept)? {
+            out.push(SaveFile {
+                key: format!("file:{p}/{core}/{filename}"),
+                rom_id: None,
+                rom_crc32: None,
+                game_uuid: None,
+                platform: p,
+                core: Some(core),
+                filename,
+                path,
+                is_folder: false,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Os cartões e VMUs em disco da plataforma `platform` (nenhum para as
@@ -877,7 +1002,7 @@ fn index(
                 .serial
                 .as_deref()
                 .map(norm_alnum_upper)
-                .filter(|s| s.len() >= 8);
+                .filter(|s| s.len() >= 8 || (rom.system_id == "wii" && s.len() >= 4));
             saves.folder_roms.push(FolderRomRef {
                 id: rom.id.clone(),
                 crc32: rom.crc32.clone(),
@@ -962,6 +1087,9 @@ async fn account_saves_from(
                 seen.push(&mut saves.files, file);
             }
         }
+        for file in save_card_saves(&save_dir, "gcn")? {
+            seen.push(&mut saves.files, file);
+        }
         for file in saves.folder_saves_for_system(None)? {
             seen.push(&mut saves.files, file);
         }
@@ -1025,7 +1153,11 @@ async fn rom_saves_from(
                 seen.push(&mut saves.files, file);
             }
         }
-        for file in system_saves(&system_dir, platform_for_system(&rom.system_id))? {
+        let rom_platform = platform_for_system(&rom.system_id);
+        for file in system_saves(&system_dir, rom_platform)? {
+            seen.push(&mut saves.files, file);
+        }
+        for file in save_card_saves(&save_dir, rom_platform)? {
             seen.push(&mut saves.files, file);
         }
         for file in saves.folder_saves_for_system(Some(&rom.system_id))? {
@@ -1223,6 +1355,12 @@ pub fn rom_listing(rom: &Rom, save_dir: &Path) -> (Vec<String>, Vec<&'static str
         .iter()
         .filter(|g| g.0 == platform)
         .map(|g| g.1)
+        .chain(
+            DOLPHIN_GC_GROUPS
+                .iter()
+                .filter(|g| g.0 == platform)
+                .map(|g| g.1),
+        )
         .chain(
             FOLDER_GROUPS
                 .iter()
@@ -1957,6 +2095,130 @@ mod tests {
                 Some("crc32:2d206bf7"),
             )
             .is_none());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn dolphin_gamecube_cards_and_wii_nand_folders_sync_cleanly() {
+        let root = temp("dolphin-gc-wii");
+        let saves = root.join("saves");
+        let system = root.join("system");
+
+        let gc_usa = saves
+            .join("dolphin-emu")
+            .join("User")
+            .join("GC")
+            .join("USA");
+        let gc_card_a = gc_usa.join("Card A");
+        let wii_title = saves
+            .join("dolphin-emu")
+            .join("User")
+            .join("Wii")
+            .join("title")
+            .join("00010000")
+            .join("524d4345")
+            .join("data");
+        std::fs::create_dir_all(&gc_card_a).unwrap();
+        std::fs::create_dir_all(&wii_title).unwrap();
+
+        std::fs::write(gc_usa.join("MemoryCardA.USA.raw"), b"raw-gc-card").unwrap();
+        std::fs::write(gc_card_a.join("GALE01-smash.gci"), b"gci-save").unwrap();
+        std::fs::write(gc_usa.join("ignored.txt"), b"nope").unwrap();
+        std::fs::write(wii_title.join("banner.bin"), b"wii-banner").unwrap();
+        std::fs::write(wii_title.join("rksys.dat"), b"wii-save").unwrap();
+
+        let pool = connect_in_memory().await.unwrap();
+        let repo = RomsRepo::new(pool);
+        repo.add(&Rom {
+            id: "gc1".into(),
+            file_path: "C:/roms/Melee.rvz".into(),
+            crc32: "11223344".into(),
+            md5: "MD5".into(),
+            system_id: "gamecube".into(),
+            serial: Some("GALE01".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        repo.add(&Rom {
+            id: "wii1".into(),
+            file_path: "C:/roms/Mario Kart Wii.rvz".into(),
+            crc32: "55667788".into(),
+            md5: "MD5".into(),
+            system_id: "wii".into(),
+            serial: Some("RMCE01".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+        let all = account_saves(&repo, &saves, &system).await.unwrap();
+        let keys: Vec<&str> = all.files.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            vec![
+                "file:gcn/dolphin-emu/User/GC/USA/MemoryCardA.USA.raw",
+                "file:gcn/dolphin-emu/User/GC/USA/Card A/GALE01-smash.gci",
+                "file:other/saves/dolphin-emu/User/Wii/title/00010000/524d4345.zip",
+            ]
+        );
+
+        let wii_entry = &all.files[2];
+        assert!(wii_entry.is_folder);
+        assert_eq!(wii_entry.rom_id.as_deref(), Some("wii1"));
+        assert_eq!(wii_entry.rom_crc32.as_deref(), Some("55667788"));
+
+        let gc_only = rom_saves(&repo, &saves, &system, "gc1")
+            .await
+            .unwrap()
+            .unwrap();
+        let gc_keys: Vec<&str> = gc_only.files.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(
+            gc_keys,
+            vec![
+                "file:gcn/dolphin-emu/User/GC/USA/MemoryCardA.USA.raw",
+                "file:gcn/dolphin-emu/User/GC/USA/Card A/GALE01-smash.gci",
+            ]
+        );
+
+        let wii_only = rom_saves(&repo, &saves, &system, "wii1")
+            .await
+            .unwrap()
+            .unwrap();
+        let wii_keys: Vec<&str> = wii_only.files.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(
+            wii_keys,
+            vec!["file:other/saves/dolphin-emu/User/Wii/title/00010000/524d4345.zip"]
+        );
+
+        // Chaves remotas resolvem para os caminhos exatos em disco e bloqueiam path traversal.
+        assert_eq!(
+            all.slot_for_key("file:gcn/dolphin-emu/User/GC/EUR/MemoryCardA.EUR.raw")
+                .unwrap()
+                .path,
+            saves
+                .join("dolphin-emu")
+                .join("User")
+                .join("GC")
+                .join("EUR")
+                .join("MemoryCardA.EUR.raw")
+        );
+        assert_eq!(
+            all.slot_for_key("file:other/saves/dolphin-emu/User/Wii/title/00010000/524d4345.zip")
+                .unwrap()
+                .rom_id
+                .as_deref(),
+            Some("wii1")
+        );
+        for bad in [
+            "file:gcn/dolphin-emu/User/GC/USA/../MemoryCardA.USA.raw",
+            "file:gcn/dolphin-emu/User/GC/USA/MemoryCardA.USA.txt",
+            "file:snes/dolphin-emu/User/GC/USA/MemoryCardA.USA.raw",
+            "file:other/saves/dolphin-emu/User/Wii/title/00010000/../evil.zip",
+        ] {
+            assert!(all.slot_for_key(bad).is_none(), "{bad}");
+        }
 
         let _ = std::fs::remove_dir_all(&root);
     }

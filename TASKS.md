@@ -1064,15 +1064,19 @@ no `emu-session`, ver `docs/historico.md`).
            escolha do usuário, desligada por padrão.
         3. **Ganhar conquistas jogando** (`gas/v1/signals`), depois de resolver a
            chave da pergunta 5.
-        4. **Saves na nuvem** (`in-progress`, 2026-11-13): sincronização com o
-           Alvanista em quatro PRs. Parte 1, a máquina (#35): aparelho do Cloud
-           Save da conta e Configurações › Sincronização. Parte 2, os game saves
-           (`.srm` e afins, cartões de PS2 e VMU): sobem ao fechar o jogo, descem
-           antes de abrir, conflito entre computadores pergunta e guarda a outra
-           versão, histórico para voltar. Parte 3, os save states: sobem com o
+        4. **Saves na nuvem** (`done`, 2026-12-11): sincronização completa com o
+           Alvanista nas quatro frentes. Parte 1, a máquina (#35): aparelho do Cloud
+           Save da conta e Configurações > Sincronização. Parte 2, os game saves
+           (`.srm` e afins com fallback por `crc32`/`game_uuid`, cartões de PS2, VMU,
+           cartões `.raw`/`.gcp` e `.gci` de GameCube em `dolphin-emu/User/GC` na
+           plataforma `gcn`, e pastas determinísticas `.zip` de PSP, Nintendo DS e
+           Wii NAND `dolphin-emu/User/Wii/title/00010000`): sobem ao fechar o jogo,
+           descem antes de abrir, conflito entre computadores pergunta e guarda a
+           outra versão, histórico para voltar. Parte 3, os save states: sobem com o
            core e a versão, e os das outras máquinas descem quando os dois batem.
-           Parte 4, as configurações: copiadas de outra máquina por grupo, com
-           backup e desfazer, sem apagar nada daqui.
+           Parte 4, as configurações e credenciais: copiadas de outra máquina por
+           grupo, com backup e desfazer, mais sincronização criptografada de
+           credenciais de emuladores.
       - **Metadados de jogos (`done`, 2026-11-26):** conectado ao Alvanista e com
         a chave ligada em Configurações > Metadados, o ReEmu resolve a biblioteca
         em lotes por hash, serial, nome e tamanho (`/api/partner/v1/games/resolve`),

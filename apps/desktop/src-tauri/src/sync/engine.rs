@@ -1289,6 +1289,10 @@ impl Engine {
                 Some(core) if core.starts_with("system/") => {
                     local.system_slot(core, &row.filename).into_iter().collect()
                 }
+                Some(core) if core.starts_with("dolphin-emu/") => local
+                    .save_card_slot(core, &row.filename)
+                    .into_iter()
+                    .collect(),
                 Some(core) if core.starts_with("saves/") => {
                     local.folder_slot(core, &row.filename).into_iter().collect()
                 }
@@ -1375,7 +1379,7 @@ fn is_coreless(r: &RemoteFile) -> bool {
 fn has_rom_save_row(files: &[RemoteFile]) -> bool {
     files.iter().any(|r| {
         let c = r.core.as_deref().unwrap_or_default();
-        !c.starts_with("system/") && !c.starts_with("saves/")
+        !c.starts_with("system/") && !c.starts_with("saves/") && !c.starts_with("dolphin-emu/")
     })
 }
 
@@ -1581,7 +1585,10 @@ fn pick<'a>(by_name: &ByName<'a>, file: &SaveFile) -> Option<&'a RemoteFile> {
             }
             None => {
                 let c = r.core.as_deref().unwrap_or_default();
-                r.filename == file.filename && !c.starts_with("system/") && !c.starts_with("saves/")
+                r.filename == file.filename
+                    && !c.starts_with("system/")
+                    && !c.starts_with("saves/")
+                    && !c.starts_with("dolphin-emu/")
             }
         })
         .collect();

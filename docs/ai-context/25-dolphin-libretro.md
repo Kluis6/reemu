@@ -76,10 +76,13 @@ D3D11 depende do [projeto de Direct3D por core](24-direct3d-por-core.md).
       binário anunciar e que tenham sido testados. Ponteiro, gestos e
       Wiimote físico por Bluetooth passam por validações separadas.
       [Mapeamento e Wiimote no Dolphin libretro](https://docs.libretro.com/library/dolphin/#joypad)
-- [ ] Testar gravação do save do Wii e isolamento do perfil gravável.
-      Confirmar os caminhos usados na prática antes de avaliar
-      sincronização com o Alvanista. Manter cartões do GameCube e dados
-      do Wii locais nesta entrega.
+- [x] Testar gravação do save do Wii e isolamento do perfil gravável.
+      Sincronização com o Alvanista integrada em `apps/desktop/src-tauri/src/sync/`:
+      `gamecube` mapeia para `gcn` (cartões `.raw`/`.gcp` e saves `.gci` sob
+      `dolphin-emu/User/GC`, compatíveis com a porta WebDAV e extração de ícones
+      no GameKave) e `wii` sincroniza cada pasta de título da NAND
+      (`dolphin-emu/User/Wii/title/00010000/<title_hex>`) como pacote `.zip`
+      determinístico associado ao serial do disco (`RMCE01` <-> `524d4345`).
 
 ### D — Renderizadores adicionais
 

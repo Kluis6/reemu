@@ -568,6 +568,17 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Cloud Saves do Dolphin (GameCube e Wii) e fechamento das Partes 1 a 4 com o Alvanista**.
+  `sync/platform.rs` mapeia `gamecube` para `gcn` (`SavePlatform::GameCube` do GameKave,
+  teto de 16 MB e leitura nativa de banners/icones em `gcn_card.rs` e `gcn.rs`).
+  `sync/local.rs` e `sync/engine.rs` passam a sincronizar cartoes de memoria brutos
+  (`.raw`, `.gcp`) e arquivos `.gci` do Dolphin em `dolphin-emu/User/GC` (raiz, `USA`,
+  `EUR`, `JAP` e subpastas `Card A`/`Card B`), preservando exatamente o campo `core` da
+  porta WebDAV do Alvanista (`savedav/path.go`), alem das pastas de titulo da NAND do
+  Wii (`dolphin-emu/User/Wii/title/00010000/<title_hex>`) empacotadas em `.zip`
+  deterministico e casadas ao serial de 4 bytes do disco (`524d4345` <-> `RMCE01`).
+  Fecha os itens das Partes 1 a 4 de Saves na nuvem em `TASKS.md`.
+
 - **2026-12-11: Jogar junto pela live no ReEmu (Planos 4 e 5: host, convidado, `reemu://` e instancia unica por pasta de dados)**.
   `apps/desktop/src-tauri/src/deep_link.rs` reivindica `instance.lock` por `data_dir`
   (`REEMU_DATA_DIR`, preservando duas instancias lado a lado no mesmo PC para testes),
