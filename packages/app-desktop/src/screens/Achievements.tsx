@@ -20,7 +20,7 @@ import {
 } from '@fluentui/react-components'
 import {
   ArrowSortRegular,
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   ClockRegular,
@@ -1234,7 +1234,7 @@ export function Achievements() {
             </div>
             <Button
               appearance="secondary"
-              icon={<ArrowSyncRegular />}
+              icon={<ArrowClockwiseRegular />}
               disabled={alvaAch.isFetching}
               onClick={() => void alvaAch.refetch()}
             >

@@ -13,7 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   CheckmarkCircleFilled,
   LockClosedRegular,
   TrophyFilled,
@@ -540,7 +540,7 @@ export function GameAchievementsPanel({
           <Button
             size="small"
             appearance="subtle"
-            icon={<ArrowSyncRegular />}
+            icon={<ArrowClockwiseRegular />}
             disabled={alvaQuery.isFetching}
             onClick={() => void alvaQuery.refetch()}
           >

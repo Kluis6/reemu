@@ -12,7 +12,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   OpenRegular,
   PeopleRegular,
   TrophyRegular,
@@ -423,7 +423,7 @@ export function GameRankingsPanel({
           <Button
             size="small"
             appearance="subtle"
-            icon={<ArrowSyncRegular />}
+            icon={<ArrowClockwiseRegular />}
             disabled={
               effectiveMode === 'alvanista'
                 ? gameRankingsQuery.isFetching
@@ -509,7 +509,7 @@ export function GameRankingsPanel({
                   <Button
                     size="small"
                     appearance="subtle"
-                    icon={<ArrowSyncRegular />}
+                    icon={<ArrowClockwiseRegular />}
                     disabled={gameRankingsQuery.isFetching}
                     onClick={() => void gameRankingsQuery.refetch()}
                   >

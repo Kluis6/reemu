@@ -21,7 +21,7 @@ import {
   Tooltip,
 } from "@fluentui/react-components";
 import {
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   ClockRegular,
   DeleteFilled,
   DeleteRegular,
@@ -958,7 +958,7 @@ export function RomDetail() {
             <Tooltip content={t("game.rescrape")} relationship="label">
               <Button
                 appearance="subtle"
-                icon={rescrape.isPending ? <Spinner size="tiny" /> : <ArrowSyncRegular />}
+                icon={rescrape.isPending ? <Spinner size="tiny" /> : <ArrowClockwiseRegular />}
                 aria-label={rescrape.isPending ? t("game.rescraping") : t("game.rescrape")}
                 aria-busy={rescrape.isPending}
                 disabledFocusable={rescrape.isPending}
