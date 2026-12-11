@@ -117,6 +117,7 @@ export type AppShellOutletContext = {
   topbarRef: RefObject<HTMLDivElement | null>;
   topbarControlsRef: RefObject<HTMLDivElement | null>;
   backButton: ReactNode;
+  messageHints: ReactNode;
 };
 
 // Ícone Regular normalmente, Filled quando a rota está ativa — mesma
@@ -239,6 +240,13 @@ export function AppShell() {
   useFocusMemory(scrollRef);
 
   const hints = useNavHints(scrollRef, !settingsSurface);
+  const onMessages = /^\/mensagens\/?$/.test(pathname);
+  const buttonHints = (
+    <ButtonHints
+      hints={search.keyboard ? [] : hints}
+      placement={onMessages ? "inline" : "bottom-right"}
+    />
+  );
   const backButton = (
     <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
       <Button
@@ -412,13 +420,19 @@ export function AppShell() {
             routeKey={SETTINGS_PATH.test(pathname) ? "/settings" : pathname}
             className={loadingSettings ? l.settingsLoadingContent : undefined}
           >
-            <Outlet context={{ scrollRef, topbarRef, topbarControlsRef, backButton } satisfies AppShellOutletContext} />
+            <Outlet context={{
+              scrollRef,
+              topbarRef,
+              topbarControlsRef,
+              backButton,
+              messageHints: onMessages ? buttonHints : null,
+            } satisfies AppShellOutletContext} />
           </RouteTransition>
         </div>
         {loadingSettings && <div className={l.settingsLoading}><LoadingState /></div>}
       </div>
 
-      <ButtonHints hints={search.keyboard ? [] : hints} />
+      {!onMessages && buttonHints}
     </div>
   );
 }

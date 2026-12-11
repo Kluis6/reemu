@@ -793,6 +793,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("applewin_libretro", "AppleWin", "Apple II", "GPLv2"),
     sw("b2_libretro", "b2", "Acorn BBC Micro / Master", "GPLv3"),
     sw("bbkemu_libretro", "BBKEmu", "BBK Electronic Dictionary", "GPLv3+"),
+    sw("gam4980_libretro", "GAM4980", "Longman 4980", "GPLv3+"),
     sw("bk_libretro", "bk", "Elektronika BK-0010 / BK-0011M", "HPND"),
     sw("coolbaremu_libretro", "CoolbarEmu", "Coolbar", "BSD-3-Clause"),
 ];
@@ -938,6 +939,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("apple ii"), "apple_ii");
     add(has("bbc micro"), "bbcmicro");
     add(has("bbk electronic dictionary"), "bbk");
+    add(has("longman 4980"), "gam4980");
     add(has("elektronika bk"), "bk");
     add(word("coolbar"), "coolbar");
     add(word("doom"), "doom");
@@ -1320,6 +1322,7 @@ mod tests {
         assert_eq!(system_ids("applewin_libretro"), vec!["apple_ii"]);
         assert_eq!(system_ids("b2_libretro"), vec!["bbcmicro"]);
         assert_eq!(system_ids("bbkemu_libretro"), vec!["bbk"]);
+        assert_eq!(system_ids("gam4980_libretro"), vec!["gam4980"]);
         assert_eq!(system_ids("bk_libretro"), vec!["bk"]);
         assert_eq!(system_ids("coolbaremu_libretro"), vec!["coolbar"]);
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
@@ -3340,6 +3343,89 @@ mod tests {
         "60 quadros em GAM e ZIP com firmware sintético e save state aceito".into()
     }
 
+    fn gam4980_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("gam4980-system");
+        let firmware = system.join("gam4980");
+        std::fs::create_dir_all(&firmware).unwrap();
+        // Programa próprio: pinta um pixel e repete em $5046.
+        let mut game = [0; 0x4e];
+        game[0x40..0x42].copy_from_slice(&0x5046u16.to_le_bytes());
+        game[0x46..].copy_from_slice(&[0xa9, 0xff, 0x8d, 0x01, 0x04, 0x4c, 0x46, 0x50]);
+        let gam = cores_dir.join("gam4980-smoke.gam");
+        std::fs::write(&gam, game).unwrap();
+        let run = |content: &Path| {
+            run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "gam4980_libretro".as_ref(),
+                    content.as_os_str(),
+                    "60".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            )
+        };
+
+        let (status, output, detail) = run(&gam);
+        if status.and_then(|s| s.code()) != Some(2) || !output.contains("gam4980/8.BIN") {
+            return format!("FALHA: GAM4980 sem firmware: {output}{detail}");
+        }
+        let mut boot = vec![0; 0x200000];
+        std::fs::write(firmware.join("8.BIN"), &boot).unwrap();
+        let (status, output, detail) = run(&gam);
+        if status.and_then(|s| s.code()) != Some(2) || !output.contains("gam4980/E.BIN") {
+            return format!("FALHA: GAM4980 sem ROM do sistema: {output}{detail}");
+        }
+        // No boot, seleciona o banco D do A4980, sinaliza a inicialização
+        // em $022B e ocupa o restante dos ciclos no JMP $0361.
+        let init = [
+            0xa9, 0x0d, 0x85, 0x0c, 0xa9, 0xa8, 0x85, 0x0d, 0xa9, 0x0e, 0x85, 0x0e, 0xa9, 0xfe,
+            0x8d, 0x2b, 0x02, 0x4c, 0x61, 0x03,
+        ];
+        boot[0x1fff50..0x1fff50 + init.len()].copy_from_slice(&init);
+        std::fs::write(firmware.join("E.BIN"), boot).unwrap();
+
+        let truncated = cores_dir.join("gam4980-truncado.gam");
+        std::fs::write(&truncated, &game[..0x45]).unwrap();
+        let (status, output, detail) = run(&truncated);
+        if status.and_then(|s| s.code()) != Some(2) || !output.contains("cabeçalho completo") {
+            return format!("FALHA: GAM4980 com cabeçalho truncado: {output}{detail}");
+        }
+
+        let zip_path = gam.with_extension("zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("auxiliar.gba", options).unwrap();
+        zip.write_all(b"outra plataforma").unwrap();
+        zip.start_file("teste.GAM", options).unwrap();
+        zip.write_all(&game).unwrap();
+        zip.finish().unwrap();
+
+        for content in [&gam, &zip_path] {
+            let (status, output, detail) = run(content);
+            let ran = output.lines().any(|line| {
+                let fields: Vec<_> = line.split('\t').collect();
+                matches!(fields.as_slice(), ["REEMU_RUN_OK", "60", "60", audio, "ok"]
+                    if audio.parse::<usize>().is_ok())
+            });
+            if !status.is_some_and(|s| s.success())
+                || !ran
+                || !output.lines().any(|line| line == "REEMU_RUN_SIZE\t159\t96")
+            {
+                return format!(
+                    "FALHA: boot GAM4980 ({}): {output}{detail}",
+                    content.display()
+                );
+            }
+        }
+        "60 quadros em GAM e ZIP com firmware sintético e save state ok".into()
+    }
+
     fn b2_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::ffi::OsStr;
         use std::io::Write;
@@ -3926,6 +4012,7 @@ mod tests {
                 ("applewin_libretro", "ok") => applewin_smoke(&host, &path, &cores_dir),
                 ("b2_libretro", "ok") => b2_smoke(&host, &path, &cores_dir),
                 ("bbkemu_libretro", "ok") => bbkemu_smoke(&host, &path, &cores_dir),
+                ("gam4980_libretro", "ok") => gam4980_smoke(&host, &path, &cores_dir),
                 ("bk_libretro", "ok") => bk_smoke(&host, &path, &cores_dir),
                 ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
                 (

@@ -1449,6 +1449,8 @@ const es: Messages = {
       bbk_a4980_E_BIN: 'ROM del sistema obligatoria para el modelo A4980 de BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fuentes obligatoria para el modelo A4988 de BBKEmu',
       bbk_a4988_E_BIN: 'ROM del sistema obligatoria para el modelo A4988 de BBKEmu',
+      gam4980_8_BIN: 'ROM de fuentes del Longman 4980 (2 MiB)',
+      gam4980_E_BIN: 'ROM del sistema del Longman 4980 (2 MiB)',
       bk_MONIT10_ROM: 'Monitor de BK-0010 y BK-0010.01',
       bk_FOCAL10_ROM: 'ROM FOCAL de BK-0010',
       bk_BASIC10_ROM: 'ROM BASIC de BK-0010.01',

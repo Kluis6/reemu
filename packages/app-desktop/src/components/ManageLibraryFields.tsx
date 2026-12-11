@@ -18,12 +18,6 @@ import { useTabStyles } from "../styles/xbox";
 import { useTranslation } from "react-i18next";
 
 const useStyles = makeStyles({
-  section: {
-    fontSize: tokens.fontSizeBase200,
-    color: tokens.colorNeutralForeground3,
-    marginTop: tokens.spacingVerticalM,
-    marginBottom: tokens.spacingVerticalXS,
-  },
   // Cada plataforma/pasta numa faixa igual à da lista de Cores (pedido do
   // usuário, 2026-11-06): o mesmo padding nos 4 lados, o ícone num quadrado
   // de 48 na cor do tema. ícone | nome | … | ações.
@@ -67,9 +61,14 @@ const useStyles = makeStyles({
     minWidth: "120px",
     border: "1px solid transparent !important",
   },
-  path: {
+  sourceText: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: tokens.spacingVerticalXXS,
     flexGrow: 1,
     minWidth: 0,
+  },
+  path: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -178,13 +177,13 @@ export function ManageLibraryFields({
 
       {showFolders && (sources.data?.length ?? 0) > minSources && (
         <>
-          <div className={s.section}>{t("manage.sources")}</div>
           {sources.data!.map((src) => (
             <div key={src.path} className={mergeClasses(s.card, s.srcRow)}>
               <span className={s.icon} aria-hidden><FolderRegular /></span>
-              <span className={s.path} title={src.path}>
-                {src.path}
-              </span>
+              <div className={s.sourceText}>
+                <Text weight="semibold">{t("manage.sources")}</Text>
+                <span className={s.path} title={src.path}>{src.path}</span>
+              </div>
               <span className={s.count}>{src.count}</span>
               {purgeBtn(src.path)}
             </div>

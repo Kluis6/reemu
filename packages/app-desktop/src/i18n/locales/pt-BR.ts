@@ -1450,6 +1450,8 @@ const ptBR = {
       bbk_a4980_E_BIN: 'ROM do sistema obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fontes obrigatória para o modelo A4988 do BBKEmu',
       bbk_a4988_E_BIN: 'ROM do sistema obrigatória para o modelo A4988 do BBKEmu',
+      gam4980_8_BIN: 'ROM de fontes do Longman 4980 (2 MiB)',
+      gam4980_E_BIN: 'ROM do sistema do Longman 4980 (2 MiB)',
       bk_MONIT10_ROM: 'Monitor do BK-0010 e BK-0010.01',
       bk_FOCAL10_ROM: 'ROM FOCAL do BK-0010',
       bk_BASIC10_ROM: 'ROM BASIC do BK-0010.01',

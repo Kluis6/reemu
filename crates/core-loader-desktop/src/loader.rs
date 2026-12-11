@@ -336,6 +336,21 @@ impl DesktopCoreLoader {
         if core_id.0 == "dirksimple_libretro" {
             validate_dirksimple_content(Path::new(rom_path), &self.system_dir)?;
         }
+        // Sem o firmware, retro_init do GAM4980 retorna com o emulador
+        // incompleto e o core pode cair ao abrir o jogo.
+        if core_id.0 == "gam4980_libretro" {
+            for firmware in ["8.BIN", "E.BIN"] {
+                let path = self.system_dir.join("gam4980").join(firmware);
+                let valid = std::fs::File::open(&path)
+                    .and_then(|file| file.metadata())
+                    .is_ok_and(|metadata| metadata.is_file() && metadata.len() == 0x200000);
+                if !valid {
+                    return Err(CoreLoadError::LoadFailed(format!(
+                        "O GAM4980 precisa de gam4980/{firmware} de 2 MiB. Importe o arquivo em Configurações → BIOS."
+                    )));
+                }
+            }
+        }
         // O Numero abre sem ROM da calculadora e só mostra um aviso, mas o
         // `retro_serialize` e o `retro_deinit` dele derrubam o processo
         // nesse estado (build c0b07a3), por isso a recusa vem antes de
@@ -514,7 +529,7 @@ impl DesktopCoreLoader {
                 // b2 procura [PROGRAMA] no nome do disquete para iniciar via CHAIN.
                 crate::archive::extract_rom(archive, &temp, Some(&["ssd", "dsd"]))
                     .and_then(|disk| disk.keep_entry_filename(&temp))
-            } else if core_id.0 == "bbkemu_libretro" {
+            } else if matches!(core_id.0.as_str(), "bbkemu_libretro" | "gam4980_libretro") {
                 crate::archive::extract_rom(archive, &temp, Some(&["gam"]))
             } else if core_id.0 == "coolbaremu_libretro" {
                 // O core também procura arquivos auxiliares ao lado do CBE.
@@ -564,6 +579,7 @@ impl DesktopCoreLoader {
                                 | "applewin_libretro"
                                 | "b2_libretro"
                                 | "bbkemu_libretro"
+                                | "gam4980_libretro"
                                 | "coolbaremu_libretro"
                                 | "bk_libretro"
                                 | "pd777_libretro"
@@ -678,6 +694,15 @@ impl DesktopCoreLoader {
                 Some(bytes)
             };
             let content = rom_bytes.as_deref().map(|bytes| &bytes[..bytes.len() - 1]);
+            // O GAM4980 lê o cabeçalho antes de conferir o tamanho mínimo.
+            if core_id.0 == "gam4980_libretro"
+                && (content_ext != "gam" || content.is_none_or(|bytes| bytes.len() < 0x46))
+            {
+                unsafe { (raw.deinit)() };
+                return Err(CoreLoadError::LoadFailed(
+                    "O GAM4980 precisa de um arquivo .gam com cabeçalho completo.".into(),
+                ));
+            }
             // O VaporSpec lê o contador de instruções antes de conferir o tamanho.
             if core_id.0 == "vaporspec_libretro"
                 && content.is_some_and(|bytes| bytes.len() < 4 || bytes.starts_with(&[0, 0]))

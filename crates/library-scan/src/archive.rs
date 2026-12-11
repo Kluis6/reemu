@@ -50,7 +50,7 @@ pub fn peek_archive(path: &Path, folder_system: Option<&str>) -> Option<Archived
     };
     // O formato específico tem prioridade sobre BIN na mesma coleção.
     let preferred = match folder_system {
-        Some("bbk") => Some("gam"),
+        Some("bbk" | "gam4980") => Some("gam"),
         Some("coolbar") => Some("cbe"),
         Some("megaduck") => Some("duck"),
         Some("arcadia" | "vc4000" | "elektor") => Some("tvc"),

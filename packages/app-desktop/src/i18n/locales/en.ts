@@ -1449,6 +1449,8 @@ const en: Messages = {
       bbk_a4980_E_BIN: 'System ROM required for the BBKEmu A4980 model',
       bbk_a4988_8_BIN: 'Font ROM required for the BBKEmu A4988 model',
       bbk_a4988_E_BIN: 'System ROM required for the BBKEmu A4988 model',
+      gam4980_8_BIN: 'Longman 4980 font ROM (2 MiB)',
+      gam4980_E_BIN: 'Longman 4980 system ROM (2 MiB)',
       bk_MONIT10_ROM: 'Monitor for BK-0010 and BK-0010.01',
       bk_FOCAL10_ROM: 'BK-0010 FOCAL ROM',
       bk_BASIC10_ROM: 'BK-0010.01 BASIC ROM',

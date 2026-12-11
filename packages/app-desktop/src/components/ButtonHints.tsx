@@ -20,22 +20,27 @@ export interface Hint {
 }
 
 /** Barra de dicas de botão do controle, canto inferior direito (estilo Xbox)
- *  ou, com `centered`, no meio embaixo. Só aparece com um controle conectado
+ *  ou junto ao título da página. Só aparece com um controle conectado
  *  (`useGamepadStore`, o mesmo do ícone da topbar): sem controle, os glifos
  *  A/B/X/Y não servem pra nada. */
 export function ButtonHints({
   hints,
-  centered = false,
+  placement = 'bottom-right',
 }: {
   hints: readonly Hint[]
-  centered?: boolean
+  placement?: 'bottom-right' | 'bottom-center' | 'inline'
 }) {
   const s = useHintStyles()
   const connected = useGamepadStore((st) => st.devices.length > 0)
   if (!connected || hints.length === 0) return null
   const color: Partial<Record<Glyph, string>> = { A: s.a, B: s.b, X: s.x, Y: s.y }
   return (
-    <div className={mergeClasses('reemu-hints', s.hints, centered && s.hintsCentered)}>
+    <div className={mergeClasses(
+      placement === 'inline' ? 'reemu-hints-inline' : 'reemu-hints',
+      s.hints,
+      placement === 'bottom-center' && s.hintsCentered,
+      placement === 'inline' && s.hintsInline,
+    )}>
       {hints.map((h) => (
         <span key={h.glyph} className={s.hint}>
           {h.glyph === 'MENU' ? (

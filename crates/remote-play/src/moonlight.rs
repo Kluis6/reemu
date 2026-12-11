@@ -17,7 +17,7 @@ use crate::SharedCore;
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
 use rand::RngExt;
-use rcgen::{CertificateParams, DnType, KeyPair};
+use rcgen::{CertificateParams, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::ServerConfig;
 use sha2::{Digest, Sha256};
@@ -79,7 +79,8 @@ impl HostIdentityCert {
         params
             .distinguished_name
             .push(DnType::CommonName, "ReEmu GameStream Host");
-        let key_pair = KeyPair::generate().map_err(|e| format!("gerando chave TLS: {e}"))?;
+        let key_pair = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
+            .map_err(|e| format!("gerando chave TLS: {e}"))?;
         let cert = params
             .self_signed(&key_pair)
             .map_err(|e| format!("auto-assinando certificado TLS: {e}"))?;

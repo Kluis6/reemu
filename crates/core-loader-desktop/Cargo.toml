@@ -15,7 +15,7 @@ library-scan = { path = "../library-scan" }
 tempfile = "3"
 # Compressão rápida dos deltas XOR do buffer circular de rewind em RAM (doc 17).
 flate2 = "1"
-libloading = "0.8"
+libloading = "0.9"
 thiserror.workspace = true
 async-trait.workspace = true
 log = "0.4"
@@ -37,7 +37,7 @@ ash = { version = "0.38", default-features = false, features = ["loaded"] }
 # ROMs em .zip são extraídas pra um arquivo temporário na hora do load.
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 # .7z — mesma extração, na hora do load (ver library-scan/Cargo.toml).
-sevenz-rust2 = { version = "0.25", default-features = false }
+sevenz-rust2 = { version = "0.27", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Só pra `silence_core_stdout` (dup2 do stdout pra /dev/null — cores libretro
@@ -83,6 +83,6 @@ cc = "1"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync"] }
 # Só os testes escrevem `.7z` (fixture) — resolver 2 isola essa feature de
 # encoder pro build de teste, o binário de produção não linka LZMA encoder.
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
 # Hash xxh32 da RAM do sistema no harness de determinismo do netplay.
 twox-hash = { version = "2", default-features = false, features = ["xxhash32"] }

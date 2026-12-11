@@ -79,12 +79,19 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
   },
-  catalogStatusRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
+  catalogSection: { containerType: 'inline-size' },
+  catalogRow: {
+    display: 'grid',
     gap: tokens.spacingHorizontalM,
+    '@container (min-width: 924px)': {
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+      '& > :first-child': { gridColumn: 'span 2' },
+    },
+  },
+  catalogSync: {
+    minWidth: 0,
+    whiteSpace: 'normal',
+    overflowWrap: 'anywhere',
   },
   scanActions: {
     display: 'flex',
@@ -248,8 +255,8 @@ export function SettingsMetadata() {
       {tab === 'results' ? (
         <div id="metadata-results" role="tabpanel" aria-labelledby="metadata-results-tab" className={s.panel}>
           {catalog.data?.connected && (
-            <div className={s.scan} data-testid="catalog-section">
-              <BlockGroup>
+            <div className={mergeClasses(s.scan, s.catalogSection)} data-testid="catalog-section">
+              <div className={s.catalogRow}>
                 <ToggleBlock
                   label={t('catalog.toggle')}
                   description={t('catalog.privacy')}
@@ -261,58 +268,56 @@ export function SettingsMetadata() {
                     })
                   }
                 />
-              </BlockGroup>
-              {catalog.data.enabled && (
-                <div className={s.catalogStatusRow}>
-                  <Caption1 className={s.dim} role="status" data-testid="catalog-status-line">
-                    {catalog.data.disabledByServer
-                      ? t('catalog.disabledByServer')
-                      : t('catalog.counts', {
-                        found: catalog.data.found,
-                        pending: catalog.data.pending,
-                        unknown: catalog.data.unknown,
-                      })}
-                  </Caption1>
-                  {!catalog.data.disabledByServer && (
-                    <div className={s.scanActions}>
-                      <Button
-                        size="small"
-                        appearance="secondary"
-                        disabledFocusable={catalogBusy}
-                        aria-busy={catalogBusy || undefined}
-                        icon={catalogBusy ? <Spinner size="tiny" /> : undefined}
-                        onClick={() =>
-                          runCatalog.mutate(undefined, {
-                            onSuccess: (st) =>
-                              push(
-                                sysToast(
-                                  t('catalog.syncedToast', { found: st.found, pending: st.pending }),
-                                  'Success',
-                                ),
+                {catalog.data.enabled && !catalog.data.disabledByServer && (
+                  <div className={s.scanActions}>
+                    <Button
+                      className={s.catalogSync}
+                      appearance="secondary"
+                      disabledFocusable={catalogBusy}
+                      aria-busy={catalogBusy || undefined}
+                      icon={catalogBusy ? <Spinner size="tiny" /> : undefined}
+                      onClick={() =>
+                        runCatalog.mutate(undefined, {
+                          onSuccess: (st) =>
+                            push(
+                              sysToast(
+                                t('catalog.syncedToast', { found: st.found, pending: st.pending }),
+                                'Success',
                               ),
-                            onError: (e) => push(errorToast(e, 'fetchMetadata')),
-                          })
-                        }
+                            ),
+                          onError: (e) => push(errorToast(e, 'fetchMetadata')),
+                        })
+                      }
+                    >
+                      {catalogBusy ? t('catalog.syncing') : t('catalog.syncNow')}
+                    </Button>
+                    {catalog.data.found > 0 && (
+                      <Button
+                        className={s.catalogSync}
+                        appearance="secondary"
+                        data-testid="metadata-sync-collection"
+                        disabledFocusable={syncCollection.isPending}
+                        icon={syncCollection.isPending ? <Spinner size="tiny" /> : undefined}
+                        onClick={() => syncCollection.mutate()}
                       >
-                        {catalogBusy ? t('catalog.syncing') : t('catalog.syncNow')}
+                        {syncCollection.isPending
+                          ? t('collection.syncingLibrary')
+                          : t('collection.syncLibraryButton')}
                       </Button>
-                      {catalog.data.found > 0 && (
-                        <Button
-                          size="small"
-                          appearance="secondary"
-                          data-testid="metadata-sync-collection"
-                          disabledFocusable={syncCollection.isPending}
-                          icon={syncCollection.isPending ? <Spinner size="tiny" /> : undefined}
-                          onClick={() => syncCollection.mutate()}
-                        >
-                          {syncCollection.isPending
-                            ? t('collection.syncingLibrary')
-                            : t('collection.syncLibraryButton')}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              {catalog.data.enabled && (
+                <Caption1 className={s.dim} role="status" data-testid="catalog-status-line">
+                  {catalog.data.disabledByServer
+                    ? t('catalog.disabledByServer')
+                    : t('catalog.counts', {
+                      found: catalog.data.found,
+                      pending: catalog.data.pending,
+                      unknown: catalog.data.unknown,
+                    })}
+                </Caption1>
               )}
             </div>
           )}

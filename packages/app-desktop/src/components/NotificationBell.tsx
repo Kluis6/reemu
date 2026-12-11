@@ -28,6 +28,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useGamepadStore } from "../stores/useGamepadStore";
 import { useNotificationStore, type AppNotification } from "../stores/useNotificationStore";
 import { useRealtimeStore } from "../stores/useRealtimeStore";
 import { useToastStore } from "../stores/useToastStore";
@@ -50,10 +51,11 @@ import { sysToast } from "../lib/toast";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 import { floatingDrawer, useTabStyles } from "../styles/xbox";
 import { CloseButton } from "./CloseButton";
-import { FILTER_SWITCH_MIN_HEIGHT, FilterSwitch } from "./FilterSwitch";
+import { FilterSwitch } from "./FilterSwitch";
 import { RailIconBadge } from "./RailIconBadge";
 
-const BODY_INSET = 10;
+const DRAWER_INSET = tokens.spacingVerticalXXL;
+const CONTROL_MIN_HEIGHT = "42px";
 const ITEM_INSET = 16;
 type NotificationTab = "reemu" | "alvanista";
 
@@ -67,7 +69,8 @@ const useStyles = makeStyles({
   // O título começa na borda do bloco de filtro.
   // O Fluent puxa o botão de ação 8 px pra fora; aqui ele para na margem.
   header: {
-    paddingInline: `${BODY_INSET}px`,
+    paddingInline: DRAWER_INSET,
+    paddingTop: DRAWER_INSET,
     "::after": { display: "none" },
     "& .fui-DrawerHeaderTitle__action": { marginRight: 0 },
   },
@@ -85,9 +88,12 @@ const useStyles = makeStyles({
     // Compensa a posição óptica dos algarismos dentro do badge pequeno.
     paddingBottom: "2px",
   },
-  body: { paddingInline: `${BODY_INSET}px` },
+  body: {
+    paddingInline: DRAWER_INSET,
+    ":last-child": { paddingBottom: DRAWER_INSET },
+  },
   // Filtro "só não lidas" numa faixa preenchida, como no app Xbox.
-  filter: { marginTop: "8px" },
+  filter: { marginTop: "8px", minHeight: CONTROL_MIN_HEIGHT, padding: "3px 4px 3px 16px" },
   // Folga em cima: o anel e o brilho do foco não encostam no filtro.
   list: {
     display: "flex",
@@ -171,7 +177,7 @@ const useStyles = makeStyles({
     "--reemuControlFillHover": "var(--reemuSurface2Hover)",
     "--reemuControlFillPressed": "var(--reemuSurface2Pressed)",
   },
-  sectionAction: { minHeight: FILTER_SWITCH_MIN_HEIGHT, minWidth: 0, whiteSpace: "normal", textAlign: "center" },
+  sectionAction: { minHeight: CONTROL_MIN_HEIGHT, minWidth: 0, whiteSpace: "normal", textAlign: "center" },
   listUnderHead: { paddingTop: tokens.spacingVerticalL },
   // Lida: o título perde o negrito e o tom principal.
   itemTitleRead: { fontWeight: tokens.fontWeightRegular, color: tokens.colorNeutralForeground2 },
@@ -413,6 +419,7 @@ export function NotificationBell({ className }: { className?: string }) {
   const body = useRef<HTMLDivElement>(null);
   const tabId = useId();
   const navigate = useNavigate();
+  const padConnected = useGamepadStore((st) => st.devices.length > 0);
   const items = useNotificationStore((n) => n.items);
   const markAllRead = useNotificationStore((n) => n.markAllRead);
   const openDialog = useNotificationStore((n) => n.openDialog);
@@ -480,9 +487,7 @@ export function NotificationBell({ className }: { className?: string }) {
         aria-label={t("notifications.title")}
       >
         <DrawerHeader className={s.header}>
-          <DrawerHeaderTitle
-            action={<CloseButton onClick={close} />}
-          >
+          <DrawerHeaderTitle action={padConnected ? undefined : <CloseButton onClick={close} />}>
             {t("notifications.title")}
           </DrawerHeaderTitle>
           <TabList
@@ -512,7 +517,7 @@ export function NotificationBell({ className }: { className?: string }) {
             ))}
           </TabList>
           <FilterSwitch
-            className={s.filter}
+            className={mergeClasses("reemu-block", s.filter)}
             label={t("notifications.onlyUnread")}
             checked={onlyUnread}
             onCheckedChange={setOnlyUnread}

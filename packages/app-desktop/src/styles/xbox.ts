@@ -960,6 +960,7 @@ export const useHintStyles = makeStyles({
     // A transparência fica na cor de fundo para manter os rótulos e
     // glifos opacos. O texto branco mantém contraste sobre fundos claros.
     backgroundColor: "rgba(8, 8, 9, 0.46)",
+    backdropFilter: "blur(16px)",
     border: "none",
     fontSize: "19px",
     fontWeight: tokens.fontWeightRegular,
@@ -977,6 +978,17 @@ export const useHintStyles = makeStyles({
     left: "50%",
     bottom: "12px",
     transform: "translateX(-50%)",
+  },
+  hintsInline: {
+    position: "static",
+    height: "auto",
+    minHeight: "42px",
+    maxWidth: "100%",
+    marginInlineStart: "auto",
+    paddingBlock: "8px",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    rowGap: "8px",
   },
   hint: { display: "flex", alignItems: "center", columnGap: "9px" },
   glyph: {

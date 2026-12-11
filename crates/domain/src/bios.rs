@@ -743,6 +743,26 @@ const BBK: &[BiosFile] = &[
     },
 ];
 
+// https://docs.libretro.com/library/gam4980/#bios
+const GAM4980: &[BiosFile] = &[
+    BiosFile {
+        filename: "8.BIN",
+        subfolder: Some("gam4980"),
+        md5: &[],
+        required: true,
+        note: "ROM de fontes do Longman 4980 (2 MiB)",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "E.BIN",
+        subfolder: Some("gam4980"),
+        md5: &[],
+        required: true,
+        note: "ROM do sistema do Longman 4980 (2 MiB)",
+        any_of: &[],
+    },
+];
+
 // np2kai: todos opcionais; sem a BIOS o core usa a BIOS própria.
 const PC98: &[BiosFile] = &[
     BiosFile {
@@ -1279,6 +1299,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "gamecube" => GAMECUBE,
         "triforce" => TRIFORCE,
         "bbk" => BBK,
+        "gam4980" => GAM4980,
         "bk" => BK,
         "pc98" => PC98,
         "pc88" => PC88,
@@ -1302,6 +1323,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
 /// Sistemas da tabela à mão (ver `known_systems` pra lista completa).
 const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "bbk",
+    "gam4980",
     "bk",
     "pc98",
     "pc88",

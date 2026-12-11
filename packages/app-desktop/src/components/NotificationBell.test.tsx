@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import type { AlvanistaStatus, PartnerNotification } from '../lib/tauri'
+import { useGamepadStore } from '../stores/useGamepadStore'
 import { useNotificationStore } from '../stores/useNotificationStore'
 import { useRealtimeStore } from '../stores/useRealtimeStore'
 
@@ -132,6 +133,7 @@ beforeEach(() => {
     pageSize: 20,
   })
   useNotificationStore.setState({ items: [] })
+  useGamepadStore.getState().setAll([])
   useRealtimeStore.getState().reset()
 })
 
@@ -169,6 +171,28 @@ describe('NotificationBell', () => {
     useNotificationStore.setState({ items: Array.from({ length: 12 }, (_, i) => notice(String(i))) })
     await mount()
     expect(host.querySelector('.fui-CounterBadge')!.textContent).toBe('9+')
+  })
+
+  it('hides the close button when a controller connects and still closes with Escape', async () => {
+    await mount()
+    await openDrawer()
+    const closeButton = () => document.body.querySelector('button[data-overlay-close]')
+    const pad = { guid: 'test-pad', name: 'Test controller' }
+    expect(closeButton()).not.toBeNull()
+
+    await act(async () => useGamepadStore.getState().add(pad))
+    expect(closeButton()).toBeNull()
+    await act(async () => useGamepadStore.getState().remove(pad.guid))
+    expect(closeButton()).not.toBeNull()
+
+    await act(async () => useGamepadStore.getState().add(pad))
+    await act(async () => {
+      tab('ReEmu').dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+      }))
+    })
+    await settle()
+    expect(tab('ReEmu')).toBeUndefined()
   })
 
   it('badge = local unread + Alvanista unread (only with the notifications scope)', async () => {
