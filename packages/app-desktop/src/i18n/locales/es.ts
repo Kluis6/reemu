@@ -2723,6 +2723,8 @@ const es: Messages = {
       declinedUnnamed: 'Un invitado rechazó la partida de {{game}}',
       reminder10Unnamed: 'Tu partida de {{game}} empieza en 10 min',
       reminderNowUnnamed: 'Tu partida de {{game}} empieza ahora',
+      requestDeclined: '{{user}} rechazó tu solicitud para unirte a la partida de {{game}}',
+      requestDeclinedUnnamed: 'Rechazaron tu solicitud para unirte a una partida',
     },
     sub: {
       upcoming: 'Próximas',

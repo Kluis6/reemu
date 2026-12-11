@@ -6,6 +6,7 @@ import {
   onPartyInvite,
   onPartyRequest,
   onPartyUpdated,
+  type NetplayPeerDto,
   type PartyDto,
   type PartyListDto,
   type PartyMemberDto,
@@ -25,10 +26,68 @@ type Translate = (k: string, o?: Record<string, unknown>) => string
 const nameOf = (m: PartyMemberDto) => m.username ?? m.alvaId
 
 /**
+ * Se `alvaId` é quem está usando o app. Sem `selfId`, decide pela partida na
+ * lista: o host nunca é o membro de uma mudança de membro, e quem não é host
+ * só recebe o `member` de si mesmo. Isso vale porque a partida do ReEmu tem
+ * dois lugares (host e um convidado), então o "outro confirmado" que o
+ * servidor também nomeia não existe; com três lugares, esta função e
+ * `partyFrameShowsMember` do servidor mudam juntas. Sem nenhum dos dois, não
+ * se sabe (`null`).
+ */
+function isSelfMember(alvaId: string, before: PartyDto | undefined, selfId: string | null): boolean | null {
+  if (selfId !== null) return alvaId === selfId
+  if (!before) return null
+  return before.viewerRole !== 'host'
+}
+
+/**
+ * O toast de uma mudança de membro que traz `member` e `byHost` (servidor que
+ * já manda os dois). O servidor só manda os dois a quem veria a linha da
+ * pessoa: o host, a própria pessoa e, numa confirmação, outro confirmado (que
+ * não existe enquanto a partida tiver dois lugares, ver `isSelfMember`).
+ */
+function memberToast(
+  ev: PartyUpdatedEventDto & { member: NetplayPeerDto; byHost: boolean },
+  before: PartyDto | undefined,
+  selfId: string | null,
+  t: Translate,
+): string | null {
+  const self = isSelfMember(ev.member.alvaId, before, selfId)
+  if (self === null) return null
+  // Todo quadro traz a linha do host; com `selfId`, ela diz se quem vê é o host.
+  const viewerIsHost =
+    selfId !== null ? ev.members.some((m) => m.role === 'host' && m.alvaId === selfId) : before?.viewerRole === 'host'
+  // Sem nome no perfil, o quadro traz o alva_id no lugar; a lista guardada
+  // pode ter o nome.
+  const cached = before?.members.find((m) => m.alvaId === ev.member.alvaId)
+  const user = ev.member.username === ev.member.alvaId && cached ? nameOf(cached) : ev.member.username
+  switch (ev.reason) {
+    case 'confirmed':
+      // Quem entrou não ouve de si; o host que aceitou um pedido agiu ele mesmo.
+      if (self || (ev.byHost && viewerIsHost)) return null
+      return t('parties.toast.confirmed', { user })
+    case 'declined': {
+      // Fora a própria pessoa, só o host recebe o nome numa recusa.
+      if (!self) return ev.byHost ? null : t('parties.toast.declined', { user })
+      // A própria pessoa: recusar o convite foi ato dela; o host recusar o
+      // pedido dela é a notícia.
+      if (!ev.byHost) return null
+      const host = before?.members.find((m) => m.role === 'host')
+      return before && host
+        ? t('parties.toast.requestDeclined', { user: nameOf(host), game: before.game.title })
+        : t('parties.toast.requestDeclinedUnnamed')
+    }
+  }
+  return null
+}
+
+/**
  * O texto do toast de um `party-updated`, ou nada. O quadro de cada membro
  * traz o elenco que ele veria na lista (só `requested`, `invited` e
- * `confirmed`) e chega também a quem agiu; quem recusou some do quadro, então
- * o nome vem de `before`, a partida na lista guardada de antes do evento.
+ * `confirmed`) e chega também a quem agiu. Com `member` e `byHost`, a mudança
+ * de membro diz de quem é e quem a fez. Sem eles (servidor antigo, ou quem
+ * não vê a linha da pessoa e recebe só o motivo), quem recusou some do quadro
+ * e o nome vem de `before`, a partida na lista guardada de antes do evento.
  */
 function updateToast(
   ev: PartyUpdatedEventDto,
@@ -41,6 +100,11 @@ function updateToast(
     case 'cancelled':
     case 'rescheduled':
       return t(`parties.toast.${ev.reason}`)
+  }
+  if (ev.member && ev.byHost !== null) {
+    return memberToast({ ...ev, member: ev.member, byHost: ev.byHost }, before, selfId, t)
+  }
+  switch (ev.reason) {
     case 'confirmed': {
       const guest = ev.members.find((m) => m.role !== 'host' && m.status === 'confirmed')
       if (!guest) return null
@@ -56,10 +120,11 @@ function updateToast(
 }
 
 /**
- * Recusa: só o host ouve, e só a de um convidado. O convidado que recusou
- * recebe o próprio quadro; o host que recusou um pedido agiu ele mesmo; quem
- * pediu para entrar não tinha a partida na lista. Sem a partida na lista não
- * se sabe nem quem nem qual jogo, então não há toast.
+ * Recusa sem `member` e `byHost`: só o host ouve, e só a de um convidado. O
+ * convidado que recusou recebe o próprio quadro; o host que recusou um pedido
+ * agiu ele mesmo; quem pediu para entrar não ouve por aqui, porque sem
+ * `byHost` o quadro não diz se foi o host. Sem a partida na lista não se sabe
+ * nem quem nem qual jogo, então não há toast.
  */
 function declinedToast(
   ev: PartyUpdatedEventDto,

@@ -104,6 +104,15 @@ pub struct PartyUpdatedEventDto {
     pub starts_at: String,
     pub members: Vec<PartyMemberDto>,
     pub reason: String,
+    /// De quem é a mudança de membro (`confirmed`, `declined`, `left`,
+    /// `removed`). O servidor só manda a quem veria a linha dessa pessoa na
+    /// lista: o host, a própria pessoa e, numa confirmação, um confirmado.
+    /// `None` nas mudanças da partida e em servidor que ainda não manda.
+    pub member: Option<NetplayPeerDto>,
+    /// Se foi o host quem fez a mudança de membro. `None` nas mudanças da
+    /// partida (o fechamento e o cancelamento não sabem quem agiu de fato) e
+    /// em servidor que ainda não manda.
+    pub by_host: Option<bool>,
 }
 
 fn non_empty_str(v: &Value, key: &str) -> Option<String> {

@@ -2723,6 +2723,8 @@ const en: Messages = {
       declinedUnnamed: 'An invitee declined the {{game}} party',
       reminder10Unnamed: 'Your {{game}} party starts in 10 min',
       reminderNowUnnamed: 'Your {{game}} party starts now',
+      requestDeclined: '{{user}} declined your request to join the {{game}} party',
+      requestDeclinedUnnamed: 'Your request to join a party was declined',
     },
     sub: {
       upcoming: 'Upcoming',

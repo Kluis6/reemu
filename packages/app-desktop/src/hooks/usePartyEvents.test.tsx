@@ -121,6 +121,8 @@ describe('usePartyEvents', () => {
         startsAt: new Date().toISOString(),
         members: [member('alva_h', 'host'), member('alva_you')],
         reason: 'started',
+        member: null,
+        byHost: null,
       }),
     )
     expect(useToastStore.getState().queue[0].message).toBe('A partida começou')
@@ -136,6 +138,8 @@ describe('usePartyEvents', () => {
         startsAt: new Date().toISOString(),
         members: [],
         reason: 'member_joined',
+        member: null,
+        byHost: null,
       }),
     )
     expect(useToastStore.getState().queue).toHaveLength(0)
@@ -151,6 +155,8 @@ describe('usePartyEvents', () => {
         startsAt: new Date().toISOString(),
         members: [],
         reason: 'started',
+        member: null,
+        byHost: null,
       }),
     )
     expect(useToastStore.getState().queue).toHaveLength(0)
@@ -173,7 +179,7 @@ describe('usePartyEvents', () => {
       members: [ana, member('alva_me', 'member', 'invited')],
     })
     const frame = (partyId: string, reason: string, members: PartyUpdatedEventDto['members']) =>
-      onUpdated({ partyId, status: 'open', startsAt: new Date().toISOString(), members, reason })
+      onUpdated({ partyId, status: 'open', startsAt: new Date().toISOString(), members, reason, member: null, byHost: null })
     const messages = () => useToastStore.getState().queue.map((q) => q.message)
 
     it('the host hears who declined: the invitee gone from the frame, from the cached list', async () => {
@@ -220,6 +226,110 @@ describe('usePartyEvents', () => {
     it('a confirmed frame with no confirmed guest names nobody', async () => {
       await act(async () => frame('p1', 'confirmed', [ana, rui]))
       expect(messages()).toEqual([])
+    })
+  })
+
+  describe('party-updated with member and byHost (servidor que já manda os dois)', () => {
+    // O servidor só manda `member` e `byHost`, sempre juntos, a quem veria a
+    // linha: o host, a própria pessoa e, numa confirmação, outro confirmado.
+    const me = member('alva_me', 'host')
+    const ana = { ...member('alva_ana', 'host'), username: 'ana' }
+    const bruno = { alvaId: 'alva_bruno', username: 'bruno', avatarUrl: null }
+    const self = { alvaId: 'alva_me', username: 'eu', avatarUrl: null }
+    const hosted = party({ id: 'p1', hostAlvaId: 'alva_me', viewerRole: 'host', members: [me] })
+    const requested = party({
+      id: 'p3',
+      hostAlvaId: 'alva_ana',
+      viewerRole: 'member',
+      viewerStatus: 'requested',
+      members: [ana, member('alva_me', 'member', 'requested')],
+    })
+    const frame = (
+      partyId: string,
+      reason: string,
+      who: PartyUpdatedEventDto['member'],
+      byHost: boolean,
+      members: PartyUpdatedEventDto['members'] = [],
+    ) => onUpdated({ partyId, status: 'open', startsAt: new Date().toISOString(), members, reason, member: who, byHost })
+    const messages = () => useToastStore.getState().queue.map((q) => q.message)
+
+    it('the host hears who declined from the frame, with no cached list', async () => {
+      await act(async () => frame('p1', 'declined', bruno, false, [me]))
+      expect(messages()).toEqual(['bruno recusou a partida'])
+    })
+
+    it('the host who turned a request down hears nothing', async () => {
+      qc.setQueryData(['parties'], emptyList({ hosting: [hosted] }))
+      await act(async () => frame('p1', 'declined', bruno, true, [me]))
+      expect(messages()).toEqual([])
+    })
+
+    it('the requester hears that the host turned them down, with the host and the game', async () => {
+      qc.setQueryData(['parties'], emptyList({ requests: [requested] }))
+      await act(async () => frame('p3', 'declined', self, true, [ana]))
+      expect(messages()).toEqual(['ana recusou seu pedido para entrar na partida de Super Game'])
+    })
+
+    it('without the party in the list the requester still hears it, without names', async () => {
+      await act(async () => frame('p3', 'declined', self, true, [ana]))
+      expect(messages()).toEqual(['Seu pedido para entrar numa partida foi recusado'])
+    })
+
+    it('the invitee who declined hears nothing about themself', async () => {
+      await act(async () => frame('p2', 'declined', self, false, [ana]))
+      expect(messages()).toEqual([])
+    })
+
+    it('the host hears who accepted an invitation', async () => {
+      await act(async () => frame('p1', 'confirmed', bruno, false, [me]))
+      expect(messages()).toEqual(['bruno vai jogar'])
+    })
+
+    it('the host who accepted a request hears nothing; the guest hears nothing about themself', async () => {
+      await act(async () =>
+        frame('p1', 'confirmed', bruno, true, [me, { ...member('alva_bruno', 'member', 'confirmed'), username: 'bruno' }]),
+      )
+      await act(async () => frame('p2', 'confirmed', self, false, [ana]))
+      expect(messages()).toEqual([])
+    })
+
+    it('without selfId, the cached list decides; without it either, no toast', async () => {
+      useRealtimeStore.setState({ selfId: null })
+      qc.setQueryData(['parties'], emptyList({ requests: [requested], hosting: [hosted] }))
+      await act(async () => frame('p3', 'declined', self, true, [ana]))
+      // A host, by the cached list: the guest who accepted is news.
+      await act(async () =>
+        frame('p1', 'confirmed', bruno, false, [me, { ...member('alva_bruno', 'member', 'confirmed'), username: 'bruno' }]),
+      )
+      // Not in the list: not knowing who is who, nothing is said.
+      await act(async () => frame('p9', 'declined', bruno, false, []))
+      expect(messages()).toEqual(['ana recusou seu pedido para entrar na partida de Super Game', 'bruno vai jogar'])
+    })
+
+    it('a frame with byHost but no member never reaches memberToast', async () => {
+      qc.setQueryData(['parties'], emptyList({ requests: [requested] }))
+      await act(async () => frame('p3', 'declined', null, true, [ana, member('alva_me', 'member', 'requested')]))
+      expect(messages()).toEqual([])
+    })
+
+    it('a member left or removed is not a toast', async () => {
+      await act(async () => frame('p1', 'left', bruno, false, [me]))
+      await act(async () => frame('p1', 'removed', bruno, true, [me]))
+      expect(messages()).toEqual([])
+    })
+
+    it('a username that fell back to the alva_id takes the name from the cached list', async () => {
+      const withBruno = party({
+        id: 'p1',
+        hostAlvaId: 'alva_me',
+        viewerRole: 'host',
+        members: [me, { ...member('alva_bruno', 'member', 'invited'), username: 'bruno' }],
+      })
+      qc.setQueryData(['parties'], emptyList({ hosting: [withBruno] }))
+      await act(async () =>
+        frame('p1', 'confirmed', { alvaId: 'alva_bruno', username: 'alva_bruno', avatarUrl: null }, false, [me]),
+      )
+      expect(messages()).toEqual(['bruno vai jogar'])
     })
   })
 

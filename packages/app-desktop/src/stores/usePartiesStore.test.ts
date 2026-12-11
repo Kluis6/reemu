@@ -11,6 +11,8 @@ const ev = (partyId: string, status: string) => ({
   startsAt: at(H),
   members: [member('alva_you')],
   reason: 'x',
+  member: null,
+  byHost: null,
 })
 
 beforeEach(() => usePartiesStore.setState({ pendingInvite: null, statusById: {} }))

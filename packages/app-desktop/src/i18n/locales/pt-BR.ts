@@ -2724,6 +2724,8 @@ const ptBR = {
       declinedUnnamed: 'Um convidado recusou a partida de {{game}}',
       reminder10Unnamed: 'Sua partida de {{game}} começa em 10 min',
       reminderNowUnnamed: 'Sua partida de {{game}} começa agora',
+      requestDeclined: '{{user}} recusou seu pedido para entrar na partida de {{game}}',
+      requestDeclinedUnnamed: 'Seu pedido para entrar numa partida foi recusado',
     },
     sub: {
       upcoming: 'Próximas',

@@ -225,6 +225,8 @@ pub(crate) fn updated_event_from(data: &Value) -> Option<PartyUpdatedEventDto> {
         starts_at: str_field(data, "starts_at").unwrap_or_default().to_owned(),
         members: members_from_json(data.get("members")),
         reason: str_field(data, "reason").unwrap_or_default().to_owned(),
+        member: data.get("member").and_then(peer_from_json),
+        by_host: data.get("by_host").and_then(Value::as_bool),
     })
 }
 
@@ -790,6 +792,32 @@ mod tests {
         assert_eq!(ev.status, "live");
         assert_eq!(ev.members.len(), 1);
         assert_eq!(ev.reason, "started");
+        // Mudança da partida: sem membro e sem quem agiu.
+        assert_eq!(ev.member, None);
+        assert_eq!(ev.by_host, None);
+    }
+
+    #[test]
+    fn updated_frame_reads_the_member_and_who_acted() {
+        let ev = updated_event_from(&json!({
+            "party_id": "p1", "status": "open", "starts_at": "2026-12-20T20:00:00Z",
+            "members": [{"alva_id": "alva_h", "role": "host", "status": "confirmed"}],
+            "reason": "declined", "by_host": true,
+            "member": {"alva_id": "alva_r", "username": "rafa", "avatar_url": null}
+        }))
+        .unwrap();
+        let member = ev.member.expect("member");
+        assert_eq!(member.alva_id, "alva_r");
+        assert_eq!(member.username, "rafa");
+        assert_eq!(ev.by_host, Some(true));
+        // Sem o nome (quem não pode ver a linha), só o motivo e quem agiu.
+        let ev = updated_event_from(&json!({
+            "party_id": "p1", "status": "open", "starts_at": "2026-12-20T20:00:00Z",
+            "members": [], "reason": "confirmed", "by_host": false
+        }))
+        .unwrap();
+        assert_eq!(ev.member, None);
+        assert_eq!(ev.by_host, Some(false));
     }
 
     #[test]
