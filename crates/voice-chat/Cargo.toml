@@ -1,0 +1,11 @@
+[package]
+name = "voice-chat"
+version.workspace = true
+edition.workspace = true
+description = "Voz da sala via SDK do LiveKit"
+
+[dependencies]
+# Versao fixada: o SDK nao exporta uma constante de versao, entao `SDK_VERSION`
+# em lib.rs repete este numero (conferido por um teste).
+livekit = { version = "=0.13.0", default-features = false, features = ["native", "rustls-tls-webpki-roots"] }
+cpal = "0.18"
