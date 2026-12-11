@@ -4,12 +4,21 @@
 //! O handle fala com a task por três canais: os comandos (estado novo do controle, fechar) vão
 //! por um `mpsc` sem limite, para que cada `send` vire uma mensagem e nada seja fundido no
 //! caminho; os eventos voltam por outro `mpsc`; os contadores ficam num `watch`, que o handle lê
-//! quando quiser. Largar o handle fecha o canal de comandos, e a task fecha o assento como se
-//! tivesse recebido `close()`.
+//! quando quiser.
+//!
+//! O fim pedido por este lado tem duas metades. A marca de fim ([`EndMark`]) é ligada na hora,
+//! por `close()` ou pelo `drop` do handle, e quem a confere para sem esperar a task: o leitor do
+//! controle do host ([`crate::PadReader`]) passa a ver `None`, e o remetente do convidado
+//! ([`crate::PadSender`]) deixa de mandar. Depois vai o pedido à task, `Command::Close`, também
+//! no `drop`: o remetente clonado segura o canal de comandos aberto, então o fim do canal não
+//! pode ser o sinal de handle largado, e um clone vivo nunca segura o assento.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::pad::PadState;
 
@@ -23,7 +32,9 @@ pub const PAD_CHANNEL_LABEL: &str = "pad";
 #[derive(Debug, Clone)]
 pub struct SeatOptions {
     /// Prazo, desde a chamada de `accept` (host) ou de `start` (convidado), para o canal `pad`
-    /// abrir. Vencido, o assento fecha com [`CloseReason::ConnectTimeout`].
+    /// abrir. Vencido, o assento fecha com [`CloseReason::ConnectTimeout`]. Acima de uns 18,75 s,
+    /// uma oferta que ninguém responde acaba antes como [`CloseReason::PeerClosed`] (o ICE
+    /// desiste e fica `Disconnected`).
     pub connect_timeout: Duration,
     /// No host: quanto tempo sem nenhuma mensagem no canal `pad` fecha o assento
     /// ([`CloseReason::Silent`]). Conta da conexão, e toda mensagem do canal recomeça a conta,
@@ -36,12 +47,22 @@ pub struct SeatOptions {
     pub max_duration: Duration,
     /// No host: teto de mensagens por segundo no canal `pad`, conferido antes da leitura. O
     /// balde guarda meio segundo de mensagens; o que passa do teto conta em
-    /// [`SeatStats::rate_dropped`] e não é lido.
+    /// [`SeatStats::rate_dropped`] e não é lido. Zero descarta toda mensagem pelo teto, e cada
+    /// uma ainda recomeça a conta do silêncio: o assento fica aberto sem nunca aplicar o
+    /// controle. Não passe zero.
     pub max_rate: u32,
     /// Prazo de cada pedido ao servidor TURN (resolução, alocação, Refresh, ChannelBind).
     pub turn_timeout: Duration,
     /// Intervalo entre as religações dos canais TURN (abaixo dos 5 minutos da permissão).
     pub rebind_every: Duration,
+    /// No host: quanto tempo depois da última mensagem aceita o controle deixa de valer, com o
+    /// assento ainda aberto (`latest_pad()` e [`crate::PadReader::latest`] devolvem `None`); 500
+    /// ms por padrão. O keepalive do convidado leva o estado atual com sequência nova e é aceito,
+    /// então um botão segurado continua valendo; uma rede parada não deixa o último estado
+    /// aplicado até o silêncio fechar o assento, e a próxima mensagem aceita volta a valer. A
+    /// idade é conferida a cada leitura, sem relógio na task. Zero: o controle nunca vale (toda
+    /// leitura acha o estado velho); um valor grande demais para o relógio nunca envelhece.
+    pub stale_after: Duration,
 }
 
 impl Default for SeatOptions {
@@ -54,6 +75,7 @@ impl Default for SeatOptions {
             max_rate: 250,
             turn_timeout: Duration::from_secs(5),
             rebind_every: Duration::from_secs(4 * 60),
+            stale_after: Duration::from_millis(500),
         }
     }
 }
@@ -109,11 +131,38 @@ pub(crate) enum Command {
     Close,
 }
 
-/// A ponta do handle na ligação com a task do assento.
+/// O último estado do controle aceito pelo host e quando ele foi aceito, no `watch` que o leitor
+/// lê. O relógio é o do tokio, para um teste com o tempo parado (`tokio::time::pause`) valer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Applied {
+    pub(crate) pad: PadState,
+    pub(crate) at: Instant,
+}
+
+/// A marca de fim do lado do handle: ligada por `close()` ou pelo `drop` do handle antes de o
+/// pedido chegar à task, e conferida a cada chamada pelo leitor e pelo remetente clonados. Só
+/// guarda um `Arc`: um clone não segura nada vivo.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EndMark(Arc<AtomicBool>);
+
+impl EndMark {
+    fn set(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// Este lado já pediu o fim.
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+/// A ponta do handle na ligação com a task do assento. Nunca é clonada: largá-la é largar o
+/// handle, e isso fecha o assento ([`Drop`]).
 pub(crate) struct SeatLink {
     commands: mpsc::UnboundedSender<Command>,
     events: mpsc::UnboundedReceiver<SeatEvent>,
     stats: watch::Receiver<SeatStats>,
+    ended: EndMark,
 }
 
 /// A ponta da task na ligação com o handle.
@@ -132,6 +181,7 @@ pub(crate) fn link() -> (SeatLink, DriverLink) {
         commands: comandos,
         events: eventos,
         stats: leitura,
+        ended: EndMark::default(),
     };
     let task = DriverLink {
         commands: pedidos,
@@ -152,8 +202,28 @@ impl SeatLink {
         *self.stats.borrow()
     }
 
-    /// Manda um comando à task; depois que ela acabou, não faz nada.
-    pub(crate) fn command(&self, command: Command) {
-        let _ = self.commands.send(command);
+    /// Liga a marca de fim e só depois pede o fim à task: quem confere a marca para na hora, e o
+    /// `Closed` vem da task. Depois que ela acabou, o pedido não faz nada.
+    pub(crate) fn close(&self) {
+        self.ended.set();
+        let _ = self.commands.send(Command::Close);
+    }
+
+    /// Um remetente de comandos e a marca de fim, para um [`crate::PadSender`].
+    pub(crate) fn sender_parts(&self) -> (mpsc::UnboundedSender<Command>, EndMark) {
+        (self.commands.clone(), self.ended.clone())
+    }
+
+    /// A marca de fim, para um [`crate::PadReader`].
+    pub(crate) fn end_mark(&self) -> EndMark {
+        self.ended.clone()
+    }
+}
+
+impl Drop for SeatLink {
+    /// O handle largado fecha o assento como `close()`. O pedido vai explícito porque um
+    /// [`crate::PadSender`] clonado segura o canal de comandos aberto.
+    fn drop(&mut self) {
+        self.close();
     }
 }

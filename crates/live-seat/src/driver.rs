@@ -11,9 +11,12 @@
 //!
 //! O canal do controle é o primeiro que abre com o rótulo [`PAD_CHANNEL_LABEL`]; ao abrir, sai o
 //! [`SeatEvent::Connected`]. No host, cada mensagem desse canal passa pelo teto de taxa, pela
-//! leitura do formato e pela porta de sequência, e a aceita vai para o `watch` que `latest_pad`
-//! lê. No convidado, a partir da conexão, o estado atual sai a cada `send` com estado diferente do
-//! último mandado e, com o controle parado, a cada `keepalive`; a sequência começa em 1.
+//! leitura do formato e pela porta de sequência, e a aceita vai, com a hora em que foi aceita,
+//! para o `watch` que o leitor do controle lê (`PadReader`, por trás de `latest_pad`). No
+//! convidado, a partir da conexão, o estado atual sai a cada `send` com estado diferente do último
+//! mandado e, com o controle parado, a cada `keepalive`; a sequência começa em 1 e anda a cada
+//! mensagem que sai, keepalive incluído, então um keepalive passa pela porta de sequência do host
+//! e renova a hora do estado aceito: um botão segurado não envelhece.
 //!
 //! O assento acaba pelo primeiro motivo que aparecer ([`CloseReason`]): os prazos ([`Deadlines`]:
 //! conexão, silêncio do host, teto de duração), a manutenção da alocação ou o socket do relay que
@@ -38,7 +41,9 @@ use crate::error::SeatError;
 use crate::gate::{RateCap, SeqGate};
 use crate::pad::{decode, encode, PadMessage, PadState};
 use crate::relay::{RelayIo, Upkeep};
-use crate::seat::{CloseReason, Command, DriverLink, SeatEvent, SeatOptions, PAD_CHANNEL_LABEL};
+use crate::seat::{
+    Applied, CloseReason, Command, DriverLink, SeatEvent, SeatOptions, PAD_CHANNEL_LABEL,
+};
 
 /// Piso do `keepalive` do convidado: com zero, o laço mandaria o estado a cada volta do relógio.
 const PISO_DO_KEEPALIVE: Duration = Duration::from_millis(20);
@@ -81,14 +86,14 @@ pub(crate) struct HostSide {
     /// O teto de taxa, antes da leitura: o que passa dele nem é lido.
     rate: RateCap,
     gate: SeqGate,
-    /// O último estado aceito, lido por `latest_pad`.
-    pad: watch::Sender<Option<PadState>>,
+    /// O último estado aceito e a hora em que foi aceito, lidos pelo `PadReader`.
+    pad: watch::Sender<Option<Applied>>,
 }
 
 impl HostSide {
     /// `max_rate` mensagens por segundo no canal do controle, com o balde de
     /// [`rajada_do_teto`], a contar de `now`.
-    pub(crate) fn new(pad: watch::Sender<Option<PadState>>, max_rate: u32, now: Instant) -> Self {
+    pub(crate) fn new(pad: watch::Sender<Option<Applied>>, max_rate: u32, now: Instant) -> Self {
         Self {
             rate: RateCap::new(max_rate, rajada_do_teto(max_rate), now),
             gate: SeqGate::default(),
@@ -313,7 +318,8 @@ impl Driver {
                     self.send_pad(Instant::now());
                 }
             }
-            // Sem handle (largado), o assento fecha como num `close()`.
+            // `Close` vem de `close()` e do `drop` do handle (um `PadSender` vivo segura o canal
+            // aberto); o canal sem nenhum remetente dá no mesmo.
             Some(Command::Close) | None => self.finish(CloseReason::Local),
         }
     }
@@ -480,7 +486,9 @@ impl Driver {
             }
         });
         if let Some(pad) = aceita {
-            host.pad.send_replace(Some(pad));
+            // A hora no relógio do tokio, o mesmo que o leitor usa para a idade.
+            let at = time::Instant::now();
+            host.pad.send_replace(Some(Applied { pad, at }));
         }
     }
 

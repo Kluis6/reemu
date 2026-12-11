@@ -9,9 +9,11 @@
 //!   TURN: resposta STUN (sucesso ou erro) vai para a caixa de entrada do cliente com `try_send`;
 //!   indicação STUN é contada e descartada, para que uma enxurrada delas não encha a caixa e
 //!   empurre para fora a resposta de um Refresh; ChannelData de um canal ligado vira a carga do
-//!   par desse canal, entregue a [`RelayIo::recv`]. De qualquer outra origem, nada passa.
-//!   `ConnectionReset` (no Windows, o ICMP de porta fechada de um envio anterior) não para a
-//!   leitura; outro erro de recepção para, e [`RelayIo::recv`] passa a devolver `None`;
+//!   par desse canal, entregue a [`RelayIo::recv`]. De qualquer outra origem, nada passa. Três
+//!   erros de recepção não param a leitura: `ConnectionReset` (no Windows, o ICMP de porta
+//!   fechada de um envio anterior) e, no Windows, 10040 (WSAEMSGSIZE, datagrama maior que o
+//!   buffer) e 10052 (WSAENETRESET, ICMP de TTL vencido de um envio anterior). Outro erro de
+//!   recepção para, e [`RelayIo::recv`] passa a devolver `None`;
 //! - a manutenção ([`Upkeep`]), dona do cliente TURN depois do [`RelayPath::start`]: Refresh na
 //!   metade do tempo de vida concedido e ChannelBind de todos os canais a cada `rebind_every`,
 //!   abaixo dos 5 minutos da permissão (RFC 8656, seções 7 e 12). A primeira falha de um dos dois
@@ -444,7 +446,8 @@ impl RelayIo {
     }
 
     /// O próximo datagrama de um par, com o endereço dele. `None` quando o dono do socket parou
-    /// (um erro de recepção que não é `ConnectionReset`): o relay acabou.
+    /// (um erro de recepção que não é `ConnectionReset` nem, no Windows, 10040 WSAEMSGSIZE ou
+    /// 10052 WSAENETRESET): o relay acabou.
     pub(crate) async fn recv(&mut self) -> Option<(SocketAddr, Vec<u8>)> {
         self.data.recv().await
     }

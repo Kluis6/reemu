@@ -3,19 +3,25 @@
 //! O convidado faz a oferta, então é o lado controlador do ICE e o cliente do DTLS e do SCTP. A
 //! oferta leva um único candidato, o de relay da alocação deste lado, e o canal `pad` não
 //! ordenado e sem retransmissão: um estado perdido é substituído pelo seguinte, nunca reenviado.
+//!
+//! A thread de entrada manda por [`PadSender`], um clone que não segura o assento: o fim é o do
+//! handle.
 
 use std::time::Instant;
 
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::channel::{ChannelConfig, Reliability};
 use str0m::Rtc;
+use tokio::sync::mpsc;
 
 use crate::driver::{relay_rtc, settle, Deadlines, Driver, GuestSide, Role};
 use crate::error::SeatError;
 use crate::pad::PadState;
 use crate::relay::{RelayConfig, RelayPath};
 use crate::sdp::relay_only;
-use crate::seat::{self, Command, SeatEvent, SeatLink, SeatOptions, SeatStats, PAD_CHANNEL_LABEL};
+use crate::seat::{
+    self, Command, EndMark, SeatEvent, SeatLink, SeatOptions, SeatStats, PAD_CHANNEL_LABEL,
+};
 
 /// Um convidado com a oferta feita, à espera da resposta do host.
 ///
@@ -80,26 +86,62 @@ impl PendingGuest {
         let relayed = self.path.relayed();
         let relay_io = self.path.start(self.options.rebind_every);
         let (link, ponta) = seat::link();
+        let (commands, ended) = link.sender_parts();
         let papel = Role::Guest(GuestSide::new(self.options.keepalive));
         let prazos = Deadlines::new(&self.options, inicio);
         Driver::new(self.rtc, relay_io, relayed, papel, ponta, prazos).spawn();
-        Ok(SeatGuest { link })
+        Ok(SeatGuest {
+            link,
+            sender: PadSender { commands, ended },
+        })
     }
 }
 
 /// Um assento do lado do convidado: manda o estado do controle ao host.
 ///
-/// Largar o `SeatGuest` fecha o assento como [`SeatGuest::close`].
+/// Largar o `SeatGuest` fecha o assento como [`SeatGuest::close`], mesmo com [`PadSender`]
+/// clonados vivos.
 pub struct SeatGuest {
     link: SeatLink,
+    sender: PadSender,
+}
+
+/// O remetente do controle de um assento do convidado, para quem lê o controle (a thread de
+/// entrada), separado do handle que espera os eventos.
+///
+/// Clonável e de qualquer thread. Não segura o assento: largar o [`SeatGuest`] fecha o assento
+/// com clones vivos ou não, e depois do fim (pedido por este lado ou não) o `send` de um clone
+/// não faz nada, sem erro e sem pânico.
+#[derive(Clone)]
+pub struct PadSender {
+    commands: mpsc::UnboundedSender<Command>,
+    ended: EndMark,
+}
+
+impl PadSender {
+    /// O estado atual do controle. Conectado o canal, cada `send` com estado diferente do último
+    /// mandado vira uma mensagem, nunca fundida com outra; antes, só o último estado conta, e ele
+    /// sai na conexão. Com o controle parado, o estado atual sai de novo a cada `keepalive`.
+    /// Depois do fim, não faz nada.
+    pub fn send(&self, pad: PadState) {
+        if self.ended.is_set() {
+            return;
+        }
+        // Com a task já acabada, o canal está fechado e o envio falha: nada a fazer.
+        let _ = self.commands.send(Command::Pad(pad));
+    }
 }
 
 impl SeatGuest {
-    /// O estado atual do controle. Conectado o canal, cada `send` com estado diferente do último
-    /// mandado vira uma mensagem; antes, só o último estado conta, e ele sai na conexão. Com o
-    /// controle parado, o estado atual sai de novo a cada `keepalive`.
+    /// O estado atual do controle, como [`PadSender::send`].
     pub fn send(&self, pad: PadState) {
-        self.link.command(Command::Pad(pad));
+        self.sender.send(pad);
+    }
+
+    /// Um remetente do controle para a thread de entrada, que manda enquanto uma task espera os
+    /// eventos neste handle. Ver [`PadSender`].
+    pub fn sender(&self) -> PadSender {
+        self.sender.clone()
     }
 
     /// O próximo evento do assento: [`SeatEvent::Connected`] quando o canal do controle abre,
@@ -113,8 +155,9 @@ impl SeatGuest {
         self.link.stats()
     }
 
-    /// Fecha o assento. O `Closed` chega por [`SeatGuest::next_event`].
+    /// Fecha o assento. Daqui em diante o `send` deste handle e de todo [`PadSender`] não faz
+    /// nada; o `Closed` chega por [`SeatGuest::next_event`].
     pub fn close(&mut self) {
-        self.link.command(Command::Close);
+        self.link.close();
     }
 }

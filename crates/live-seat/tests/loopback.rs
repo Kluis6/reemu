@@ -5,9 +5,13 @@
 //! endereço do socket do outro, só o endereço de relay que veio no SDP.
 //!
 //! Os testes do fim do assento terminam conferindo que o host soltou o controle
-//! (`latest_pad() == None`). Os que contam Refresh e ChannelBind põem o host sozinho num servidor
-//! falso e o convidado em outro: os dois retransmitem um para o outro pelo loopback, e os
-//! contadores do servidor do host são só dele.
+//! (`latest_pad() == None`). Os que contam Refresh e ChannelBind põem o lado contado sozinho num
+//! servidor falso e o outro lado em outro: os dois retransmitem um para o outro pelo loopback, e
+//! os contadores de cada servidor são só de quem está nele.
+//!
+//! Os testes que conferem o controle logo depois de `close()` ou do `drop`, sem nenhum `await`
+//! no meio, rodam no runtime de uma thread só: ali a task do assento não tem como rodar entre as
+//! duas linhas, e o que se vê é só o que o handle fez.
 
 #[path = "../../netplay-transport/tests/common/fake_turn.rs"]
 pub mod fake_turn;
@@ -19,8 +23,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use live_seat::{
-    CloseReason, PadState, PendingGuest, RelayConfig, SeatError, SeatEvent, SeatGuest, SeatHost,
-    SeatOptions,
+    CloseReason, PadReader, PadSender, PadState, PendingGuest, RelayConfig, SeatError, SeatEvent,
+    SeatGuest, SeatHost, SeatOptions,
 };
 use tokio::net::UdpSocket;
 use tokio::sync::oneshot;
@@ -289,6 +293,14 @@ async fn oferta_sem_relay_falha_antes_de_alocar() {
 /// Um estado com um botão, para os testes que esperam o host aplicar alguma coisa.
 const COM_A: PadState = PadState {
     buttons: 1 << 8,
+    left: (0, 0),
+    right: (0, 0),
+    triggers: (0, 0),
+};
+
+/// Outro estado, para ver o host aplicar uma mensagem nova depois de [`COM_A`].
+const COM_B: PadState = PadState {
+    buttons: 1 << 0,
     left: (0, 0),
     right: (0, 0),
     triggers: (0, 0),
@@ -573,4 +585,211 @@ fn runtime_largado_solta_o_controle() {
     assert_eq!(host.latest_pad(), None, "a task sumiu e o controle ficou");
     drop(convidado);
     principal.block_on(servidor.parar());
+}
+
+/// O laço de quadros (síncrono) lê o controle e a thread de entrada manda, cada um com um clone,
+/// enquanto uma task espera os eventos no handle.
+#[test]
+fn leitor_e_remetente_sao_send_sync_clone() {
+    fn exige<T: Send + Sync + Clone + 'static>() {}
+
+    exige::<PadReader>();
+    exige::<PadSender>();
+}
+
+#[tokio::test]
+async fn leitor_clonado_solta_o_controle_no_fim() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let padrao = SeatOptions::default;
+
+        // Fechado pelo host: o clone solta junto com o handle.
+        let (mut host, convidado) = conectar_com(servidor, servidor, padrao(), padrao()).await;
+        let leitor = host.pad_reader();
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+        assert_eq!(leitor.latest(), Some(COM_A), "o clone vê o que o handle vê");
+        fechar_e_soltar(&mut host).await;
+        assert_eq!(
+            leitor.latest(),
+            None,
+            "o clone seguiu com o controle depois do fim"
+        );
+        drop(convidado);
+
+        // Handle largado: o clone solta na hora, sem esperar a task.
+        let (host, convidado) = conectar_com(servidor, servidor, padrao(), padrao()).await;
+        let leitor = host.pad_reader();
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+        drop(host);
+        assert_eq!(
+            leitor.latest(),
+            None,
+            "o clone seguiu com o controle depois do drop"
+        );
+        sleep(ASSENTAR).await;
+        assert_eq!(leitor.latest(), None, "o clone voltou a ter controle");
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remetente_clonado_nao_segura_o_assento() {
+    let silencio = Duration::from_secs(2);
+    let do_host = Servidor::subir(HONEST).await;
+    let do_convidado = Servidor::subir(Options {
+        lifetime: 2,
+        ..HONEST
+    })
+    .await;
+    let opcoes_do_host = SeatOptions {
+        silence_timeout: silencio,
+        ..SeatOptions::default()
+    };
+    let opcoes_do_convidado = SeatOptions {
+        rebind_every: Duration::from_millis(500),
+        ..SeatOptions::default()
+    };
+    let (mut host, convidado) = conectar_com(
+        do_host.endereco,
+        do_convidado.endereco,
+        opcoes_do_host,
+        opcoes_do_convidado,
+    )
+    .await;
+    let remetente = convidado.sender();
+    remetente.send(COM_A);
+    ate_o_host_ver(&host, COM_A).await;
+    do_convidado.ate_renovar().await;
+
+    drop(convidado);
+    let fim = evento_em(silencio + Duration::from_secs(2), host.next_event()).await;
+
+    // O canal não retransmite: o aviso de fim pode se perder, e aí é o silêncio que fecha.
+    assert!(
+        matches!(
+            fim,
+            Some(SeatEvent::Closed(
+                CloseReason::PeerClosed | CloseReason::Silent
+            ))
+        ),
+        "o remetente clonado segurou o assento: {fim:?}"
+    );
+    assert_eq!(host.latest_pad(), None);
+    do_convidado.sem_renovar().await;
+    // Depois do fim, o clone não faz nada (nem entra em pânico).
+    remetente.send(COM_B);
+    drop(remetente);
+    drop(host);
+    do_host.parar().await;
+    do_convidado.parar().await;
+}
+
+#[tokio::test]
+async fn fechar_solta_o_controle_na_hora() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let (mut host, convidado) = conectar_com(
+            servidor,
+            servidor,
+            SeatOptions::default(),
+            SeatOptions::default(),
+        )
+        .await;
+        let leitor = host.pad_reader();
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+
+        host.close();
+        // Nenhum `await` entre o `close()` e as leituras: a task ainda não viu o pedido.
+        let do_handle = host.latest_pad();
+        let do_clone = leitor.latest();
+
+        assert_eq!(
+            do_handle, None,
+            "o handle seguiu com o controle depois de close()"
+        );
+        assert_eq!(
+            do_clone, None,
+            "o clone seguiu com o controle depois de close()"
+        );
+        assert_eq!(
+            proximo(host.next_event()).await,
+            SeatEvent::Closed(CloseReason::Local)
+        );
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn controle_parado_fica_velho() {
+    let velho = Duration::from_millis(300);
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            stale_after: velho,
+            ..SeatOptions::default()
+        };
+        // Sem keepalive no tempo do teste: depois do `send`, nada mais chega ao host.
+        let do_convidado = SeatOptions {
+            keepalive: Duration::from_secs(60),
+            ..SeatOptions::default()
+        };
+        let (mut host, convidado) = conectar_com(servidor, servidor, do_host, do_convidado).await;
+        let leitor = host.pad_reader();
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+
+        sleep(velho + Duration::from_millis(100)).await;
+
+        assert_eq!(host.latest_pad(), None, "o controle parado seguiu valendo");
+        assert_eq!(
+            leitor.latest(),
+            None,
+            "no clone, o controle parado seguiu valendo"
+        );
+        assert_eq!(
+            evento_em(Duration::from_millis(50), host.next_event()).await,
+            None,
+            "o assento ainda está aberto"
+        );
+
+        // A próxima mensagem aceita volta a valer.
+        convidado.send(COM_B);
+        ate_o_host_ver(&host, COM_B).await;
+        assert_eq!(leitor.latest(), Some(COM_B));
+        fechar_e_soltar(&mut host).await;
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn segurar_o_botao_continua_valendo() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let do_host = SeatOptions {
+            stale_after: Duration::from_millis(500),
+            ..SeatOptions::default()
+        };
+        // O keepalive padrão (100 ms) leva o estado segurado de novo, com sequência nova.
+        let (mut host, convidado) =
+            conectar_com(servidor, servidor, do_host, SeatOptions::default()).await;
+        let leitor = host.pad_reader();
+        convidado.send(COM_A);
+        ate_o_host_ver(&host, COM_A).await;
+
+        let ate = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < ate {
+            assert_eq!(
+                host.latest_pad(),
+                Some(COM_A),
+                "o botão segurado envelheceu"
+            );
+            assert_eq!(leitor.latest(), Some(COM_A), "no clone, o botão envelheceu");
+            sleep(Duration::from_millis(20)).await;
+        }
+        fechar_e_soltar(&mut host).await;
+        drop(convidado);
+    })
+    .await;
 }
