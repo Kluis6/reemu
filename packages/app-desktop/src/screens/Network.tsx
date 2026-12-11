@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Caption1,
+  CounterBadge,
   Menu,
   MenuButton,
   MenuItemRadio,
@@ -9,6 +10,8 @@ import {
   MenuPopover,
   MenuTrigger,
   SearchBox,
+  Tab,
+  TabList,
   Text,
   makeStyles,
   mergeClasses,
@@ -27,12 +30,12 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import { FilterSwitch } from '../components/FilterSwitch'
 import { messagesRouteFor } from '../hooks/useAlvanistaRealtime'
-import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
+import { useParties, usePartiesEnabled } from '../hooks/useParties'
 import {
   socialErrorCode,
   useAlvanistaFriends,
@@ -50,12 +53,25 @@ import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
 import { usePagePanelStyles } from '../styles/pagePanel'
+import { useTabStyles } from '../styles/xbox'
+import { ConnectPrompt } from './network/ConnectPrompt'
+import { PartiesTab } from './parties/PartiesTab'
 
 const PAGE_SIZE = 36
+/** A lista de Gamers só lê a rede. */
+const DIRECTORY_SCOPES = ['friends:read']
 const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
+  // Sobre o papel de parede: no hover/foco o fundo da aba clareia, e o texto
+  // volta à cor do tema (como as abas da Biblioteca).
+  tabs: {
+    '& .fui-Tab:is(:hover, :focus, :active)': {
+      '--reemuWallpaperText': tokens.colorNeutralForeground1,
+    },
+  },
+  tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   header: {
     display: 'flex',
     flexDirection: 'column',
@@ -273,19 +289,52 @@ function GamerCard({
   )
 }
 
-/** Tela Minha rede (`/rede`): Gamers conectados no Alvanista, somente leitura (D166, D169). */
+type NetworkTab = 'gamers' | 'partidas'
+
+/**
+ * Tela Minha rede (`/rede`): a aba Gamers (conectados no Alvanista, somente
+ * leitura, D166, D169) e a aba Partidas (`?aba=partidas`, as partidas marcadas).
+ */
 export function Network() {
   const { t } = useTranslation()
   const panel = usePagePanelStyles()
+  const tb = useTabStyles()
   const s = useStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
+  const [params, setParams] = useSearchParams()
+  const tab: NetworkTab = params.get('aba') === 'partidas' ? 'partidas' : 'gamers'
+  const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0
+  const partiesLabel = t('network.tabs.parties')
+  const pane = mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)
 
   return (
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
+        <TabList
+          className={mergeClasses(tb.tabs, s.tabs, 'reemu-on-wallpaper')}
+          selectedValue={tab}
+          onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
+        >
+          <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
+          <Tab
+            value="partidas"
+            aria-label={
+              partyInvites > 0
+                ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
+                : undefined
+            }
+          >
+            <span className={s.tabContent}>
+              {partiesLabel}
+              {partyInvites > 0 && (
+                <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
+              )}
+            </span>
+          </Tab>
+        </TabList>
         <div className={mergeClasses(panel.card, s.panel)}>
-          <NetworkDirectory pane={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)} />
+          {tab === 'partidas' ? <PartiesTab pane={pane} /> : <NetworkDirectory pane={pane} />}
         </div>
       </div>
     </div>
@@ -321,10 +370,6 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   const connected = Boolean(alva.data?.connected && !alva.data?.ended)
   const hasScope = Boolean(alva.data?.scopes?.includes('friends:read'))
-
-  const { connect, cancel, connecting } = useAlvanistaConnect({
-    scopes: ['friends:read'],
-  })
 
   const friends = useAlvanistaFriends(
     connected && hasScope,
@@ -374,53 +419,17 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   if (alva.isLoading) return <LoadingState />
 
-  if (!connected) {
+  if (!connected || needsConsent) {
     return (
-      <div className={pane}>
-        <EmptyState
-          className={s.empty}
-          onCard
-          size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t('nav.network')}
-          action={
-            <Button appearance="primary" onClick={() => navigate('/settings/perfil')}>
-              {t('network.openProfileSettings')}
-            </Button>
-          }
-        >
-          {t('network.notConnectedHint')}
-        </EmptyState>
-      </div>
-    )
-  }
-
-  if (needsConsent) {
-    return (
-      <div className={pane}>
-        <EmptyState
-          className={s.empty}
-          onCard
-          size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
-          artAccent
-          title={t('nav.network')}
-          action={
-            connecting ? (
-              <Button appearance="secondary" onClick={cancel}>
-                {t('network.cancelConnect')}
-              </Button>
-            ) : (
-              <Button appearance="primary" onClick={connect}>
-                {t('network.connectButton')}
-              </Button>
-            )
-          }
-        >
-          {connecting ? t('network.connecting') : t('network.consentHint')}
-        </EmptyState>
-      </div>
+      <ConnectPrompt
+        pane={pane}
+        connected={connected}
+        scopes={DIRECTORY_SCOPES}
+        title={t('nav.network')}
+        notConnectedHint={t('network.notConnectedHint')}
+        consentHint={t('network.consentHint')}
+        connectLabel={t('network.connectButton')}
+      />
     )
   }
 

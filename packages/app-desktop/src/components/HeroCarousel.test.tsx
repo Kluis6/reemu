@@ -5,7 +5,13 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import type { AlvanistaHomeItem, AlvanistaStatus, RomEntry } from '../lib/tauri'
-import { HeroCarousel, isHeroPlayingNowFresh, type HeroAlvanistaProps } from './HeroCarousel'
+import { party as partyFixture } from '../screens/parties/partyFixtures'
+import {
+  HeroCarousel,
+  isHeroPlayingNowFresh,
+  type HeroAlvanistaProps,
+  type HeroPartyProps,
+} from './HeroCarousel'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -71,10 +77,12 @@ async function renderHero({
   items = [GAME_1],
   onOpen = vi.fn(),
   alvanista,
+  party,
 }: {
   items?: readonly RomEntry[]
   onOpen?: (id: string) => void
   alvanista?: HeroAlvanistaProps
+  party?: HeroPartyProps
 }) {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -82,7 +90,7 @@ async function renderHero({
   await act(async () => {
     root.render(
       <FluentProvider theme={webDarkTheme}>
-        <HeroCarousel items={items} onOpen={onOpen} alvanista={alvanista} />
+        <HeroCarousel items={items} onOpen={onOpen} alvanista={alvanista} party={party} />
       </FluentProvider>,
     )
   })
@@ -247,5 +255,113 @@ describe('HeroCarousel with Alvanista highlights', () => {
         NOW,
       ),
     ).toBe(false)
+  })
+})
+
+describe('HeroCarousel with the next party', () => {
+  it('party_slide_comes_first_with_its_play_button', async () => {
+    const onPartyOpen = vi.fn()
+    const onPlay = vi.fn()
+    const { onOpen } = await renderHero({
+      party: {
+        next: partyFixture({
+          id: 'p1',
+          game: { ...partyFixture().game, title: 'Super Game', coverUrl: 'https://cdn.example/sg.jpg' },
+        }),
+        sub: 'Começa em 1 hora · com bruno',
+        onOpen: onPartyOpen,
+        play: { label: 'Jogar com bruno', onClick: onPlay },
+      },
+    })
+
+    const slideButtons = [...host!.querySelectorAll<HTMLButtonElement>('button[data-slide-kind]')]
+    expect(slideButtons).toHaveLength(2)
+    expect(slideButtons[0].dataset.slideKind).toBe('party')
+    expect(slideButtons[0].querySelector('img[src="https://cdn.example/sg.jpg"]')).toBeTruthy()
+    expect(slideButtons[1].dataset.slideKind).toBe('game')
+
+    // O texto fica no mesmo lugar do texto dos jogos, fora do botão do slide,
+    // e dá o nome do botão (aria-labelledby).
+    const card = slideButtons[0].closest<HTMLElement>('.fui-CarouselCard')!
+    expect(card.textContent).toContain('Próxima partida')
+    expect(card.textContent).toContain('Super Game')
+    expect(card.textContent).toContain('Começa em 1 hora · com bruno')
+    const name = (slideButtons[0].getAttribute('aria-labelledby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(name).toBe('Próxima partida Super Game Começa em 1 hora · com bruno')
+
+    // O botão da ação é irmão do botão do slide, nunca dentro dele, e fica na
+    // linha do horário (mesmo pai do texto "Começa em").
+    expect(host!.querySelector('button button')).toBeNull()
+    const playBtn = [...host!.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === 'Jogar com bruno',
+    )
+    expect(playBtn).toBeTruthy()
+    expect(playBtn!.closest('button[data-slide-kind]')).toBeNull()
+    expect(card.contains(playBtn!)).toBe(true)
+    const subLine = [...card.querySelectorAll('span')].find(
+      (el) => el.textContent === 'Começa em 1 hora · com bruno',
+    )!
+    expect(playBtn!.parentElement).toBe(subLine.parentElement)
+
+    await act(async () => playBtn!.click())
+    expect(onPlay).toHaveBeenCalledTimes(1)
+    expect(onPartyOpen).not.toHaveBeenCalled()
+
+    await act(async () => slideButtons[0].click())
+    expect(onPartyOpen).toHaveBeenCalledTimes(1)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('without_a_next_party_the_slides_stay_as_today', async () => {
+    await renderHero({
+      party: { next: null, sub: '', onOpen: vi.fn() },
+    })
+    const slideButtons = [...host!.querySelectorAll<HTMLButtonElement>('button[data-slide-kind]')]
+    expect(slideButtons).toHaveLength(1)
+    expect(slideButtons[0].dataset.slideKind).toBe('game')
+    expect(host!.textContent).not.toContain('Próxima partida')
+    expect(host!.querySelectorAll('button:not([data-slide-kind])')).toHaveLength(0)
+  })
+
+  it('growing_from_one_slide_to_two_and_back_never_throws', async () => {
+    // Uma biblioteca de um jogo e a partida chegando depois: o carrossel
+    // passa de 1 para 2 slides (liga o avanço automático) e volta para 1.
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    cleanupRoot = () => act(async () => root.unmount())
+    const view = (party?: HeroPartyProps) => (
+      <FluentProvider theme={webDarkTheme}>
+        <HeroCarousel items={[GAME_1]} onOpen={vi.fn()} party={party} />
+      </FluentProvider>
+    )
+    const slides = () => host!.querySelectorAll('button[data-slide-kind]')
+
+    await act(async () => root.render(view()))
+    expect(slides()).toHaveLength(1)
+
+    await act(async () =>
+      root.render(view({ next: partyFixture({ id: 'p1' }), sub: 'Começa agora', onOpen: vi.fn() })),
+    )
+    expect(slides()).toHaveLength(2)
+    expect(host!.textContent).toContain('Próxima partida')
+
+    await act(async () => root.render(view()))
+    expect(slides()).toHaveLength(1)
+    expect(host!.textContent).toContain('Chrono Trigger')
+  })
+
+  it('a party slide without play has no action button', async () => {
+    await renderHero({
+      items: [],
+      party: { next: partyFixture({ id: 'p1' }), sub: 'Começa agora', onOpen: vi.fn() },
+    })
+    const slideButtons = [...host!.querySelectorAll<HTMLButtonElement>('button[data-slide-kind]')]
+    expect(slideButtons).toHaveLength(1)
+    expect(slideButtons[0].dataset.slideKind).toBe('party')
+    expect(host!.querySelectorAll('button:not([data-slide-kind])')).toHaveLength(0)
   })
 })

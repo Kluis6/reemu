@@ -695,11 +695,23 @@ export function PauseMenu({
             : []),
           ...(inMatch
             ? [
-                {
-                  label: t("netplay.pause.leave"),
-                  icon: <PlugDisconnectedRegular />,
-                  onClick: () => void netplayLeave().catch(() => {}),
-                },
+                // Host de partida marcada: sair encerra a partida para os
+                // dois e fecha no Alvanista, então pergunta antes.
+                netplayStatus.partyId && netplayStatus.role === "host"
+                  ? {
+                      label: t("netplay.pause.endParty"),
+                      icon: <PlugDisconnectedRegular />,
+                      onClick: () => {
+                        if (window.confirm(t("netplay.pause.endPartyConfirm"))) {
+                          void netplayLeave().catch(() => {});
+                        }
+                      },
+                    }
+                  : {
+                      label: t("netplay.pause.leave"),
+                      icon: <PlugDisconnectedRegular />,
+                      onClick: () => void netplayLeave().catch(() => {}),
+                    },
               ]
             : []),
           {

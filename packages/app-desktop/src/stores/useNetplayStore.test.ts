@@ -13,6 +13,8 @@ const sampleInvite: NetplayInviteDto = {
   romId: 'rom-1',
   romOffer: false,
   expiresAt: '2026-12-09T23:00:00Z',
+  partyId: null,
+  partyMemberStatus: null,
 }
 
 describe('useNetplayStore', () => {
@@ -21,6 +23,10 @@ describe('useNetplayStore', () => {
       status: INITIAL_NETPLAY_STATUS,
       invite: null,
     })
+  })
+
+  it('starts without a party', () => {
+    expect(INITIAL_NETPLAY_STATUS.partyId).toBeNull()
   })
 
   it('starts in idle and updates selectInMatch for connecting and running', () => {

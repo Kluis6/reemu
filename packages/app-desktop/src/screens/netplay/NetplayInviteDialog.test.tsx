@@ -5,12 +5,16 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '../../i18n'
+import i18n from '../../i18n'
+import { PARTIES_QUERY_KEY } from '../../hooks/useParties'
 import type { NetplayInviteDto } from '../../lib/tauri'
 import {
   INITIAL_NETPLAY_STATUS,
   useNetplayStore,
 } from '../../stores/useNetplayStore'
+import { useToastStore } from '../../stores/useToastStore'
+import { emptyList, member, party } from '../parties/partyFixtures'
+import { partyStartsLabel } from '../parties/partyTime'
 import { NetplayInviteDialog } from './NetplayInviteDialog'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -19,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   netplayAccept: vi.fn(),
   netplayDecline: vi.fn(),
   listInstalledCores: vi.fn(),
+  partyDeclineInvite: vi.fn(),
 }))
 
 vi.mock('../../lib/tauri', async (importOriginal) => {
@@ -28,6 +33,7 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     netplayAccept: mocks.netplayAccept,
     netplayDecline: mocks.netplayDecline,
     listInstalledCores: mocks.listInstalledCores,
+    partyDeclineInvite: mocks.partyDeclineInvite,
   }
 })
 
@@ -43,6 +49,8 @@ function sampleInvite(patch: Partial<NetplayInviteDto> = {}): NetplayInviteDto {
     romId: 'rom-1',
     romOffer: false,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    partyId: null,
+    partyMemberStatus: null,
     ...patch,
   }
 }
@@ -84,6 +92,8 @@ describe('NetplayInviteDialog', () => {
       phase: 'connecting',
     })
     mocks.netplayDecline.mockResolvedValue(undefined)
+    mocks.partyDeclineInvite.mockResolvedValue(undefined)
+    useToastStore.setState({ queue: [] })
     mocks.listInstalledCores.mockResolvedValue([
       { coreId: 'snes9x_libretro', version: '1.63', installedAt: 1 },
     ])
@@ -99,10 +109,15 @@ describe('NetplayInviteDialog', () => {
     vi.restoreAllMocks()
   })
 
-  async function mountAt(initialEntry: string, onPath: (p: string) => void = () => {}) {
+  async function mountAt(
+    initialEntry: string,
+    onPath: (p: string) => void = () => {},
+    seed?: (qc: QueryClient) => void,
+  ) {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    seed?.(qc)
     const root = createRoot(host)
     await act(async () => {
       root.render(
@@ -293,5 +308,129 @@ describe('NetplayInviteDialog', () => {
       vi.advanceTimersByTime(15_500)
     })
     expect(useNetplayStore.getState().invite).toBeNull()
+  })
+
+  const actionButton = (label: string) =>
+    Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === label,
+    )
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+  /** A partida `p1` de `toy` com quem vê convidado, como `['parties']` traz. */
+  const invitedParty = (startsAt: string) =>
+    party({
+      id: 'p1',
+      startsAt,
+      hostAlvaId: 'alva_h',
+      viewerRole: 'guest',
+      viewerStatus: 'invited',
+      canPlay: false,
+      members: [{ ...member('alva_h', 'host'), username: 'toy' }, member('alva_me', 'guest', 'invited')],
+    })
+
+  it('party_invite_shows_the_line_and_declines_both', async () => {
+    const p = invitedParty(new Date(Date.now() + 2 * 3_600_000).toISOString())
+    useNetplayStore.setState({
+      invite: sampleInvite({ partyId: 'p1', partyMemberStatus: 'invited' }),
+    })
+    await mountAt('/', undefined, (qc) =>
+      qc.setQueryData(PARTIES_QUERY_KEY, emptyList({ invites: [p] })),
+    )
+    await settle()
+
+    const translate = i18n.t as unknown as (k: string, o?: Record<string, unknown>) => string
+    const when = partyStartsLabel(p, Date.now(), translate)
+    expect(document.body.textContent).toContain(
+      i18n.t('netplay.invite.partyLine', { user: 'toy', when }),
+    )
+    // Convidado: "Recusar" (só o convite de agora), "Recusar a partida" e aceitar.
+    expect(actionButton('Recusar')).toBeTruthy()
+    expect(actionButton('Recusar a partida')).toBeTruthy()
+    expect(actionButton('Aceitar')).toBeTruthy()
+
+    await act(async () => {
+      actionButton('Recusar a partida')!.click()
+    })
+    await vi.waitFor(() => expect(mocks.netplayDecline).toHaveBeenCalledWith('s-1'))
+    expect(mocks.partyDeclineInvite).toHaveBeenCalledWith('p1')
+    expect(mocks.partyDeclineInvite.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.netplayDecline.mock.invocationCallOrder[0],
+    )
+    expect(useNetplayStore.getState().invite).toBeNull()
+  })
+
+  it('invited_member_plain_decline_keeps_the_party', async () => {
+    useNetplayStore.setState({
+      invite: sampleInvite({ partyId: 'p1', partyMemberStatus: 'invited' }),
+    })
+    await mountAt('/')
+    await settle()
+
+    await act(async () => {
+      actionButton('Recusar')!.click()
+    })
+    expect(mocks.netplayDecline).toHaveBeenCalledWith('s-1')
+    expect(mocks.partyDeclineInvite).not.toHaveBeenCalled()
+    expect(useNetplayStore.getState().invite).toBeNull()
+  })
+
+  it('party_decline_failure_toasts_and_still_declines_the_netplay', async () => {
+    mocks.partyDeclineInvite.mockRejectedValue(new Error('party_not_found'))
+    useNetplayStore.setState({
+      invite: sampleInvite({ partyId: 'p1', partyMemberStatus: 'invited' }),
+    })
+    await mountAt('/')
+    await settle()
+
+    await act(async () => {
+      actionButton('Recusar a partida')!.click()
+    })
+    await vi.waitFor(() => expect(mocks.netplayDecline).toHaveBeenCalledWith('s-1'))
+    expect(mocks.partyDeclineInvite).toHaveBeenCalledWith('p1')
+    expect(useToastStore.getState().queue.some((x) => x.variant === 'Error')).toBe(true)
+  })
+
+  it('confirmed_member_declines_only_the_netplay', async () => {
+    useNetplayStore.setState({
+      invite: sampleInvite({ partyId: 'p1', partyMemberStatus: 'confirmed' }),
+    })
+    // Sem `['parties']` carregada: a linha curta, sem horário.
+    await mountAt('/')
+    await settle()
+
+    expect(document.body.textContent).toContain(
+      i18n.t('netplay.invite.partyLineShort', { user: 'toy' }),
+    )
+    expect(actionButton('Recusar a partida')).toBeUndefined()
+    await act(async () => {
+      actionButton('Recusar')!.click()
+    })
+    expect(mocks.netplayDecline).toHaveBeenCalledWith('s-1')
+    expect(mocks.partyDeclineInvite).not.toHaveBeenCalled()
+  })
+
+  it('ephemeral_accept_in_flight_hides_decline_party', async () => {
+    mocks.netplayAccept.mockImplementation(() => new Promise(() => {}))
+    useNetplayStore.setState({
+      invite: sampleInvite({
+        hasContent: false,
+        romId: null,
+        romOffer: true,
+        partyId: 'p1',
+        partyMemberStatus: 'invited',
+      }),
+    })
+    await mountAt('/')
+    await settle()
+    expect(actionButton('Recusar a partida')).toBeTruthy()
+
+    await act(async () => {
+      actionButton('Aceitar e receber para esta partida')!.click()
+    })
+    expect(mocks.netplayAccept).toHaveBeenCalledWith('s-1')
+    expect(actionButton('Cancelar')).toBeTruthy()
+    expect(actionButton('Recusar a partida')).toBeUndefined()
   })
 })

@@ -18,6 +18,8 @@ A implementação é dividida em cinco camadas com responsabilidades isoladas:
 - **Sessão e processo pai (`crates/emu-session` e `apps/desktop/src-tauri/src/netplay/`):** `EmuSession` expõe `netplay_prepare`, `netplay_peer`, `netplay_start`, `netplay_set_input_delay`, `netplay_pause`, `netplay_stop` e `netplay_active`. No app Tauri, `netplay/flow.rs` mantém a máquina de estados pura (`Match` -> `Vec<Effect>`), `netplay/alvanista.rs` executa as chamadas HTTP autenticadas sobre `alvanista::Client`, `netplay/dto.rs` define os DTOs exportados via `ts-rs` (sem jamais incluir credenciais do relay) e `netplay/mod.rs` registra o `NetplayState`, instala o único `NetplaySink` (com fan-out ao modo dev), agenda timers com `generation` e expõe os comandos Tauri. [Sessão](../../crates/emu-session/src/session/netplay.rs) · [Módulo do pai](../../apps/desktop/src-tauri/src/netplay/mod.rs) · [Fluxo puro](../../apps/desktop/src-tauri/src/netplay/flow.rs)
 - **Sinalização no Alvanista (`/api/partner/v1/netplay/*` e SSE):** cria a sessão, emite credenciais TURN efêmeras por partida, entrega convite, aceite, recusa, candidatos tardios e fim pelo stream SSE (`/api/partner/v1/realtime/stream` com escopo `netplay`) e vincula os check-ins dos dois jogadores num cartão "jogando com" quando o Meu Log sincroniza `netplay_session_id`.
 
+**Partidas marcadas.** O mesmo `POST /netplay/sessions` aceita `party_id`, o `netplay_invite` e o `NetplayInviteDto` carregam `partyId` e `partyMemberStatus`, e o `sync` da sessão de jogo do host leva o `party_id` desde o carregamento da ROM. Tudo sobre a party (rotas, quadros `party_*`, lançamento armado, interface) está em [34-partidas-marcadas.md](34-partidas-marcadas.md).
+
 ## 3. Sequência completa entre host, convidado e servidor
 
 ```text

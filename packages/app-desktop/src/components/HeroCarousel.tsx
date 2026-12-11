@@ -1,4 +1,5 @@
 import {
+  Button,
   Carousel,
   CarouselCard,
   CarouselNav,
@@ -7,10 +8,11 @@ import {
   CarouselSlider,
   CarouselViewport,
   makeStyles,
+  mergeClasses,
   tokens,
   useCarouselContext_unstable as useCarouselContext,
 } from '@fluentui/react-components'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import symbol from '../assets/alvanista-symbol.svg'
 import { initials } from '../lib/initials'
 import { platformLabel } from '../lib/platform'
@@ -18,6 +20,7 @@ import type {
   AlvanistaCard,
   AlvanistaHomeItem,
   AlvanistaStatus,
+  PartyDto,
   RomEntry,
 } from '../lib/tauri'
 import { useTranslation } from 'react-i18next'
@@ -58,6 +61,9 @@ const useStyles = makeStyles({
     },
   },
   card: { height: '100%' },
+  // Slide da partida: o texto e o botão de ação ficam por cima do botão do
+  // slide, como irmãos dele (botão dentro de botão não vale).
+  partyCard: { position: 'relative' },
   slide: {
     position: 'relative',
     display: 'block',
@@ -161,6 +167,18 @@ const useStyles = makeStyles({
     WebkitLineClamp: 2,
     overflow: 'hidden',
   },
+  // O texto da partida no mesmo lugar do texto dos jogos (abaixo das setas).
+  // O clique no texto atravessa para o botão do slide; só a ação recebe o seu.
+  partyText: { pointerEvents: 'none' },
+  // Horário e "Jogar com" na mesma linha: o bloco não sobe para a seta.
+  partyRow: {
+    display: 'flex',
+    alignItems: 'center',
+    columnGap: tokens.spacingHorizontalM,
+    maxWidth: '100%',
+  },
+  partySub: { minWidth: 0 },
+  partyAction: { pointerEvents: 'auto', flexShrink: 0 },
   sub: {
     fontSize: tokens.fontSizeBase300,
     color: 'rgba(255, 255, 255, 0.82)',
@@ -307,33 +325,137 @@ type SlideEntry =
       sub: string
       onClick: () => void
     }
+  | {
+      key: string
+      kind: 'party'
+      imageUrl: string | null
+      kicker: string
+      title: string
+      sub: string
+      onClick: () => void
+      action?: { label: string; onClick: () => void }
+    }
+
+/** A próxima partida marcada, primeiro slide do carrossel quando existe. */
+export interface HeroPartyProps {
+  next: PartyDto | null
+  /** Quando e com quem, já pronto. */
+  sub: string
+  /** O slide leva à aba Partidas. */
+  onOpen: () => void
+  /** "Jogar com", quando quem vê é o host e pode jogar. */
+  play?: { label: string; onClick: () => void }
+}
+
+type PartySlideEntry = Extract<SlideEntry, { kind: 'party' }>
+
+/**
+ * Slide da próxima partida. O botão do slide cobre o cartão (capa, véu) e
+ * leva à aba Partidas; o texto vem por cima, no lugar do texto dos jogos, e
+ * dá o nome do botão por `aria-labelledby`. "Jogar com" fica na linha do
+ * horário, irmão do botão do slide.
+ */
+function PartySlide({
+  slide,
+  idBase,
+  label,
+}: {
+  slide: PartySlideEntry
+  idBase: string
+  label: string
+}) {
+  const s = useStyles()
+  const ids = {
+    kicker: `${idBase}-kicker`,
+    title: `${idBase}-title`,
+    sub: `${idBase}-sub`,
+  }
+  const labelledBy = [ids.kicker, ids.title, ...(slide.sub ? [ids.sub] : [])].join(' ')
+  return (
+    <CarouselCard className={mergeClasses(s.card, s.partyCard)} aria-label={label}>
+      <button
+        type="button"
+        className={s.slide}
+        data-slide-kind={slide.kind}
+        aria-labelledby={labelledBy}
+        onClick={slide.onClick}
+      >
+        <AlvaSlideMedia imageUrl={slide.imageUrl} />
+        <span className={s.scrim} />
+      </button>
+      <div className={mergeClasses(s.body, s.partyText)}>
+        <span id={ids.kicker} className={s.kicker} aria-hidden>
+          {slide.kicker}
+        </span>
+        <span id={ids.title} className={s.title} aria-hidden>
+          {slide.title}
+        </span>
+        <div className={s.partyRow}>
+          {slide.sub && (
+            <span id={ids.sub} className={mergeClasses(s.sub, s.partySub)} aria-hidden>
+              {slide.sub}
+            </span>
+          )}
+          {slide.action && (
+            <Button
+              appearance="primary"
+              className={s.partyAction}
+              onClick={slide.action.onClick}
+            >
+              {slide.action.label}
+            </Button>
+          )}
+        </div>
+      </div>
+    </CarouselCard>
+  )
+}
 
 /** Carrossel de destaque da Início (ver `AutoAdvance`). */
 export function HeroCarousel({
   items,
   onOpen,
   alvanista,
+  party,
 }: {
   items: readonly RomEntry[]
   onOpen: (id: string) => void
   alvanista?: HeroAlvanistaProps
+  party?: HeroPartyProps
 }) {
   const { t, i18n } = useTranslation()
   const s = useStyles()
+  const uid = useId()
   const [mountedNowSecs] = useState(() => Math.floor(Date.now() / 1000))
   const nowSecs = alvanista?.nowSecs ?? mountedNowSecs
   const lang = i18n.resolvedLanguage ?? i18n.language
 
-  const slides: SlideEntry[] = items.map((r) => ({
-    key: `game:${r.id}`,
-    kind: 'game',
-    imageUrl: r.boxart ?? null,
-    fallbackText: initials(r.title),
-    kicker: r.lastPlayedAt ? t('shell2.continue') : t('shell2.featured'),
-    title: r.title,
-    sub: platformLabel(r.systemId),
-    onClick: () => onOpen(r.id),
-  }))
+  const slides: SlideEntry[] = []
+  if (party?.next) {
+    const next = party.next
+    slides.push({
+      key: `party:${next.id}`,
+      kind: 'party',
+      imageUrl: next.game.coverUrl,
+      kicker: t('parties.home.kicker'),
+      title: next.game.title,
+      sub: party.sub,
+      onClick: party.onOpen,
+      action: party.play,
+    })
+  }
+  for (const r of items) {
+    slides.push({
+      key: `game:${r.id}`,
+      kind: 'game',
+      imageUrl: r.boxart ?? null,
+      fallbackText: initials(r.title),
+      kicker: r.lastPlayedAt ? t('shell2.continue') : t('shell2.featured'),
+      title: r.title,
+      sub: platformLabel(r.systemId),
+      onClick: () => onOpen(r.id),
+    })
+  }
 
   if (alvanista?.enabled) {
     const st = alvanista.status
@@ -407,6 +529,11 @@ export function HeroCarousel({
 
   return (
     <Carousel
+      // O autoplay do Embla guarda os tempos de cada slide no init; iniciado
+      // com 1 slide ele não os tem, e ligar o avanço quando chega o 2º slide
+      // estourava ("reading '0'" em `setTimer`) antes do reInit. Passar de 1
+      // para mais (ou voltar) monta o carrossel de novo, já com os slides.
+      key={n > 1 ? 'multi' : 'single'}
       className={s.wrap}
       groupSize={1}
       circular
@@ -418,39 +545,48 @@ export function HeroCarousel({
       {n > 1 && <AutoAdvance />}
       <CarouselViewport>
         <CarouselSlider>
-          {slides.map((slide, i) => (
-            <CarouselCard
-              key={slide.key}
-              className={s.card}
-              aria-label={t('shell2.slideOf', { n: i + 1, total: n })}
-            >
-              <button
-                type="button"
-                className={s.slide}
-                data-slide-kind={slide.kind}
-                onClick={slide.onClick}
+          {slides.map((slide, i) =>
+            slide.kind === 'party' ? (
+              <PartySlide
+                key={slide.key}
+                slide={slide}
+                idBase={`${uid}-${i}`}
+                label={t('shell2.slideOf', { n: i + 1, total: n })}
+              />
+            ) : (
+              <CarouselCard
+                key={slide.key}
+                className={s.card}
+                aria-label={t('shell2.slideOf', { n: i + 1, total: n })}
               >
-                {slide.kind === 'game' ? (
-                  slide.imageUrl ? (
-                    <img className={s.img} src={slide.imageUrl} alt="" />
+                <button
+                  type="button"
+                  className={s.slide}
+                  data-slide-kind={slide.kind}
+                  onClick={slide.onClick}
+                >
+                  {slide.kind === 'game' ? (
+                    slide.imageUrl ? (
+                      <img className={s.img} src={slide.imageUrl} alt="" />
+                    ) : (
+                      <span className={s.fallback}>{slide.fallbackText}</span>
+                    )
                   ) : (
-                    <span className={s.fallback}>{slide.fallbackText}</span>
-                  )
-                ) : (
-                  <AlvaSlideMedia
-                    imageUrl={slide.imageUrl}
-                    badgeIconUrl={slide.badgeIconUrl}
-                  />
-                )}
-                <span className={s.scrim} />
-                <span className={s.body}>
-                  <span className={s.kicker}>{slide.kicker}</span>
-                  <span className={s.title}>{slide.title}</span>
-                  {slide.sub && <span className={s.sub}>{slide.sub}</span>}
-                </span>
-              </button>
-            </CarouselCard>
-          ))}
+                    <AlvaSlideMedia
+                      imageUrl={slide.imageUrl}
+                      badgeIconUrl={slide.badgeIconUrl}
+                    />
+                  )}
+                  <span className={s.scrim} />
+                  <span className={s.body}>
+                    <span className={s.kicker}>{slide.kicker}</span>
+                    <span className={s.title}>{slide.title}</span>
+                    {slide.sub && <span className={s.sub}>{slide.sub}</span>}
+                  </span>
+                </button>
+              </CarouselCard>
+            ),
+          )}
         </CarouselSlider>
       </CarouselViewport>
       {n > 1 && (

@@ -53,6 +53,7 @@ import { useAlvanistaStatusEvents, useEffectiveProfile } from "../hooks/useEffec
 import { useAlvanistaHomeEvents } from "../hooks/useAlvanistaHome";
 import { useCatalogEvents } from "../hooks/useCatalog";
 import { useCreatorRadarEvents, useCreatorRadarFeed } from "../hooks/useCreatorRadar";
+import { useParties, usePartiesEnabled } from "../hooks/useParties";
 import { useRealtimeAccess } from "../hooks/useAlvanistaRealtime";
 import { useRealtimeStore } from "../stores/useRealtimeStore";
 import { useSyncEvents } from "../hooks/useSync";
@@ -212,6 +213,8 @@ export function AppShell() {
   const realtimeAccess = useRealtimeAccess();
   const unreadMessages = useRealtimeStore((st) => st.unreadMessages);
   const messagesBadgeCount = realtimeAccess.chat ? unreadMessages : 0;
+  // Convites de partida marcada esperando resposta, no item Minha rede.
+  const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0;
   const hasPodcastDock = usePodcastPlayerStore((st) => st.track !== null);
   const scrollsInsidePagePanel = /^\/(?:radar|rede)\/?$/.test(pathname);
   const search = useSearchStore();
@@ -288,13 +291,17 @@ export function AppShell() {
                 ? radarBadgeCount
                 : it.to === "/mensagens"
                   ? messagesBadgeCount
-                  : 0;
+                  : it.to === "/rede"
+                    ? partyInvites
+                    : 0;
           const label =
             it.to === "/settings" && count > 0
               ? t("shell.settingsUpdates", { label: t(it.label), count })
               : it.to === "/mensagens" && count > 0
                 ? t("chat.railUnread", { count })
-                : t(it.label);
+                : it.to === "/rede" && count > 0
+                  ? t("parties.invitesLabel", { label: t(it.label), count })
+                  : t(it.label);
           return (
             <Fragment key={it.to}>
               {it.to === "/rede" && <div className={s.railSep} aria-hidden />}

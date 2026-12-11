@@ -14,6 +14,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { AlvanistaButton } from '../../components/AlvanistaButton'
 import { FullscreenDialog } from '../../components/FullscreenDialog'
 import { SelectBlock, ToggleBlock } from '../../components/SettingBlock'
@@ -33,6 +34,7 @@ import {
   type PartnerFriend,
 } from '../../lib/tauri'
 import { useNetplayStore } from '../../stores/useNetplayStore'
+import { usePartiesStore } from '../../stores/usePartiesStore'
 import { NetplayGameCard } from './NetplayGameCard'
 
 const useStyles = makeStyles({
@@ -139,16 +141,31 @@ export function NetplayLobby({
   romId,
   coreId,
   coreVersion,
+  partyId = null,
+  inviteAlvaId = null,
 }: {
   open: boolean
   onClose: () => void
   romId: string
   coreId: string
   coreVersion: string | null
+  /** Partida marcada: a sessão nasce ligada a ela. */
+  partyId?: string | null
+  /** Com `partyId`: o lobby já endereçado a quem tem a vaga, sem a lista de Gamers. */
+  inviteAlvaId?: string | null
 }) {
   const { t } = useTranslation()
   const s = useStyles()
+  const navigate = useNavigate()
+  const location = useLocation()
   const status = useNetplayStore((st) => st.status)
+  const addressed = Boolean(partyId && inviteAlvaId)
+  // Um convite automático por partida e por navegação até esta tela: remontar
+  // o lobby não convida de novo; abrir a partida outra vez convida.
+  const autoKey = addressed ? `${partyId}:${location.key}` : null
+  const autoState = usePartiesStore((st) => (autoKey ? st.autoInvitedFor[autoKey] : 'sent'))
+  const claimAutoInvite = usePartiesStore((st) => st.claimAutoInvite)
+  const finishAutoInvite = usePartiesStore((st) => st.finishAutoInvite)
 
   const [search, setSearch] = useState('')
   const [delayOverride, setDelayOverride] = useState<number | null>(null)
@@ -232,11 +249,11 @@ export function NetplayLobby({
     void netplaySetInputDelay(frames).catch(() => {})
   }
 
-  const handleInvite = (friend: PartnerFriend) => {
+  const handleInvite = (alvaId: string) => {
     setErrorMsg(null)
-    setInvitingId(friend.id)
+    setInvitingId(alvaId)
     setNowMs(Date.now())
-    void netplayInvite(friend.id, romId, romOffer)
+    void netplayInvite(alvaId, romId, romOffer, partyId ?? null)
       .catch((err: unknown) => {
         const translate = t as unknown as (k: string) => string
         setErrorMsg(friendlyNetplayError(err, translate))
@@ -254,6 +271,45 @@ export function NetplayLobby({
     })
   }
 
+  // Sem sessão de pé, o lobby endereçado chama quem tem a vaga ao abrir (o
+  // pai aceita convidar em `idle` e em `ended`). Espera as preferências para
+  // o envio da ROM sair com o padrão da pessoa.
+  const canAutoInvite =
+    open &&
+    autoState === undefined &&
+    alvaLoaded &&
+    isNetplayAuthorized(alvaStatus.data) &&
+    settingsQuery.isFetched &&
+    (status.phase === 'idle' || status.phase === 'ended')
+  useEffect(() => {
+    if (!canAutoInvite || !autoKey || !inviteAlvaId) return
+    if (!claimAutoInvite(autoKey)) return
+    void netplayInvite(inviteAlvaId, romId, romOffer, partyId)
+      .catch((err: unknown) => {
+        const translate = t as unknown as (k: string) => string
+        setErrorMsg(friendlyNetplayError(err, translate))
+      })
+      .finally(() => finishAutoInvite(autoKey))
+  }, [canAutoInvite, autoKey, inviteAlvaId, romId, romOffer, partyId, claimAutoInvite, finishAutoInvite, t])
+
+  // Cancelar a partida marcada daqui encerra só a sessão online: a partida
+  // continua marcada e a pessoa vai para a aba Partidas.
+  const handlePartyBack = () => {
+    if (status.phase === 'hosting') void netplayCancel().catch(() => {})
+    navigate('/rede?aba=partidas')
+  }
+
+  const guest = useMemo(() => {
+    if (!inviteAlvaId) return null
+    const friend = (friendsQuery.data ?? []).find((f) => f.id === inviteAlvaId)
+    const peer = status.peer?.alvaId === inviteAlvaId ? status.peer : null
+    return {
+      name: friend?.username ?? peer?.username ?? inviteAlvaId,
+      avatarUrl: friend?.avatarUrl ?? peer?.avatarUrl ?? null,
+    }
+  }, [friendsQuery.data, inviteAlvaId, status.peer])
+  const guestWaiting = isHosting || invitingId !== null || autoState !== 'sent'
+
   const peerName = useMemo(() => {
     const peer = status.peer
     if (!peer) return ''
@@ -269,7 +325,18 @@ export function NetplayLobby({
   }, [status.expiresAt, nowMs])
 
   return (
-    <FullscreenDialog open={open} onClose={onClose} title={t('netplay.lobby.title')}>
+    <FullscreenDialog
+      open={open}
+      onClose={onClose}
+      title={addressed ? t('netplay.lobby.partyTitle') : t('netplay.lobby.title')}
+      actions={
+        addressed ? (
+          <Button appearance="secondary" onClick={handlePartyBack}>
+            {t('netplay.lobby.partyBack')}
+          </Button>
+        ) : undefined
+      }
+    >
       <div className={s.layout}>
         <NetplayGameCard
           coreId={coreId}
@@ -284,7 +351,7 @@ export function NetplayLobby({
           </MessageBar>
         )}
 
-        {isHosting ? (
+        {isHosting && !addressed ? (
           <div className={s.waitingBox}>
             <div className={s.waitingInfo}>
               <Body1>{t('netplay.lobby.waiting', { name: peerName })}</Body1>
@@ -328,6 +395,64 @@ export function NetplayLobby({
               </MessageBar>
             )}
           </div>
+        ) : addressed && guest && inviteAlvaId ? (
+          <>
+            <div className={s.waitingBox}>
+              <div className={s.waitingInfo}>
+                <Avatar
+                  name={guest.name}
+                  image={guest.avatarUrl ? { src: guest.avatarUrl } : undefined}
+                  size={36}
+                />
+                <div className={s.friendMeta}>
+                  <Body1>
+                    {guestWaiting
+                      ? t('netplay.lobby.partyWaiting', { user: guest.name })
+                      : guest.name}
+                  </Body1>
+                  {!guestWaiting &&
+                    (status.endReason === 'expired' || status.endReason === 'declined') && (
+                      <Caption1 className={s.muted}>
+                        {t(`netplay.toast.invite_${status.endReason}`)}
+                      </Caption1>
+                    )}
+                </div>
+                {isHosting && (
+                  <Badge appearance="tint" color="informative">
+                    {t('netplay.lobby.waitingLeft', { s: secondsLeft })}
+                  </Badge>
+                )}
+              </div>
+              {!guestWaiting && (
+                <Button appearance="primary" onClick={() => handleInvite(inviteAlvaId)}>
+                  {t('parties.actions.callAgain')}
+                </Button>
+              )}
+            </div>
+
+            <div className={s.controls}>
+              <SelectBlock
+                compact
+                label={t('netplay.lobby.inputDelay')}
+                value={String(selectedDelay)}
+                options={delayOptions}
+                onChange={handleDelayChange}
+              />
+            </div>
+
+            <ToggleBlock
+              label={t('netplay.lobby.romOfferLabel')}
+              checked={romOffer}
+              busy={invitingId !== null}
+              onChange={setRomOfferOverride}
+            />
+
+            {romOffer && (
+              <MessageBar intent="info">
+                <MessageBarBody>{t('netplay.lobby.romOfferNotice')}</MessageBarBody>
+              </MessageBar>
+            )}
+          </>
         ) : (
           <>
             <div className={s.controls}>
@@ -397,7 +522,7 @@ export function NetplayLobby({
                     <Button
                       appearance="primary"
                       disabled={invitingId !== null}
-                      onClick={() => handleInvite(friend)}
+                      onClick={() => handleInvite(friend.id)}
                     >
                       {t('netplay.lobby.invite')}
                     </Button>

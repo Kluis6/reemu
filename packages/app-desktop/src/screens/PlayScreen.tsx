@@ -262,6 +262,8 @@ export function PlayScreen() {
           romId={romId}
           coreId={launch.coreId}
           coreVersion={activeCoreVersion}
+          partyId={launch.netplay?.kind === "host" ? launch.netplay.partyId ?? null : null}
+          inviteAlvaId={launch.netplay?.kind === "host" ? launch.netplay.inviteAlvaId ?? null : null}
         />
       )}
     </div>

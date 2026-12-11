@@ -53,6 +53,7 @@ trabalhar de memória (ver `00-visao-geral.md`).
 | [`32-perfil-contatos-alvanista.md`](32-perfil-contatos-alvanista.md) | Perfil dos contatos em Minha rede, com dados do Alvanista (**concluído**) | 07 e API de parceiros do Alvanista |
 | [`33-netplay-rollback.md`](33-netplay-rollback.md) | Netplay por rollback entre dois ReEmus com sinalização pela conta Alvanista (**concluído**) | 02, 05, 07, 08, 16, 17 |
 | [`33-transmissao-ao-vivo-alvanista.md`](33-transmissao-ao-vivo-alvanista.md) | Transmissão ao vivo da jogatina pelo Alvanista: torneira de quadros, FFmpeg, WHIP, a máquina de estados da sessão e o cartão no Meu Log (**implementado; ponta a ponta local feita, produção pendente**) | 03, 06, 07 |
+| [`34-partidas-marcadas.md`](34-partidas-marcadas.md) | Partidas marcadas entre dois ReEmus pela conta Alvanista: aba em Minha rede, convite, lembretes, lançamento endereçado (**implementado; servidor em produção desde o Alvanista 2.243.0**) | 07, 33 |
 
 Docs 04 a 10 podem ser feitos em paralelo/qualquer ordem entre si, desde
 que 01-03 já estejam prontos.

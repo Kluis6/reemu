@@ -394,7 +394,7 @@ impl Client {
     ///
     /// Sem sessão marcada, devolve `AuthEnded` sem tocar no chaveiro nem na
     /// rede. Em 404 genérico, 429 ou 5xx devolve `Transient` (exceto 503
-    /// `rom_resolve_disabled` e 404 `game_not_found`, devolvidos com status e
+    /// `rom_resolve_disabled` e 404 `game_not_found`, `party_not_found`, `member_not_found`, devolvidos com status e
     /// corpo para quem chamou tratar como regra de negócio, assim como os
     /// demais 4xx).
     pub(crate) async fn authed_json(
@@ -670,7 +670,12 @@ impl Client {
                 && matches!(
                     code,
                     Some(
-                        "game_not_found" | "not_found" | "session_not_found" | "netplay_not_found"
+                        "game_not_found"
+                            | "not_found"
+                            | "session_not_found"
+                            | "netplay_not_found"
+                            | "party_not_found"
+                            | "member_not_found"
                     )
                 ))
             || (status == StatusCode::TOO_MANY_REQUESTS && code == Some("rate_limited"))

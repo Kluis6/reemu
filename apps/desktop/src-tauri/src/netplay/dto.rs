@@ -84,6 +84,8 @@ pub struct NetplayStatusDto {
     pub local_port: Option<u8>,
     /// `true` quando a partida está em `Running` e aceita inverter as portas P1 e P2.
     pub swap_sides_supported: bool,
+    /// Partida marcada a que a sessão pertence.
+    pub party_id: Option<String>,
 }
 
 /// Convite recebido, como o diálogo mostra. `has_content` e `rom_id` são
@@ -104,6 +106,10 @@ pub struct NetplayInviteDto {
     pub rom_offer: bool,
     /// RFC 3339 do servidor.
     pub expires_at: String,
+    /// Partida marcada a que o convite pertence.
+    pub party_id: Option<String>,
+    /// Situação do convidado na partida (`invited`, ...).
+    pub party_member_status: Option<String>,
 }
 
 /// Ficha de um core verificado para jogar online, como o lobby mostra.

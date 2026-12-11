@@ -9,24 +9,30 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { FullscreenDialog } from '../../components/FullscreenDialog'
 import { realtimeToastsAllowed } from '../../hooks/useAlvanistaRealtime'
+import { PARTIES_QUERY_KEY, useParties } from '../../hooks/useParties'
 import { errorText } from '../../lib/errors'
 import {
   listInstalledCores,
   netplayAccept,
   netplayDecline,
   netplayLeave,
+  partyDeclineInvite,
   type NetplayInviteDto,
+  type PartyDto,
 } from '../../lib/tauri'
-import { sysToast } from '../../lib/toast'
+import { errorToast, sysToast } from '../../lib/toast'
 import { useNetplayStore } from '../../stores/useNetplayStore'
+import { effectiveStatus, usePartiesStore } from '../../stores/usePartiesStore'
 import { useRealtimeStore } from '../../stores/useRealtimeStore'
 import { useToastStore } from '../../stores/useToastStore'
+import { partyStartsLabel } from '../parties/partyTime'
+import { useNow } from '../parties/useNow'
 import { EPHEMERAL_NETPLAY_ROM_ID } from '../play/useLaunchInfo'
 
 const useStyles = makeStyles({
@@ -57,13 +63,16 @@ export function NetplayInviteDialog() {
   const s = useStyles()
   const navigate = useNavigate()
   const location = useLocation()
+  const qc = useQueryClient()
 
   const invite = useNetplayStore((st) => st.invite)
   const status = useNetplayStore((st) => st.status)
   const setInvite = useNetplayStore((st) => st.setInvite)
   const pushToast = useToastStore((st) => st.push)
 
-  const [nowMs, setNowMs] = useState(() => Date.now())
+  // Relido a cada segundo enquanto há convite, e logo ao chegar um: o
+  // relógio parado desde o último convite não vaza para a contagem.
+  const nowMs = useNow(1000, invite !== null)
   const [busy, setBusy] = useState(false)
   const [ephemeralAccept, setEphemeralAccept] =
     useState<NetplayInviteDto | null>(null)
@@ -77,6 +86,9 @@ export function NetplayInviteDialog() {
     enabled: activeInvite !== null,
     retry: false,
   })
+  // Só o que já está em `['parties']`: o diálogo não busca a lista.
+  const partiesList = useParties(false).data
+  const statusById = usePartiesStore((st) => st.statusById)
 
   useEffect(() => {
     if (!invite) return
@@ -111,13 +123,8 @@ export function NetplayInviteDialog() {
       }
     }, remainingMs)
 
-    const tickTimer = window.setInterval(() => {
-      setNowMs(Date.now())
-    }, 1000)
-
     return () => {
       window.clearTimeout(expireTimer)
-      window.clearInterval(tickTimer)
     }
   }, [invite])
 
@@ -169,6 +176,27 @@ export function NetplayInviteDialog() {
     setEphemeralAccept(null)
     setInvite(null)
     void netplayDecline(sid).catch(() => {})
+  }
+
+  /** Convidado de partida marcada: recusa a partida e depois o convite de
+   *  agora. Falha na partida avisa, mas o convite de agora é recusado igual. */
+  const handleDeclineParty = () => {
+    const sid = activeInvite.sessionId
+    const partyId = activeInvite.partyId
+    if (!partyId || busy) return
+    setEphemeralAccept(null)
+    setInvite(null)
+    void (async () => {
+      try {
+        await partyDeclineInvite(partyId)
+        const st = usePartiesStore.getState()
+        if (st.pendingInvite?.partyId === partyId) st.setPendingInvite(null)
+        void qc.invalidateQueries({ queryKey: PARTIES_QUERY_KEY })
+      } catch (e) {
+        pushToast(errorToast(e, 'party'))
+      }
+      await netplayDecline(sid).catch(() => {})
+    })()
   }
 
   const handleAccept = () => {
@@ -257,6 +285,34 @@ export function NetplayInviteDialog() {
     ? Math.min(100, Math.round((romTransfer.received / romTransfer.total) * 100))
     : null
 
+  const invitedToParty =
+    activeInvite.partyId !== null && activeInvite.partyMemberStatus === 'invited'
+  let partyLine: string | null = null
+  if (activeInvite.partyId) {
+    const id = activeInvite.partyId
+    const known: PartyDto | undefined = partiesList
+      ? [
+          ...partiesList.invites,
+          ...partiesList.member,
+          ...partiesList.hosting,
+          ...partiesList.requests,
+          ...partiesList.closed,
+        ].find((p) => p.id === id)
+      : undefined
+    const user = activeInvite.host.username
+    const translate = t as unknown as (k: string, o?: Record<string, unknown>) => string
+    partyLine = known
+      ? t('netplay.invite.partyLine', {
+          user,
+          when: partyStartsLabel(
+            { ...known, status: effectiveStatus(known, statusById) },
+            nowMs,
+            translate,
+          ),
+        })
+      : t('netplay.invite.partyLineShort', { user })
+  }
+
   return (
     <FullscreenDialog
       open
@@ -267,6 +323,11 @@ export function NetplayInviteDialog() {
           <Button appearance="secondary" onClick={handleDecline}>
             {busy ? t('netplay.lobby.cancel') : t('netplay.invite.decline')}
           </Button>
+          {invitedToParty && !busy && (
+            <Button appearance="secondary" onClick={handleDeclineParty}>
+              {t('netplay.invite.declineParty')}
+            </Button>
+          )}
           <Button
             appearance="primary"
             disabled={!canAccept}
@@ -287,6 +348,7 @@ export function NetplayInviteDialog() {
             system: activeInvite.system,
           })}
         </Body1>
+        {partyLine && <Body1>{partyLine}</Body1>}
 
         <div className={s.metaRow}>
           <Badge

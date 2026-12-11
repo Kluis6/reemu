@@ -10,6 +10,7 @@ import {
   loadGame,
   loadSaveState,
   onHotkeyAction,
+  partyArmLaunch,
   toggleFocus,
   unloadGame,
   type SyncConflict,
@@ -97,6 +98,16 @@ export function useGameSession(launch: LaunchInfo | null, romId: string) {
       setStatus("loading");
       void (async () => {
         try {
+          // Partida marcada: arma antes de cada load (vale também no reload e
+          // na nova tentativa por conflito). Falhar no arme não impede o jogo,
+          // mas avisa: sem o arme o convidado não é chamado.
+          const intent = launch.netplay;
+          if (intent?.kind === "host" && intent.partyId && romId) {
+            await partyArmLaunch(intent.partyId, romId, intent.inviteAlvaId ?? null).catch((e) =>
+              push(errorToast(e, "party")),
+            );
+            if (loadedKey.current !== key) return; // navegou pra outro jogo
+          }
           const g = await loadGame(launch.coreId, launch.romPath, romId || undefined, attempt.later);
           if (loadedKey.current !== key) return; // navegou pra outro jogo
           const a = g.aspectRatio > 0 ? g.aspectRatio : g.baseWidth / g.baseHeight || 4 / 3;

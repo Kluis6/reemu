@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   syncSaveStatus: vi.fn(),
   syncConflicts: vi.fn(),
   syncResolve: vi.fn(),
+  partyArmLaunch: vi.fn(),
 }))
 vi.mock('../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../lib/tauri')>()), ...api }))
 // O Dialog do Fluent não monta no happy-dom desta árvore ("presenceFn is not a
@@ -36,6 +37,15 @@ vi.mock('../components/FullscreenDialog', () => ({
         {p.actions}
       </div>
     ) : null,
+}))
+
+// O lobby só interessa pelas props que a tela passa.
+const lobbyProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }))
+vi.mock('./netplay/NetplayLobby', () => ({
+  NetplayLobby: (p: Record<string, unknown>) => {
+    lobbyProps.last = p
+    return null
+  },
 }))
 
 import '../i18n'
@@ -69,7 +79,7 @@ async function settle() {
 }
 
 /** A tela de jogo aberta pela página do jogo (`/rom/r1` antes no histórico). */
-async function mount(search = '') {
+async function mount(search = '', state: object = LAUNCH) {
   host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
@@ -77,7 +87,7 @@ async function mount(search = '') {
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/rom/r1', { pathname: '/play/r1', search, state: LAUNCH }]} initialIndex={1}>
+        <MemoryRouter initialEntries={['/rom/r1', { pathname: '/play/r1', search, state }]} initialIndex={1}>
           <Where />
           <Routes>
             <Route path="/rom/:romId" element={<div>página do jogo</div>} />
@@ -111,6 +121,8 @@ beforeEach(() => {
   api.syncSaveStatus.mockResolvedValue({ state: 'conflict', syncedAt: null, versions: 2, key: KEY })
   api.syncConflicts.mockResolvedValue([CONFLICT])
   api.syncResolve.mockResolvedValue(undefined)
+  api.partyArmLaunch.mockResolvedValue(undefined)
+  lobbyProps.last = null
   // A primeira tentativa para no conflito; a seguinte fica abrindo.
   api.loadGame.mockRejectedValueOnce(SYNC_CONFLICT).mockReturnValue(new Promise(() => {}))
 })
@@ -162,5 +174,24 @@ describe('PlayScreen with a game save conflict found before launch', () => {
     await mount()
     expect(dialog()).toBeNull()
     expect(decideLater()).toEqual([false, true])
+  })
+})
+
+describe('PlayScreen with a scheduled party', () => {
+  beforeEach(() => {
+    // O jogo abre direto: a tela só monta o lobby com o jogo pronto.
+    api.loadGame.mockReset().mockResolvedValue({ aspectRatio: 4 / 3, baseWidth: 240, baseHeight: 160 })
+  })
+
+  it('passes the party and the invited Gamer to the lobby', async () => {
+    await mount('', { ...LAUNCH, netplay: { kind: 'host', partyId: 'p1', inviteAlvaId: 'alva_g' } })
+    expect(lobbyProps.last).toMatchObject({ romId: 'r1', partyId: 'p1', inviteAlvaId: 'alva_g' })
+    // Quem arma é a tela de jogo, antes do load.
+    expect(api.partyArmLaunch).toHaveBeenCalledWith('p1', 'r1', 'alva_g')
+  })
+
+  it('a plain host intent opens the lobby without a party', async () => {
+    await mount('', { ...LAUNCH, netplay: { kind: 'host' } })
+    expect(lobbyProps.last).toMatchObject({ partyId: null, inviteAlvaId: null })
   })
 })

@@ -121,6 +121,11 @@ import type { NetplaySettings } from './bindings/NetplaySettings'
 import type { NetplayStatusDto } from './bindings/NetplayStatusDto'
 import type { NetplayTransferDto } from './bindings/NetplayTransferDto'
 import type { NetplayVerifiedDto } from './bindings/NetplayVerifiedDto'
+import type { PartyInviteEventDto } from './bindings/PartyInviteEventDto'
+import type { PartyListDto } from './bindings/PartyListDto'
+import type { PartyRequestEventDto } from './bindings/PartyRequestEventDto'
+import type { PartyUpdatedEventDto } from './bindings/PartyUpdatedEventDto'
+import type { PartyDto } from './bindings/PartyDto'
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -2533,11 +2538,13 @@ export const netplayInvite = (
   alvaId: string,
   romId: string,
   romOffer?: boolean,
+  partyId?: string | null,
 ) =>
   invoke<NetplayStatusDto>('netplay_invite', {
     alvaId,
     romId,
     romOffer: romOffer ?? null,
+    partyId: partyId ?? null,
   })
 export const netplayCancel = () => invoke<void>('netplay_cancel')
 export const netplayAccept = (sessionId: string) =>
@@ -2558,7 +2565,7 @@ export const getNetplaySettings = () => invoke<NetplaySettings>('get_netplay_set
 export const setNetplaySettings = (settings: NetplaySettings) =>
   invoke<NetplaySettings>('set_netplay_settings', { settings })
 
-function listenNetplayEvent<T>(eventName: string, cb: (payload: T) => void): () => void {
+function listenAppEvent<T>(eventName: string, cb: (payload: T) => void): () => void {
   if (!inTauri) return () => {}
   let cancelled = false
   let off: (() => void) | null = null
@@ -2580,17 +2587,70 @@ function listenNetplayEvent<T>(eventName: string, cb: (payload: T) => void): () 
 }
 
 export function onNetplayStatus(cb: (s: NetplayStatusDto) => void): () => void {
-  return listenNetplayEvent<NetplayStatusDto>('netplay-status', cb)
+  return listenAppEvent<NetplayStatusDto>('netplay-status', cb)
 }
 
 export function onNetplayInvite(cb: (i: NetplayInviteDto) => void): () => void {
-  return listenNetplayEvent<NetplayInviteDto>('netplay-invite', cb)
+  return listenAppEvent<NetplayInviteDto>('netplay-invite', cb)
 }
 
 export function onNetplayToast(cb: (kind: string) => void): () => void {
-  return listenNetplayEvent<string>('netplay-toast', cb)
+  return listenAppEvent<string>('netplay-toast', cb)
 }
 
 export function onNetplaySettingsChanged(cb: (s: NetplaySettings) => void): () => void {
-  return listenNetplayEvent<NetplaySettings>('netplay-settings-changed', cb)
+  return listenAppEvent<NetplaySettings>('netplay-settings-changed', cb)
+}
+
+export type {
+  PartyDto,
+  PartyInviteEventDto,
+  PartyListDto,
+  PartyRequestEventDto,
+  PartyUpdatedEventDto,
+}
+export type { PartyGameDto } from './bindings/PartyGameDto'
+export type { PartyMemberDto } from './bindings/PartyMemberDto'
+
+// Partidas marcadas. Os erros sobem como códigos (`account_muted`,
+// `party_not_found`, `game_unresolved`, `forbidden`...): o texto é de `errors.rules.*`.
+export const partyList = () => invoke<PartyListDto>('party_list')
+export const partyBoard = (limit?: number) =>
+  invoke<PartyDto[]>('party_board', { limit: limit ?? null })
+export const partyCreate = (
+  romId: string,
+  startsAt: string | null,
+  inviteeAlvaId: string | null,
+  note: string | null,
+) => invoke<PartyDto>('party_create', { romId, startsAt, inviteeAlvaId, note })
+export const partyGet = (partyId: string) => invoke<PartyDto>('party_get', { partyId })
+export const partyReschedule = (partyId: string, startsAt: string | null, note: string | null) =>
+  invoke<PartyDto>('party_reschedule', { partyId, startsAt, note })
+export const partyCancel = (partyId: string) => invoke<void>('party_cancel', { partyId })
+export const partyAcceptInvite = (partyId: string) =>
+  invoke<void>('party_accept_invite', { partyId })
+export const partyDeclineInvite = (partyId: string) =>
+  invoke<void>('party_decline_invite', { partyId })
+export const partyJoin = (partyId: string, note: string | null) =>
+  invoke<string>('party_join', { partyId, note })
+export const partyLeave = (partyId: string) => invoke<void>('party_leave', { partyId })
+export const partyAcceptRequest = (partyId: string, alvaId: string) =>
+  invoke<void>('party_accept_request', { partyId, alvaId })
+export const partyDeclineRequest = (partyId: string, alvaId: string) =>
+  invoke<void>('party_decline_request', { partyId, alvaId })
+export const partySetRom = (partyId: string, romId: string) =>
+  invoke<void>('party_set_rom', { partyId, romId })
+export const partyArmLaunch = (partyId: string, romId: string, inviteAlvaId: string | null) =>
+  invoke<void>('party_arm_launch', { partyId, romId, inviteAlvaId })
+/** Abre a publicação da partida no navegador; o Rust monta a URL. */
+export const partyOpenPost = (postId: string) => invoke<void>('party_open_post', { postId })
+
+export function onPartyInvite(cb: (i: PartyInviteEventDto) => void): () => void {
+  return listenAppEvent<PartyInviteEventDto>('party-invite', cb)
+}
+export function onPartyRequest(cb: (r: PartyRequestEventDto) => void): () => void {
+  return listenAppEvent<PartyRequestEventDto>('party-request', cb)
+}
+export function onPartyUpdated(cb: (u: PartyUpdatedEventDto) => void): () => void {
+  return listenAppEvent<PartyUpdatedEventDto>('party-updated', cb)
 }

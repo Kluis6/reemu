@@ -3,7 +3,7 @@ import { FluentProvider, webDarkTheme } from '@fluentui/react-components'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
@@ -451,5 +451,80 @@ describe('Network screen', () => {
 
     await act(async () => root.unmount())
     host.remove()
+  })
+})
+
+describe('Network tabs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    tauriMocks.alvanistaCachedStatus.mockResolvedValue(makeStatus(['profile:read', 'friends:read']))
+    tauriMocks.alvanistaFriends.mockResolvedValue([])
+    tauriMocks.alvanistaConnect.mockReturnValue(new Promise(() => {}))
+    tauriMocks.alvanistaCancel.mockResolvedValue()
+    tauriMocks.listRoms.mockResolvedValue([])
+  })
+
+  async function mountAt(entry: string) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read', 'friends:read']))
+    const where: string[] = []
+    function Where() {
+      const loc = useLocation()
+      where.push(`${loc.pathname}${loc.search}`)
+      return null
+    }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <FluentProvider theme={webDarkTheme}>
+            <MemoryRouter initialEntries={[entry]}>
+              <Where />
+              <Routes>
+                <Route path="/rede" element={<Network />} />
+              </Routes>
+            </MemoryRouter>
+          </FluentProvider>
+        </QueryClientProvider>,
+      )
+    })
+    const done = async () => {
+      await act(async () => root.unmount())
+      host.remove()
+    }
+    return { host, where, done }
+  }
+
+  const tab = (host: HTMLElement, label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) =>
+      b.textContent?.startsWith(label),
+    )
+
+  it('starts on Gamers and moves to ?aba=partidas on the Partidas tab', async () => {
+    const { host, where, done } = await mountAt('/rede')
+    await waitForView(() => expect(tab(host, i18n.t('network.tabs.gamers'))).toBeTruthy())
+    expect(tab(host, i18n.t('network.tabs.gamers'))?.getAttribute('aria-selected')).toBe('true')
+    await act(async () => tab(host, i18n.t('network.tabs.parties'))?.click())
+    await waitForView(() => expect(where.at(-1)).toBe('/rede?aba=partidas'))
+    expect(tab(host, i18n.t('network.tabs.parties'))?.getAttribute('aria-selected')).toBe('true')
+    await done()
+  })
+
+  it('the Partidas tab asks for the netplay scopes, not only friends:read', async () => {
+    const { host, done } = await mountAt('/rede?aba=partidas')
+    await waitForView(() => expect(host.textContent).toContain(i18n.t('parties.connect.consentHint')))
+    expect(host.textContent).not.toContain(i18n.t('network.consentHint'))
+    const connect = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === i18n.t('parties.connect.connectButton'),
+    )!
+    await act(async () => connect.click())
+    expect(tauriMocks.alvanistaConnect).toHaveBeenCalledWith(
+      expect.any(String),
+      false,
+      ['netplay', 'friends:read'],
+    )
+    await done()
   })
 })

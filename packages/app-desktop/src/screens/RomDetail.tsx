@@ -115,12 +115,14 @@ import {
 } from "../hooks/useNetplayConsent";
 import { useCompetitiveStatus } from "../hooks/useRankings";
 import type { NetplayLaunchIntent } from "./play/useLaunchInfo";
+import { MarkPartyDialog } from "./parties/MarkPartyDialog";
+import { isPartySystem } from "./parties/partySystems";
 import { formatPlayTime } from "../lib/playTime";
 import { useModalButtonStyles } from "../styles/buttons";
 import { useDetailStyles, useTabStyles } from "../styles/xbox";
 import { useToastStore } from "../stores/useToastStore";
 import { useTranslation } from "react-i18next";
-import { rankCores, requiresCompatibleCore } from "../lib/coreChoice";
+import { chooseCore, rankCores, romExtension } from "../lib/coreChoice";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 import { CloseButton } from "../components/CloseButton";
 
@@ -247,16 +249,10 @@ export function RomDetail() {
   useEffect(() => {
     if (hasRom) playRef.current?.focus({ preventScroll: true });
   }, [romId, hasRom]);
-  const ext = rom?.contentExtension ?? rom?.filePath.split(".").pop()?.toLowerCase() ?? "";
+  const ext = romExtension(rom);
   const coreList = rankCores(cores.data ?? [], rom?.systemId, ext, rom?.arcadeBoard);
   const [coreId, setCoreId] = useState("");
-  const systemDefaultCore = rom ? (sysCores.data?.[rom.systemId] ?? "") : "";
-  const chosenCore =
-    requiresCompatibleCore(rom?.systemId, ext, rom?.arcadeBoard)
-      ? [coreId, systemDefaultCore, coreList[0]?.coreId].find((id) =>
-          coreList.some((core) => core.coreId === id),
-        ) ?? ""
-      : coreId || systemDefaultCore || coreList[0]?.coreId || "";
+  const chosenCore = chooseCore(rom, cores.data ?? [], sysCores.data ?? {}, coreId);
   const biosStatus = useQuery({
     queryKey: ["bios-status", chosenCore],
     queryFn: () => listBiosStatus(chosenCore),
@@ -300,6 +296,7 @@ export function RomDetail() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [infoTab, setInfoTab] = useState<"about" | "library">("about");
   const [pickOpen, setPickOpen] = useState(false);
+  const [markOpen, setMarkOpen] = useState(false);
   const catalogStatus = useCatalogStatus();
   const canPickFromCatalog =
     !!catalogStatus.data?.connected &&
@@ -605,6 +602,30 @@ export function RomDetail() {
     }
     play(undefined, { kind: "host" });
   };
+  // "Marcar partida": precisa do core verificado, de um sistema em que o
+  // servidor aceita partida (`isPartySystem`, menos sistemas que o netplay) e
+  // do jogo identificado no Alvanista (`gameUuid`); abrir o jogo não
+  // identifica, o catálogo sim.
+  const identityHint = canPickFromCatalog
+    ? t("parties.mark.needsIdentityPick")
+    : t("parties.mark.needsIdentity");
+  const partySystem = isPartySystem(rom.systemId);
+  const canMark = isCoreVerified && partySystem && Boolean(gameUuid);
+  const markReason = !isCoreVerified
+    ? playOnlineReason
+    : !partySystem
+      ? t("parties.mark.systemNotSupported")
+      : !gameUuid
+        ? identityHint
+        : undefined;
+  const handleMarkClick = () => {
+    if (!canMark) return;
+    if (!alvaConnected || !hasNetplayScope) {
+      netplayConsent.connect();
+      return;
+    }
+    setMarkOpen(true);
+  };
 
   return (
     <div className={s.root} data-loading={meta.isPending ? "true" : "false"}>
@@ -691,6 +712,15 @@ export function RomDetail() {
               onClick={handlePlayOnlineClick}
             >
               {playOnlineLabel}
+            </Button>
+            <Button
+              appearance="secondary"
+              size="large"
+              disabled={!canMark}
+              title={markReason}
+              onClick={handleMarkClick}
+            >
+              {t("parties.mark.button")}
             </Button>
             {/* Ações secundárias só com ícone (pedido do usuário); o nome vem
                 pelo tooltip e pelo aria-label. */}
@@ -1419,6 +1449,27 @@ export function RomDetail() {
           systemId={rom.systemId}
           initialQuery={rom.title}
           onClose={() => setPickOpen(false)}
+        />
+      )}
+
+      {markOpen && chosenCore && (
+        <MarkPartyDialog
+          open
+          onClose={() => setMarkOpen(false)}
+          rom={{
+            id: rom.id,
+            title,
+            systemId: rom.systemId,
+            coreId: chosenCore,
+            filePath: rom.filePath,
+            boxart: cover ?? null,
+          }}
+          coreVerified={netplayVerified.data ?? null}
+          coreVersion={cores.data?.find((c) => c.coreId === chosenCore)?.version ?? null}
+          onPlay={(intent) => {
+            setMarkOpen(false);
+            play(undefined, intent);
+          }}
         />
       )}
 

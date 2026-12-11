@@ -13,4 +13,12 @@ romOffer: boolean,
 /**
  * RFC 3339 do servidor.
  */
-expiresAt: string, };
+expiresAt: string, 
+/**
+ * Partida marcada a que o convite pertence.
+ */
+partyId: string | null, 
+/**
+ * Situação do convidado na partida (`invited`, ...).
+ */
+partyMemberStatus: string | null, };

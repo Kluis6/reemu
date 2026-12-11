@@ -128,6 +128,8 @@ pub struct Match {
     pub was_hardcore: bool,
     /// Motivo do fim, no fio do Alvanista, para a tela.
     pub end_reason: Option<String>,
+    /// Partida marcada a que a sessão pertence (host: da criação; convidado: do convite).
+    pub party_id: Option<String>,
 }
 
 /// O que o `mod.rs` executa depois de uma transição, na ordem da lista.
@@ -161,7 +163,7 @@ pub enum Effect {
     /// Emitir `netplay-status` com [`Match::status`].
     EmitStatus,
     /// Emitir `netplay-invite`.
-    EmitInvite(NetplayInviteDto),
+    EmitInvite(Box<NetplayInviteDto>),
 }
 
 /// Os avisos da partida; o front traduz por `netplay.toast.<kind>`.
@@ -341,6 +343,7 @@ impl Match {
                 .transfer
                 .map(|(what, _, _)| transfer_what_wire(what).to_owned()),
             end_reason: self.end_reason.clone(),
+            party_id: self.party_id.clone(),
             local_port: matches!(self.phase, NetplayPhase::Connecting | NetplayPhase::Running)
                 .then(|| {
                     self.local_port
@@ -519,9 +522,10 @@ impl Match {
             relay: data.get("relay").and_then(relay_from),
             expires_at: Some(invite.expires_at.clone()),
             invite_game,
+            party_id: invite.party_id.clone(),
             ..Match::default()
         };
-        vec![Effect::EmitInvite(invite), Effect::EmitStatus]
+        vec![Effect::EmitInvite(Box::new(invite)), Effect::EmitStatus]
     }
 
     /// `netplay_accepted` no host: o filho recebe o convidado e a partida
@@ -754,6 +758,8 @@ fn parse_invite(
             .and_then(Value::as_bool)
             .unwrap_or(false),
         expires_at: text(data, "expires_at")?,
+        party_id: text(data, "party_id").filter(|s| !s.is_empty()),
+        party_member_status: text(data, "party_member_status").filter(|s| !s.is_empty()),
     })
 }
 
@@ -936,6 +942,21 @@ mod tests {
         });
         assert!(fx.iter().all(|e| !matches!(e, Effect::PostEnd { .. })));
         assert_eq!(m.phase, NetplayPhase::Idle);
+    }
+
+    #[test]
+    fn invited_reads_party_fields() {
+        let mut m = Match::default();
+        let data = json!({"session_id": "s1", "party_id": "p1", "party_member_status": "invited",
+            "host": {"alva_id": "alva_h", "username": "toy", "avatar_url": null},
+            "game": {"game_id": null, "game_title": "Zelda", "system": "snes", "core_id": "snes9x", "core_version": "1.63", "content_md5": "ab", "rom_offer": false},
+            "relay": null, "expires_at": "2026-12-07T12:02:00Z"});
+        let fx = m.on_frame("netplay_invite", &data, true, Some("rom-1".into()));
+        assert!(
+            matches!(&fx[..], [Effect::EmitInvite(inv), Effect::EmitStatus] if inv.party_id.as_deref() == Some("p1") && inv.party_member_status.as_deref() == Some("invited"))
+        );
+        assert_eq!(m.party_id.as_deref(), Some("p1"));
+        assert_eq!(m.status().party_id.as_deref(), Some("p1"));
     }
 
     #[test]

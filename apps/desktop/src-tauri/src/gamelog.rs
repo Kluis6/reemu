@@ -337,6 +337,8 @@ struct ActivePlaySession {
     checkin_id: Option<String>,
     post_id: Option<String>,
     started_at: Option<Instant>,
+    /// Partida marcada armada para esta ROM; vai em todo `sync` e no `end`.
+    party_id: Option<String>,
 }
 
 struct ActiveMicNote {
@@ -659,6 +661,15 @@ impl GamelogState {
             session_id: s.session_id,
             has_card: s.post_id.is_some(),
         }
+    }
+
+    /// A ROM da sessão de jogo aberta, se houver.
+    pub(crate) fn active_rom_id(&self) -> Option<String> {
+        self.session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rom_id
+            .clone()
     }
 
     pub fn runtime_dto(&self) -> GamelogRuntimeStateDto {
@@ -987,6 +998,11 @@ async fn has_gamelog_scope(alva: &Alvanista) -> bool {
     st.connected && !st.ended && st.scopes.iter().any(|s| s == "gamelog")
 }
 
+/// A ROM da sessão de jogo aberta agora (a que está carregada).
+pub(crate) fn active_session_rom_id<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<String> {
+    app.try_state::<Arc<GamelogState>>()?.active_rom_id()
+}
+
 pub(crate) async fn resolve_rom_mapping(
     pool: &db::Db,
     rom_id: &str,
@@ -1047,7 +1063,7 @@ fn emit_items_updated<R: tauri::Runtime>(app: &AppHandle<R>, game_id: Option<&st
 
 // --- Sincronia da sessao unificada (Check-in + RetroAchievements + Midia) --
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct SyncUnlockPayload {
     id: u32,
     title: String,
@@ -1056,6 +1072,149 @@ struct SyncUnlockPayload {
     badge_name: String,
     hardcore: bool,
     unlocked_at: String,
+}
+
+/// O `sync` recusou o `party_id`: o chamador não é o anfitrião daquela partida.
+fn is_party_mismatch(status: u16, body: &serde_json::Value) -> bool {
+    status == 409 && partner_error_code(body) == Some("party_mismatch")
+}
+
+/// O corpo do `sync` da sessão de jogo. `party_id` vem depois de
+/// `netplay_session_id` e só quando a sessão guarda uma partida armada.
+fn sync_payload_for(
+    snap: &ActivePlaySession,
+    visibility: &str,
+    playtime_min: i64,
+    netplay_sid: Option<String>,
+    unlocks: Vec<SyncUnlockPayload>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut payload = serde_json::Map::new();
+    if let Some(gid) = &snap.game_id {
+        payload.insert("game_id".into(), serde_json::Value::String(gid.clone()));
+    }
+    if snap.ra_game_id > 0 {
+        payload.insert("ra_game_id".into(), serde_json::json!(snap.ra_game_id));
+    }
+    if let Some(title) = &snap.game_title {
+        payload.insert(
+            "game_title".into(),
+            serde_json::Value::String(title.clone()),
+        );
+    }
+    if let Some(sys) = &snap.system_id {
+        payload.insert(
+            "platform_slug".into(),
+            serde_json::Value::String(sys.clone()),
+        );
+    }
+    payload.insert("hardcore".into(), serde_json::Value::Bool(snap.hardcore));
+    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    payload.insert(
+        "visibility".into(),
+        serde_json::Value::String(visibility.to_owned()),
+    );
+    if let Some(netplay_sid) = netplay_sid {
+        payload.insert(
+            "netplay_session_id".into(),
+            serde_json::Value::String(netplay_sid),
+        );
+    }
+    if let Some(party_id) = &snap.party_id {
+        payload.insert(
+            "party_id".into(),
+            serde_json::Value::String(party_id.clone()),
+        );
+    }
+    if !unlocks.is_empty() {
+        let arr: Vec<serde_json::Value> = unlocks
+            .into_iter()
+            .map(|u| {
+                serde_json::json!({
+                    "id": u.id,
+                    "title": u.title,
+                    "description": u.description,
+                    "points": u.points,
+                    "badge_name": u.badge_name,
+                    "hardcore": u.hardcore,
+                    "unlocked_at": u.unlocked_at,
+                })
+            })
+            .collect();
+        payload.insert(
+            "unlocked_achievements".into(),
+            serde_json::Value::Array(arr),
+        );
+    }
+    payload
+}
+
+/// Envia o `sync`; se o servidor recusa o `party_id` com `409 party_mismatch`,
+/// limpa a partida da sessão e repete uma vez como sync comum, para o check-in
+/// nunca se perder.
+async fn send_sync_with_party_retry<F, Fut>(
+    gl: &GamelogState,
+    mut snap: ActivePlaySession,
+    visibility: &str,
+    playtime_min: i64,
+    netplay_sid: Option<String>,
+    unlocks: &[SyncUnlockPayload],
+    mut send: F,
+) -> Result<serde_json::Value, String>
+where
+    F: FnMut(serde_json::Map<String, serde_json::Value>) -> Fut,
+    Fut: std::future::Future<Output = Result<(u16, serde_json::Value), String>>,
+{
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let payload = sync_payload_for(
+            &snap,
+            visibility,
+            playtime_min,
+            netplay_sid.clone(),
+            unlocks.to_vec(),
+        );
+        let (status, val) = send(payload).await?;
+        if (200..300).contains(&status) {
+            return Ok(val);
+        }
+        if attempt == 1 && snap.party_id.is_some() && is_party_mismatch(status, &val) {
+            gl.session
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .party_id = None;
+            snap.party_id = None;
+            continue;
+        }
+        return Err(map_non_success(status, &val));
+    }
+}
+
+/// A sessão de jogo nova de `on_game_launched`. O arme só vale para a mesma
+/// ROM (`take_armed` recebe a ROM lançada); o `ra_game_id` e o hardcore da
+/// sessão anterior ficam quando é a mesma ROM.
+fn begin_play_session(
+    prev: &ActivePlaySession,
+    rom_id: Option<&str>,
+    game_id: Option<String>,
+    game_title: Option<String>,
+    system_id: Option<String>,
+    take_armed: impl FnOnce(Option<&str>) -> Option<crate::parties::ArmedParty>,
+) -> ActivePlaySession {
+    let same_rom = prev.rom_id.as_deref() == rom_id && rom_id.is_some();
+    ActivePlaySession {
+        rom_id: rom_id.map(str::to_owned),
+        game_id,
+        game_title,
+        system_id,
+        ra_game_id: if same_rom { prev.ra_game_id } else { 0 },
+        hardcore: same_rom && prev.hardcore,
+        session_id: None,
+        checkin_id: None,
+        post_id: None,
+        started_at: Some(Instant::now()),
+        party_id: take_armed(rom_id).map(|a| a.party_id),
+    }
 }
 
 async fn sync_active_play_session<R: tauri::Runtime>(
@@ -1088,69 +1247,25 @@ async fn sync_active_play_session<R: tauri::Runtime>(
         .map(|t| (t.elapsed().as_secs() / 60) as i64)
         .unwrap_or(0);
 
-    let mut payload = serde_json::Map::new();
-    if let Some(gid) = &snap.game_id {
-        payload.insert("game_id".into(), serde_json::Value::String(gid.clone()));
-    }
-    if snap.ra_game_id > 0 {
-        payload.insert("ra_game_id".into(), serde_json::json!(snap.ra_game_id));
-    }
-    if let Some(title) = &snap.game_title {
-        payload.insert(
-            "game_title".into(),
-            serde_json::Value::String(title.clone()),
-        );
-    }
-    if let Some(sys) = &snap.system_id {
-        payload.insert(
-            "platform_slug".into(),
-            serde_json::Value::String(sys.clone()),
-        );
-    }
-    payload.insert("hardcore".into(), serde_json::Value::Bool(snap.hardcore));
-    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
-    payload.insert(
-        "visibility".into(),
-        serde_json::Value::String(prefs.visibility),
-    );
-    if let Some(netplay_sid) = crate::netplay::active_session_id(app) {
-        payload.insert(
-            "netplay_session_id".into(),
-            serde_json::Value::String(netplay_sid),
-        );
-    }
-    if !unlocks.is_empty() {
-        let arr: Vec<serde_json::Value> = unlocks
-            .into_iter()
-            .map(|u| {
-                serde_json::json!({
-                    "id": u.id,
-                    "title": u.title,
-                    "description": u.description,
-                    "points": u.points,
-                    "badge_name": u.badge_name,
-                    "hardcore": u.hardcore,
-                    "unlocked_at": u.unlocked_at,
-                })
-            })
-            .collect();
-        payload.insert(
-            "unlocked_achievements".into(),
-            serde_json::Value::Array(arr),
-        );
-    }
-
-    let (status, val) = alva
-        .partner_json(
-            reqwest::Method::POST,
-            "/api/partner/v1/play-sessions/sync",
-            Some(&serde_json::Value::Object(payload)),
-        )
-        .await
-        .map_err(map_client_error)?;
-    if !(200..300).contains(&status) {
-        return Err(map_non_success(status, &val));
-    }
+    let netplay_sid = crate::netplay::active_session_id(app);
+    let val = send_sync_with_party_retry(
+        &gl,
+        snap,
+        &prefs.visibility,
+        playtime_min,
+        netplay_sid,
+        &unlocks,
+        |payload| async {
+            alva.partner_json(
+                reqwest::Method::POST,
+                "/api/partner/v1/play-sessions/sync",
+                Some(&serde_json::Value::Object(payload)),
+            )
+            .await
+            .map_err(map_client_error)
+        },
+    )
+    .await?;
     let parsed: PlaySessionSyncRespWire =
         serde_json::from_value(val).map_err(|_| "failed".to_owned())?;
     {
@@ -1293,24 +1408,11 @@ pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
         return;
     };
 
-    // Preserva eventual `ra_game_id` caso o `GameLoaded` do rcheevos ja tenha chegado.
     {
         let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
-        let same_rom = s.rom_id.as_deref() == rom_id && rom_id.is_some();
-        let kept_ra = if same_rom { s.ra_game_id } else { 0 };
-        let kept_hc = if same_rom { s.hardcore } else { false };
-        *s = ActivePlaySession {
-            rom_id: rom_id.map(str::to_owned),
-            game_id,
-            game_title,
-            system_id,
-            ra_game_id: kept_ra,
-            hardcore: kept_hc,
-            session_id: None,
-            checkin_id: None,
-            post_id: None,
-            started_at: Some(Instant::now()),
-        };
+        *s = begin_play_session(&s, rom_id, game_id, game_title, system_id, |r| {
+            crate::parties::take_armed_for(app, r)
+        });
     }
     emit_state(app);
 
@@ -1377,6 +1479,7 @@ pub(crate) async fn on_ephemeral_netplay_game_launched(
             checkin_id: None,
             post_id: None,
             started_at: Some(Instant::now()),
+            party_id: None,
         };
     }
     emit_state(app);
@@ -1513,6 +1616,9 @@ pub async fn on_game_unloaded(app: &AppHandle) {
         payload.insert("ra_game_id".into(), serde_json::json!(prev.ra_game_id));
     }
     payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    if let Some(party_id) = prev.party_id {
+        payload.insert("party_id".into(), serde_json::Value::String(party_id));
+    }
 
     let alva_owned = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -3351,6 +3457,119 @@ mod tests {
         assert!(ra_only.in_game);
         assert!(!ra_only.catalog_game);
         assert!(!ra_only.has_card);
+    }
+
+    #[test]
+    fn sync_payload_carries_party_id_after_the_netplay_session() {
+        let mut snap = ActivePlaySession {
+            game_id: Some("g1".into()),
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        let with = sync_payload_for(&snap, "friends", 3, Some("s1".into()), Vec::new());
+        assert_eq!(with["netplay_session_id"], "s1");
+        assert_eq!(with["party_id"], "p1");
+        let keys: Vec<&String> = with.keys().collect();
+        let pos = |k: &str| keys.iter().position(|x| x.as_str() == k).unwrap();
+        assert!(pos("netplay_session_id") < pos("party_id"));
+        snap.party_id = None;
+        let without = sync_payload_for(&snap, "friends", 3, Some("s1".into()), Vec::new());
+        assert!(without.get("party_id").is_none());
+    }
+
+    #[tokio::test]
+    async fn party_mismatch_retries_once_without_party_and_clears_the_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let snap = ActivePlaySession {
+            game_id: Some("g1".into()),
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        *gl.session.lock().unwrap() = snap.clone();
+        let sent = std::sync::Mutex::new(Vec::new());
+        let val = send_sync_with_party_retry(&gl, snap, "friends", 1, None, &[], |payload| {
+            let n = {
+                let mut v = sent.lock().unwrap();
+                v.push(payload);
+                v.len()
+            };
+            async move {
+                if n == 1 {
+                    Ok((
+                        409,
+                        serde_json::json!({"error": {"code": "party_mismatch"}}),
+                    ))
+                } else {
+                    Ok((200, serde_json::json!({"session_id": 7})))
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(val["session_id"], 7);
+        let sent = sent.into_inner().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["party_id"], "p1");
+        assert!(sent[1].get("party_id").is_none());
+        assert_eq!(gl.session.lock().unwrap().party_id, None);
+    }
+
+    #[tokio::test]
+    async fn party_mismatch_twice_gives_up_and_other_errors_do_not_retry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gl = GamelogState::new(tmp.path().to_path_buf());
+        let snap = ActivePlaySession {
+            party_id: Some("p1".into()),
+            ..ActivePlaySession::default()
+        };
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let err = send_sync_with_party_retry(&gl, snap.clone(), "friends", 1, None, &[], |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Ok((
+                    409,
+                    serde_json::json!({"error": {"code": "party_mismatch"}}),
+                ))
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "party_mismatch");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        calls.store(0, std::sync::atomic::Ordering::SeqCst);
+        let err = send_sync_with_party_retry(&gl, snap, "friends", 1, None, &[], |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok((500, serde_json::json!({}))) }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err, "failed");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn arm_for_another_rom_does_not_reach_the_session() {
+        let slot = crate::parties::ArmedSlot::default();
+        let arm = |slot: &crate::parties::ArmedSlot| {
+            slot.arm(crate::parties::ArmedParty {
+                party_id: "p1".into(),
+                rom_id: "rom-a".into(),
+                invite_alva_id: None,
+            });
+        };
+        let prev = ActivePlaySession::default();
+        arm(&slot);
+        let other =
+            begin_play_session(&prev, Some("rom-b"), None, None, None, |r| slot.take_for(r));
+        assert_eq!(other.party_id, None);
+        arm(&slot);
+        let same = begin_play_session(&prev, Some("rom-a"), None, None, None, |r| slot.take_for(r));
+        assert_eq!(same.party_id.as_deref(), Some("p1"));
+        arm(&slot);
+        let none = begin_play_session(&prev, None, None, None, None, |r| slot.take_for(r));
+        assert_eq!(none.party_id, None);
     }
 
     #[test]

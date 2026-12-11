@@ -51,6 +51,8 @@ pub struct CreateBody {
     pub core_version: String,
     pub content_md5: String,
     pub rom_offer: bool,
+    /// Partida marcada a que esta sessão pertence; só vai ao fio quando `Some`.
+    pub party_id: Option<String>,
 }
 
 /// Abstração da sinalização para o `NetplayState` e testes futuros.
@@ -125,6 +127,11 @@ impl Signaling for AlvanistaSignaling {
                 "content_md5": body.content_md5,
                 "rom_offer": body.rom_offer,
             });
+            if let Some(pid) = body.party_id.as_deref().filter(|s| !s.is_empty()) {
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("party_id".into(), Value::String(pid.to_owned()));
+                }
+            }
             if let Some(gid) = body
                 .game_id
                 .as_deref()
@@ -351,6 +358,7 @@ mod tests {
             core_version: "1.63".into(),
             content_md5: "0123456789abcdef0123456789abcdef".into(),
             rom_offer: false,
+            party_id: None,
         }
     }
 
@@ -372,6 +380,7 @@ mod tests {
                 assert_eq!(b["ra_game_id"], 228);
                 assert_eq!(b["system"], "snes");
                 assert!(b.get("cert_fingerprint").is_none());
+                assert!(b.get("party_id").is_none());
                 (
                     201,
                     json!({
@@ -398,6 +407,33 @@ mod tests {
         assert_eq!(c.session_id, "s1");
         assert!(!c.game_id_known);
         assert_eq!(c.relay.as_ref().unwrap().urls.len(), 2);
+        drop(srv);
+    }
+
+    #[tokio::test]
+    async fn create_forwards_party_id_when_set() {
+        let (srv, client) = fake_api(|req| match (req.method.as_str(), req.url.path()) {
+            ("POST", "/api/partner/v1/netplay/sessions") => {
+                let b: Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(b["party_id"], "p1");
+                (
+                    201,
+                    json!({
+                        "session_id": "s3",
+                        "expires_at": "2026-12-07T12:10:00Z",
+                        "game_id": null,
+                        "relay": null
+                    }),
+                )
+            }
+            _ => (404, json!({})),
+        })
+        .await;
+        let s = AlvanistaSignaling::new(client);
+        let mut body = sample_body();
+        body.party_id = Some("p1".into());
+        let c = s.create(&body).await.unwrap();
+        assert_eq!(c.session_id, "s3");
         drop(srv);
     }
 

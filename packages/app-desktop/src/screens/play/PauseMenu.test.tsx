@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '../../i18n'
+import i18n from '../../i18n'
 import type {
   ControllerPortState,
   DiskControlState,
@@ -127,6 +127,7 @@ describe('PauseMenu netplay integration', () => {
     }
     host.remove()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   async function mountPause(onInviteGamer = vi.fn()) {
@@ -204,6 +205,70 @@ describe('PauseMenu netplay integration', () => {
     await act(async () => {
       leaveBtn!.click()
     })
+    expect(mocks.netplayLeave).toHaveBeenCalledTimes(1)
+  })
+
+  it('host_with_party_sees_end_party_and_confirms', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    useNetplayStore.setState({
+      status: {
+        ...INITIAL_NETPLAY_STATUS,
+        phase: 'running',
+        sessionId: 's1',
+        role: 'host',
+        partyId: 'p1',
+      },
+    })
+
+    await mountPause()
+
+    expect(
+      document.body.querySelector('button[aria-label="Sair da partida"]'),
+    ).toBeNull()
+    const endBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Encerrar partida"]',
+    )
+    expect(endBtn).toBeTruthy()
+    await act(async () => {
+      endBtn!.click()
+    })
+    expect(confirm).toHaveBeenCalledWith(i18n.t('netplay.pause.endPartyConfirm'))
+    expect(mocks.netplayLeave).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await act(async () => {
+      endBtn!.click()
+    })
+    expect(mocks.netplayLeave).toHaveBeenCalledTimes(1)
+  })
+
+  it('guest_with_party_keeps_leave_match', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    useNetplayStore.setState({
+      status: {
+        ...INITIAL_NETPLAY_STATUS,
+        phase: 'running',
+        sessionId: 's1',
+        role: 'guest',
+        partyId: 'p1',
+      },
+    })
+
+    await mountPause()
+
+    expect(
+      document.body.querySelector('button[aria-label="Encerrar partida"]'),
+    ).toBeNull()
+    const leaveBtn = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Sair da partida"]',
+    )
+    expect(leaveBtn).toBeTruthy()
+    await act(async () => {
+      leaveBtn!.click()
+    })
+    expect(confirm).not.toHaveBeenCalled()
     expect(mocks.netplayLeave).toHaveBeenCalledTimes(1)
   })
 

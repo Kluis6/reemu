@@ -568,6 +568,18 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-11: Partidas marcadas entre dois ReEmus**.
+  Uma party do Alvanista com lugar de jogo `reemu` agora se marca, se aceita e se
+  joga pelo ReEmu: aba Partidas em Minha rede, "Marcar partida" na página da ROM,
+  convite e lembretes de 10 min e na hora, lobby já endereçado ao outro membro e
+  "Encerrar partida" na pausa, com o slide "Próxima partida" no Início. O pai ganha
+  `parties/` (cliente das 12 rotas de `/api/partner/v1/parties`, quadros
+  `party_invite`, `party_request` e `party_updated` como eventos `party-invite`,
+  `party-request` e `party-updated`) e o `party_id` passa a viajar na sessão de
+  netplay, no convite e no `sync` da sessão de jogo do host. O servidor está em
+  produção desde o Alvanista 2.243.0; o ReEmu espera uma versão publicada. Detalhes
+  e decisões D324 a D343 em `docs/ai-context/34-partidas-marcadas.md`.
+
 - **2026-12-10: Secao Em destaque da Home conectada a dados reais e controle**.
   `HomeHighlights.tsx` deixa de ser estatico e passa a renderizar quatro
   cartoes `<button>` navegaveis por controle (`focusNav`), alimentados por

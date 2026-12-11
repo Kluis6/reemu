@@ -21,6 +21,7 @@ export const INITIAL_NETPLAY_STATUS: NetplayStatusDto = {
   endReason: null,
   localPort: null,
   swapSidesSupported: false,
+  partyId: null,
 }
 
 export interface NetplayStore {

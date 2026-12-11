@@ -9,12 +9,15 @@ import { FilePicker } from '../components/FilePicker'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
 import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
+import { PartyInviteDialog } from '../screens/parties/PartyInviteDialog'
 import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
 import { useFullscreenSync } from '../hooks/useFullscreen'
 import { useGamepadStatus } from '../hooks/useGamepadStatus'
 import { useLiveNotices } from '../hooks/useLiveNotices'
 import { useMenuNav } from '../hooks/useMenuNav'
 import { useNetplayEvents } from '../hooks/useNetplayEvents'
+import { usePartyEvents } from '../hooks/usePartyEvents'
+import { usePartyReminders } from '../hooks/usePartyReminders'
 import { useRaEvents } from '../hooks/useRetroAchievements'
 import { useUiActivitySync } from '../hooks/useUiActivitySync'
 import { getProfile, setTrayLabels } from '../lib/tauri'
@@ -38,6 +41,8 @@ export function RootLayout() {
   // `/play/` fica fora da casca e "avisos durante o jogo" precisa do ouvinte.
   useAlvanistaRealtimeEvents()
   useNetplayEvents()
+  usePartyEvents()
+  usePartyReminders()
   // Som e aviso da transmissão ao vivo: também valem dentro do jogo.
   useLiveNotices()
 
@@ -83,6 +88,7 @@ export function RootLayout() {
       <BindingCapture />
       <PodcastDockPlayer />
       <NetplayInviteDialog />
+      <PartyInviteDialog />
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />

@@ -5,8 +5,10 @@ import { listRoms } from "../../lib/tauri";
 
 export const EPHEMERAL_NETPLAY_ROM_ID = "__netplay_ephemeral__";
 
+/** `partyId`/`inviteAlvaId`: o host abre uma partida marcada; a sessão
+ *  online nasce ligada a ela e o convite vai para quem tem a vaga. */
 export type NetplayLaunchIntent =
-  | { kind: "host" }
+  | { kind: "host"; partyId?: string; inviteAlvaId?: string | null }
   | { kind: "accept"; sessionId: string }
   | { kind: "ephemeral"; sessionId: string };
 
@@ -38,6 +40,10 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
     locState.netplay?.kind === "accept" || locState.netplay?.kind === "ephemeral"
       ? locState.netplay.sessionId
       : undefined;
+  const stateNetplayPartyId =
+    locState.netplay?.kind === "host" ? locState.netplay.partyId || undefined : undefined;
+  const stateNetplayInviteAlvaId =
+    locState.netplay?.kind === "host" ? locState.netplay.inviteAlvaId || undefined : undefined;
   const isEphemeral = romId === EPHEMERAL_NETPLAY_ROM_ID;
 
   const roms = useQuery({
@@ -53,7 +59,11 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
   const launch: LaunchInfo | null = useMemo(() => {
     const netplay: NetplayLaunchIntent | undefined =
       stateNetplayKind === "host"
-        ? { kind: "host" }
+        ? {
+            kind: "host",
+            ...(stateNetplayPartyId ? { partyId: stateNetplayPartyId } : {}),
+            ...(stateNetplayInviteAlvaId ? { inviteAlvaId: stateNetplayInviteAlvaId } : {}),
+          }
         : stateNetplayKind === "accept" && stateNetplaySession
           ? { kind: "accept", sessionId: stateNetplaySession }
           : isEphemeral || stateNetplayKind === "ephemeral"
@@ -100,6 +110,8 @@ export function useLaunchInfo(romId: string): { launch: LaunchInfo | null; loadi
     stateSystem,
     stateNetplayKind,
     stateNetplaySession,
+    stateNetplayPartyId,
+    stateNetplayInviteAlvaId,
     rom,
     coreParam,
     romId,

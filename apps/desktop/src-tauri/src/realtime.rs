@@ -778,6 +778,12 @@ pub(crate) fn map_non_success(status: u16, body: &serde_json::Value) -> String {
         (409, "invalid_state") => "invalid_state".into(),
         (410, "expired") => "expired".into(),
         (503, "netplay_unavailable") => "netplay_unavailable".into(),
+        (
+            403,
+            "not_friend" | "account_muted" | "email_not_verified" | "not_host" | "not_member"
+            | "blocked",
+        )
+        | (404, "party_not_found" | "member_not_found" | "game_not_found") => code.to_owned(),
         (403, _) => "forbidden".into(),
         (404, "netplay_not_found") => "netplay_not_found".into(),
         (404, _) => "not_found".into(),
@@ -874,6 +880,13 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                                                 app.try_state::<crate::netplay::NetplayState>()
                                             {
                                                 np.on_frame(&app, &frame).await;
+                                            }
+                                        }
+                                        if frame.event_type.starts_with("party_") {
+                                            if let Some(ps) =
+                                                app.try_state::<crate::parties::PartiesState>()
+                                            {
+                                                ps.on_frame(&app, &frame).await;
                                             }
                                         }
                                         let maybe_ev = rt.apply_frame(&frame);
@@ -1574,6 +1587,40 @@ mod tests {
             map_non_success(403, &serde_json::json!({"error": "not_friends"})),
             "not_friends"
         );
+    }
+
+    #[test]
+    fn party_server_codes_map_to_ui_codes() {
+        let nested = |code: &str| serde_json::json!({"error": {"code": code}});
+        for (status, code) in [
+            (403, "not_friend"),
+            (403, "account_muted"),
+            (403, "email_not_verified"),
+            (403, "not_host"),
+            (403, "not_member"),
+            (403, "blocked"),
+            (404, "party_not_found"),
+            (404, "member_not_found"),
+            (404, "game_not_found"),
+        ] {
+            assert_eq!(map_non_success(status, &nested(code)), code);
+        }
+        // Os gates compartilhados mandam o corpo plano.
+        let flat = serde_json::json!({
+            "error": "account_muted",
+            "muted_until": "2026-12-20T00:00:00Z",
+            "message": "m"
+        });
+        assert_eq!(map_non_success(403, &flat), "account_muted");
+        assert_eq!(
+            map_non_success(403, &serde_json::json!({"error": "email_not_verified"})),
+            "email_not_verified"
+        );
+        for code in ["party_mismatch", "game_unresolved", "party_full"] {
+            assert_eq!(map_non_success(409, &nested(code)), code);
+        }
+        assert_eq!(map_non_success(403, &nested("other")), "forbidden");
+        assert_eq!(map_non_success(404, &nested("other")), "not_found");
     }
 
     #[test]

@@ -28,6 +28,7 @@ const SHOW_AFTER_PRESENTS: u32 = if cfg!(target_os = "windows") { 2 } else { 1 }
 mod live;
 mod netplay;
 mod netplay_dev;
+mod parties;
 mod perf;
 mod play_clock;
 pub mod presence;
@@ -225,6 +226,7 @@ pub fn run() {
             remote_play::init(app.handle(), &base);
             netplay_dev::init(app.handle());
             netplay::init(app.handle());
+            parties::init(app.handle());
 
             // Contexto GPU pro processamento de frame (etapa 04 — shader chain).
             // Headless: sem surface, não conflita com o GTK. Se não houver
@@ -603,6 +605,21 @@ pub fn run() {
             netplay::netplay_swap_sides,
             netplay::netplay_state,
             netplay::netplay_core_verified,
+            parties::party_list,
+            parties::party_board,
+            parties::party_create,
+            parties::party_get,
+            parties::party_reschedule,
+            parties::party_cancel,
+            parties::party_accept_invite,
+            parties::party_decline_invite,
+            parties::party_join,
+            parties::party_leave,
+            parties::party_accept_request,
+            parties::party_decline_request,
+            parties::party_set_rom,
+            parties::party_arm_launch,
+            parties::party_open_post,
             realtime::alvanista_realtime_state,
             realtime::alvanista_set_realtime_prefs,
             realtime::alvanista_realtime_reconnect,

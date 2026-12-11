@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rankCores } from './coreChoice'
+import { chooseCore, netplayCoreCandidates, rankCores } from './coreChoice'
 import type { InstalledCore } from './tauri'
 
 const core = (coreId: string, name: string, extensions: string[], systems: string[]): InstalledCore => ({
@@ -142,5 +142,58 @@ describe('rankCores', () => {
     const r = rankCores(cores, 'psx', 'bin').map((c) => c.coreId)
     expect(r.slice(0, 3)).toEqual(['a5200_libretro', 'genesis_plus_gx_libretro', 'stella_libretro'])
     expect(r[3]).toBe('fceumm_libretro')
+  })
+})
+
+describe('chooseCore', () => {
+  const rom = (systemId: string, filePath: string) => ({ systemId, filePath })
+
+  it('a escolha da pessoa vence o padrão do sistema e o 1º da lista', () => {
+    const sys = { megadrive: 'genesis_plus_gx_libretro' }
+    expect(chooseCore(rom('megadrive', 'C:/j/Sonic.md'), cores, sys, 'stella_libretro')).toBe('stella_libretro')
+    expect(chooseCore(rom('megadrive', 'C:/j/Sonic.md'), cores, sys)).toBe('genesis_plus_gx_libretro')
+    expect(chooseCore(rom('nes', 'C:/j/Mario.nes'), cores, {})).toBe('fceumm_libretro')
+  })
+
+  it('com core compatível obrigatório, ignora escolha e padrão que não servem', () => {
+    const dirksimple = core('dirksimple_libretro', 'DirkSimple', ['ogv'], ['laserdisc'])
+    const hypseus = core('hypseushw_libretro', 'HypseusHW', ['txt'], ['laserdisc'])
+    const installed = [dirksimple, hypseus]
+    const ld = rom('laserdisc', 'C:/j/Dragon.txt')
+    expect(chooseCore(ld, installed, { laserdisc: 'dirksimple_libretro' }, 'dirksimple_libretro')).toBe('hypseushw_libretro')
+    expect(chooseCore(ld, [dirksimple], {})).toBe('')
+  })
+
+  it('sem ROM ou sem core instalado, nada a escolher', () => {
+    expect(chooseCore(rom('nes', 'C:/j/Mario.nes'), [], {})).toBe('')
+    expect(chooseCore(undefined, [], {})).toBe('')
+  })
+})
+
+describe('netplayCoreCandidates', () => {
+  const rom = (systemId: string, filePath: string) => ({ systemId, filePath })
+  const gb = [
+    core('vbam_libretro', 'VBA-M', ['gb', 'gbc', 'gba'], ['gb', 'gbc', 'gba']),
+    core('gambatte_libretro', 'Gambatte', ['gb', 'gbc'], ['gb', 'gbc']),
+    core('sameboy_libretro', 'SameBoy', ['gb', 'gbc'], ['gb', 'gbc']),
+    core('fceumm_libretro', 'FCEUmm', ['nes'], ['nes']),
+  ]
+
+  it('o padrão do sistema primeiro, depois o ranking, sem repetir', () => {
+    expect(netplayCoreCandidates(rom('gb', 'C:/j/Tetris.gb'), gb, { gb: 'sameboy_libretro' })).toEqual([
+      'sameboy_libretro',
+      'gambatte_libretro',
+      'vbam_libretro',
+    ])
+  })
+
+  it('só cores instalados que atendem o sistema da ROM', () => {
+    // o FCEUmm não abre Game Boy, e um padrão que não está instalado não vale
+    expect(netplayCoreCandidates(rom('gb', 'C:/j/Tetris.gb'), gb, { gb: 'mgba_libretro' })).toEqual([
+      'gambatte_libretro',
+      'sameboy_libretro',
+      'vbam_libretro',
+    ])
+    expect(netplayCoreCandidates(rom('snes', 'C:/j/Mario.sfc'), gb, {})).toEqual([])
   })
 })

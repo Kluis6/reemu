@@ -235,7 +235,7 @@ impl NetplayState {
             };
             for ef in &fx {
                 if let Effect::EmitInvite(inv) = ef {
-                    *self.lock_invite() = Some(inv.clone());
+                    *self.lock_invite() = Some((**inv).clone());
                 }
             }
             if let Some((generation, delay)) = timer {
@@ -593,6 +593,7 @@ pub(crate) fn installed_core_version(app: &AppHandle, core_id: &str) -> Option<S
 
 /// Monta o corpo de criação da sessão a partir da ROM carregada, do `game_id`
 /// mapeado na biblioteca do host e do jogo RA ativo.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_body_for(
     core_id: &str,
     core_version: &str,
@@ -601,6 +602,7 @@ pub(crate) fn create_body_for(
     resolved_title: Option<String>,
     ra_game_id: Option<u32>,
     rom_offer: bool,
+    party_id: Option<String>,
 ) -> CreateBody {
     let game_title = resolved_title
         .filter(|t| !t.trim().is_empty())
@@ -614,6 +616,7 @@ pub(crate) fn create_body_for(
         core_version: core_version.to_owned(),
         content_md5: rom.md5.clone(),
         rom_offer,
+        party_id,
     }
 }
 
@@ -737,6 +740,7 @@ pub async fn netplay_invite(
     alva_id: String,
     rom_id: String,
     rom_offer: Option<bool>,
+    party_id: Option<String>,
 ) -> Result<NetplayStatusDto, String> {
     let np = app.state::<NetplayState>();
     let _op = np.op_lock.lock().await;
@@ -793,6 +797,7 @@ pub async fn netplay_invite(
         mapped_title,
         ra_game_id,
         offer,
+        party_id.clone(),
     );
     let created = np.signaling.create(&body).await?;
 
@@ -855,6 +860,7 @@ pub async fn netplay_invite(
             game_id_known: Some(created.game_id_known),
             input_delay: requested_delay,
             was_hardcore,
+            party_id,
             ..Match::default()
         };
         (m.status(), next_gen)
@@ -1400,7 +1406,9 @@ mod tests {
             Some("Super Mario Kart".into()),
             Some(232),
             true,
+            Some("p1".into()),
         );
+        assert_eq!(b.party_id.as_deref(), Some("p1"));
         assert_eq!(
             (
                 b.game_id.as_deref(),
@@ -1429,6 +1437,7 @@ mod tests {
             None,
             None,
             false,
+            None,
         );
         assert_eq!(b2.game_id, None);
         assert_eq!(b2.content_md5, "");
