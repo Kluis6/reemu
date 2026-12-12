@@ -1469,12 +1469,7 @@ mod serialization_tests {
         static LAST_CHAR: AtomicU32 = AtomicU32::new(0);
         static LAST_KEYCODE: AtomicU32 = AtomicU32::new(0);
 
-        unsafe extern "C" fn on_key(
-            down: bool,
-            keycode: c_uint,
-            character: u32,
-            _modifiers: u16,
-        ) {
+        unsafe extern "C" fn on_key(down: bool, keycode: c_uint, character: u32, _modifiers: u16) {
             if down {
                 LAST_KEYCODE.store(keycode, Ordering::SeqCst);
                 LAST_CHAR.store(character, Ordering::SeqCst);
@@ -1491,7 +1486,9 @@ mod serialization_tests {
         let ok = unsafe {
             environment_cb(
                 sys::RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK,
-                (&reg as *const sys::retro_keyboard_callback).cast_mut().cast(),
+                (&reg as *const sys::retro_keyboard_callback)
+                    .cast_mut()
+                    .cast(),
             )
         };
         assert!(ok);

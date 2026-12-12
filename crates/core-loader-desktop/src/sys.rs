@@ -80,9 +80,8 @@ pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: c_uint = 67;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: c_uint = 68;
 
 /// `retro_keyboard_event_t` / `struct retro_keyboard_callback` (`libretro.h`).
-pub type retro_keyboard_event_t = Option<
-    unsafe extern "C" fn(down: bool, keycode: c_uint, character: u32, key_modifiers: u16),
->;
+pub type retro_keyboard_event_t =
+    Option<unsafe extern "C" fn(down: bool, keycode: c_uint, character: u32, key_modifiers: u16)>;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
