@@ -581,6 +581,7 @@ const en: Messages = {
     remove: 'Remove from the library',
     removeConfirm: 'Press again to remove it from the library. The game file stays on your computer.',
     noCore: 'No core installed for {{platform}} — that\'s what runs the game.',
+    noCoreForExtension: 'No installed {{platform}} core supports .{{ext}} files.',
     editTitle: 'Edit ROM',
     platformHint: 'Fixes ROMs the scan didn\'t identify (they show up under \'Disc\').',
     infoTitle: 'Game details',

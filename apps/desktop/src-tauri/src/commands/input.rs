@@ -3,6 +3,128 @@
 use super::*;
 use crate::app_error::AppError;
 
+/// Converte `(KeyboardEvent.code, KeyboardEvent.key)` para `(RETROK_*, UTF-32)`
+/// segundo `enum retro_key` em `libretro-common/include/libretro.h`.
+fn map_dom_to_retro_key(code: &str, key: Option<&str>) -> (u32, u32) {
+    let keycode = match code {
+        "Backspace" => 8,      // RETROK_BACKSPACE
+        "Tab" => 9,            // RETROK_TAB
+        "Enter" => 13,         // RETROK_RETURN
+        "Pause" => 19,         // RETROK_PAUSE
+        "Escape" => 27,        // RETROK_ESCAPE
+        "Space" => 32,         // RETROK_SPACE
+        "Quote" => 39,         // RETROK_QUOTE
+        "Comma" => 44,         // RETROK_COMMA
+        "Minus" => 45,         // RETROK_MINUS
+        "Period" => 46,        // RETROK_PERIOD
+        "Slash" => 47,         // RETROK_SLASH
+        "Digit0" => 48,        // RETROK_0
+        "Digit1" => 49,        // RETROK_1
+        "Digit2" => 50,        // RETROK_2
+        "Digit3" => 51,        // RETROK_3
+        "Digit4" => 52,        // RETROK_4
+        "Digit5" => 53,        // RETROK_5
+        "Digit6" => 54,        // RETROK_6
+        "Digit7" => 55,        // RETROK_7
+        "Digit8" => 56,        // RETROK_8
+        "Digit9" => 57,        // RETROK_9
+        "Semicolon" => 59,     // RETROK_SEMICOLON
+        "Equal" => 61,         // RETROK_EQUALS
+        "BracketLeft" => 91,   // RETROK_LEFTBRACKET
+        "Backslash" => 92,     // RETROK_BACKSLASH
+        "BracketRight" => 93,  // RETROK_RIGHTBRACKET
+        "Backquote" => 96,     // RETROK_BACKQUOTE
+        "KeyA" => 97,          // RETROK_a
+        "KeyB" => 98,          // RETROK_b
+        "KeyC" => 99,          // RETROK_c
+        "KeyD" => 100,         // RETROK_d
+        "KeyE" => 101,         // RETROK_e
+        "KeyF" => 102,         // RETROK_f
+        "KeyG" => 103,         // RETROK_g
+        "KeyH" => 104,         // RETROK_h
+        "KeyI" => 105,         // RETROK_i
+        "KeyJ" => 106,         // RETROK_j
+        "KeyK" => 107,         // RETROK_k
+        "KeyL" => 108,         // RETROK_l
+        "KeyM" => 109,         // RETROK_m
+        "KeyN" => 110,         // RETROK_n
+        "KeyO" => 111,         // RETROK_o
+        "KeyP" => 112,         // RETROK_p
+        "KeyQ" => 113,         // RETROK_q
+        "KeyR" => 114,         // RETROK_r
+        "KeyS" => 115,         // RETROK_s
+        "KeyT" => 116,         // RETROK_t
+        "KeyU" => 117,         // RETROK_u
+        "KeyV" => 118,         // RETROK_v
+        "KeyW" => 119,         // RETROK_w
+        "KeyX" => 120,         // RETROK_x
+        "KeyY" => 121,         // RETROK_y
+        "KeyZ" => 122,         // RETROK_z
+        "Delete" => 127,       // RETROK_DELETE
+        "Numpad0" => 256,      // RETROK_KP0
+        "Numpad1" => 257,      // RETROK_KP1
+        "Numpad2" => 258,      // RETROK_KP2
+        "Numpad3" => 259,      // RETROK_KP3
+        "Numpad4" => 260,      // RETROK_KP4
+        "Numpad5" => 261,      // RETROK_KP5
+        "Numpad6" => 262,      // RETROK_KP6
+        "Numpad7" => 263,      // RETROK_KP7
+        "Numpad8" => 264,      // RETROK_KP8
+        "Numpad9" => 265,      // RETROK_KP9
+        "NumpadDecimal" => 266,
+        "NumpadDivide" => 267,
+        "NumpadMultiply" => 268,
+        "NumpadSubtract" => 269,
+        "NumpadAdd" => 270,
+        "NumpadEnter" => 271,  // RETROK_KP_ENTER
+        "ArrowUp" => 273,      // RETROK_UP
+        "ArrowDown" => 274,    // RETROK_DOWN
+        "ArrowRight" => 275,   // RETROK_RIGHT
+        "ArrowLeft" => 276,    // RETROK_LEFT
+        "Insert" => 277,       // RETROK_INSERT
+        "Home" => 278,         // RETROK_HOME
+        "End" => 279,          // RETROK_END
+        "PageUp" => 280,       // RETROK_PAGEUP
+        "PageDown" => 281,     // RETROK_PAGEDOWN
+        "F1" => 282,           // RETROK_F1
+        "F2" => 283,
+        "F3" => 284,
+        "F4" => 285,
+        "F5" => 286,
+        "F6" => 287,
+        "F7" => 288,
+        "F8" => 289,
+        "F9" => 290,
+        "F10" => 291,
+        "F11" => 292,
+        "F12" => 293,
+        "ShiftRight" => 303,
+        "ShiftLeft" => 304,
+        "ControlRight" => 305,
+        "ControlLeft" => 306,
+        "AltRight" => 307,
+        "AltLeft" => 308,
+        "MetaRight" => 309,
+        "MetaLeft" => 310,
+        _ => 0, // RETROK_UNKNOWN
+    };
+
+    // Caractere UTF-32 apenas quando `KeyboardEvent.key` representa um único
+    // ponto de código Unicode (não nomes especiais como "Shift" ou "ArrowUp").
+    let character = match key {
+        Some(k) => {
+            let mut chars = k.chars();
+            match (chars.next(), chars.next()) {
+                (Some(ch), None) => ch as u32,
+                _ => 0,
+            }
+        }
+        None => 0,
+    };
+
+    (keycode, character)
+}
+
 /// Recebe `KeyboardEvent.code` da webview (keydown/keyup).
 ///
 /// - Em modo de captura de binding: o evento vai pro frontend, não pro jogo.
@@ -10,15 +132,44 @@ use crate::app_error::AppError;
 /// - Qualquer tecla entra/sai do conjunto segurado (`input_desktop::held`) —
 ///   o loop de eventos resolve as hotkeys configuradas a partir dele, com
 ///   prioridade sobre o input de jogo.
-/// - O mapa teclado→RetroPad só vale em `GameFocused`.
+/// - Se o core carregado registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`
+///   (`libretro.h`, comando 12) e o foco está no jogo, encaminha a tecla crua
+///   ao core em vez de traduzir para RetroPad (evita que digitar letras/Enter/
+///   Espaço dispare botões do controle ao mesmo tempo).
+/// - Caso contrário, o mapa teclado→RetroPad vale em `GameFocused`.
 #[tauri::command]
 pub fn input_key(
     app: AppHandle,
     state: State<'_, AppState>,
     code: String,
     pressed: bool,
+    key: Option<String>,
+    modifiers: Option<u16>,
+    repeat: Option<bool>,
 ) -> Result<(), AppError> {
     use domain::focus::{FocusManager, InputFocus};
+
+    let is_repeat = repeat.unwrap_or(false);
+    let game_focused = state
+        .focus
+        .lock()
+        .map(|f| f.current())
+        .unwrap_or(InputFocus::GameFocused)
+        == InputFocus::GameFocused;
+
+    // Repetição de tecla segurada (ex.: segurar Backspace ao digitar numa
+    // ficção interativa) só vale para cores com keyboard callback em foco.
+    if is_repeat {
+        if pressed && game_focused && state.session.has_keyboard_callback() {
+            let (keycode, character) = map_dom_to_retro_key(&code, key.as_deref());
+            if keycode != 0 || character != 0 {
+                state
+                    .session
+                    .send_keyboard_event(true, keycode, character, modifiers.unwrap_or(0));
+            }
+        }
+        return Ok(());
+    }
 
     // Modo de captura de binding: o evento vai pro frontend, não pro jogo.
     if input_desktop::capture::is_capturing() {
@@ -49,12 +200,23 @@ pub fn input_key(
         poll_hotkeys(&app);
     }
 
-    let game_focused = state
-        .focus
-        .lock()
-        .map(|f| f.current())
-        .unwrap_or(InputFocus::GameFocused)
-        == InputFocus::GameFocused;
+    // Core com callback nativo de teclado (Frotz, MojoZork, computadores retrô):
+    // entrega o evento libretro direto quando o jogo está em foco e não traduz
+    // para RetroPad (o gamepad físico continua livre em paralelo).
+    if state.session.has_keyboard_callback() {
+        if game_focused {
+            let (keycode, character) = map_dom_to_retro_key(&code, key.as_deref());
+            if keycode != 0 || character != 0 {
+                state.session.send_keyboard_event(
+                    pressed,
+                    keycode,
+                    character,
+                    modifiers.unwrap_or(0),
+                );
+            }
+        }
+        return Ok(());
+    }
 
     // Teclado → porta 1: botões e direções de analógico (mapa configurável).
     use input_desktop::keymap::{self, KeyTarget};

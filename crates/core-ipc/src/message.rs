@@ -84,6 +84,14 @@ pub enum ToChild {
     Input {
         ports: [PortInput; 4],
     },
+    /// Evento de teclado físico (`RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`,
+    /// `libretro.h` comando 12) encaminhado a cores que registram o callback.
+    KeyboardEvent {
+        down: bool,
+        keycode: u32,
+        character: u32,
+        key_modifiers: u16,
+    },
     SetCoreOption {
         key: String,
         value: String,
@@ -273,6 +281,8 @@ pub enum ToParent {
     /// uma vez: a partir daí o pai para de dobrar o stick esquerdo como
     /// d-pad (senão mexer o stick aperta/solta as setas junto).
     AnalogUsed,
+    /// Indica se o core carregado registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`.
+    KeyboardCallbackActive(bool),
     /// O core trocou uma opção dele (`RETRO_ENVIRONMENT_SET_VARIABLE`) — o
     /// pai guarda, pra valer nas próximas sessões.
     CoreOptionSet {

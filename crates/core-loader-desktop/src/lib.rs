@@ -59,7 +59,8 @@ pub use crate::discover::{
 };
 pub use crate::execstack::{core_file, exec_stack_env};
 pub use crate::ffi_state::{
-    memory_descriptors, serialization_quirks, take_hw_trace, MemoryDescriptor,
+    dispatch_keyboard_event, has_keyboard_callback, memory_descriptors, serialization_quirks,
+    take_hw_trace, MemoryDescriptor,
 };
 pub use crate::rewind::{RewindBuffer, RewindController, RewindStepOutcome};
 /// Lista de modificadores DRM que o Vulkan do app importa (negociação do

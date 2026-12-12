@@ -103,6 +103,12 @@ enum Command {
     RestoreState(Vec<u8>, Sender<bool>),
     GetSaveRam(Sender<Option<Vec<u8>>>),
     SetSaveRam(Vec<u8>, Sender<bool>),
+    KeyboardEvent {
+        down: bool,
+        keycode: u32,
+        character: u32,
+        key_modifiers: u16,
+    },
     /// Troca o `AudioSink` em runtime (mudou o device / sample rate nas configs).
     ReloadAudio(AudioSinkFactory, Sender<()>),
     GetCoreOptions(Sender<(Vec<CoreOptionDefinition>, HashMap<String, String>)>),
@@ -243,6 +249,8 @@ struct Shared {
     /// Quirks de serialização do core carregado
     /// (`domain::core_loader::serialization_quirk`); 0 sem core.
     serialization_quirks: AtomicU64,
+    /// `true` quando o core carregado registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`.
+    keyboard_callback_active: AtomicBool,
     /// Caminho temporário extraído pelo core para arquivos `.zip`/`.7z`.
     extracted_content_path: Mutex<Option<PathBuf>>,
     /// Ouvinte de pedidos HTTP e eventos do RetroAchievements vindos do core.
@@ -421,6 +429,7 @@ impl EmuSession {
             core_set_options: Mutex::new(Vec::new()),
             loading_core: Mutex::new(None),
             serialization_quirks: AtomicU64::new(0),
+            keyboard_callback_active: AtomicBool::new(false),
             extracted_content_path: Mutex::new(None),
             ra_sink: Mutex::new(None),
             ra_gen: AtomicU64::new(0),
@@ -561,6 +570,27 @@ impl EmuSession {
     /// O app recusa gravar em disco o estado de core `SINGLE_SESSION`.
     pub fn serialization_quirks(&self) -> u64 {
         self.shared.serialization_quirks.load(Ordering::Acquire)
+    }
+
+    /// `true` quando o core carregado registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`.
+    pub fn has_keyboard_callback(&self) -> bool {
+        self.shared.keyboard_callback_active.load(Ordering::Acquire)
+    }
+
+    /// Encaminha um evento de teclado físico ao core ativo.
+    pub fn send_keyboard_event(
+        &self,
+        down: bool,
+        keycode: u32,
+        character: u32,
+        key_modifiers: u16,
+    ) {
+        let _ = self.tx.send(Command::KeyboardEvent {
+            down,
+            keycode,
+            character,
+            key_modifiers,
+        });
     }
 
     /// Caminho temporário extraído pelo core quando a partida atual abriu um `.zip`/`.7z`.
@@ -1951,6 +1981,11 @@ fn handle_event(
             },
         ),
         ToParent::AnalogUsed => PARENT_ANALOG.mark_used(),
+        ToParent::KeyboardCallbackActive(active) => {
+            shared
+                .keyboard_callback_active
+                .store(active, Ordering::Release);
+        }
         ToParent::CoreOptionSet { key, value } => {
             if shared.netplay_active.load(Ordering::Acquire) {
                 // Na partida o core roda com as opções do host (o convidado as
@@ -2686,6 +2721,9 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     .unwrap_or_else(|p| p.into_inner()) = Some(id.0.clone());
                 // os quirks do core anterior não valem pro novo
                 shared.serialization_quirks.store(0, Ordering::Release);
+                shared
+                    .keyboard_callback_active
+                    .store(false, Ordering::Release);
                 *shared
                     .extracted_content_path
                     .lock()
@@ -2829,6 +2867,10 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                                 collect_local_core_set_options(&shared);
                                 shared.serialization_quirks.store(
                                     core_loader_desktop::serialization_quirks(),
+                                    Ordering::Release,
+                                );
+                                shared.keyboard_callback_active.store(
+                                    core_loader_desktop::has_keyboard_callback(),
                                     Ordering::Release,
                                 );
                                 shared.vk_local_paused.store(false, Ordering::Release);
@@ -3012,6 +3054,9 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
             }
             Command::Unload(reply) => {
                 clear_live_seat_inputs();
+                shared
+                    .keyboard_callback_active
+                    .store(false, Ordering::Release);
                 shared.rewinding.store(false, Ordering::Release);
                 shared.ra_gen.fetch_add(1, Ordering::AcqRel);
                 teardown_vk_local(&shared, &mut sink, current_srm.as_deref());
@@ -3221,6 +3266,31 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                     }
                 }
                 let _ = reply.send(ok);
+            }
+            Command::KeyboardEvent {
+                down,
+                keycode,
+                character,
+                key_modifiers,
+            } => {
+                if let Some(p) = proc.as_ref() {
+                    let _ = p.channel.send(
+                        &ToChild::KeyboardEvent {
+                            down,
+                            keycode,
+                            character,
+                            key_modifiers,
+                        },
+                        &[],
+                    );
+                } else if shared.vk_local_active.load(Ordering::Acquire) {
+                    core_loader_desktop::dispatch_keyboard_event(
+                        down,
+                        keycode,
+                        character,
+                        key_modifiers,
+                    );
+                }
             }
             Command::ReloadAudio(make, reply) => {
                 // fecha o stream cpal antigo antes de abrir o novo (mesmo device).

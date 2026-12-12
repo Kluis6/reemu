@@ -581,6 +581,7 @@ const es: Messages = {
     remove: 'Quitar de la biblioteca',
     removeConfirm: 'Pulsa de nuevo para quitarlo de la biblioteca. El archivo del juego se queda en tu equipo.',
     noCore: 'No hay un núcleo instalado para {{platform}} — es el que ejecuta el juego.',
+    noCoreForExtension: 'Ningún núcleo instalado de {{platform}} admite archivos .{{ext}}.',
     editTitle: 'Editar ROM',
     platformHint: 'Corrige ROMs que el escaneo no identificó (aparecen en \'Disco\').',
     infoTitle: 'Información del juego',

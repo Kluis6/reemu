@@ -29,6 +29,9 @@ pub const RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: c_uint = 8;
 pub const RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: c_uint = 9;
 pub const RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: c_uint = 10;
 pub const RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: c_uint = 11;
+/// `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK` (`libretro.h`, comando 12):
+/// o core registra um callback para eventos de teclado físico.
+pub const RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: c_uint = 12;
 pub const RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE: c_uint = 13;
 pub const RETRO_ENVIRONMENT_SET_HW_RENDER: c_uint = 14;
 pub const RETRO_ENVIRONMENT_GET_VARIABLE: c_uint = 15;
@@ -75,6 +78,17 @@ pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL: c_uint = 54;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY: c_uint = 55;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: c_uint = 67;
 pub const RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: c_uint = 68;
+
+/// `retro_keyboard_event_t` / `struct retro_keyboard_callback` (`libretro.h`).
+pub type retro_keyboard_event_t = Option<
+    unsafe extern "C" fn(down: bool, keycode: c_uint, character: u32, key_modifiers: u16),
+>;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct retro_keyboard_callback {
+    pub callback: retro_keyboard_event_t,
+}
 
 #[repr(C)]
 pub struct retro_message {
@@ -134,6 +148,7 @@ pub const RETRO_MEMORY_VIDEO_RAM: c_uint = 3;
 // --- RETRO_DEVICE_* (base) --- (libretro.h)
 pub const RETRO_DEVICE_NONE: c_uint = 0;
 pub const RETRO_DEVICE_JOYPAD: c_uint = 1;
+pub const RETRO_DEVICE_KEYBOARD: c_uint = 3;
 pub const RETRO_DEVICE_ANALOG: c_uint = 5;
 
 // `retro_input_state_t(port, RETRO_DEVICE_ANALOG, index, id)`:

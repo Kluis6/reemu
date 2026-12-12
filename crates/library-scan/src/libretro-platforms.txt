@@ -84,4 +84,4 @@ wiiu|Nintendo Wii U|wii u;nintendo - wii u|wud;wux;wua;rpx|iso;elf;tmd
 wolfenstein3d|Wolfenstein 3D|wolfenstein 3d;ecwolf|wl1;wl6;sod;sdm;n3d|pk3;exe
 xbox|Xbox|microsoft - xbox;xbox original|xiso|iso;xbe
 xbox360|Xbox 360|xbox_360;microsoft - xbox 360|zar;xcp|iso;m3u;xex
-zmachine|Z-Machine|z-machine;infocom|z1;z2;z3;z4;z5;z6;z7;z8|dat
+zmachine|Z-Machine|z-machine;infocom|z1;z2;z3;z4;z5;z6;z7;z8;zblorb;zlb|dat

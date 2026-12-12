@@ -834,7 +834,12 @@ export function RomDetail() {
           {cores.isSuccess && coreList.length === 0 && (
             <MessageBar intent="warning" className={s.noCoreBar}>
               <MessageBarBody>
-                {t("game.noCore", { platform: platformLabel(rom.systemId) })}
+                {(cores.data ?? []).some((c) => c.systems.includes(rom.systemId)) && ext
+                  ? t("game.noCoreForExtension", {
+                      platform: platformLabel(rom.systemId),
+                      ext,
+                    })
+                  : t("game.noCore", { platform: platformLabel(rom.systemId) })}
               </MessageBarBody>
               <MessageBarActions>
                 <Button appearance="primary" onClick={() => navigate("/settings/cores")}>

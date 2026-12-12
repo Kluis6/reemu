@@ -582,6 +582,7 @@ const ptBR = {
     remove: 'Remover da biblioteca',
     removeConfirm: 'Aperte de novo para remover da biblioteca. O arquivo do jogo continua no computador.',
     noCore: 'Nenhum core instalado para {{platform}} — é ele que roda o jogo.',
+    noCoreForExtension: 'Nenhum core instalado de {{platform}} aceita arquivos .{{ext}}.',
     editTitle: 'Editar ROM',
     platformHint: 'Corrige ROMs que o scan não identificou (ficam em \'Disco\').',
     infoTitle: 'Informações do jogo',

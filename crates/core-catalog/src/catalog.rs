@@ -802,13 +802,24 @@ pub fn find(core_id: &str) -> Option<&'static CatalogEntry> {
     CATALOG.iter().find(|c| c.id == core_id)
 }
 
+/// Cores locais / fora do buildbot oficial cujos sistemas o ReEmu conhece
+/// mesmo sem entrada em [`CATALOG`] (evita que a aba Cores tente baixá-los do
+/// buildbot quando não existem lá).
+const LOCAL_CORE_SYSTEMS: &[(&str, &str)] = &[("frotz_libretro", "Infocom Z-Machine")];
+
 /// Ids de sistema (os da varredura, `library_scan::systems`) que um core do
 /// catálogo atende, tirados do texto `systems` dele. Serve pra escolher o
 /// core de um jogo pelo SISTEMA antes da extensão — `.bin` é aceito por
 /// dezenas de cores, e a ordem alfabética mandava jogo de Mega Drive pro
-/// a5200. Core fora do catálogo → vazio.
+/// a5200. Core fora do catálogo (e fora de [`LOCAL_CORE_SYSTEMS`]) → vazio.
 pub fn system_ids(core_id: &str) -> Vec<&'static str> {
-    find(core_id).map_or_else(Vec::new, |c| systems_from_text(c.systems))
+    if let Some(c) = find(core_id) {
+        return systems_from_text(c.systems);
+    }
+    LOCAL_CORE_SYSTEMS
+        .iter()
+        .find(|(id, _)| *id == core_id)
+        .map_or_else(Vec::new, |(_, systems)| systems_from_text(systems))
 }
 
 fn systems_from_text(text: &str) -> Vec<&'static str> {
@@ -1361,6 +1372,7 @@ mod tests {
         assert_eq!(system_ids("native32emu_libretro"), vec!["native32"]);
         assert_eq!(system_ids("squirreljme_libretro"), vec!["j2me"]);
         assert_eq!(system_ids("mojozork_libretro"), vec!["zmachine"]);
+        assert_eq!(system_ids("frotz_libretro"), vec!["zmachine"]);
         assert_eq!(system_ids("ep128emu_core_libretro"), vec!["enterprise"]);
         let sem: Vec<_> = CATALOG
             .iter()

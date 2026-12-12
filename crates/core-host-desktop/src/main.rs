@@ -883,6 +883,12 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                             ),
                             &[],
                         );
+                        let _ = channel.send(
+                            &ToParent::KeyboardCallbackActive(
+                                core_loader_desktop::has_keyboard_callback(),
+                            ),
+                            &[],
+                        );
                         #[cfg(unix)]
                         let _ = channel.send(&ToParent::Loaded(Ok(av)), &[new_ring.fd()]);
                         #[cfg(windows)]
@@ -1020,6 +1026,19 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             }
             ToChild::Input { ports } => {
                 apply_input(&ports);
+            }
+            ToChild::KeyboardEvent {
+                down,
+                keycode,
+                character,
+                key_modifiers,
+            } => {
+                core_loader_desktop::dispatch_keyboard_event(
+                    down,
+                    keycode,
+                    character,
+                    key_modifiers,
+                );
             }
             ToChild::SetCoreOption { key, value } => {
                 let ok = core_loader_desktop::set_core_option(&key, &value);

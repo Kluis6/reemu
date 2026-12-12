@@ -119,6 +119,9 @@ pub(crate) struct FrontendState {
     /// `SET_AUDIO_CALLBACK`: o `DesktopCore` liga o estado e chama o
     /// callback uma vez depois de cada `retro_run`.
     pub audio_callback: Option<sys::retro_audio_callback>,
+    /// `SET_KEYBOARD_CALLBACK` (`libretro.h`, comando 12): callback de teclado
+    /// físico registrado pelo core (ex.: Frotz, MojoZork, computadores retrô).
+    pub keyboard_callback: sys::retro_keyboard_event_t,
     /// Captura opt-in de mensagens emitidas em `retro_load_game`.
     pub load_message: Option<String>,
     /// Portas declaradas pelo core em `SET_CONTROLLER_INFO` (0 = não
@@ -195,6 +198,7 @@ impl FrontendState {
             geometry_update: None,
             frame_time: None,
             audio_callback: None,
+            keyboard_callback: None,
             load_message: None,
             controller_ports: 0,
             controller_types: Vec::new(),
@@ -523,6 +527,16 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
             if !data.is_null() {
                 let registration = *(data as *const sys::retro_audio_callback);
                 st.audio_callback = registration.callback.map(|_| registration);
+            }
+            true
+        }
+        sys::RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK => {
+            // libretro.h (comando 12): `const struct retro_keyboard_callback *`.
+            if data.is_null() {
+                st.keyboard_callback = None;
+            } else {
+                let registration = *(data as *const sys::retro_keyboard_callback);
+                st.keyboard_callback = registration.callback;
             }
             true
         }
@@ -1342,6 +1356,23 @@ impl GameInfoExt {
     }
 }
 
+/// Indica se o core ativo registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`.
+pub fn has_keyboard_callback() -> bool {
+    lock()
+        .as_ref()
+        .and_then(|st| st.keyboard_callback)
+        .is_some()
+}
+
+/// Entrega um evento de teclado físico ao callback registrado pelo core.
+/// Solta o lock do `FrontendState` antes de chamar o ponteiro C.
+pub fn dispatch_keyboard_event(down: bool, keycode: u32, character: u32, key_modifiers: u16) {
+    let cb = lock().as_ref().and_then(|st| st.keyboard_callback);
+    if let Some(cb) = cb {
+        unsafe { cb(down, keycode, character, key_modifiers) };
+    }
+}
+
 #[cfg(test)]
 mod input_state_tests {
     use super::*;
@@ -1430,5 +1461,44 @@ mod serialization_tests {
             )
         });
         assert_eq!(ctx, sys::RETRO_SAVESTATE_CONTEXT_NORMAL);
+    }
+
+    #[test]
+    fn keyboard_callback_registers_and_dispatches_events() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static LAST_CHAR: AtomicU32 = AtomicU32::new(0);
+        static LAST_KEYCODE: AtomicU32 = AtomicU32::new(0);
+
+        unsafe extern "C" fn on_key(
+            down: bool,
+            keycode: c_uint,
+            character: u32,
+            _modifiers: u16,
+        ) {
+            if down {
+                LAST_KEYCODE.store(keycode, Ordering::SeqCst);
+                LAST_CHAR.store(character, Ordering::SeqCst);
+            }
+        }
+
+        let dir = std::env::temp_dir();
+        let _guard = acquire(&dir, &dir, &dir).expect("estado do core");
+        assert!(!has_keyboard_callback());
+
+        let reg = sys::retro_keyboard_callback {
+            callback: Some(on_key),
+        };
+        let ok = unsafe {
+            environment_cb(
+                sys::RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK,
+                (&reg as *const sys::retro_keyboard_callback).cast_mut().cast(),
+            )
+        };
+        assert!(ok);
+        assert!(has_keyboard_callback());
+
+        dispatch_keyboard_event(true, 97, 'a' as u32, 0);
+        assert_eq!(LAST_KEYCODE.load(Ordering::SeqCst), 97);
+        assert_eq!(LAST_CHAR.load(Ordering::SeqCst), 'a' as u32);
     }
 }
