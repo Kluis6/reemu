@@ -497,6 +497,8 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("prboom_libretro", "PrBoom", "Doom (WAD)", "GPLv2"),
     // Motor do Tomb Raider clássico; o build do Windows pede OpenGL de compatibilidade.
     gl("openlara_libretro", "OpenLara", "Tomb Raider (OpenLara)", "BSD-2-Clause"),
+    // dhewm3; escolhe o renderizador pelo `GET_PREFERRED_HW_RENDER`.
+    gl("boom3_libretro", "Boom 3", "Doom 3 (PK4)", "GPLv3"),
     sw(
         "tic80_libretro",
         "TIC-80",
@@ -958,7 +960,9 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("longman 4980"), "gam4980");
     add(has("elektronika bk"), "bk");
     add(word("coolbar"), "coolbar");
-    add(word("doom"), "doom");
+    // "Doom 3" é o motor do boom3, não o Doom do PrBoom.
+    add(word("doom") && !has("doom 3"), "doom");
+    add(has("doom 3"), "doom3");
     add(has("tomb raider"), "openlara");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
@@ -1345,6 +1349,7 @@ mod tests {
         assert_eq!(system_ids("supermodel_libretro"), vec!["model3"]);
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("openlara_libretro"), vec!["openlara"]);
+        assert_eq!(system_ids("boom3_libretro"), vec!["doom3"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3327,6 +3332,62 @@ mod tests {
         "fase inválida e ZIP recusados antes do core, sem cair".into()
     }
 
+    /// Boom 3: sem os dados do Doom 3 (não são livres), a fumaça confere a
+    /// recusa do loader quando nenhum `.pk4` traz o `default.cfg` (sem ele o
+    /// dhewm3 encerra o processo com `FatalError`) e, com um `.pk4` sintético
+    /// que só traz o `default.cfg`, que o ReEmu aceita o OpenGL core pedido
+    /// pelo renderizador escolhido via `GET_PREFERRED_HW_RENDER`. Depois disso
+    /// o motor para por falta dos materiais do jogo, o que é esperado.
+    fn boom3_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("boom3-system");
+        let base = cores_dir.join("boom3-smoke").join("base");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        let content = base.join("pak000.pk4");
+        let run = || {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "boom3_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+
+        std::fs::write(&content, b"nao e um pk4 do Doom 3").unwrap();
+        let (status, output, detail) = run();
+        if status.and_then(|status| status.code()) != Some(2)
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains("default.cfg"))
+        {
+            return format!("FALHA: Boom 3 sem default.cfg: {output}{detail}");
+        }
+
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&content).unwrap());
+        zip.start_file("default.cfg", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"// fumaca do ReEmu\n").unwrap();
+        zip.finish().unwrap();
+        let (_, output, detail) = run();
+        let Some(context) = output.lines().find_map(|line| {
+            line.strip_prefix("REEMU_HW\tset_hw_render\t3\t")
+                .and_then(|rest| rest.strip_suffix("\taceito"))
+        }) else {
+            return format!("FALHA: Boom 3 sem OpenGL core aceito: {output}{detail}");
+        };
+        format!("sem default.cfg recusado antes do core; OpenGL {context} core aceito")
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4128,6 +4189,7 @@ mod tests {
                 ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
                 ("supermodel_libretro", "ok") => supermodel_smoke(&host, &path, &cores_dir),
                 ("openlara_libretro", "ok") => openlara_smoke(&host, &path, &cores_dir),
+                ("boom3_libretro", "ok") => boom3_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

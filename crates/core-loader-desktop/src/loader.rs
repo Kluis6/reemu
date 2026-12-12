@@ -339,6 +339,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "openlara_libretro" {
             validate_openlara_level(Path::new(rom_path))?;
         }
+        if core_id.0 == "boom3_libretro" {
+            validate_boom3_content(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1166,6 +1169,47 @@ fn validate_openlara_level(path: &Path) -> Result<(), CoreLoadError> {
     Ok(())
 }
 
+/// O dhewm3 do Boom 3 lê o `default.cfg` da pasta do `.pk4` aberto (`base/`)
+/// ou, sem ele, de `demo/` ao lado, solto ou dentro de um `.pk4` (ZIP); sem
+/// nenhum, chama `FatalError("Couldn't load default.cfg")` e encerra o
+/// processo do core (`neo/framework/FileSystem.cpp`, `idFileSystemLocal::Init`).
+/// A conferência vem antes, com uma mensagem que diz o que falta.
+fn validate_boom3_content(path: &Path) -> Result<(), CoreLoadError> {
+    let has_default_cfg = |dir: &Path| {
+        if dir.join("default.cfg").is_file() {
+            return true;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let pk4 = entry.path();
+            pk4.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pk4"))
+                && std::fs::File::open(&pk4)
+                    .ok()
+                    .and_then(|file| zip::ZipArchive::new(std::io::BufReader::new(file)).ok())
+                    .is_some_and(|zip| {
+                        zip.file_names()
+                            .flatten()
+                            .any(|name| name.eq_ignore_ascii_case("default.cfg"))
+                    })
+        })
+    };
+    let Some(dir) = path.parent() else {
+        return Err(CoreLoadError::LoadFailed(
+            "O Boom 3 precisa de um .pk4 dentro da pasta base do Doom 3.".into(),
+        ));
+    };
+    let demo = dir.parent().map(|root| root.join("demo"));
+    if has_default_cfg(dir) || demo.as_deref().is_some_and(has_default_cfg) {
+        return Ok(());
+    }
+    Err(CoreLoadError::LoadFailed(
+        "O Boom 3 precisa dos arquivos do Doom 3 na pasta base (pak000.pk4 a pak008.pk4, versão 1.3.1). Nenhum .pk4 da pasta traz o default.cfg.".into(),
+    ))
+}
+
 fn validate_dirksimple_content(path: &Path, system_dir: &Path) -> Result<(), CoreLoadError> {
     use std::io::Read;
 
@@ -1291,5 +1335,49 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod boom3_tests {
+    use super::validate_boom3_content;
+    use std::io::Write;
+
+    fn game_dir(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("reemu-boom3-{}-{name}", std::process::id()));
+        let base = root.join("base");
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    fn pk4(path: &std::path::Path, entry: &str) {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        zip.start_file(entry, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"// teste").unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn accepts_default_cfg_in_any_pk4_of_the_folder_or_in_demo() {
+        let base = game_dir("pk4");
+        pk4(&base.join("pak000.pk4"), "textures/a.tga");
+        pk4(&base.join("pak002.pk4"), "default.cfg");
+        assert!(validate_boom3_content(&base.join("pak000.pk4")).is_ok());
+
+        let base = game_dir("demo");
+        pk4(&base.join("pak000.pk4"), "textures/a.tga");
+        let demo = base.parent().unwrap().join("demo");
+        std::fs::create_dir_all(&demo).unwrap();
+        pk4(&demo.join("demo00.pk4"), "default.cfg");
+        assert!(validate_boom3_content(&base.join("pak000.pk4")).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_folder_without_default_cfg() {
+        let base = game_dir("vazio");
+        std::fs::write(base.join("pak000.pk4"), b"nao e um pk4").unwrap();
+        pk4(&base.join("pak001.pk4"), "textures/a.tga");
+        assert!(validate_boom3_content(&base.join("pak000.pk4")).is_err());
     }
 }
