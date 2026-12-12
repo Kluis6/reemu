@@ -974,6 +974,8 @@ const ptBR = {
     games_one: '{{count}} jogo',
     games_other: '{{count}} jogos',
     seeAll: 'Ver todos os {{count}} de {{platform}}',
+    // nome do card 2×2 do fim da prateleira, no hover/foco
+    seeAllTile: 'Todos os jogos',
     tabMine: 'Meus jogos',
     tabFav: 'Favoritos',
     addRom: 'Adicionar ROM',

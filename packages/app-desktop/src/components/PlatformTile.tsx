@@ -1,5 +1,6 @@
 import { Card, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { initials } from "../lib/initials";
 import { useCardStyles } from "../styles/xbox";
 
@@ -58,8 +59,10 @@ const useStyles = makeStyles({
       // some até o onLoad — mesmo motivo do GameCard (evita mostrar a
       // imagem ainda decodificando).
       opacity: 0,
-      transitionProperty: "opacity",
-      transitionDuration: tokens.durationGentle,
+      // o zoom no hover/foco vem do `useCardStyles.card` (`[data-art] img`),
+      // com a mesma transição da capa do GameCard
+      transitionProperty: "transform, opacity",
+      transitionDuration: `${tokens.durationSlow}, ${tokens.durationGentle}`,
       transitionTimingFunction: tokens.curveEasyEase,
       "&[data-loaded]": { opacity: 1 },
     },
@@ -85,7 +88,9 @@ function TileCell({
   const [loaded, setLoaded] = useState(false);
   const showArt = item.boxart && !broken;
   return (
-    <div className={cellClassName}>
+    // `data-art`: cada célula recorta a própria capa e dá o mesmo zoom da
+    // capa de um card de jogo quando o card recebe hover ou foco.
+    <div className={cellClassName} data-art>
       {showArt ? (
         <img
           src={item.boxart ?? undefined}
@@ -106,8 +111,10 @@ function TileCell({
 }
 
 /**
- * "Card de 4" no fim da prateleira de uma plataforma: 2×2 de capas, sem
- * texto (estilo "Jump back in" do Xbox). Clicar leva pra `/library/<systemId>`.
+ * "Card de 4" no fim da prateleira de uma plataforma: 2×2 de capas (estilo
+ * "Jump back in" do Xbox). No hover/foco faz o mesmo que um card de jogo: as
+ * quatro capas dão zoom e "Todos os jogos" aparece embaixo, na faixa do nome
+ * (`data-meta`). Clicar leva pra `/library/<systemId>`.
  * Mesmo `<Card>` do Fluent que o `GameCard` (não `<Button>`) — é dali que
  * vem o anel de hover/foco, pra ficar idêntico ao resto da prateleira.
  */
@@ -120,6 +127,7 @@ export function PlatformTile({
   onClick: () => void;
   ariaLabel: string;
 }) {
+  const { t } = useTranslation();
   const s = useStyles();
   const c = useCardStyles();
   const cells = sample.slice(0, 4);
@@ -149,6 +157,9 @@ export function PlatformTile({
         {Array.from({ length: Math.max(0, 4 - cells.length) }).map((_, i) => (
           <div key={`e${i}`} className={s.cell} />
         ))}
+      </div>
+      <div className={c.meta} data-meta>
+        <span className={c.titleText}>{t("library.seeAllTile")}</span>
       </div>
     </Card>
   );

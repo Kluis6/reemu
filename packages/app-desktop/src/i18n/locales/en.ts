@@ -973,6 +973,7 @@ const en: Messages = {
     games_one: '{{count}} game',
     games_other: '{{count}} games',
     seeAll: 'See all {{count}} {{platform}} games',
+    seeAllTile: 'All games',
     tabMine: 'My games',
     tabFav: 'Favorites',
     addRom: 'Add ROM',
