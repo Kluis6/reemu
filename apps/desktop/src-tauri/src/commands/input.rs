@@ -125,6 +125,12 @@ fn map_dom_to_retro_key(code: &str, key: Option<&str>) -> (u32, u32) {
     (keycode, character)
 }
 
+/// Cores de ficção interativa: o teclado é o jogo, e cada letra digitada não
+/// pode apertar também um botão do RetroPad.
+fn keyboard_only_core(core_id: Option<&str>) -> bool {
+    matches!(core_id, Some("frotz_libretro" | "mojozork_libretro"))
+}
+
 /// Recebe `KeyboardEvent.code` da webview (keydown/keyup).
 ///
 /// - Em modo de captura de binding: o evento vai pro frontend, não pro jogo.
@@ -134,9 +140,12 @@ fn map_dom_to_retro_key(code: &str, key: Option<&str>) -> (u32, u32) {
 ///   prioridade sobre o input de jogo.
 /// - Se o core carregado registrou `RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`
 ///   (`libretro.h`, comando 12) e o foco está no jogo, encaminha a tecla crua
-///   ao core em vez de traduzir para RetroPad (evita que digitar letras/Enter/
-///   Espaço dispare botões do controle ao mesmo tempo).
-/// - Caso contrário, o mapa teclado→RetroPad vale em `GameFocused`.
+///   ao core. Nos cores de texto ([`keyboard_only_core`]) a tecla não vira
+///   RetroPad (digitar letras/Enter/Espaço não dispara botões); nos demais
+///   (VICE, PUAE, DOSBox Pure, UZDoom...) vai também pro mapa, como no padrão
+///   do RetroArch, e quem joga com o teclado no lugar do joystick continua
+///   jogando.
+/// - O mapa teclado→RetroPad vale em `GameFocused`.
 #[tauri::command]
 pub fn input_key(
     app: AppHandle,
@@ -201,8 +210,8 @@ pub fn input_key(
     }
 
     // Core com callback nativo de teclado (Frotz, MojoZork, computadores retrô):
-    // entrega o evento libretro direto quando o jogo está em foco e não traduz
-    // para RetroPad (o gamepad físico continua livre em paralelo).
+    // entrega o evento libretro direto quando o jogo está em foco. Só os cores
+    // de texto ficam sem o mapa do RetroPad (o gamepad físico continua livre).
     if state.session.has_keyboard_callback() {
         if game_focused {
             let (keycode, character) = map_dom_to_retro_key(&code, key.as_deref());
@@ -215,7 +224,9 @@ pub fn input_key(
                 );
             }
         }
-        return Ok(());
+        if keyboard_only_core(state.session.loaded_core().as_deref()) {
+            return Ok(());
+        }
     }
 
     // Teclado → porta 1: botões e direções de analógico (mapa configurável).
@@ -637,4 +648,25 @@ pub async fn list_controller_mappings(
                 .collect(),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::keyboard_only_core;
+
+    #[test]
+    fn only_text_cores_keep_the_keyboard_away_from_the_retropad() {
+        assert!(keyboard_only_core(Some("frotz_libretro")));
+        assert!(keyboard_only_core(Some("mojozork_libretro")));
+        // Registram o callback, mas jogam com o teclado no lugar do joystick.
+        for core in [
+            "vice_x64sc_libretro",
+            "puae_libretro",
+            "dosbox_pure_libretro",
+            "uzdoom_libretro",
+        ] {
+            assert!(!keyboard_only_core(Some(core)), "{core}");
+        }
+        assert!(!keyboard_only_core(None));
+    }
 }
