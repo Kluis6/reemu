@@ -1,6 +1,7 @@
 # Referência: libretro/libretro-core-info @ eac3a2784d428444aa2bd472039b5c5540141af1
 # id | rótulo | aliases de pasta | extensões específicas | extensões que exigem pasta
 # Extensões genéricas e pacotes nativos só contam dentro de uma pasta da plataforma.
+3dengine|3D Engine|3dengine;libretro 3dengine||obj;png;jpg
 amstrad_pcw|Amstrad PCW|pcw;amstrad - pcw||dsk;m3u
 bbk|BBK Electronic Dictionary|bbk electronic dictionary;bbkemu||gam
 bennugd|Bennu Game Development|bgdi||dcb;dat;exe

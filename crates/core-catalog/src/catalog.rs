@@ -499,6 +499,9 @@ pub const CATALOG: &[CatalogEntry] = &[
     gl("openlara_libretro", "OpenLara", "Tomb Raider (OpenLara)", "BSD-2-Clause"),
     // dhewm3; escolhe o renderizador pelo `GET_PREFERRED_HW_RENDER`.
     gl("boom3_libretro", "Boom 3", "Doom 3 (PK4)", "GPLv3"),
+    // Demonstração técnica do libretro GL: modelos .obj e imagens .png/.jpg.
+    // Pede OpenGL de compatibilidade sem versão.
+    gl("3dengine_libretro", "3D Engine", "3D Engine (demo técnica)", "GPLv3"),
     sw(
         "tic80_libretro",
         "TIC-80",
@@ -964,6 +967,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(word("doom") && !has("doom 3"), "doom");
     add(has("doom 3"), "doom3");
     add(has("tomb raider"), "openlara");
+    add(has("3d engine"), "3dengine");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1350,6 +1354,7 @@ mod tests {
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("openlara_libretro"), vec!["openlara"]);
         assert_eq!(system_ids("boom3_libretro"), vec!["doom3"]);
+        assert_eq!(system_ids("3dengine_libretro"), vec!["3dengine"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3388,6 +3393,71 @@ mod tests {
         format!("sem default.cfg recusado antes do core; OpenGL {context} core aceito")
     }
 
+    fn engine3d_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        // PNG 4x4 todo vermelho (RGB de 8 bits). O visualizador de imagens do
+        // core usa a imagem como textura dos cubos.
+        const RED_PNG: [u8; 74] = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x26, 0x93, 0x09, 0x29, 0x00, 0x00, 0x00, 0x11, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x47, 0x08, 0x16, 0x5e, 0x0e, 0x00, 0xae, 0x93,
+            0x0f, 0xf1, 0xa6, 0x94, 0x48, 0x23, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+            0xae, 0x42, 0x60, 0x82,
+        ];
+        let system = cores_dir.join("3dengine-system");
+        let media = cores_dir.join("3dengine-smoke");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(media.with_extension("png"), RED_PNG).unwrap();
+        std::fs::write(
+            media.with_extension("obj"),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        let run = |ext| {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "3dengine_libretro".as_ref(),
+                    media.with_extension(ext).as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+
+        let (status, output, detail) = run("png");
+        if !status.is_some_and(|status| status.success()) {
+            return format!("FALHA: 3D Engine com PNG: {output}{detail}");
+        }
+        let Some(context) = output.lines().find_map(|line| {
+            line.strip_prefix("REEMU_HW\tset_hw_render\t1\t")
+                .and_then(|rest| rest.strip_suffix("\taceito"))
+        }) else {
+            return format!("FALHA: 3D Engine sem OpenGL de compatibilidade aceito: {output}");
+        };
+        if !output
+            .lines()
+            .any(|line| line == "REEMU_RUN_CENTER\t255\t0\t0")
+        {
+            return format!("FALHA: 3D Engine não desenhou a textura vermelha: {output}");
+        }
+
+        let (status, output, detail) = run("obj");
+        if !status.is_some_and(|status| status.success())
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_OK\t"))
+        {
+            return format!("FALHA: 3D Engine com OBJ: {output}{detail}");
+        }
+        format!("OpenGL de compatibilidade aceito (versão pedida {context}); PNG desenhado e OBJ aberto")
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4190,6 +4260,7 @@ mod tests {
                 ("supermodel_libretro", "ok") => supermodel_smoke(&host, &path, &cores_dir),
                 ("openlara_libretro", "ok") => openlara_smoke(&host, &path, &cores_dir),
                 ("boom3_libretro", "ok") => boom3_smoke(&host, &path, &cores_dir),
+                ("3dengine_libretro", "ok") => engine3d_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

@@ -912,9 +912,13 @@ no `emu-session`, ver `docs/historico.md`).
         jogo. O ReEmu aceita o OpenGL 4.3 core que ele pede; sem
         `default.cfg` o motor encerra o processo, então o loader confere
         antes. Falta testar com os dados do jogo e o renderizador Vulkan.
-      - **Próximo nos cores com rota gráfica:** `3dengine` e `nuance`, que
-        também pedem OpenGL; validar o contexto e a primeira saída pelo
-        core-host (avisar antes de mudar core ou GPU).
+      - 3D Engine integrado (2026-12-12): demonstração técnica do libretro GL
+        que abre modelos `.obj` e imagens `.png`/`.jpg` numa pasta
+        `3D Engine`. Pede OpenGL de compatibilidade, que o ReEmu já aceitava.
+        Falta testar controle, JPG e modelo com material no app.
+      - **Próximo nos cores com rota gráfica:** `nuance`, que também pede
+        OpenGL; validar o contexto e a primeira saída pelo core-host (avisar
+        antes de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

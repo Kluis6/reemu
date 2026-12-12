@@ -6375,3 +6375,11 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Não verificado:** sem os dados do Doom 3, imagem, áudio, saves (`savegames/` na pasta do jogo), controles, o renderizador Vulkan, o ARB2 e Linux x64. Resurrection of Evil é do `boom3_xp`, sem pacote no buildbot. Licença: a documentação diz GPLv3 e o Core Info diz GPLv2; ficou GPLv3, a do `COPYING.txt` citado pela documentação.
 - **Fontes:** <https://docs.libretro.com/library/boom3/>, <https://github.com/libretro/libretro-core-info/blob/master/boom3_libretro.info> e <https://github.com/libretro/boom3> (`neo/sys/libretro/libretro.cpp`, `neo/framework/FileSystem.cpp`).
 
+## 2026-12-12 — Cores: 3D Engine integrado
+
+- **O que entrou:** `3dengine_libretro` no catálogo como core OpenGL e uma plataforma nova, `3dengine` ("3D Engine"), na tabela da varredura: pastas `3D Engine`, `3dengine` e `Libretro 3DEngine` (o nome de diretório da documentação), com `.obj`, `.png` e `.jpg` só dentro dessas pastas. O `.mtl`, que o Core Info também lista, ficou de fora porque é o arquivo de materiais que acompanha o `.obj`, e cada modelo apareceria duas vezes.
+- **GPU:** no Windows o core pede `RETRO_HW_CONTEXT_OPENGL` (1 no `libretro.h`), com versão 0.0 e profundidade, depois de perguntar `GET_PREFERRED_HW_RENDER`. O ReEmu já aceitava esse pedido. Não mudou nada no caminho de GPU.
+- **Fumaça:** um PNG 4×4 vermelho virou a textura dos cubos (o centro da imagem saiu 255,0,0), e um OBJ de um triângulo abriu no visualizador de modelos. Em teste manual, um PNG inválido rodou sem imagem e um OBJ inválido abriu sem cair, então o loader não ganhou conferência. As chamadas 25 (`GET_SENSOR_INTERFACE`) e 96 (`GET_VIDEO_VIEWS_STATUS`) respondem `false`; pelo `libretro.h` são opcionais, e o core segue sem sensor e sem VR.
+- **Não verificado:** controle, JPG, modelo com material e textura, câmera, localização e Linux x64. O core não tem save state.
+- **Fontes:** <https://docs.libretro.com/library/3dengine/>, <https://github.com/libretro/libretro-core-info/blob/master/3dengine_libretro.info>, <https://github.com/libretro/libretro-3dengine/blob/master/libretro.cpp> e <https://github.com/libretro/libretro-common/blob/master/include/libretro.h>.
+
