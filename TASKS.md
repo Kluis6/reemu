@@ -941,9 +941,12 @@ no `emu-session`, ver `docs/historico.md`).
       - Vircon32 integrado (2026-12-12): console virtual com a BIOS
         embutida, OpenGL core 3.0. O loader confere a assinatura `V32-CART`;
         Rewind desligado pelo tamanho do estado. Rodou o "Simple Tennis".
-      - **Restam no grupo de rota gráfica:** `doukutsu_rs` e `thepowdertoy`
-        (dependem da abertura sem conteúdo, etapa 4) e `omicron` (só Linux
-        x64). Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar`
+      - doukutsu-rs integrado (2026-12-12): plataforma nova `cavestory`,
+        abre o `Doukutsu.exe` freeware (só ele vira jogo na pasta), OpenGL
+        core 2.1. O loader confere a pasta `data`. O Quit do menu do jogo
+        pede SHUTDOWN (item acima).
+      - **Restam no grupo de rota gráfica:** `thepowdertoy` (depende da
+        abertura sem conteúdo, etapa 4) e `omicron` (só Linux x64). Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar`
         primeiro).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os

@@ -533,6 +533,14 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Vircon32 (console virtual)",
         "BSD-3-Clause",
     ),
+    // Engine do Cave Story; abre o `Doukutsu.exe` freeware com a pasta `data`
+    // ao lado e pede OpenGL core 2.1.
+    gl(
+        "doukutsu_rs_libretro",
+        "doukutsu-rs",
+        "Cave Story (Doukutsu.exe)",
+        "MIT",
+    ),
     // --- gerados por scripts/gen_core_catalog.py (libretro-core-info) ---
     sw("crocods_libretro", "CrocoDS", "Amstrad CPC", "MIT"),
     sw("dice_libretro", "DICE", "Arcade", "GPLv3"),
@@ -996,6 +1004,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(word("nuon"), "nuon");
     add(has("duke nukem 3d"), "duke3d");
     add(word("vircon32"), "vircon32");
+    add(has("cave story"), "cavestory");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1387,6 +1396,7 @@ mod tests {
         assert_eq!(system_ids("eduke32_libretro"), vec!["duke3d"]);
         assert_eq!(system_ids("uzdoom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("vircon32_libretro"), vec!["vircon32"]);
+        assert_eq!(system_ids("doukutsu_rs_libretro"), vec!["cavestory"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3787,6 +3797,76 @@ mod tests {
             .into()
     }
 
+    /// Um `Doukutsu.exe` sem a pasta `data` ao lado é recusado antes do core
+    /// (sem ela o core abre numa tela de erro). Com `REEMU_CAVESTORY_DIR` (a
+    /// pasta do Cave Story freeware, como a "Cave Story (En).zip" dos assets do
+    /// buildbot), roda o jogo no ritmo real — o core conta o tempo pelo
+    /// relógio, então sem `--paced` fica parado na abertura — e exige imagem
+    /// e áudio audível no OpenGL core 2.1.
+    fn doukutsu_rs_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let system = cores_dir.join("doukutsu-rs-system");
+        let lone = cores_dir.join("doukutsu-rs-sem-data");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&lone).unwrap();
+        let run = |content: &Path, frames: &str, paced: bool| {
+            let mut args: Vec<&std::ffi::OsStr> = vec![
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "doukutsu_rs_libretro".as_ref(),
+                content.as_os_str(),
+                frames.as_ref(),
+                system.as_os_str(),
+            ];
+            if paced {
+                args.push("--paced".as_ref());
+            }
+            run_host_env(
+                host,
+                core,
+                &args,
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+
+        let exe = lone.join("Doukutsu.exe");
+        std::fs::write(&exe, b"MZ sem a pasta data").unwrap();
+        let (status, output, detail) = run(&exe, "10", false);
+        if status.and_then(|status| status.code()) != Some(2)
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains("data"))
+        {
+            return format!("FALHA: doukutsu-rs sem a pasta data: {output}{detail}");
+        }
+        let Some(game) = std::env::var_os("REEMU_CAVESTORY_DIR").map(PathBuf::from) else {
+            return "sem a pasta data recusado antes do core; jogo pendente (REEMU_CAVESTORY_DIR)"
+                .into();
+        };
+        let (status, output, detail) = run(&game.join("Doukutsu.exe"), "720", true);
+        let played = output.lines().any(|line| {
+            line.strip_prefix("REEMU_RUN_OK\t").is_some_and(|rest| {
+                let fields: Vec<u64> = rest
+                    .split('\t')
+                    .take(2)
+                    .filter_map(|f| f.parse().ok())
+                    .collect();
+                fields.len() == 2 && fields[1] > 0
+            })
+        });
+        if !status.is_some_and(|status| status.success())
+            || !played
+            || !output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_HW\tset_hw_render\t3\t2.1\taceito")
+        {
+            return format!("FALHA: doukutsu-rs com o Cave Story: {output}{detail}");
+        }
+        "sem a pasta data recusado antes do core; OpenGL core 2.1 aceito, título com imagem e música"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4594,6 +4674,7 @@ mod tests {
                 ("eduke32_libretro", "ok") => eduke32_smoke(&host, &path, &cores_dir),
                 ("uzdoom_libretro", "ok") => uzdoom_smoke(&host, &path, &cores_dir),
                 ("vircon32_libretro", "ok") => vircon32_smoke(&host, &path, &cores_dir),
+                ("doukutsu_rs_libretro", "ok") => doukutsu_rs_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

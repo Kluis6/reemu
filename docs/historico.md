@@ -6420,3 +6420,14 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Não verificado:** abertura sem conteúdo (o core declara `SET_SUPPORT_NO_GAME`), controles, netplay e Linux x64.
 - **Fontes:** <https://docs.libretro.com/library/vircon32/>, <https://github.com/libretro/libretro-core-info/blob/master/vircon32_libretro.info> e <https://github.com/vircon32/vircon32-libretro> (`libretro.cpp`, `VirconDefinitions/FileFormats.hpp` e `Constants.hpp`, revisão `8b4ff35`).
 
+## 2026-12-12 — Cores: doukutsu-rs integrado
+
+- **O que entrou:** `doukutsu_rs_libretro` no catálogo como core OpenGL da plataforma nova `cavestory` ("Cave Story"). O Core Info manda carregar o `Doukutsu.exe` (`supported_extensions = "exe|dll|so"`), então a abertura sem conteúdo (etapa 4) não é necessária.
+- **Biblioteca:** `.exe` só conta dentro de uma pasta do Cave Story (`Cave Story`, `Cave Story (en)`, `doukutsu`...), e ali só o `Doukutsu.exe`: o freeware traz também o `DoConfig.exe` e o `OrgView.exe`, que abririam o mesmo jogo como entradas repetidas.
+- **GPU:** o port pede `RETRO_HW_CONTEXT_OPENGL_CORE` com versão 2.1 (`ContextType::OpenGlCore`, `version_major: 2`, `version_minor: 1` no `src/libretro.rs` do port, revisão `2e6504e`). O ReEmu aceita e cria o 3.1 de sempre; rodou na NVIDIA. Não mudou nada no caminho de GPU; o ponto do 3.1 pela `WGL_ARB_create_context` continua no TASKS.
+- **Conteúdo:** o core lê a pasta `data` ao lado do executável e extrai músicas e o resto do próprio `Doukutsu.exe`. Sem a pasta, o `retro_load_game` dá certo e o jogo abre numa tela de erro ("Failed to load game data"); o loader recusa antes, com uma mensagem.
+- **Tempo:** o port registra `SET_FRAME_TIME_CALLBACK` e anda pelo tempo que recebe. No app os quadros são em tempo real; no core-host sem `--paced` ele ficou na abertura "Studio Pixel presents". No ritmo real, chegou à tela de título com música.
+- **Teste com jogo:** o Cave Story freeware dos assets do buildbot da libretro ("Cave Story (En).zip"). Na fumaça, `REEMU_CAVESTORY_DIR` aponta para a pasta do jogo (arquivos de terceiros não entram no repositório).
+- **Efeito colateral:** o core grava um `imgui.ini` (da interface de depuração) na pasta de trabalho do processo, não nas pastas de saves ou de sistema; no teste apareceu em `crates/core-catalog/`. No app, onde ele cai depende da pasta de trabalho do core-host.
+- **Não verificado:** outros ports do Cave Story, abertura sem conteúdo, controles, saves e Linux x64. Sem save state (Core Info). O Quit do menu pede `RETRO_ENVIRONMENT_SHUTDOWN` (`request_shutdown` no port), que o ReEmu não atende.
+- **Fontes:** <https://github.com/libretro/libretro-core-info/blob/master/doukutsu_rs_libretro.info> e <https://github.com/DrGlaucous/doukutsu-rs-libretro> (`src/libretro.rs`, revisão `2e6504e`); `libretro.h` de <https://github.com/libretro/libretro-common> para `SET_FRAME_TIME_CALLBACK` e `SHUTDOWN`.

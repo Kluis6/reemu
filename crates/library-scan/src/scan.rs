@@ -249,6 +249,7 @@ fn recognized(path: &Path, root: &Path) -> bool {
         || is_daphne_rom_companion(path, &ext)
         || is_unplayable_disc_dump(path, root, &ext, false)
         || is_prboom_data(path, &ext, folder_system)
+        || is_cavestory_tool(path, &ext, folder_system)
     {
         return false;
     }
@@ -294,6 +295,13 @@ fn named_dir(path: &Path, name: &str) -> bool {
 
 fn is_prboom_data(path: &Path, ext: &str, folder_system: Option<&str>) -> bool {
     ext == "wad" && folder_system == Some("doom") && named_dir(path, "prboom.wad")
+}
+
+/// O Cave Story freeware traz `DoConfig.exe` (configuração) e `OrgView.exe`
+/// (tocador de música) ao lado do `Doukutsu.exe`; só o jogo vira entrada. O
+/// Core Info do doukutsu-rs manda carregar o `Doukutsu.exe`.
+fn is_cavestory_tool(path: &Path, ext: &str, folder_system: Option<&str>) -> bool {
+    ext == "exe" && folder_system == Some("cavestory") && !named_dir(path, "doukutsu.exe")
 }
 
 /// Reconhece o layout Daphne com uma pasta de vídeo na primeira linha e
@@ -457,7 +465,8 @@ where
         let raw_nintendo_disc = matches!(ext.as_str(), "iso" | "gcm");
         let confirmed_triforce = raw_nintendo_disc && crate::is_triforce_disc(path);
         let folder_system = folder_system.filter(|sys| *sys != "triforce" || !raw_nintendo_disc);
-        if is_prboom_data(path, &ext, folder_system) {
+        if is_prboom_data(path, &ext, folder_system) || is_cavestory_tool(path, &ext, folder_system)
+        {
             continue;
         }
         let nintendo_disc = matches!(folder_system, Some("gamecube" | "wii"))

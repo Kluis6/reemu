@@ -103,8 +103,10 @@ acompanham a fila de integração.
    GPU, e `nuance` também, com a BIOS do emulador na tabela de BIOS.
    `eduke32` entrou com a conferência do `GAME.CON` e da paleta no loader,
    e `uzdoom` com a do IWAD. `vircon32` entrou com a conferência do
-   cartucho e sem Rewind. O grupo segue com `vitaquake3`, `doukutsu_rs`,
-   `thepowdertoy` e `omicron` (este só para Linux x64).
+   cartucho e sem Rewind. `doukutsu_rs` entrou abrindo o `Doukutsu.exe`
+   (plataforma `cavestory`), com a conferência da pasta `data`. O grupo
+   segue com `vitaquake3`, `thepowdertoy` e `omicron` (este só para Linux
+   x64).
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
    `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
    alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,

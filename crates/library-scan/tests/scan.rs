@@ -57,6 +57,32 @@ async fn scan_uses_explicit_categories_for_shared_computer_media() {
 }
 
 #[tokio::test]
+async fn cave_story_folder_lists_only_the_game_executable() {
+    let dir = scratch_dir();
+    for name in [
+        "Cave Story (en)/Doukutsu.exe",
+        "Cave Story (en)/DoConfig.exe",
+        "Cave Story (en)/OrgView.exe",
+        "Cave Story (en)/data/Npc/NpcSym.pbm",
+        "Downloads/Setup.exe",
+    ] {
+        write(&dir, name, name.as_bytes());
+    }
+    let repo = db::RomsRepo::new(db::connect_in_memory().await.unwrap());
+    let report = scan_into(&repo, &dir, 1, |_| {}).await.unwrap();
+    assert_eq!(report.added, 1, "{report:?}");
+    assert_eq!(library_scan::count_roms(&dir), 1);
+    let games = repo.list_by_system("cavestory").await.unwrap();
+    assert_eq!(games.len(), 1);
+    assert!(
+        games[0].file_path.ends_with("Doukutsu.exe"),
+        "{}",
+        games[0].file_path
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn apple_ii_disk_scan_keeps_ambiguous_formats_in_context() {
     let dir = scratch_dir();
     write(&dir, "Apple - II/Color.dsk", b"apple disk");

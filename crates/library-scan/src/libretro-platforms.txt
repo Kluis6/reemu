@@ -7,6 +7,7 @@ bbk|BBK Electronic Dictionary|bbk electronic dictionary;bbkemu||gam
 bennugd|Bennu Game Development|bgdi||dcb;dat;exe
 bk|Elektronika BK|bk-0010;bk-0011;bk-0011m;bk-0011(m);bk-0010/bk-0011(m);elektronika - bk;elektronika - bk-0010;elektronika - bk-0011m||bin;img;dsk;bkd
 cassettevision|Epoch Cassette Vision|cassette vision;epoch - cassette vision;epochcv|bin777|bin
+cavestory|Cave Story|cave_story;cave story (en);doukutsu;doukutsu monogatari;doukutsu-rs||exe
 cbm2|Commodore CBM-II|cbm-ii;commodore_cbm2;commodore - cbm-ii||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 cbm5x0|Commodore CBM-5x0|cbm-5x0;commodore_cbm5x0;commodore - cbm-5x0||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
 c64dtv|Commodore 64 DTV|commodore_c64dtv;commodore - c64dtv||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m

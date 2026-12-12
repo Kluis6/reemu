@@ -351,6 +351,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "vircon32_libretro" {
             validate_vircon32_cartridge(Path::new(rom_path))?;
         }
+        if core_id.0 == "doukutsu_rs_libretro" {
+            validate_doukutsu_rs_content(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1336,6 +1339,21 @@ fn validate_vircon32_cartridge(path: &Path) -> Result<(), CoreLoadError> {
     }
 }
 
+/// O doukutsu-rs lê o jogo da pasta `data` ao lado do executável (o log do
+/// core: "Resource directory: <pasta>/data") e extrai o resto do próprio
+/// `Doukutsu.exe`. Sem essa pasta o `retro_load_game` dá certo e o core abre
+/// numa tela de erro ("Failed to load game data"); a conferência dá a
+/// mensagem antes.
+fn validate_doukutsu_rs_content(path: &Path) -> Result<(), CoreLoadError> {
+    if path.parent().is_some_and(|dir| dir.join("data").is_dir()) {
+        Ok(())
+    } else {
+        Err(CoreLoadError::LoadFailed(
+            "O doukutsu-rs precisa da pasta data do Cave Story ao lado do Doukutsu.exe.".into(),
+        ))
+    }
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1516,6 +1534,23 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod doukutsu_rs_tests {
+    use super::validate_doukutsu_rs_content;
+
+    #[test]
+    fn needs_the_data_folder_next_to_the_executable() {
+        let dir = std::env::temp_dir().join(format!("reemu-doukutsu-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Doukutsu.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
+        assert!(validate_doukutsu_rs_content(&exe).is_err());
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        assert!(validate_doukutsu_rs_content(&exe).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
