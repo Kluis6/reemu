@@ -24,6 +24,7 @@ use domain::library::RomRepository as _;
 use live_seat::{CloseReason, PadReader, PadState, PendingGuest, SeatEvent, SeatHost, SeatOptions};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_notification::NotificationExt;
 
 use crate::commands::AppState;
 use crate::realtime::PartnerSseFrame;
@@ -34,8 +35,8 @@ use self::api::{
 };
 use self::dto::{
     parse_host_seats_view, parse_request_entry, parse_seat_entry, GuestLivePreviewDto,
-    GuestLiveSeatStateDto, HostLiveSeatsStateDto, HostSeatBackupDto, RestoreBackupReportDto,
-    TurnCredentials,
+    GuestLiveSeatStateDto, HostLiveSeatsStateDto, HostSeatBackupDto, LiveSeatRequestNoticeDto,
+    RestoreBackupReportDto, TurnCredentials,
 };
 
 pub const HOST_SEATS_EVENT: &str = "live-seats-host-changed";
@@ -228,12 +229,17 @@ impl LiveSeatsState {
             "live_seat_request" => {
                 if let Some(req_val) = frame.data.get("request") {
                     if let Some(req) = parse_request_entry(req_val) {
+                        let notice = LiveSeatRequestNoticeDto {
+                            id: req.id.clone(),
+                            username: req.username.clone(),
+                            mode: req.mode.clone(),
+                        };
                         {
                             let mut hv = self.host_view.lock().unwrap_or_else(|p| p.into_inner());
                             hv.requests.retain(|r| r.id != req.id);
                             hv.requests.push(req);
                         }
-                        let _ = app.emit(HOST_REQUEST_CHIME_EVENT, ());
+                        let _ = app.emit(HOST_REQUEST_CHIME_EVENT, &notice);
                         self.emit_host(app);
                     }
                 }
@@ -323,9 +329,13 @@ impl LiveSeatsState {
             return;
         }
 
-        let Ok(ready) = self.api.ready(seat_id).await else {
-            let _ = self.refresh_host_view(app).await;
-            return;
+        let ready = match self.api.ready(seat_id).await {
+            Ok(ready) => ready,
+            Err(code) => {
+                log::warn!(target: "live", "assento {seat_id}: POST /ready falhou ({code})");
+                let _ = self.refresh_host_view(app).await;
+                return;
+            }
         };
 
         let mut map = self.host_seats.lock().await;
@@ -402,27 +412,29 @@ impl LiveSeatsState {
         };
 
         let relay = turn.to_relay_config();
-        let (mut seat_host, answer_sdp) =
-            match SeatHost::accept(offer_sdp, &relay, SeatOptions::default()).await {
-                Ok(pair) => pair,
-                Err(_) => {
-                    let mut map = self.host_seats.lock().await;
-                    if let Some(mut s) = map.remove(seat_id) {
-                        s.abort_all();
-                    }
-                    drop(map);
-                    let _ = self.api.host_close(seat_id, "peer_closed", 0).await;
-                    let _ = self.refresh_host_view(app).await;
-                    return;
-                }
-            };
-
-        if self
-            .api
-            .signal(seat_id, "answer", &answer_sdp)
-            .await
-            .is_err()
+        let (mut seat_host, answer_sdp) = match SeatHost::accept(
+            offer_sdp,
+            &relay,
+            SeatOptions::default(),
+        )
+        .await
         {
+            Ok(pair) => pair,
+            Err(err) => {
+                log::warn!(target: "live", "assento {seat_id}: canal de controle recusou oferta ({err})");
+                let mut map = self.host_seats.lock().await;
+                if let Some(mut s) = map.remove(seat_id) {
+                    s.abort_all();
+                }
+                drop(map);
+                let _ = self.api.host_close(seat_id, "peer_closed", 0).await;
+                let _ = self.refresh_host_view(app).await;
+                return;
+            }
+        };
+
+        if let Err(code) = self.api.signal(seat_id, "answer", &answer_sdp).await {
+            log::warn!(target: "live", "assento {seat_id}: envio da resposta SDP falhou ({code})");
             seat_host.close();
             let mut map = self.host_seats.lock().await;
             if let Some(mut s) = map.remove(seat_id) {
@@ -1065,6 +1077,14 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
     app.manage(Arc::new(LiveSeatsState::new(api, data_dir)));
 }
 
+pub async fn dispatch_sse_frame(app: &AppHandle, frame: &PartnerSseFrame) {
+    if let Some(ls) = app.try_state::<Arc<LiveSeatsState>>() {
+        ls.on_frame(app, frame).await;
+    } else {
+        log::warn!(target: "live", "assentos: estado gerenciado ausente ao despachar {}", frame.event_type);
+    }
+}
+
 /// Chamado por `live::commands` quando a fase da transmissao entra ou sai de `Live`.
 pub fn notify_live_phase(app: &AppHandle, is_live: bool) {
     let Some(ls) = app.try_state::<Arc<LiveSeatsState>>() else {
@@ -1096,6 +1116,16 @@ pub async fn on_game_unloaded(app: &AppHandle) {
 }
 
 // --- Comandos Tauri: Host (Plano 4) -----------------------------------------
+
+#[tauri::command]
+pub fn live_seats_show_request_notice(app: AppHandle, title: String, body: String) {
+    if title.trim().is_empty() || body.trim().is_empty() {
+        return;
+    }
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::warn!(target: "live", "notificação de pedido de assento falhou: {e}");
+    }
+}
 
 #[tauri::command]
 pub async fn live_seats_host_state(
@@ -1533,5 +1563,18 @@ mod tests {
             Some("peer_closed")
         );
         assert_eq!(map_close_reason(CloseReason::Local), None);
+    }
+
+    #[test]
+    fn realtime_dispatches_live_seat_frames_via_managed_arc_helper() {
+        let rt_src = include_str!("../realtime.rs");
+        assert!(
+            rt_src.contains("crate::live_seats::dispatch_sse_frame(&app, &frame)"),
+            "realtime.rs must dispatch live_seat* SSE frames via live_seats::dispatch_sse_frame"
+        );
+        assert!(
+            !rt_src.contains("try_state::<crate::live_seats::LiveSeatsState>()"),
+            "LiveSeatsState is managed as Arc<LiveSeatsState>, never bare LiveSeatsState"
+        );
     }
 }

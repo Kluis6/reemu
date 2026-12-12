@@ -744,6 +744,7 @@ pub fn run() {
             commands::list_device_ports,
             deep_link::deep_link_take_pending,
             live_seats::live_seats_host_state,
+            live_seats::live_seats_show_request_notice,
             live_seats::live_seats_accept,
             live_seats::live_seats_decline,
             live_seats::live_seats_block,

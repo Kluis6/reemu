@@ -31,6 +31,14 @@ pub struct HostSeatRequestDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LiveSeatRequestNoticeDto {
+    pub id: String,
+    pub username: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HostSeatBackupDto {
     pub backup_id: String,
     pub rom_id: String,

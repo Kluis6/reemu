@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   liveSeatsRestoreControl: vi.fn(),
   liveSeatsSetRequestsOpen: vi.fn(),
   liveSeatsRestoreBackup: vi.fn(),
+  liveSeatsShowRequestNotice: vi.fn().mockResolvedValue(undefined),
   onLiveSeatsHostChanged: vi.fn(),
   deepLinkTakePending: vi.fn(),
   onDeepLink: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock('../lib/tauri', async (importOriginal) => {
     liveSeatsRestoreControl: mocks.liveSeatsRestoreControl,
     liveSeatsSetRequestsOpen: mocks.liveSeatsSetRequestsOpen,
     liveSeatsRestoreBackup: mocks.liveSeatsRestoreBackup,
+    liveSeatsShowRequestNotice: mocks.liveSeatsShowRequestNotice,
     onLiveSeatsHostChanged: mocks.onLiveSeatsHostChanged,
     deepLinkTakePending: mocks.deepLinkTakePending,
     onDeepLink: mocks.onDeepLink,
@@ -345,6 +347,33 @@ describe('LiveSeatDeepLinkDialog', () => {
       'coop',
       'edward',
       'Streets of Rage 2',
+    )
+    await view.unmount()
+  })
+
+  it('shows toast and system notification popup when a live seat request arrives', async () => {
+    let fireChime: ((req?: { id: string; username: string; mode: string }) => void) | undefined
+    mocks.onLiveSeatRequestChime.mockImplementation((cb) => {
+      fireChime = cb
+      return () => {}
+    })
+    mocks.deepLinkTakePending.mockResolvedValue(null)
+    mocks.alvanistaCachedStatus.mockResolvedValue({
+      connected: true,
+      username: 'Toy',
+      scopes: ['live', 'gamelog'],
+    })
+
+    const view = await mountDeepLink()
+    expect(fireChime).toBeDefined()
+    await act(async () => {
+      fireChime?.({ id: 'req-1', username: 'lola', mode: 'coop' })
+    })
+
+    expect(useToastStore.getState().queue[0]?.message).toContain('@lola')
+    expect(mocks.liveSeatsShowRequestNotice).toHaveBeenCalledWith(
+      'Pedido para jogar na live',
+      expect.stringContaining('@lola'),
     )
     await view.unmount()
   })

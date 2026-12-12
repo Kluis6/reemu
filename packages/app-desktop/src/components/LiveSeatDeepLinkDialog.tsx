@@ -26,11 +26,12 @@ import {
   deepLinkTakePending,
   liveSeatGuestPreview,
   liveSeatGuestStart,
+  liveSeatsShowRequestNotice,
   onDeepLink,
   onLiveSeatRequestChime,
   type DeepLinkAction,
 } from '../lib/tauri'
-import { errorToast } from '../lib/toast'
+import { errorToast, sysToast } from '../lib/toast'
 import { playUiSound } from '../lib/uiPrefs'
 import { useToastStore } from '../stores/useToastStore'
 import { useModalButtonStyles } from '../styles/buttons'
@@ -67,8 +68,18 @@ export function LiveSeatDeepLinkDialog(): JSX.Element | null {
   })
 
   useEffect(() => {
-    const offChime = onLiveSeatRequestChime(() => {
+    const offChime = onLiveSeatRequestChime((req) => {
       playUiSound('liveSeatRequest')
+      const user = req?.username?.trim() || t('live.seats.unknownGamer')
+      const title = t('live.seats.requestNoticeTitle')
+      const body = t(
+        req?.mode === 'takeover'
+          ? 'live.seats.requestNoticeTakeover'
+          : 'live.seats.requestNoticeCoop',
+        { user },
+      )
+      useToastStore.getState().push(sysToast(body, 'Info'))
+      void liveSeatsShowRequestNotice(title, body).catch(() => {})
     })
     const offLink = onDeepLink((incoming) => {
       setAction(incoming)
@@ -82,7 +93,7 @@ export function LiveSeatDeepLinkDialog(): JSX.Element | null {
       offChime()
       offLink()
     }
-  }, [])
+  }, [t])
 
   const hasLiveScope = Boolean(
     alva.data?.connected && (alva.data.scopes ?? []).includes('live'),

@@ -2747,8 +2747,16 @@ export function onDeepLink(cb: (action: DeepLinkAction) => void): () => void {
   return listenAppEvent<DeepLinkAction>('reemu-deep-link', cb)
 }
 
+export interface LiveSeatRequestNoticeDto {
+  id: string
+  username: string
+  mode: string
+}
+
 export const liveSeatsHostState = (refresh = false) =>
   invoke<HostLiveSeatsStateDto>('live_seats_host_state', { refresh })
+export const liveSeatsShowRequestNotice = (title: string, body: string) =>
+  invoke<void>('live_seats_show_request_notice', { title, body })
 export const liveSeatsAccept = (requestId: string, port?: number) =>
   invoke<HostLiveSeatsStateDto>('live_seats_accept', { requestId, port: port ?? null })
 export const liveSeatsDecline = (requestId: string) =>
@@ -2767,8 +2775,8 @@ export const liveSeatsRestoreBackup = (backupId: string) =>
 export function onLiveSeatsHostChanged(cb: (st: HostLiveSeatsStateDto) => void): () => void {
   return listenAppEvent<HostLiveSeatsStateDto>('live-seats-host-changed', cb)
 }
-export function onLiveSeatRequestChime(cb: () => void): () => void {
-  return listenAppEvent<null>('live-seat-request-arrived', () => cb())
+export function onLiveSeatRequestChime(cb: (req?: LiveSeatRequestNoticeDto | null) => void): () => void {
+  return listenAppEvent<LiveSeatRequestNoticeDto | null>('live-seat-request-arrived', (payload) => cb(payload))
 }
 
 export const liveSeatGuestState = () => invoke<GuestLiveSeatStateDto>('live_seat_guest_state')
