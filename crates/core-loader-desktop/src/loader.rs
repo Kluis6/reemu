@@ -345,6 +345,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "eduke32_libretro" {
             validate_eduke32_content(Path::new(rom_path))?;
         }
+        if core_id.0 == "uzdoom_libretro" {
+            validate_uzdoom_content(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1307,6 +1310,61 @@ fn validate_eduke32_content(path: &Path) -> Result<(), CoreLoadError> {
     ))
 }
 
+/// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
+fn wad_kind(path: &Path) -> Option<[u8; 4]> {
+    use std::io::Read;
+
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut magic)
+        .ok()?;
+    matches!(&magic, b"IWAD" | b"PWAD").then_some(magic)
+}
+
+/// Comportamento observado no core-host com o `uzdoom_libretro` do buildbot
+/// (2026-12-12), não conferido na fonte (o port não está publicado num
+/// endereço legível). Sem achar um IWAD, o motor pede
+/// `RETRO_ENVIRONMENT_SHUTDOWN`, que o ReEmu não atende, e a tela fica
+/// preta. Um PWAD (mod) usa o IWAD da mesma pasta. O `uzdoom.pk3` vem
+/// embutido na DLL.
+fn validate_uzdoom_content(path: &Path) -> Result<(), CoreLoadError> {
+    let is_wad = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            ["wad", "iwad", "pwad"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+        });
+    if !is_wad {
+        return Ok(());
+    }
+    match wad_kind(path) {
+        None => Err(CoreLoadError::LoadFailed(
+            "Este arquivo não é um WAD do Doom (o cabeçalho IWAD ou PWAD não confere).".into(),
+        )),
+        Some(magic) if &magic == b"IWAD" => Ok(()),
+        Some(_) => {
+            let has_iwad = path
+                .parent()
+                .and_then(|dir| std::fs::read_dir(dir).ok())
+                .is_some_and(|entries| {
+                    entries
+                        .flatten()
+                        .any(|entry| wad_kind(&entry.path()).is_some_and(|m| &m == b"IWAD"))
+                });
+            if has_iwad {
+                Ok(())
+            } else {
+                Err(CoreLoadError::LoadFailed(
+                    "Este WAD é um mod (PWAD) e precisa do jogo base na mesma pasta: um IWAD como doom.wad, doom2.wad ou freedoom2.wad.".into(),
+                ))
+            }
+        }
+    }
+}
+
 fn validate_dirksimple_content(path: &Path, system_dir: &Path) -> Result<(), CoreLoadError> {
     use std::io::Read;
 
@@ -1432,6 +1490,43 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod uzdoom_tests {
+    use super::validate_uzdoom_content;
+
+    fn game_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("reemu-uzdoom-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn wad(path: &std::path::Path, magic: &[u8; 4]) {
+        let mut data = magic.to_vec();
+        data.extend(0i32.to_le_bytes());
+        data.extend(12i32.to_le_bytes());
+        std::fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn accepts_an_iwad_and_a_pwad_beside_one() {
+        let dir = game_dir("ok");
+        wad(&dir.join("freedoom2.wad"), b"IWAD");
+        wad(&dir.join("mod.wad"), b"PWAD");
+        assert!(validate_uzdoom_content(&dir.join("freedoom2.wad")).is_ok());
+        assert!(validate_uzdoom_content(&dir.join("mod.wad")).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_bad_wad_and_a_pwad_alone() {
+        let dir = game_dir("ruim");
+        std::fs::write(dir.join("junk.wad"), b"nao e um wad").unwrap();
+        wad(&dir.join("mod.wad"), b"PWAD");
+        assert!(validate_uzdoom_content(&dir.join("junk.wad")).is_err());
+        assert!(validate_uzdoom_content(&dir.join("mod.wad")).is_err());
     }
 }
 

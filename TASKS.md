@@ -931,8 +931,17 @@ no `emu-session`, ver `docs/historico.md`).
         o loader confere o GAME.CON e a PALETTE.DAT antes. O código do port
         não está publicado num endereço legível: comportamento só testado.
         Falta testar com os dados do jogo.
-      - **Próximo nos cores com rota gráfica:** `uzdoom`; validar o contexto
-        e a primeira saída pelo core-host (avisar antes de mudar core ou GPU).
+      - UZDoom integrado (2026-12-12): segundo core do Doom, ao lado do
+        PrBoom (que continua o padrão). Rodou o Freedoom 2 com imagem e áudio
+        no OpenGL de compatibilidade. Sem IWAD o core pede
+        `RETRO_ENVIRONMENT_SHUTDOWN`, então o loader confere o IWAD antes.
+      - **`RETRO_ENVIRONMENT_SHUTDOWN` não é atendido:** o core-host
+        responde `false` e a sessão continua com a tela preta (visto no
+        UZDoom sem IWAD). Avaliar encerrar a sessão com um aviso.
+      - **Próximo nos cores com rota gráfica:** `vircon32`, `doukutsu_rs` e
+        `thepowdertoy` (confirmar a abertura sem conteúdo, que espera a
+        etapa 4) e `omicron` (só Linux x64); validar o contexto e a primeira
+        saída pelo core-host (avisar antes de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

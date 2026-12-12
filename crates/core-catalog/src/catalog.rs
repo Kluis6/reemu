@@ -497,6 +497,14 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("o2em_libretro", "O2EM", "Magnavox Odyssey 2", "Artistic"),
     sw("vecx_libretro", "vecx", "Vectrex", "GPLv3"),
     sw("prboom_libretro", "PrBoom", "Doom (WAD)", "GPLv2"),
+    // Porte do GZDoom; pede OpenGL de compatibilidade sem versão, depois de
+    // perguntar `GET_PREFERRED_HW_RENDER`. O `uzdoom.pk3` vem embutido.
+    gl(
+        "uzdoom_libretro",
+        "UZDoom",
+        "Doom / Heretic / Hexen / Strife (WAD)",
+        "GPLv3+",
+    ),
     // Motor do Tomb Raider clássico; o build do Windows pede OpenGL de compatibilidade.
     gl("openlara_libretro", "OpenLara", "Tomb Raider (OpenLara)", "BSD-2-Clause"),
     // dhewm3; escolhe o renderizador pelo `GET_PREFERRED_HW_RENDER`.
@@ -1369,6 +1377,7 @@ mod tests {
         assert_eq!(system_ids("3dengine_libretro"), vec!["3dengine"]);
         assert_eq!(system_ids("nuance_libretro"), vec!["nuon"]);
         assert_eq!(system_ids("eduke32_libretro"), vec!["duke3d"]);
+        assert_eq!(system_ids("uzdoom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3623,6 +3632,91 @@ mod tests {
             .into()
     }
 
+    /// WAD inválido e PWAD sem IWAD são recusados antes do core. Um IWAD
+    /// sintético passa pelo loader e confere o contexto. Com
+    /// `REEMU_DOOM_IWAD` (o `freedoom2.wad` do Freedoom, por exemplo), roda o
+    /// jogo e exige imagem com cor e áudio.
+    fn uzdoom_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let system = cores_dir.join("uzdoom-system");
+        let dir = cores_dir.join("uzdoom-smoke");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let wad = |path: &Path, magic: &[u8; 4]| {
+            let mut data = magic.to_vec();
+            data.extend(0i32.to_le_bytes());
+            data.extend(12i32.to_le_bytes());
+            std::fs::write(path, data).unwrap();
+        };
+        let run = |content: &Path, frames: &str| {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "uzdoom_libretro".as_ref(),
+                    content.as_os_str(),
+                    frames.as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+        let refused = |output: &str, status: Option<std::process::ExitStatus>| {
+            status.and_then(|status| status.code()) == Some(2)
+                && output
+                    .lines()
+                    .any(|line| line.starts_with("REEMU_RUN_ERR\t"))
+        };
+
+        let junk = dir.join("junk.wad");
+        std::fs::write(&junk, b"nao e um wad do Doom").unwrap();
+        let (status, output, detail) = run(&junk, "10");
+        if !refused(&output, status) {
+            return format!("FALHA: UZDoom com WAD inválido: {output}{detail}");
+        }
+        std::fs::remove_file(&junk).unwrap();
+        let pwad = dir.join("mod.wad");
+        wad(&pwad, b"PWAD");
+        let (status, output, detail) = run(&pwad, "10");
+        if !refused(&output, status) {
+            return format!("FALHA: UZDoom com PWAD sem IWAD: {output}{detail}");
+        }
+        let iwad = dir.join("doom2.wad");
+        wad(&iwad, b"IWAD");
+        let (status, output, detail) = run(&iwad, "10");
+        if !status.is_some_and(|status| status.success())
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_HW\tset_hw_render\t1\t0.0\taceito")
+        {
+            return format!("FALHA: UZDoom sem OpenGL de compatibilidade aceito: {output}{detail}");
+        }
+        let Some(real) = std::env::var_os("REEMU_DOOM_IWAD").map(PathBuf::from) else {
+            return "WAD inválido e PWAD sozinho recusados; OpenGL de compatibilidade aceito; \
+                    jogo pendente (REEMU_DOOM_IWAD)"
+                .into();
+        };
+        let (status, output, detail) = run(&real, "300");
+        let played = output.lines().any(|line| {
+            line.strip_prefix("REEMU_RUN_OK\t").is_some_and(|rest| {
+                let fields: Vec<u64> = rest
+                    .split('\t')
+                    .take(3)
+                    .filter_map(|f| f.parse().ok())
+                    .collect();
+                fields.len() == 3 && fields[1] > 0 && fields[2] > 0
+            })
+        });
+        if !status.is_some_and(|status| status.success()) || !played {
+            return format!("FALHA: UZDoom com o IWAD: {output}{detail}");
+        }
+        "WAD inválido e PWAD sozinho recusados; OpenGL de compatibilidade aceito; \
+         IWAD com imagem e áudio"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4428,6 +4522,7 @@ mod tests {
                 ("3dengine_libretro", "ok") => engine3d_smoke(&host, &path, &cores_dir),
                 ("nuance_libretro", "ok") => nuance_smoke(&host, &path, &cores_dir),
                 ("eduke32_libretro", "ok") => eduke32_smoke(&host, &path, &cores_dir),
+                ("uzdoom_libretro", "ok") => uzdoom_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"
