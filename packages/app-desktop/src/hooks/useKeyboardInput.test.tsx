@@ -34,7 +34,8 @@ describe('useKeyboardInput', () => {
   it('F7 keydown is forwarded and its browser default (caret browsing) is cancelled', () => {
     const unmount = mount()
     const ev = press('F7')
-    expect(inputKey).toHaveBeenCalledWith('F7', true)
+    // `key`, modificadores e repetição vão junto (teclado do core, #131).
+    expect(inputKey).toHaveBeenCalledWith('F7', true, expect.any(String), expect.any(Number), false)
     expect(ev.defaultPrevented).toBe(true)
     unmount()
   })
@@ -42,7 +43,8 @@ describe('useKeyboardInput', () => {
   it('other keys keep their default and are still forwarded', () => {
     const unmount = mount()
     const ev = press('KeyA')
-    expect(inputKey).toHaveBeenCalledWith('KeyA', true)
+    // `key`, modificadores e repetição vão junto (teclado do core, #131).
+    expect(inputKey).toHaveBeenCalledWith('KeyA', true, expect.any(String), expect.any(Number), false)
     expect(ev.defaultPrevented).toBe(false)
     unmount()
   })
