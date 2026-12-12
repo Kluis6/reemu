@@ -40,10 +40,16 @@ jobs:
             g++
 
       # O webrtc-sys (SDK do LiveKit, crate voice-chat) exige clang 21 ou mais novo,
-      # e o do runner e mais velho. Instala do apt.llvm.org e aponta CC/CXX para ele.
+      # e o do runner e mais velho. Instala do apt.llvm.org (uso oficial:
+      # `sudo ./llvm.sh 21`, https://apt.llvm.org/) e aponta CC/CXX para ele.
+      # O script roda com sudo, entao so roda se for exatamente o conferido
+      # (2026-12-12). Se o apt.llvm.org mudar o script, revisar o novo e trocar o hash.
       - name: Instalar clang 21 (webrtc-sys)
+        env:
+          LLVM_SH_SHA256: 03878e08f47b66cc95bc4b544b0db3c6d9ce8d60e6cf2492ae357984330a9eae
         run: |
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          echo "${LLVM_SH_SHA256}  /tmp/llvm.sh" | sha256sum -c -
           chmod +x /tmp/llvm.sh
           sudo /tmp/llvm.sh 21
           echo "CC=clang-21" >> "$GITHUB_ENV"

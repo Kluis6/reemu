@@ -424,10 +424,6 @@ const en: Messages = {
         title: 'Install the invited core to accept.',
         hint: 'Download the required core in Settings › Cores.',
       },
-      netplayCoreInstallFailed: {
-        title: 'Could not install the invited core.',
-        hint: 'Check your network connection or install the core in Settings › Cores.',
-      },
       netplayUnsupported: {
         title: 'Swapping sides during a match is not available yet.',
         hint: 'Swap who hosts if you want to flip player 1 and player 2.',
@@ -2950,7 +2946,6 @@ const en: Messages = {
       prepare_failed: 'Could not prepare the match. Try again.',
       rom_missing: 'You do not have this game in your library.',
       core_missing: 'Install the invited core to accept.',
-      core_install_failed: 'Could not install the invited core. Try again.',
       unsupported: 'Swapping sides during a match is not available yet.',
       failed: 'Something went wrong in the online match.',
       party_mismatch: 'This session no longer belongs to the scheduled party. Refresh your parties.',

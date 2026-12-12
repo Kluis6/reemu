@@ -70,16 +70,11 @@ jobs:
             gcc \
             g++
 
-      # O webrtc-sys (SDK do LiveKit, crate voice-chat) exige clang 21 ou mais novo,
-      # e o do runner e mais velho. Instala do apt.llvm.org e aponta CC/CXX para ele.
-      - name: Instalar clang 21 (webrtc-sys) (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
-          chmod +x /tmp/llvm.sh
-          sudo /tmp/llvm.sh 21
-          echo "CC=clang-21" >> "$GITHUB_ENV"
-          echo "CXX=clang++-21" >> "$GITHUB_ENV"
+      # Sem clang 21 aqui: o release compila só o core-host-desktop e o app, e
+      # nenhum dos dois depende do voice-chat (webrtc-sys). Quando a voz entrar
+      # no app, instalar o clang com o script fixado por checksum, como no ci.yml,
+      # e nunca baixar e rodar com sudo algo sem fixar: este job recebe a chave
+      # de assinatura.
 
       # O canal/componentes vêm de rust-toolchain.toml (mesmo padrão do ci.yml).
       - name: Preparar toolchain

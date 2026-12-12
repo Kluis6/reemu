@@ -4,7 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import i18n from '../../i18n'
 import { PARTIES_QUERY_KEY } from '../../hooks/useParties'
 import type { NetplayInviteDto } from '../../lib/tauri'
@@ -485,6 +493,99 @@ describe('NetplayInviteDialog', () => {
     expect(mocks.netplayAccept).not.toHaveBeenCalled()
     expect(currentRoute).toBe('/')
   })
+
+  // Aceitar antes de a lista de cores chegar: só depois dela se sabe que
+  // falta o core e que o jogo aberto vai fechar, e a confirmação vem antes
+  // do download.
+  async function acceptBeforeCoresLoad(confirmAnswer: boolean) {
+    let resolveCores!: (v: []) => void
+    // Só a primeira leitura fica pendente; a releitura depois do download
+    // responde na hora.
+    mocks.listInstalledCores.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCores = resolve
+        }),
+    )
+    // O happy-dom não tem `window.confirm`.
+    const confirm = vi.fn(() => confirmAnswer)
+    Object.defineProperty(window, 'confirm', {
+      value: confirm,
+      configurable: true,
+      writable: true,
+    })
+    onTestFinished(() => {
+      Reflect.deleteProperty(window, 'confirm')
+    })
+    useNetplayStore.setState({ invite: sampleInvite() })
+
+    let currentRoute = '/play/rom-1'
+    await mountAt('/play/rom-1', (p) => {
+      currentRoute = p
+    })
+    await act(async () => {
+      actionButton('Aceitar')!.click()
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(mocks.netplayAccept).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveCores([])
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    return () => currentRoute
+  }
+
+  it('asks before closing the open game when the missing core shows up late', async () => {
+    const route = await acceptBeforeCoresLoad(false)
+    expect(mocks.downloadCore).not.toHaveBeenCalled()
+    expect(mocks.netplayAccept).not.toHaveBeenCalled()
+    expect(route()).toBe('/play/rom-1')
+    expect(useNetplayStore.getState().invite).not.toBeNull()
+  })
+
+  it('installs and reopens the game after confirming when the core shows up late', async () => {
+    const route = await acceptBeforeCoresLoad(true)
+    expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
+    expect(mocks.netplayAccept).not.toHaveBeenCalled()
+    expect(route()).toBe('/play/rom-1?core=snes9x_libretro')
+  })
+
+  it('does not download a missing core that is not in the catalog', async () => {
+    mocks.listCoreCatalog.mockResolvedValue([])
+    const route = await acceptBeforeCoresLoadNoConfirm()
+    expect(mocks.downloadCore).not.toHaveBeenCalled()
+    expect(route()).toBe('/')
+    expect(
+      useToastStore.getState().queue.some((x) => x.variant === 'Error'),
+    ).toBe(true)
+  })
+
+  async function acceptBeforeCoresLoadNoConfirm() {
+    let resolveCores!: (v: []) => void
+    // Só a primeira leitura fica pendente; a releitura depois do download
+    // responde na hora.
+    mocks.listInstalledCores.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCores = resolve
+        }),
+    )
+    useNetplayStore.setState({ invite: sampleInvite() })
+    let currentRoute = '/'
+    await mountAt('/', (p) => {
+      currentRoute = p
+    })
+    await act(async () => {
+      actionButton('Aceitar')!.click()
+    })
+    await act(async () => {
+      resolveCores([])
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    return () => currentRoute
+  }
 
   it('disables accept with manual warning when missing core is not in catalog', async () => {
     mocks.listInstalledCores.mockResolvedValue([])

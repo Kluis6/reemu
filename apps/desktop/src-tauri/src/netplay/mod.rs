@@ -686,16 +686,6 @@ pub async fn netplay_cancel(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn check_auto_installable_netplay_core(core_id: &str) -> Result<(), &'static str> {
-    if netplay_verified(core_id).is_none() {
-        return Err("unverified_core");
-    }
-    if core_catalog::find(core_id).is_none() {
-        return Err("core_missing");
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn netplay_accept(
     app: AppHandle,
@@ -738,18 +728,16 @@ pub async fn netplay_accept(
     if !inv.has_content {
         return Err("rom_missing".into());
     }
+    // O core ausente é baixado pelo diálogo do convite, que depois abre o
+    // jogo com ele. Baixar aqui não serviria: a verificação abaixo olha o core
+    // já carregado, e o download prenderia o `op_lock` (recusar e sair
+    // ficariam esperando).
     let app_state = app.state::<AppState>();
     if !emu_session::installed_core_ids(&app_state.cores_dir)
         .iter()
         .any(|id| id == &inv.core_id)
     {
-        check_auto_installable_netplay_core(&inv.core_id).map_err(str::to_owned)?;
-        crate::commands::install_core_by_id(&app_state, &inv.core_id)
-            .await
-            .map_err(|e| {
-                log::warn!("netplay: falha ao instalar core {}: {e}", inv.core_id);
-                "core_install_failed".to_owned()
-            })?;
+        return Err("core_missing".into());
     }
 
     let loaded_core = app_state.session.loaded_core();
@@ -1184,33 +1172,12 @@ mod tests {
     }
 
     #[test]
-    fn auto_installable_netplay_core_accepts_verified_catalog_cores_and_rejects_others() {
-        assert_eq!(
-            check_auto_installable_netplay_core("snes9x_libretro"),
-            Ok(())
-        );
-        assert_eq!(
-            check_auto_installable_netplay_core("snes9x2005_plus_libretro"),
-            Ok(())
-        );
-        assert_eq!(
-            check_auto_installable_netplay_core("pcsx2_libretro"),
-            Err("unverified_core")
-        );
-        assert_eq!(
-            check_auto_installable_netplay_core("../evil_libretro"),
-            Err("unverified_core")
-        );
-        assert_eq!(
-            check_auto_installable_netplay_core(""),
-            Err("unverified_core")
-        );
-
+    fn every_verified_netplay_core_is_in_the_catalog() {
+        // O diálogo do convite baixa o core ausente pelo catálogo.
         for verified in core_catalog::netplay::NETPLAY_VERIFIED {
-            assert_eq!(
-                check_auto_installable_netplay_core(verified.core_id),
-                Ok(()),
-                "core verificado {} deveria constar no catálogo para auto-instalação",
+            assert!(
+                core_catalog::find(verified.core_id).is_some(),
+                "core verificado {} deveria constar no catálogo",
                 verified.core_id
             );
         }

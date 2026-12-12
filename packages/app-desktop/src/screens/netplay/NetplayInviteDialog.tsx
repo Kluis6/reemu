@@ -213,33 +213,29 @@ export function NetplayInviteDialog() {
 
   const handleAccept = () => {
     if (!canAccept) return
+    if (!activeInvite.hasContent || !activeInvite.romId) return
 
-    const targetPlayPath =
-      activeInvite.hasContent && activeInvite.romId
-        ? `/play/${activeInvite.romId}`
-        : null
+    const snapshot = activeInvite
+    const romId = activeInvite.romId
+    const pathname = location.pathname
     const currentCoreOnRoute =
       new URLSearchParams(location.search).get('core') ??
       (location.state as { coreId?: string } | null)?.coreId ??
       null
-    const alreadyOnMatchingSession =
-      targetPlayPath !== null &&
-      location.pathname === targetPlayPath &&
-      !coreMissing &&
-      (currentCoreOnRoute === null || currentCoreOnRoute === activeInvite.coreId)
-
-    if (!alreadyOnMatchingSession && location.pathname.startsWith('/play/')) {
-      if (!window.confirm(t('netplay.invite.closeRunning'))) {
-        return
-      }
-    }
-
-    const snapshot = activeInvite
     const myAttempt = ++attemptRef.current
+    const stale = () => attemptRef.current !== myAttempt
+    const giveUp = () => {
+      if (stale()) return
+      setInstallingCore(false)
+      setBusy(false)
+      setEphemeralAccept(null)
+    }
     setEphemeralAccept(snapshot)
     setBusy(true)
 
     void (async () => {
+      // Primeiro descobre se falta o core: é isso que diz se o jogo aberto
+      // serve para a partida e, portanto, se é preciso confirmar o fechamento.
       let needsCoreInstall = coreMissing
       if (!coresQuery.isSuccess) {
         try {
@@ -247,14 +243,52 @@ export function NetplayInviteDialog() {
             queryKey: ['installed-cores'],
             queryFn: listInstalledCores,
           })
-          if (attemptRef.current !== myAttempt) return
-          needsCoreInstall = !installed.some(
-            (c) => c.coreId === snapshot.coreId,
-          )
+          needsCoreInstall = !installed.some((c) => c.coreId === snapshot.coreId)
         } catch {
-          if (attemptRef.current !== myAttempt) return
+          // Sem a lista, segue sem instalar; o backend devolve `core_missing`.
           needsCoreInstall = false
         }
+        if (stale()) return
+      }
+
+      if (needsCoreInstall) {
+        let inCatalog = true
+        try {
+          const catalog = catalogQuery.isSuccess
+            ? catalogQuery.data
+            : await qc.fetchQuery({
+                queryKey: ['core-catalog'],
+                queryFn: listCoreCatalog,
+              })
+          inCatalog = catalog.some((c) => c.coreId === snapshot.coreId)
+        } catch {
+          // Catálogo indisponível: o download abaixo mostra o erro.
+        }
+        if (stale()) return
+        if (!inCatalog) {
+          giveUp()
+          pushToast(
+            sysToast(
+              t('netplay.invite.coreMissing', { core: snapshot.coreId }),
+              'Error',
+            ),
+          )
+          return
+        }
+      }
+
+      const alreadyOnMatchingSession =
+        pathname === `/play/${romId}` &&
+        !needsCoreInstall &&
+        (currentCoreOnRoute === null || currentCoreOnRoute === snapshot.coreId)
+
+      // A confirmação vem antes do download: aceitar fecha o jogo aberto.
+      if (!alreadyOnMatchingSession && pathname.startsWith('/play/')) {
+        if (!window.confirm(t('netplay.invite.closeRunning'))) {
+          giveUp()
+          return
+        }
+        if (stale()) return
       }
 
       if (needsCoreInstall) {
@@ -264,39 +298,31 @@ export function NetplayInviteDialog() {
           void qc.invalidateQueries({ queryKey: ['core-catalog'] })
           await qc.invalidateQueries({ queryKey: ['installed-cores'] })
         } catch (err: unknown) {
-          if (attemptRef.current === myAttempt) {
-            setInstallingCore(false)
-            setBusy(false)
-            setEphemeralAccept(null)
+          if (!stale()) {
+            giveUp()
             pushToast(errorToast(err, 'downloadCore'))
           }
           return
         }
-        if (attemptRef.current !== myAttempt) return
+        if (stale()) return
         setInstallingCore(false)
       }
 
-      if (!snapshot.hasContent || !snapshot.romId) {
-        setEphemeralAccept(null)
-        setBusy(false)
-        return
-      }
-
-      if (alreadyOnMatchingSession && !needsCoreInstall) {
+      if (alreadyOnMatchingSession) {
         acceptInFlightRef.current = true
         try {
           await netplayAccept(snapshot.sessionId)
-          if (attemptRef.current !== myAttempt) return
+          if (stale()) return
           setEphemeralAccept(null)
           setInvite(null)
         } catch (err: unknown) {
-          if (attemptRef.current === myAttempt) {
+          if (!stale()) {
             setEphemeralAccept(null)
             showAcceptError(err)
           }
         } finally {
           acceptInFlightRef.current = false
-          if (attemptRef.current === myAttempt) {
+          if (!stale()) {
             setBusy(false)
           }
         }
@@ -307,7 +333,7 @@ export function NetplayInviteDialog() {
       setBusy(false)
       setInvite(null)
       navigate(
-        `/play/${snapshot.romId}?core=${encodeURIComponent(snapshot.coreId)}`,
+        `/play/${romId}?core=${encodeURIComponent(snapshot.coreId)}`,
         {
           state: {
             netplay: { kind: 'accept', sessionId: snapshot.sessionId },

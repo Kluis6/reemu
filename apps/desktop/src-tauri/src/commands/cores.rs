@@ -47,7 +47,8 @@ pub fn list_core_catalog(state: State<'_, AppState>) -> Vec<CatalogCoreDto> {
         .collect()
 }
 
-pub(crate) async fn install_core_by_id(state: &AppState, core_id: &str) -> Result<(), AppError> {
+#[tauri::command]
+pub async fn download_core(state: State<'_, AppState>, core_id: String) -> Result<(), AppError> {
     if core_id == "dirksimple_libretro" {
         crate::system_files::ensure_dirksimple(&state.system_dir)
             .await
@@ -61,14 +62,9 @@ pub(crate) async fn install_core_by_id(state: &AppState, core_id: &str) -> Resul
             })?;
     }
     let dir = state.cores_dir.clone();
-    core_catalog::download(&dir, core_id).await?;
+    core_catalog::download(&dir, &core_id).await?;
     log::info!("core instalado: {core_id}");
     Ok(())
-}
-
-#[tauri::command]
-pub async fn download_core(state: State<'_, AppState>, core_id: String) -> Result<(), AppError> {
-    install_core_by_id(&state, &core_id).await
 }
 
 #[tauri::command]

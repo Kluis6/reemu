@@ -425,10 +425,6 @@ const ptBR = {
         title: 'Instale o core do convite para aceitar.',
         hint: 'Baixe o core indicado em Configurações › Cores.',
       },
-      netplayCoreInstallFailed: {
-        title: 'Não deu para instalar o core do convite.',
-        hint: 'Confira a conexão de rede ou instale o core em Configurações › Cores.',
-      },
       netplayUnsupported: {
         title: 'Ainda não dá para trocar de lado numa partida.',
         hint: 'Troque quem convida se quiser inverter os controles 1 e 2.',
@@ -2951,7 +2947,6 @@ const ptBR = {
       prepare_failed: 'Não deu para preparar a partida. Tente de novo.',
       rom_missing: 'Você não tem este jogo na biblioteca.',
       core_missing: 'Instale o core do convite para aceitar.',
-      core_install_failed: 'Não deu para instalar o core do convite. Tente de novo.',
       unsupported: 'Ainda não dá para trocar de lado numa partida.',
       failed: 'Algo deu errado na partida online.',
       party_mismatch: 'Esta sessão não é mais da partida marcada. Atualize suas partidas.',

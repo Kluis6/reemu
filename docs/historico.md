@@ -583,12 +583,10 @@ Infra:
   `NetplayInviteDialog.tsx` permite aceitar convites de partida mesmo quando o core exigido
   pelo host ainda não está instalado localmente (desde que conste no catálogo `core_catalog`),
   exibindo aviso informativo e baixando o core com barra de progresso (`downloadCore`) antes de
-  iniciar o recebimento da ROM temporária ou abrir a ROM local com o core do convite (mantendo o
-  convite aberto para nova tentativa caso o download falhe e cancelando com `netplayDecline` se o
-  usuário desistir durante a instalação). No backend (`commands/cores.rs` e `netplay/mod.rs`),
-  `netplay_accept` também reutiliza `install_core_by_id` como fallback defensivo para cores
-  verificados em `NETPLAY_VERIFIED` e presentes em `core_catalog::CATALOG`, revalidando fase e
-  expiração do convite após o download.
+  abrir a ROM local com o core do convite (mantendo o convite aberto para nova tentativa caso o
+  download falhe e cancelando com `netplayDecline` se o usuário desistir durante a instalação).
+  O fallback no backend (`netplay_accept` instalando o core) saiu na revisão da PR #130; ver a
+  entrada "Netplay: correções da revisão da PR #130".
 
 - **2026-12-11: Predefinicoes reais para Dolphin e ParaLLEl PS2, dica de reinicio, ajustes de transmissao (`live/end` + `Date`) e correcao de jogos PAL 50 Hz no Dolphin**.
   `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` acrescentam
@@ -6262,3 +6260,9 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Tamanho (sonda fora do repositório, release, lto thin, programa que só referencia `RoomOptions`):** Windows sem o SDK 233.472 bytes, com o SDK 3.939.328 bytes (+3,7 MB); Linux glibc 2.35 (container ubuntu:22.04) sem o SDK 436.152 bytes, com o SDK 2.313.896 bytes (+1,9 MB). São pisos, a sonda não usa a pilha de áudio, e não são o crescimento do instalador. A medida do instalador fica adiada para o plano 3, Task 7: o `workflow_dispatch` da `release.yml` exige a aprovação do ambiente pelo Edward e a `release.yml` não foi disparada aqui. Por isso o passo do clang 21 na perna Linux (ubuntu-22.04, `llvm.sh 21`) está sem exercício, e o piso de glibc do instalador depois da troca para o clang 21 não foi verificado; uma quebra latente do release é possível até a Task 7.
 - **Pendências:** (1) medir o instalador e exercitar o passo do clang 21 do `release.yml` (plano 3, Task 7); (2) conferir o piso de glibc do instalador Linux com o clang 21; (3) ler docs.livekit.io e a documentação do áudio do libwebrtc na Task 2 do plano 3.
 - **Decisão do dono:** CRT estática no Windows msvc para o app inteiro (`[target.x86_64-pc-windows-msvc]` com `+crt-static` em `.cargo/config.toml`, restrito ao alvo) e clang 21 do apt.llvm.org no `ci.yml` (job de testes Rust) e no `release.yml` (perna Linux), com `CC`/`CXX` apontando para ele. As duas mudanças sobem para o upstream junto com o trabalho de voz.
+
+## 2026-12-12 — Netplay: correções da revisão da PR #130
+
+- **Core ausente só pelo diálogo.** `netplay_accept` volta a devolver `core_missing` quando o core do convite não está instalado. O fallback que baixava o core no backend não levava a uma partida: a verificação seguinte (`verify_core`) olha o core já carregado, que não pode ser o recém-instalado, e o download prendia o `op_lock` (recusar, sair, cancelar e convidar ficavam esperando). `install_core_by_id` voltou a ser o corpo de `download_core`, e o código de erro `core_install_failed` e os textos dele saíram dos três idiomas. Um teste confere que todo core de `NETPLAY_VERIFIED` está no catálogo, porque é por ele que o diálogo baixa.
+- **Confirmação antes de fechar o jogo.** Em `NetplayInviteDialog.tsx`, aceitar antes de a lista de cores instalados chegar pulava a confirmação `closeRunning`: `coreMissing` vale `false` enquanto a lista não chega. Depois o diálogo descobria que faltava o core, baixava e navegava, fechando o jogo sem perguntar. Agora a ordem é descobrir se falta o core, conferir o catálogo (core fora dele avisa `coreMissing` e não baixa), pedir a confirmação e só então baixar e aceitar. Três testes novos cobrem a corrida; os três falham no diálogo anterior.
+- **Release sem script do apt.llvm.org.** O passo que baixava `llvm.sh` e o rodava com `sudo` saiu do `release.yml`: o job recebe a chave de assinatura, e o release compila só `core-host-desktop` e o app, que não dependem de `voice-chat` (`webrtc-sys`). Isso também tira o risco, anotado na entrada do portão do LiveKit, de o clang 21 mudar o piso de glibc do instalador Linux. Quando a voz entrar no app, o passo volta fixado por checksum. No `ci.yml`, o script segue (o clippy compila o workspace inteiro) e só roda se o SHA-256 for o conferido em 2026-12-12 (`03878e08…`); uso oficial `sudo ./llvm.sh 21`, conforme <https://apt.llvm.org/>. Esta parte desfaz o clang 21 no `release.yml` da decisão registrada na entrada do portão do LiveKit.
