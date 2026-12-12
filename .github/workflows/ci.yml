@@ -129,7 +129,9 @@ jobs:
   windows-tests:
     name: Windows (testes)
     runs-on: windows-latest
-    timeout-minutes: 60
+    # Com o cache frio (Cargo.lock novo) o build do SDK do LiveKit leva ~54 min sozinho;
+    # 60 cancelava o job antes dos testes e o cache nunca era salvo.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
