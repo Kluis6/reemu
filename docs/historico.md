@@ -6410,3 +6410,13 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Fumaça:** `REEMU_DOOM_IWAD` aponta para um IWAD de verdade. Sem ele, o teste confere só as recusas e o contexto com um IWAD sintético.
 - **Não verificado:** Heretic, Hexen e Strife fora da pasta do Doom, PK3/PK7 como conteúdo, controles, saves, Vulkan e Linux x64. O core não tem save state.
 
+## 2026-12-12 — Cores: Vircon32 integrado
+
+- **O que entrou:** `vircon32_libretro` no catálogo como core OpenGL da plataforma `vircon32`, que já estava na tabela (`.v32`).
+- **GPU:** o core pede `RETRO_HW_CONTEXT_OPENGL_CORE` 3.0, sem profundidade nem stencil e com `bottom_left_origin` (`retro_init_hw_context` no `libretro.cpp`), e não pergunta `GET_PREFERRED_HW_RENDER`. O ReEmu aceita. Não mudou nada no caminho de GPU.
+- **Cartucho:** o `retro_load_game` só guarda o caminho; o cartucho carrega no `context_reset`, dentro de um `try` que registra o erro e segue com a BIOS embutida. Um `.v32` inválido abria só a tela da BIOS, então o loader confere a assinatura `V32-CART` (`CartridgeSignature` em `VirconDefinitions/FileFormats.hpp`) e recusa com uma mensagem.
+- **Teste com jogo:** o "Simple Tennis" do repositório oficial `libretro/libretro-content` rodou 299 quadros, 237 com cor, com áudio e save state; o cartão de memória foi criado na pasta de saves e a pasta do jogo ficou intacta. Na fumaça, `REEMU_VIRCON32_GAME` aponta para um cartucho de verdade (arquivos de terceiros não entram no repositório).
+- **Rewind desligado:** o estado inclui a RAM (`RAMSize = 1024*1024*4` palavras de 32 bits, 16 MiB) e as texturas do cartucho (`GPUTextureSize = 1024`, 4 MiB cada) — `Constants.hpp` e `retro_serialize_size`.
+- **Não verificado:** abertura sem conteúdo (o core declara `SET_SUPPORT_NO_GAME`), controles, netplay e Linux x64.
+- **Fontes:** <https://docs.libretro.com/library/vircon32/>, <https://github.com/libretro/libretro-core-info/blob/master/vircon32_libretro.info> e <https://github.com/vircon32/vircon32-libretro> (`libretro.cpp`, `VirconDefinitions/FileFormats.hpp` e `Constants.hpp`, revisão `8b4ff35`).
+

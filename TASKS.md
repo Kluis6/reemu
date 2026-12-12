@@ -938,10 +938,13 @@ no `emu-session`, ver `docs/historico.md`).
       - **`RETRO_ENVIRONMENT_SHUTDOWN` não é atendido:** o core-host
         responde `false` e a sessão continua com a tela preta (visto no
         UZDoom sem IWAD). Avaliar encerrar a sessão com um aviso.
-      - **Próximo nos cores com rota gráfica:** `vircon32`, `doukutsu_rs` e
-        `thepowdertoy` (confirmar a abertura sem conteúdo, que espera a
-        etapa 4) e `omicron` (só Linux x64); validar o contexto e a primeira
-        saída pelo core-host (avisar antes de mudar core ou GPU).
+      - Vircon32 integrado (2026-12-12): console virtual com a BIOS
+        embutida, OpenGL core 3.0. O loader confere a assinatura `V32-CART`;
+        Rewind desligado pelo tamanho do estado. Rodou o "Simple Tennis".
+      - **Restam no grupo de rota gráfica:** `doukutsu_rs` e `thepowdertoy`
+        (dependem da abertura sem conteúdo, etapa 4) e `omicron` (só Linux
+        x64). Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar`
+        primeiro).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

@@ -348,6 +348,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "uzdoom_libretro" {
             validate_uzdoom_content(Path::new(rom_path))?;
         }
+        if core_id.0 == "vircon32_libretro" {
+            validate_vircon32_cartridge(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1310,6 +1313,29 @@ fn validate_eduke32_content(path: &Path) -> Result<(), CoreLoadError> {
     ))
 }
 
+/// Um cartucho do Vircon32 começa com `V32-CART` (`CartridgeSignature` em
+/// `VirconDefinitions/FileFormats.hpp` do vircon32-libretro). O core carrega o
+/// cartucho só no `context_reset`, depois do `retro_load_game` já ter dado
+/// certo, e com um arquivo inválido registra o erro e segue só com a BIOS;
+/// a conferência dá a mensagem antes.
+fn validate_vircon32_cartridge(path: &Path) -> Result<(), CoreLoadError> {
+    use std::io::Read;
+
+    let mut signature = [0u8; 8];
+    let ok = std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut signature))
+        .is_ok()
+        && &signature == b"V32-CART";
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreLoadError::LoadFailed(
+            "Este arquivo .v32 não é um cartucho do Vircon32 (a assinatura V32-CART não confere)."
+                .into(),
+        ))
+    }
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1490,6 +1516,26 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod vircon32_tests {
+    use super::validate_vircon32_cartridge;
+
+    #[test]
+    fn accepts_only_files_signed_as_cartridges() {
+        let dir = std::env::temp_dir().join(format!("reemu-vircon32-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cart = dir.join("jogo.v32");
+        std::fs::write(&cart, b"V32-CART\x01\0\0\0").unwrap();
+        assert!(validate_vircon32_cartridge(&cart).is_ok());
+        let bios = dir.join("bios.v32");
+        std::fs::write(&bios, b"V32-BIOS\x01\0\0\0").unwrap();
+        assert!(validate_vircon32_cartridge(&bios).is_err());
+        let short = dir.join("curto.v32");
+        std::fs::write(&short, b"V32").unwrap();
+        assert!(validate_vircon32_cartridge(&short).is_err());
     }
 }
 
