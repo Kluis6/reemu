@@ -76,7 +76,7 @@ export function NetplayVoiceHud(): JSX.Element | null {
     )
   }
 
-  if (phase === 'idle' && peer) {
+  if ((phase === 'idle' || phase === 'ended') && peer) {
     return (
       <div className={s.pill} data-testid="netplay-voice-hud">
         <CallButton
