@@ -1406,8 +1406,17 @@ mod serialization_tests {
     use super::*;
     use domain::core_loader::serialization_quirk as q;
 
+    /// O estado do core é um por processo (`acquire` recusa o segundo), e os
+    /// testes rodam em paralelo: quem usa `acquire` aqui passa por esta trava.
+    static CORE_STATE: Mutex<()> = Mutex::new(());
+
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        CORE_STATE.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     #[test]
     fn quirks_are_kept_and_answered_as_libretro_asks() {
+        let _serial = exclusive();
         let dir = std::env::temp_dir();
         let _guard = acquire(&dir, &dir, &dir).expect("estado do core");
         // o core manda os quirks dele; o frontend devolve os que suporta
@@ -1476,6 +1485,7 @@ mod serialization_tests {
             }
         }
 
+        let _serial = exclusive();
         let dir = std::env::temp_dir();
         let _guard = acquire(&dir, &dir, &dir).expect("estado do core");
         assert!(!has_keyboard_callback());
