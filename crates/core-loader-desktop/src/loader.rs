@@ -336,6 +336,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "dirksimple_libretro" {
             validate_dirksimple_content(Path::new(rom_path), &self.system_dir)?;
         }
+        if core_id.0 == "openlara_libretro" {
+            validate_openlara_level(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1122,6 +1125,47 @@ fn setup_vk_context(
     Ok(bridge)
 }
 
+/// Números mágicos de fase que o OpenLara reconhece, lidos como `u32` little
+/// endian no offset 0 ou, se não bater, no 4 (`MAGIC_TR*` em `src/format.h`
+/// do OpenLara, `Level::Level`). TR1 PC, PSX e Saturn, TR2 PC, TR3 PC e PSX e TR4 PC.
+const OPENLARA_LEVEL_MAGICS: [u32; 9] = [
+    0x0000_0020,
+    0x5641_4270,
+    0x4D4F_4F52,
+    0x0000_002D,
+    0xFF08_0038,
+    0xFF18_0038,
+    0xFF18_0034,
+    0xFFFF_FFC8,
+    0x0034_5254,
+];
+
+/// O `retro_load_game` do OpenLara aceita qualquer caminho e só lê a fase no
+/// `context_reset`; com um arquivo que não é fase o processo do core cai
+/// (acesso inválido no build do buildbot de 2026-12-12). A recusa vem antes,
+/// com uma mensagem que diz o que falta. Uma fase com o número certo e o resto
+/// corrompido ainda derruba o core; isso só a leitura completa pegaria.
+fn validate_openlara_level(path: &Path) -> Result<(), CoreLoadError> {
+    use std::io::Read;
+
+    if crate::archive::is_archive(path) {
+        return Err(CoreLoadError::LoadFailed(
+            "O OpenLara precisa da pasta do jogo extraída, com DATA, FMV e audio. Extraia o arquivo e abra a fase (.PHD, .PSX ou .TR2).".into(),
+        ));
+    }
+    let mut header = [0; 8];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header));
+    let magic = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
+    if read.is_err()
+        || !(OPENLARA_LEVEL_MAGICS.contains(&magic(0)) || OPENLARA_LEVEL_MAGICS.contains(&magic(4)))
+    {
+        return Err(CoreLoadError::LoadFailed(
+            "O OpenLara não reconheceu este arquivo como fase do Tomb Raider. Abra uma fase .PHD, .PSX ou .TR2 da pasta do jogo.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_dirksimple_content(path: &Path, system_dir: &Path) -> Result<(), CoreLoadError> {
     use std::io::Read;
 
@@ -1214,5 +1258,38 @@ fn archive_disk_exts(core_id: &str) -> Option<&'static [&'static str]> {
         "virtualxt_libretro" => Some(&["img"]),
         "freechaf_libretro" => Some(&["chf", "bin", "rom"]),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod openlara_tests {
+    use super::validate_openlara_level;
+
+    fn level(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("reemu-openlara-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn accepts_known_level_magics_at_offset_0_or_4() {
+        let mut tr1 = 0x20u32.to_le_bytes().to_vec();
+        tr1.extend([0; 4]);
+        assert!(validate_openlara_level(&level("LEVEL1.PHD", &tr1)).is_ok());
+        let mut psx = vec![0x12, 0x34, 0x56, 0x78];
+        psx.extend(0x5641_4270u32.to_le_bytes());
+        assert!(validate_openlara_level(&level("LEVEL1.PSX", &psx)).is_ok());
+        let mut tr2 = 0x2Du32.to_le_bytes().to_vec();
+        tr2.extend([0; 4]);
+        assert!(validate_openlara_level(&level("WALL.TR2", &tr2)).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_short_and_archived_content() {
+        assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
+        assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
+        assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
     }
 }

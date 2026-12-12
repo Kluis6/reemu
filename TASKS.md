@@ -904,9 +904,13 @@ no `emu-session`, ver `docs/historico.md`).
         fumaça confirma o contexto e a recusa de um ZIP fora do `Games.xml`.
         Falta testar com um jogo de verdade (imagem, áudio, save state,
         NVRAM, pistola e volante) e o Legacy3D.
-      - **Próximo nos cores com rota gráfica:** `openlara`, `boom3`,
-        `3dengine` e `nuance`, que também pedem OpenGL; validar o contexto e
-        a primeira saída pelo core-host (avisar antes de mudar core ou GPU).
+      - OpenLara integrado (2026-12-12): Tomb Raider clássico pela pasta do
+        jogo. O core cai com arquivo que não é fase, então o loader confere o
+        número mágico da fase e recusa ZIP antes de carregar a DLL. Falta
+        testar com os dados do jogo (contexto de GPU, imagem, áudio e saves).
+      - **Próximo nos cores com rota gráfica:** `boom3`, `3dengine` e
+        `nuance`, que também pedem OpenGL; validar o contexto e a primeira
+        saída pelo core-host (avisar antes de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

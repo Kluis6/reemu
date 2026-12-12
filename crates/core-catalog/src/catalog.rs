@@ -495,6 +495,8 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("o2em_libretro", "O2EM", "Magnavox Odyssey 2", "Artistic"),
     sw("vecx_libretro", "vecx", "Vectrex", "GPLv3"),
     sw("prboom_libretro", "PrBoom", "Doom (WAD)", "GPLv2"),
+    // Motor do Tomb Raider clássico; o build do Windows pede OpenGL de compatibilidade.
+    gl("openlara_libretro", "OpenLara", "Tomb Raider (OpenLara)", "BSD-2-Clause"),
     sw(
         "tic80_libretro",
         "TIC-80",
@@ -957,6 +959,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("elektronika bk"), "bk");
     add(word("coolbar"), "coolbar");
     add(word("doom"), "doom");
+    add(has("tomb raider"), "openlara");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1341,6 +1344,7 @@ mod tests {
         assert_eq!(system_ids("coolbaremu_libretro"), vec!["coolbar"]);
         assert_eq!(system_ids("supermodel_libretro"), vec!["model3"]);
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
+        assert_eq!(system_ids("openlara_libretro"), vec!["openlara"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3277,6 +3281,52 @@ mod tests {
         "OpenGL 4.1 core aceito; ZIP fora do Games.xml recusado sem cair".into()
     }
 
+    /// OpenLara: sem dados livres do Tomb Raider, a fumaça cobre a recusa do
+    /// loader. O core aceita qualquer caminho no `retro_load_game` e só lê a
+    /// fase no `context_reset`, onde cai com um arquivo que não é fase (até
+    /// com o número mágico certo e o resto zerado); por isso o ReEmu confere
+    /// o número mágico antes e recusa arquivo compactado.
+    fn openlara_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let system = cores_dir.join("openlara-system");
+        let data = cores_dir.join("openlara-smoke").join("DATA");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let level = data.join("LEVEL1.PHD");
+        std::fs::write(&level, b"nao e uma fase do Tomb Raider").unwrap();
+        let archive = cores_dir.join("openlara-smoke.zip");
+        std::fs::write(&archive, b"PK\x05\x06").unwrap();
+
+        for (content, expected) in [
+            (&level, "não reconheceu"),
+            (&archive, "pasta do jogo extraída"),
+        ] {
+            let (status, output, detail) = run_host(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "openlara_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+            );
+            if status.and_then(|status| status.code()) != Some(2)
+                || !output
+                    .lines()
+                    .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains(expected))
+            {
+                return format!(
+                    "FALHA: OpenLara com {}: {output}{detail}",
+                    content.display()
+                );
+            }
+        }
+        "fase inválida e ZIP recusados antes do core, sem cair".into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4077,6 +4127,7 @@ mod tests {
                 ("bk_libretro", "ok") => bk_smoke(&host, &path, &cores_dir),
                 ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
                 ("supermodel_libretro", "ok") => supermodel_smoke(&host, &path, &cores_dir),
+                ("openlara_libretro", "ok") => openlara_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

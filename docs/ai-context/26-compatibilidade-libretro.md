@@ -97,7 +97,8 @@ acompanham a fila de integração.
    primeira saída pelo core-host. Cada mudança em core ou GPU exige aviso
    prévio. `supermodel` entrou em 2026-12-12: o ReEmu já aceitava o
    OpenGL 4.1 core que ele pede, sem mudar a estrutura de GPU; falta um
-   jogo de verdade. O grupo segue com `openlara`, `eduke32`, `uzdoom`,
+   jogo de verdade. `openlara` entrou no mesmo dia, com a recusa de
+   arquivo que não é fase no loader. O grupo segue com `eduke32`, `uzdoom`,
    `vitaquake3`, `boom3`, `3dengine`, `doukutsu_rs`, `nuance`,
    `thepowdertoy`, `vircon32` e `omicron` (este só para Linux x64).
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
