@@ -274,6 +274,8 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Dreamcast / NAOMI / Atomiswave",
         "GPLv2",
     ),
+    // OpenGL 4.1 core (New3D) ou compatibilidade (Legacy3D); sets do MAME em ZIP.
+    gl("supermodel_libretro", "Supermodel", "Sega Model 3", "GPLv3"),
     // --- NEC ---
     sw(
         "mednafen_pce_libretro",
@@ -869,6 +871,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("dreamcast"), "dreamcast");
     add(has("naomi"), "naomi");
     add(has("atomiswave"), "atomiswave");
+    add(has("model 3"), "model3");
     let pce = has("pc engine") || has("turbografx") || has("supergrafx");
     add(pce, "pcengine");
     add(pce && word("cd"), "pcenginecd");
@@ -1336,6 +1339,7 @@ mod tests {
         assert_eq!(system_ids("gam4980_libretro"), vec!["gam4980"]);
         assert_eq!(system_ids("bk_libretro"), vec!["bk"]);
         assert_eq!(system_ids("coolbaremu_libretro"), vec!["coolbar"]);
+        assert_eq!(system_ids("supermodel_libretro"), vec!["model3"]);
         assert_eq!(system_ids("prboom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
@@ -3228,6 +3232,51 @@ mod tests {
         "30 quadros em CBE e ZIP sem BIOS, save state ok".into()
     }
 
+    /// Supermodel: sem um set de Model 3 de verdade (não há ROM livre), a
+    /// fumaça usa um ZIP que não está no `Games.xml`. O `retro_load_game`
+    /// negocia o contexto (`SET_HW_RENDER`) antes de procurar o jogo, então o
+    /// ZIP desconhecido prova que o ReEmu aceita o OpenGL 4.1 core do New3D
+    /// (`RETRO_HW_CONTEXT_OPENGL_CORE` = 3 no `libretro.h`) e que o core
+    /// recusa o conteúdo sem cair.
+    fn supermodel_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        use std::io::Write;
+
+        let system = cores_dir.join("supermodel-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let content = cores_dir.join("supermodel-smoke.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&content).unwrap());
+        zip.start_file("epr-00000.20", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"nao e um set de Model 3").unwrap();
+        zip.finish().unwrap();
+
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "supermodel_libretro".as_ref(),
+                content.as_os_str(),
+                "30".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[("REEMU_HW_TRACE", "1".as_ref())],
+        );
+        if !output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_hw_render\t3\t4.1\taceito")
+        {
+            return format!("FALHA: Supermodel sem OpenGL 4.1 core aceito: {output}{detail}");
+        }
+        if status.and_then(|status| status.code()) != Some(2) || !output.contains("REEMU_RUN_ERR\t")
+        {
+            return format!("FALHA: Supermodel com ZIP fora do Games.xml: {output}{detail}");
+        }
+        "OpenGL 4.1 core aceito; ZIP fora do Games.xml recusado sem cair".into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4027,6 +4076,7 @@ mod tests {
                 ("gam4980_libretro", "ok") => gam4980_smoke(&host, &path, &cores_dir),
                 ("bk_libretro", "ok") => bk_smoke(&host, &path, &cores_dir),
                 ("coolbaremu_libretro", "ok") => coolbaremu_smoke(&host, &path, &cores_dir),
+                ("supermodel_libretro", "ok") => supermodel_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

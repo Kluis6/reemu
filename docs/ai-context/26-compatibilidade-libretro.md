@@ -88,12 +88,16 @@ acompanham a fila de integração.
    - Longman 4980, feito em 2026-12-10: `gam4980` usa a pasta da plataforma
      para distinguir `.gam` do BBKEmu. Passaram GAM, ZIP e 7z com firmware
      sintético no Windows x64.
-   - Próximo: `nicaiemu` (`.cbe`, como o CoolbarEmu), com seleção pela pasta.
+   - `nicaiemu` fica fora (2026-12-12): é o nome antigo do CoolbarEmu, já
+     integrado; o pacote do buildbot está parado desde 2026-10-16 e sem `.sig`.
+     Com isso o grupo fecha.
    - Alternativa só para Linux: `fsuae`. Bloqueado: `pcem`, que ignora o
      conteúdo em `retro_load_game`.
 2. **Cores com rota gráfica (etapas 3 e 4).** Validar o contexto e a
    primeira saída pelo core-host. Cada mudança em core ou GPU exige aviso
-   prévio. O grupo inclui `supermodel`, `openlara`, `eduke32`, `uzdoom`,
+   prévio. `supermodel` entrou em 2026-12-12: o ReEmu já aceitava o
+   OpenGL 4.1 core que ele pede, sem mudar a estrutura de GPU; falta um
+   jogo de verdade. O grupo segue com `openlara`, `eduke32`, `uzdoom`,
    `vitaquake3`, `boom3`, `3dengine`, `doukutsu_rs`, `nuance`,
    `thepowdertoy`, `vircon32` e `omicron` (este só para Linux x64).
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois

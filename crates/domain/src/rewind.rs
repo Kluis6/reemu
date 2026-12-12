@@ -70,9 +70,8 @@ pub fn rewind_stride_for(system_id: &str, core_id: &str) -> Option<u32> {
     }
 
     match sys.as_str() {
-        "dreamcast" | "naomi" | "atomiswave" | "psp" | "ps2" | "gamecube" | "wii" | "laserdisc" => {
-            None
-        }
+        "dreamcast" | "naomi" | "atomiswave" | "model3" | "psp" | "ps2" | "gamecube" | "wii"
+        | "laserdisc" => None,
         "nes"
         | "fds"
         | "snes"
@@ -213,7 +212,7 @@ mod tests {
             );
         }
 
-        for heavy in ["dreamcast", "psp", "ps2", "gamecube"] {
+        for heavy in ["dreamcast", "model3", "psp", "ps2", "gamecube"] {
             assert_eq!(rewind_stride_for(heavy, "some_libretro"), None, "{heavy}");
         }
 

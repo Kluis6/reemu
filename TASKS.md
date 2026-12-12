@@ -894,8 +894,19 @@ no `emu-session`, ver `docs/historico.md`).
       - Longman 4980 integrado (2026-12-10): `gam4980` abre `.gam` avulso,
         ZIP e 7z no Windows x64 com firmware e programa sintéticos. A pasta
         identifica a plataforma sem disputar a extensão com o BBKEmu.
-      - **Próximo nas plataformas clássicas:** `nicaiemu` com `.cbe`, extensão
-        compartilhada com o CoolbarEmu e identificada pela pasta.
+      - Plataformas clássicas concluídas (2026-12-12): o `nicaiemu` fica
+        fora do catálogo, porque é o nome antigo do CoolbarEmu, já integrado
+        (o repositório redireciona e o pacote do buildbot parou em
+        2026-10-16, sem `.sig`). Ficam o `fsuae` (só Linux x64), o `oberon`
+        e o `pcem` (bloqueados).
+      - Supermodel integrado (2026-12-12): Sega Model 3 com sets do MAME em
+        ZIP. O ReEmu já aceitava o OpenGL 4.1 core do renderizador New3D; a
+        fumaça confirma o contexto e a recusa de um ZIP fora do `Games.xml`.
+        Falta testar com um jogo de verdade (imagem, áudio, save state,
+        NVRAM, pistola e volante) e o Legacy3D.
+      - **Próximo nos cores com rota gráfica:** `openlara`, `boom3`,
+        `3dengine` e `nuance`, que também pedem OpenGL; validar o contexto e
+        a primeira saída pelo core-host (avisar antes de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam
