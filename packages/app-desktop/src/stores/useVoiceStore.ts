@@ -37,6 +37,10 @@ export interface VoiceStore {
   /** Quem estava do outro lado na última ligação em curso. */
   lastOther: VoicePersonDto | null
   setLastOther: (p: VoicePersonDto | null) => void
+  /** Aviso pós-ligação já dispensado (por tempo ou pelo botão Fechar). */
+  endedDismissed: boolean
+  dismissedCallId: string | null
+  dismissEnded: () => void
   setAutoNetplayLocal: (on: boolean) => void
   /** Cada ação devolve `null` quando deu certo, ou o código curto da falha. */
   start: (alvaId: string) => Promise<string | null>
@@ -48,10 +52,32 @@ export interface VoiceStore {
   setAutoNetplay: (on: boolean) => Promise<string | null>
 }
 
+function nextStatusSlice(prev: VoiceStore, status: VoiceStatusDto): Partial<VoiceStore> {
+  if (status.phase !== 'ended') {
+    const clearLast = status.phase === 'idle' || status.phase === 'disabled'
+    return {
+      status,
+      endedDismissed: false,
+      dismissedCallId: null,
+      ...(clearLast ? { lastOther: null } : {}),
+    }
+  }
+  const nextId = status.call?.id ?? null
+  const sameDismissed =
+    prev.endedDismissed &&
+    ((nextId !== null && nextId === prev.dismissedCallId) ||
+      (prev.status.phase === 'ended' && nextId === prev.dismissedCallId))
+  return {
+    status,
+    endedDismissed: sameDismissed,
+  }
+}
+
 export const useVoiceStore = create<VoiceStore>((set) => {
   const run = async (fn: () => Promise<VoiceStatusDto>): Promise<string | null> => {
     try {
-      set({ status: await fn() })
+      const next = await fn()
+      set((prev) => nextStatusSlice(prev, next))
       return null
     } catch (e) {
       return codeOf(e)
@@ -60,12 +86,20 @@ export const useVoiceStore = create<VoiceStore>((set) => {
   return {
     status: INITIAL_VOICE_STATUS,
     autoNetplay: false,
-    setStatus: (status) => set({ status }),
+    setStatus: (status) => set((prev) => nextStatusSlice(prev, status)),
     report: { open: false, username: '' },
     openReport: (username) => set({ report: { open: true, username } }),
     closeReport: () => set((s) => ({ report: { ...s.report, open: false } })),
     lastOther: null,
     setLastOther: (lastOther) => set({ lastOther }),
+    endedDismissed: false,
+    dismissedCallId: null,
+    dismissEnded: () =>
+      set((s) =>
+        s.status.phase === 'ended'
+          ? { endedDismissed: true, dismissedCallId: s.status.call?.id ?? null }
+          : s,
+      ),
     setAutoNetplayLocal: (autoNetplay) => set({ autoNetplay }),
     start: (alvaId) => run(() => voiceCallStart(alvaId)),
     accept: () => run(voiceCallAccept),

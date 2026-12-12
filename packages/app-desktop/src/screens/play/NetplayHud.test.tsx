@@ -227,14 +227,26 @@ describe('NetplayHud', () => {
     ).toBe('off')
   })
 
-  it('offers to call the partner when there is no call', async () => {
+  it('offers to call the partner when there is no call or after a previous call ended', async () => {
     useNetplayStore.setState({
       status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer: person('fulano') },
     })
     useVoiceStore.setState({ status: { ...INITIAL_VOICE_STATUS, phase: 'idle' } })
     await mountHud()
-    const voice = host.querySelector<HTMLElement>('[data-testid="netplay-voice-hud"]')
-    expect(voice?.textContent).toContain('Ligar para @fulano')
+    expect(
+      host.querySelector<HTMLElement>('[data-testid="netplay-voice-hud"]')?.textContent,
+    ).toContain('Ligar para @fulano')
+
+    await act(async () => {
+      useVoiceStore.getState().setStatus({
+        ...INITIAL_VOICE_STATUS,
+        phase: 'ended',
+        endedReason: 'hangup',
+      })
+    })
+    expect(
+      host.querySelector<HTMLElement>('[data-testid="netplay-voice-hud"]')?.textContent,
+    ).toContain('Ligar para @fulano')
   })
 
   it('shows nothing voice-related in play when show_hud is off', async () => {

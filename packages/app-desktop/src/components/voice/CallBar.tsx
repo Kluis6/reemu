@@ -1,5 +1,5 @@
 import { Avatar, Button, Caption1, Tooltip, makeStyles, tokens } from '@fluentui/react-components'
-import { CallEndRegular, FlagRegular } from '@fluentui/react-icons'
+import { CallEndRegular, DismissRegular, FlagRegular } from '@fluentui/react-icons'
 import { useEffect, type JSX } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInPlay, useOtherPerson } from '../../hooks/useVoice'
@@ -10,6 +10,8 @@ import { selectInCall, useVoiceStore } from '../../stores/useVoiceStore'
 import { useToastStore } from '../../stores/useToastStore'
 import { CallReportHost } from './CallReportDialog'
 import { MicButton } from './MicButton'
+
+export const CALL_ENDED_DISMISS_MS = 6_000
 
 const useStyles = makeStyles({
   bar: {
@@ -48,19 +50,31 @@ export function CallBar(): JSX.Element | null {
   const other = useOtherPerson()
   const push = useToastStore((st) => st.push)
   const lastOther = useVoiceStore((st) => st.lastOther)
+  const endedDismissed = useVoiceStore((st) => st.endedDismissed)
+  const endedCallId = status.call?.id ?? null
 
   useEffect(() => {
     if (inCall && other) useVoiceStore.getState().setLastOther(other)
   }, [inCall, other])
 
+  useEffect(() => {
+    if (status.phase !== 'ended' || endedDismissed) return undefined
+    const timer = window.setTimeout(() => {
+      useVoiceStore.getState().dismissEnded()
+    }, CALL_ENDED_DISMISS_MS)
+    return () => window.clearTimeout(timer)
+  }, [status.phase, endedCallId, endedDismissed])
+
   if (inPlay) return null
   if (!inCall || !other) {
-    // Acabou a ligação: Denunciar segue ao alcance enquanto o estado "acabou" aparece.
+    // Acabou a ligação: Denunciar segue ao alcance por alguns segundos ou até fechar.
     return (
       <>
-        {status.phase === 'ended' && lastOther && (
+        {status.phase === 'ended' && !endedDismissed && lastOther && (
           <div className={s.bar} role="status" data-testid="call-ended-bar">
-            <span>{t('voice.ended')} @{lastOther.username}</span>
+            <span>
+              {t('voice.ended')} @{lastOther.username}
+            </span>
             <Button
               appearance="subtle"
               icon={<FlagRegular />}
@@ -69,6 +83,15 @@ export function CallBar(): JSX.Element | null {
             >
               {t('voice.report')}
             </Button>
+            <Tooltip positioning={TOOLTIP_POSITION} content={t('voice.close')} relationship="label">
+              <Button
+                appearance="subtle"
+                aria-label={t('voice.close')}
+                icon={<DismissRegular />}
+                data-testid="call-ended-close"
+                onClick={() => useVoiceStore.getState().dismissEnded()}
+              />
+            </Tooltip>
           </div>
         )}
         <CallReportHost />

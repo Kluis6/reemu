@@ -10,7 +10,7 @@ import { useVoiceEvents } from '../../hooks/useVoice'
 import type { VoiceStatusDto } from '../../lib/tauri'
 import { useToastStore } from '../../stores/useToastStore'
 import { INITIAL_VOICE_STATUS, useVoiceStore } from '../../stores/useVoiceStore'
-import { CallBar } from './CallBar'
+import { CALL_ENDED_DISMISS_MS, CallBar } from './CallBar'
 import { CallButton } from './CallButton'
 import { callMinutes } from '../../lib/voiceCallLine'
 import { CallLine } from './CallLine'
@@ -116,7 +116,14 @@ describe('voice screens', () => {
     host = document.createElement('div')
     document.body.appendChild(host)
     useToastStore.setState({ queue: [] } as never)
-    useVoiceStore.setState({ status: INITIAL_VOICE_STATUS, autoNetplay: false })
+    useVoiceStore.setState({
+      status: INITIAL_VOICE_STATUS,
+      autoNetplay: false,
+      lastOther: null,
+      endedDismissed: false,
+      dismissedCallId: null,
+      report: { open: false, username: '' },
+    })
     mocks.alvanistaCachedStatus.mockResolvedValue(alvaStatus(['chat', 'voice']))
     mocks.voiceCanCall.mockResolvedValue(true)
     mocks.voiceState.mockResolvedValue(status({}))
@@ -495,6 +502,54 @@ describe('voice screens', () => {
       expect(mocks.voiceSetMic).toHaveBeenCalledWith(false)
       await click(q('call-bar-hangup'))
       expect(mocks.voiceCallHangup).toHaveBeenCalled()
+    })
+
+    it('closes the ended notice immediately when the close button is clicked', async () => {
+      const endedCall = { ...call('ended'), caller: person('me'), callee: person('fulano') }
+      useVoiceStore.setState({
+        status: status({
+          phase: 'outgoing',
+          call: { ...endedCall, state: 'ringing' },
+        }),
+      })
+      mocks.voiceCallHangup.mockResolvedValue(
+        status({ phase: 'ended', call: endedCall, endedReason: 'hangup' }),
+      )
+      await mount(<CallBar />)
+      await click(q('call-bar-hangup'))
+      expect(q('call-ended-bar')).not.toBeNull()
+      await click(q('call-ended-close'))
+      expect(q('call-ended-bar')).toBeNull()
+    })
+
+    it('auto-dismisses the ended notice after timeout while keeping an open report dialog', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const endedCall = { ...call('ended'), caller: person('me'), callee: person('fulano') }
+        useVoiceStore.setState({
+          status: status({
+            phase: 'outgoing',
+            call: { ...endedCall, state: 'ringing' },
+          }),
+        })
+        await mount(<CallBar />)
+        await act(async () => {
+          useVoiceStore
+            .getState()
+            .setStatus(status({ phase: 'ended', call: endedCall, endedReason: 'timeout' }))
+        })
+        expect(q('call-ended-bar')?.textContent).toContain('@fulano')
+        await click(q('call-ended-report'))
+        expect(q('voice-report-dialog')).not.toBeNull()
+
+        await act(async () => {
+          vi.advanceTimersByTime(CALL_ENDED_DISMISS_MS)
+        })
+        expect(q('call-ended-bar')).toBeNull()
+        expect(q('voice-report-dialog')).not.toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

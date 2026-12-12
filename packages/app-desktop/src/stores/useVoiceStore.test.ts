@@ -39,7 +39,13 @@ const st = (patch: Partial<VoiceStatusDto>): VoiceStatusDto => ({ ...INITIAL_VOI
 describe('useVoiceStore', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    useVoiceStore.setState({ status: INITIAL_VOICE_STATUS, autoNetplay: false })
+    useVoiceStore.setState({
+      status: INITIAL_VOICE_STATUS,
+      autoNetplay: false,
+      lastOther: null,
+      endedDismissed: false,
+      dismissedCallId: null,
+    })
   })
 
   it('starts hidden: the disabled phase draws nothing', () => {
@@ -83,5 +89,25 @@ describe('useVoiceStore', () => {
     expect(otherPerson(s, 'me')?.username).toBe('ana')
     expect(otherPerson(s, 'ana')?.username).toBe('me')
     expect(otherPerson(st({ phase: 'incoming', call: call(null) }), 'me')?.username).toBe('ana')
+  })
+
+  it('keeps endedDismissed across re-reads of the same ended call and resets on a new call', () => {
+    const c1 = call(person('me'))
+    useVoiceStore.getState().setStatus(st({ phase: 'ended', call: c1, endedReason: 'timeout' }))
+    expect(useVoiceStore.getState().endedDismissed).toBe(false)
+
+    useVoiceStore.getState().dismissEnded()
+    expect(useVoiceStore.getState().endedDismissed).toBe(true)
+
+    // Releitura do mesmo `call.id` (ex.: probe do SSE) não reabre o aviso.
+    useVoiceStore.getState().setStatus(st({ phase: 'ended', call: c1, endedReason: 'timeout' }))
+    expect(useVoiceStore.getState().endedDismissed).toBe(true)
+
+    // Nova ligação zera a dispensa e permite exibir o fim dela.
+    const c2 = { ...c1, id: 'c2' }
+    useVoiceStore.getState().setStatus(st({ phase: 'outgoing', call: c2 }))
+    expect(useVoiceStore.getState().endedDismissed).toBe(false)
+    useVoiceStore.getState().setStatus(st({ phase: 'ended', call: c2, endedReason: 'hangup' }))
+    expect(useVoiceStore.getState().endedDismissed).toBe(false)
   })
 })
