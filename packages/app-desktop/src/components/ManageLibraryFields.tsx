@@ -49,8 +49,8 @@ const useStyles = makeStyles({
     display: "grid",
     placeItems: "center",
     borderRadius: tokens.borderRadiusMedium,
-    backgroundColor: "var(--reemuBrandSolid)",
-    color: "var(--reemuOnBrand)",
+    backgroundColor: "var(--reemuSettingsTileBg)",
+    color: "#FFFFFF",
     fontSize: "28px",
   },
   // Botões com o fundo do `secondary` e sem borda, como os de Cores: o fundo

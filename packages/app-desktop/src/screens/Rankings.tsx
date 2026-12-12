@@ -13,7 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
   OpenRegular,
@@ -300,7 +300,7 @@ export function Rankings() {
         <Button
           appearance="secondary"
           className={hub.solidBtn}
-          icon={<ArrowSyncRegular />}
+          icon={<ArrowClockwiseRegular />}
           disabled={rankingsQuery.isFetching}
           onClick={() => void rankingsQuery.refetch()}
         >

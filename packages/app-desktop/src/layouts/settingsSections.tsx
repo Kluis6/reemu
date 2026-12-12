@@ -11,7 +11,7 @@ import {
   Speaker2Regular,
   TagMultipleRegular,
   TrophyRegular,
-  TvRegular,
+  CastRegular,
   XboxControllerRegular,
 } from "@fluentui/react-icons";
 import type { FluentIcon } from "@fluentui/react-icons";
@@ -29,7 +29,7 @@ export const SETTINGS_SECTIONS = [
   { key: "metadata", id: "metadata", Icon: TagMultipleRegular },
   { key: "hotkeys", id: "hotkeys", Icon: KeyboardRegular },
   { key: "controllers", id: "controllers", Icon: XboxControllerRegular },
-  { key: "tv", id: "remotePlay", Icon: TvRegular },
+  { key: "tv", id: "remotePlay", Icon: CastRegular },
   { key: "jogo-online", id: "netplay", Icon: GlobeRegular },
   { key: "cores", id: "cores", Icon: DeveloperBoardRegular },
   { key: "bios", id: "bios", Icon: PuzzlePieceRegular },

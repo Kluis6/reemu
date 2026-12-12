@@ -68,8 +68,10 @@ export const useSettingsListStyles = makeStyles({
     display: 'grid',
     placeItems: 'center',
     borderRadius: tokens.borderRadiusMedium,
+    // Ícone branco em todos os temas: o fundo é a marca ajustada pra 3:1
+    // contra o branco (`reemuSettingsTileBg`, `themes.ts`).
     backgroundColor: 'var(--reemuSettingsTileBg)',
-    color: tokens.colorNeutralForeground1,
+    color: '#FFFFFF',
     fontSize: '28px',
   },
   titleLine: {

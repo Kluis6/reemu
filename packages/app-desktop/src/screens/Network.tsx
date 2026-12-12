@@ -19,7 +19,7 @@ import {
 } from '@fluentui/react-components'
 import {
   ArrowSortRegular,
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   ChatRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
@@ -64,13 +64,12 @@ const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
-  // Sobre o papel de parede: no hover/foco o fundo da aba clareia, e o texto
-  // volta à cor do tema (como as abas da Biblioteca).
-  tabs: {
-    '& .fui-Tab:is(:hover, :focus, :active)': {
-      '--reemuWallpaperText': tokens.colorNeutralForeground1,
-    },
+  // As abas dentro do card geral, como em Conquistas.
+  tabsHeader: {
+    flexShrink: 0,
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
   },
+  tabs: { marginLeft: 0, flexWrap: 'wrap' },
   tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   header: {
     display: 'flex',
@@ -312,29 +311,32 @@ export function Network() {
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
-        <TabList
-          className={mergeClasses(tb.tabs, s.tabs, 'reemu-on-wallpaper')}
-          selectedValue={tab}
-          onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
-        >
-          <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
-          <Tab
-            value="partidas"
-            aria-label={
-              partyInvites > 0
-                ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
-                : undefined
-            }
-          >
-            <span className={s.tabContent}>
-              {partiesLabel}
-              {partyInvites > 0 && (
-                <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
-              )}
-            </span>
-          </Tab>
-        </TabList>
         <div className={mergeClasses(panel.card, s.panel)}>
+          <header className={s.tabsHeader}>
+            <TabList
+              aria-label={t('nav.network')}
+              className={mergeClasses(tb.tabs, s.tabs)}
+              selectedValue={tab}
+              onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
+            >
+              <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
+              <Tab
+                value="partidas"
+                aria-label={
+                  partyInvites > 0
+                    ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
+                    : undefined
+                }
+              >
+                <span className={s.tabContent}>
+                  {partiesLabel}
+                  {partyInvites > 0 && (
+                    <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
+                  )}
+                </span>
+              </Tab>
+            </TabList>
+          </header>
           {tab === 'partidas' ? <PartiesTab pane={pane} /> : <NetworkDirectory pane={pane} />}
         </div>
       </div>
@@ -561,7 +563,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
             size="medium"
             appearance="secondary"
             className={hub.solidBtn}
-            icon={<ArrowSyncRegular />}
+            icon={<ArrowClockwiseRegular />}
             disabled={friends.isFetching}
             onClick={() => void friends.refetch()}
           >

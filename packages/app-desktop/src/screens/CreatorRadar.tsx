@@ -17,7 +17,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowSyncRegular,
+  ArrowClockwiseRegular,
   CheckmarkCircleRegular,
   CheckmarkRegular,
   ChevronLeftRegular,
@@ -765,7 +765,7 @@ function RadarContent({ pane }: { pane: string }) {
             size="medium"
             appearance="secondary"
             className={c.solidBtn}
-            icon={<ArrowSyncRegular />}
+            icon={<ArrowClockwiseRegular />}
             disabled={feedQuery.isFetching}
             onClick={() => void feedQuery.refetch()}
           >

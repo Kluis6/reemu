@@ -900,11 +900,93 @@ function accentTokens(accent: string): Partial<Theme> {
   };
 }
 
+/** Texto sobre um fundo de cor: o branco ou o quase-preto, o que tiver mais
+ *  contraste (WCAG). O brilho percebido (YIQ), usado antes, escolhia o
+ *  branco em azuis e laranjas médios onde ele fica abaixo de 4,5:1. */
 function readableOn(hex: string): string {
-  const n = hex.replace("#", "");
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(n.slice(i, i + 2), 16));
-  // brilho percebido (YIQ) — > 128 pede texto escuro.
-  return (r * 299 + g * 587 + b * 114) / 1000 > 128 ? "#0b0b0d" : "#ffffff";
+  return contrastRatio("#ffffff", hex) >= contrastRatio("#0b0b0d", hex) ? "#ffffff" : "#0b0b0d";
+}
+
+/** A cor sólida de uma camada do `liftTokens`: o hex direto, o
+ *  `Background1` ou a mistura dele com o texto que o CSS faz
+ *  (`color-mix(in srgb, Background1, Foreground1 N%)`). */
+function liftHex(t: ReEmuTheme, value: string): string | null {
+  if (HEX.test(value)) return value;
+  if (value === "var(--colorNeutralBackground1)") return t.colorNeutralBackground1;
+  const m = value.match(
+    /^color-mix\(in srgb, var\(--colorNeutralBackground1\), var\(--colorNeutralForeground1\) (\d+)%\)$/,
+  );
+  if (!m || !HEX.test(t.colorNeutralBackground1) || !HEX.test(t.colorNeutralForeground1)) return null;
+  return mixHex(t.colorNeutralBackground1, t.colorNeutralForeground1, Number(m[1]) / 100);
+}
+
+const RAMP_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160] as const;
+
+/** Índice na rampa do primeiro tom, a partir de `from`, com `min` de
+ *  contraste sobre todos os `backs`: escurece no claro, clareia no escuro
+ *  (a cor do tema fica, só o degrau muda). */
+function rampIndexFor(ramp: BrandVariants, light: boolean, from: string, backs: string[], min: number): number {
+  const ok = (c: string) => backs.every((b) => contrastRatio(c, b) >= min);
+  let i = RAMP_STEPS.findIndex((k) => ramp[k].toLowerCase() === from.toLowerCase());
+  if (i < 0) i = RAMP_STEPS.indexOf(80);
+  for (let j = i; j >= 0 && j < RAMP_STEPS.length; j += light ? -1 : 1) {
+    if (ok(ramp[RAMP_STEPS[j]])) return j;
+  }
+  return light ? 0 : RAMP_STEPS.length - 1;
+}
+
+/**
+ * Contraste mínimo do Fluent 2 (fluent2.microsoft.design/accessibility:
+ * texto 4,5:1, componentes e ícones 3:1) nos pares que o `createLightTheme`/
+ * `createDarkTheme` não garantem com as rampas do ReEmu, medidos sobre os
+ * fundos onde o app de fato os põe (`backs`). Revisão de 2026-12-11.
+ */
+function fixContrast(t: ReEmuTheme, ramp: BrandVariants, light: boolean, backs: string[]): void {
+  const dir = light ? -1 : 1;
+  const step = (i: number, n: number) =>
+    ramp[RAMP_STEPS[Math.min(RAMP_STEPS.length - 1, Math.max(0, i + dir * n))]];
+  const passes = (c: string) => HEX.test(c) && backs.every((b) => contrastRatio(c, b) >= 4.5);
+  // Texto de marca e links: o degrau da rampa que passa em todos os fundos;
+  // hover e pressionado seguem pro lado de mais contraste.
+  for (const [base, hover, pressed] of [
+    ["colorBrandForeground1", null, null],
+    ["colorBrandForeground2", "colorBrandForeground2Hover", "colorBrandForeground2Pressed"],
+    ["colorBrandForegroundLink", "colorBrandForegroundLinkHover", "colorBrandForegroundLinkPressed"],
+  ] as const) {
+    if (passes(t[base])) continue;
+    const i = rampIndexFor(ramp, light, t[base], backs, 4.5);
+    t[base] = ramp[RAMP_STEPS[i]];
+    if (hover) t[hover] = step(i, 1);
+    if (pressed) t[pressed] = step(i, 2);
+  }
+  t.colorBrandForegroundLinkSelected = t.colorBrandForegroundLink;
+  if (!passes(t.reemuBrandText)) {
+    t.reemuBrandText = ramp[RAMP_STEPS[rampIndexFor(ramp, light, t.reemuBrandText, backs, 4.5)]];
+  }
+  // Texto secundário (Foreground3): vai pro tom do Foreground1 só o
+  // necessário.
+  const fg1 = t.colorNeutralForeground1;
+  if (HEX.test(t.colorNeutralForeground3) && HEX.test(fg1)) {
+    const fg3 = t.colorNeutralForeground3;
+    for (let p = 0; p <= 1 && !passes(t.colorNeutralForeground3); p += 0.05) {
+      t.colorNeutralForeground3 = mixHex(fg3, fg1, p);
+    }
+  }
+  // Botão primário (e o que mais o Fluent pinta com a marca e o texto
+  // `ForegroundOnBrand`): o texto fica, o fundo escurece ou clareia só até
+  // 4,5:1 — no verde vivo do ReEmu vira o verde mais fechado dos botões do
+  // Xbox. A cor viva continua em `reemuBrandSolid` (abas, quadrados).
+  const onBrand = t.colorNeutralForegroundOnBrand;
+  if (HEX.test(onBrand)) {
+    for (const k of [
+      "colorBrandBackground",
+      "colorBrandBackgroundHover",
+      "colorBrandBackgroundPressed",
+      "colorBrandBackgroundSelected",
+    ] as const) {
+      if (HEX.test(t[k]) && contrastRatio(onBrand, t[k]) < 4.5) t[k] = brandBackgroundFor(t[k], onBrand, 4.5);
+    }
+  }
 }
 
 /** Ajustes de um tema com identidade própria (ex.: Alva) por cima do
@@ -1016,14 +1098,21 @@ function make(
   const page = t.colorNeutralBackground1;
   t.reemuPage = page;
   Object.assign(t, surfaceTokens(light, page, t.colorNeutralBackground2, t.colorNeutralForeground1));
-  t.reemuSettingsTileBg = brandBackgroundFor(t.reemuBrandSolid, t.colorNeutralForeground1, 3);
+  // Quadrado do ícone (Cores, BIOS, Bezels): ícone BRANCO em todos os temas,
+  // então o fundo é a marca ajustada pra 3:1 contra o branco (ícone não é
+  // texto: Fluent 2 › Accessibility, "non-textual components... 3:1").
+  t.reemuSettingsTileBg = brandBackgroundFor(t.reemuBrandSolid, "#FFFFFF", 3);
+  // Onde o app põe texto e indicadores: a página, a superfície e as duas
+  // camadas de dentro (`reemuSurface2`/`3`, misturas que o CSS resolve).
+  const backs = [page, t.colorNeutralBackground1, ...[t.reemuSurface2, t.reemuSurface3].map((v) => liftHex(t, v))]
+    .filter((c): c is string => c !== null && HEX.test(c));
   t.reemuBrandAccent = pickAccent(ramp, light, [
-    page,
-    t.colorNeutralBackground1,
+    ...backs,
     t.colorNeutralBackground2,
     t.colorNeutralBackground3,
   ]);
   Object.assign(t, accentTokens(t.reemuBrandAccent));
+  fixContrast(t, ramp, light, backs);
   const fonts = segoeVariable(t.fontFamilyBase);
   t.fontFamilyBase = fonts.text;
   t.reemuFontDisplay = fonts.display;
@@ -1039,6 +1128,36 @@ function make(
     // `backgroundImage` na casca (xbox.ts): gradiente de uma cor só
     t.reemuAppBg = `linear-gradient(${c}, ${c})`;
   }
+  return t;
+}
+
+/**
+ * Simple Vibes: o claro só de brancos e cinzas, com três ajustes sobre o
+ * `make()` (revisão de 2026-12-11):
+ * - texto de marca no tom 70 da rampa: o 80 (#6B6E74) dava 4,49:1 sobre a
+ *   página (#F0F0F1), abaixo dos 4,5:1 que o Fluent 2 exige para texto
+ *   (fluent2.microsoft.design/accessibility); o 70 dá 5,79:1;
+ * - o ícone das opções de shader em cinza, não no verde fixo do claro: a
+ *   única cor do tema fica para os status (erro, aviso, sucesso);
+ * - traço de 1 px nos cards de dentro (jogos, plataformas, destaques), com o
+ *   `CardStrokeColorDefault` do WinUI no claro (#0F000000, preto a 5,9 %,
+ *   em `Common_themeresources_any.xaml`): o branco sobre a página tem só
+ *   1,14:1. O card geral da página continua sem borda.
+ */
+function makeSimpleVibes(): ReEmuTheme {
+  const t = make(simpleGray, "light", { bg1: "", bg2: "", bg3: "", bg4: "" }, {
+    neutrals: simpleLight,
+    activeBg: simpleGray[70],
+    solidBg: simpleLight.colorNeutralBackground1,
+  });
+  const text = simpleGray[70];
+  t.reemuBrandAccent = text;
+  Object.assign(t, accentTokens(text));
+  t.colorBrandForeground1 = text;
+  t.colorBrandForegroundOnLight = text;
+  t.colorBrandForegroundOnLightHover = simpleGray[60];
+  t.reemuShaderOptionsIcon = text;
+  t.reemuCardStroke = "rgba(0, 0, 0, 0.059)";
   return t;
 }
 
@@ -1205,14 +1324,7 @@ export const THEMES: Record<ThemeId, { label: string; theme: ReEmuTheme }> = {
   },
   // Fundo simples, de uma cor só. Simple Vibes só existe no claro e Serene
   // só no escuro (cada um é um tema de um modo, sem o Switch Claro).
-  "simple-vibes": {
-    label: "Simple Vibes",
-    theme: make(simpleGray, "light", { bg1: "", bg2: "", bg3: "", bg4: "" }, {
-      neutrals: simpleLight,
-      activeBg: simpleGray[70],
-      solidBg: simpleLight.colorNeutralBackground1,
-    }),
-  },
+  "simple-vibes": { label: "Simple Vibes", theme: makeSimpleVibes() },
   serene: {
     label: "Serene",
     theme: make(sereneWhite, "dark", { bg1: "", bg2: "", bg3: "", bg4: "" }, {

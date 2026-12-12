@@ -32,6 +32,10 @@ const useStyles = makeStyles({
   fillGrid: {
     gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
   },
+  // O grupo mede a própria largura (opt-in: a contenção de largura não serve
+  // a um pai que encolhe ao conteúdo) para o bloco `span2` saber quantas
+  // colunas a grade tem.
+  measured: { containerType: "inline-size", containerName: "settings-grid" },
   block: {
     display: "flex",
     alignItems: "center",
@@ -66,6 +70,10 @@ const useStyles = makeStyles({
     rowGap: tokens.spacingVerticalS,
   },
   wide: { gridColumn: "1 / -1" },
+  // Duas colunas só quando a grade tem três (3 × 300 + 2 × 12 de espaço =
+  // 924): o vizinho fica na mesma linha. Com menos colunas, uma só — sem
+  // criar uma coluna a mais.
+  span2: { "@container settings-grid (min-width: 924px)": { gridColumn: "span 2" } },
   // Dentro de uma faixa de lista (Gerenciar biblioteca, Controles): mais baixo,
   // pra caber na altura da faixa sem empurrá-la.
   compact: {
@@ -98,12 +106,24 @@ const useStyles = makeStyles({
 });
 
 /** Grupo de blocos, com título opcional acima. */
-export function BlockGroup({ title, children, fill }: { title?: string; children: ReactNode; fill?: boolean }) {
+export function BlockGroup({
+  title,
+  children,
+  fill,
+  measured,
+}: {
+  title?: string;
+  children: ReactNode;
+  fill?: boolean;
+  /** A grade mede a própria largura: precisa estar ligado para um
+   *  `ToggleBlock span2` dentro dela. */
+  measured?: boolean;
+}) {
   const s = useStyles();
   return (
     <section className={s.group}>
       {title && <Body1 as="h3" style={{ margin: 0 }}>{title}</Body1>}
-      <div className={mergeClasses(s.grid, fill && s.fillGrid)}>{children}</div>
+      <div className={mergeClasses(s.grid, fill && s.fillGrid, measured && s.measured)}>{children}</div>
     </section>
   );
 }
@@ -116,6 +136,7 @@ export function ToggleBlock({
   checked,
   disabled,
   busy,
+  span2,
   onChange,
 }: {
   label: string;
@@ -124,11 +145,14 @@ export function ToggleBlock({
   disabled?: boolean;
   /** Uma ação em curso: o controle segue focável (o foco do controle não some). */
   busy?: boolean;
+  /** Ocupa duas colunas quando a grade tem três (descrição longa); pede o
+   *  `BlockGroup measured`. */
+  span2?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const s = useStyles();
   return (
-    <label className={mergeClasses("reemu-block", s.block, !disabled && s.pressable)}>
+    <label className={mergeClasses("reemu-block", s.block, !disabled && s.pressable, span2 && s.span2)}>
       <span className={s.text}>
         <Body1>{label}</Body1>
         {description && <Caption1 className={s.secondary}>{description}</Caption1>}
