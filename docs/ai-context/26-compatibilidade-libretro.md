@@ -100,8 +100,8 @@ acompanham a fila de integração.
    jogo de verdade. `openlara` entrou no mesmo dia, com a recusa de
    arquivo que não é fase no loader, e `boom3` também, com a conferência
    do `default.cfg`. `3dengine` (demonstração técnica) entrou sem mudar a
-   GPU. O grupo segue com `eduke32`, `uzdoom`,
-   `vitaquake3`, `doukutsu_rs`, `nuance`,
+   GPU, e `nuance` também, com a BIOS do emulador na tabela de BIOS. O grupo
+   segue com `eduke32`, `uzdoom`, `vitaquake3`, `doukutsu_rs`,
    `thepowdertoy`, `vircon32` e `omicron` (este só para Linux x64).
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
    `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como

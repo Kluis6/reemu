@@ -916,9 +916,19 @@ no `emu-session`, ver `docs/historico.md`).
         que abre modelos `.obj` e imagens `.png`/`.jpg` numa pasta
         `3D Engine`. Pede OpenGL de compatibilidade, que o ReEmu já aceitava.
         Falta testar controle, JPG e modelo com material no app.
-      - **Próximo nos cores com rota gráfica:** `nuance`, que também pede
-        OpenGL; validar o contexto e a primeira saída pelo core-host (avisar
-        antes de mudar core ou GPU).
+      - Nuance integrado (2026-12-12): NUON com OpenGL 2.1 de
+        compatibilidade e os três `.cof` do emulador em `system/nuance/`
+        (na tabela de BIOS). Falta testar com um jogo.
+      - **Contexto OpenGL abaixo de 3.2 (não corrigido, mexe na GPU):** o
+        core-host sobe a versão principal para 3 e mantém a secundária, então
+        um pedido de 2.1 vira 3.1. Pela `WGL_ARB_create_context`, um contexto
+        3.1 "may or may not" ter a `GL_ARB_compatibility`; pedidos até 3.0
+        garantem compatibilidade. Na NVIDIA funciona; conferir em AMD, Intel
+        e Mesa (o caminho EGL faz o mesmo) antes de mudar `create_platform`
+        em `gl_context.rs`.
+      - **Próximo nos cores com rota gráfica:** `eduke32` e `uzdoom`;
+        validar o contexto e a primeira saída pelo core-host (avisar antes
+        de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

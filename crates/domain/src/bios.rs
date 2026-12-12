@@ -1240,6 +1240,38 @@ const J2ME: &[BiosFile] = &[BiosFile {
     any_of: &[],
 }];
 
+// Nuance (NUON): os três `.cof` são rotinas de BIOS escritas para o próprio
+// emulador, não cópias do firmware da VM Labs (`notes` do Core Info). Vêm com
+// o código do Nuance, não no pacote do buildbot, e sem qualquer um deles o
+// core recusa o conteúdo. Sem MD5: o Core Info não traz, e os arquivos mudam
+// com o emulador.
+const NUON: &[BiosFile] = &[
+    BiosFile {
+        filename: "bios.cof",
+        subfolder: Some("nuance"),
+        md5: &[],
+        required: true,
+        note: "BIOS principal do Nuance, distribuída com o código do emulador",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "minibios.cof",
+        subfolder: Some("nuance"),
+        md5: &[],
+        required: true,
+        note: "Minibios dos MPEs 0 a 2, distribuída com o código do Nuance",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "minibiosX.cof",
+        subfolder: Some("nuance"),
+        md5: &[],
+        required: true,
+        note: "Minibios estendida, distribuída com o código do Nuance",
+        any_of: &[],
+    },
+];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1316,6 +1348,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "palm_os" => PALM_OS,
         "pocketstation" => POCKETSTATION,
         "j2me" => J2ME,
+        "nuon" => NUON,
         _ => &[],
     }
 }
@@ -1340,6 +1373,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "palm_os",
     "pocketstation",
     "j2me",
+    "nuon",
     "psx",
     "saturn",
     "dreamcast",

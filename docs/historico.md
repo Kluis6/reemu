@@ -6383,3 +6383,12 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Não verificado:** controle, JPG, modelo com material e textura, câmera, localização e Linux x64. O core não tem save state.
 - **Fontes:** <https://docs.libretro.com/library/3dengine/>, <https://github.com/libretro/libretro-core-info/blob/master/3dengine_libretro.info>, <https://github.com/libretro/libretro-3dengine/blob/master/libretro.cpp> e <https://github.com/libretro/libretro-common/blob/master/include/libretro.h>.
 
+## 2026-12-12 — Cores: Nuance (NUON) integrado
+
+- **O que entrou:** `nuance_libretro` no catálogo como core OpenGL do sistema `nuon`, que já estava na tabela da varredura. A tabela de BIOS ganhou a NUON: `bios.cof`, `minibios.cof` e `minibiosX.cof` em `system/nuance/`, obrigatórios e sem MD5 (o Core Info não traz, e os arquivos mudam com o emulador), com notas em pt-BR, en e es.
+- **BIOS:** pelo `notes` do Core Info, os três `.cof` são rotinas escritas para o emulador, não cópias do firmware da VM Labs. Vêm com o código do Nuance (andkrau/NuanceResurrection), não no pacote do buildbot. Sem qualquer um deles, o `retro_load_game` avisa por `SET_MESSAGE` e devolve `false`.
+- **GPU:** o core pede `RETRO_HW_CONTEXT_OPENGL` 2.1 sem profundidade e sem stencil, antes de conferir a BIOS, e não pergunta `GET_PREFERRED_HW_RENDER`. O ReEmu aceita. Com a BIOS, o `minibios.cof` rodou como programa: o core registrou o framebuffer completo (`0x8CD5`) e nenhum erro de GL num contexto 3.1 da NVIDIA. Não mudou nada no caminho de GPU.
+- **Achado em aberto:** o `create_platform` sobe a versão principal para 3 e mantém a secundária, e por isso o pedido de 2.1 virou 3.1. Pela `WGL_ARB_create_context`, um pedido até 3.0 garante um contexto compatível, mas num 3.1 a `GL_ARB_compatibility` "may or may not be implemented". Ficou no TASKS para conferir em outros drivers antes de mudar a estrutura de GPU.
+- **Não verificado:** jogo de verdade (imagem, áudio, controle, saves e discos) e Linux x64. Licença não comercial.
+- **Fontes:** <https://docs.libretro.com/library/nuance/>, <https://github.com/libretro/libretro-core-info/blob/master/nuance_libretro.info>, <https://github.com/andkrau/NuanceResurrection> (`src/libretro.cpp`, revisão `95e0e6c`) e <https://registry.khronos.org/OpenGL/extensions/ARB/WGL_ARB_create_context.txt>.
+

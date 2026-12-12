@@ -491,6 +491,8 @@ pub const CATALOG: &[CatalogEntry] = &[
     ),
     // --- Consoles diversos ---
     sw("opera_libretro", "Opera", "3DO", "LGPLv2.1"),
+    // Pede OpenGL 2.1 de compatibilidade e a BIOS do próprio emulador em `nuance/`.
+    gl("nuance_libretro", "Nuance", "VM Labs NUON", "Non-commercial"),
     sw("freeintv_libretro", "FreeIntv", "Intellivision", "GPLv3"),
     sw("o2em_libretro", "O2EM", "Magnavox Odyssey 2", "Artistic"),
     sw("vecx_libretro", "vecx", "Vectrex", "GPLv3"),
@@ -968,6 +970,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("doom 3"), "doom3");
     add(has("tomb raider"), "openlara");
     add(has("3d engine"), "3dengine");
+    add(word("nuon"), "nuon");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1355,6 +1358,7 @@ mod tests {
         assert_eq!(system_ids("openlara_libretro"), vec!["openlara"]);
         assert_eq!(system_ids("boom3_libretro"), vec!["doom3"]);
         assert_eq!(system_ids("3dengine_libretro"), vec!["3dengine"]);
+        assert_eq!(system_ids("nuance_libretro"), vec!["nuon"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3458,6 +3462,73 @@ mod tests {
         format!("OpenGL de compatibilidade aceito (versão pedida {context}); PNG desenhado e OBJ aberto")
     }
 
+    /// Sem a BIOS em `nuance/`, o Nuance recusa o conteúdo depois de pedir o
+    /// contexto. Com `REEMU_NUANCE_BIOS_DIR` (os três `.cof` do repositório
+    /// do Nuance), roda o `minibios.cof` como programa COFF até o fim, na
+    /// resolução do NUON.
+    fn nuance_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let system = cores_dir.join("nuance-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let junk = cores_dir.join("nuance-smoke.run");
+        std::fs::write(&junk, b"nao e um programa NUON").unwrap();
+        let run = |content: &Path| {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "nuance_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+
+        let (status, output, detail) = run(&junk);
+        if status.and_then(|status| status.code()) != Some(2)
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t"))
+        {
+            return format!("FALHA: Nuance sem BIOS: {output}{detail}");
+        }
+        if !output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_hw_render\t1\t2.1\taceito")
+        {
+            return format!("FALHA: Nuance sem OpenGL 2.1 aceito: {output}");
+        }
+        let Some(bios) = std::env::var_os("REEMU_NUANCE_BIOS_DIR").map(PathBuf::from) else {
+            return "OpenGL 2.1 de compatibilidade aceito; sem BIOS recusado sem cair; \
+                    primeiro quadro pendente (REEMU_NUANCE_BIOS_DIR)"
+                .into();
+        };
+        let firmware = system.join("nuance");
+        std::fs::create_dir_all(&firmware).unwrap();
+        for name in ["bios.cof", "minibios.cof", "minibiosX.cof"] {
+            std::fs::copy(bios.join(name), firmware.join(name))
+                .expect("copiar a BIOS de teste do Nuance");
+        }
+        let (status, output, detail) = run(&bios.join("minibios.cof"));
+        if !status.is_some_and(|status| status.success())
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_OK\t"))
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_RUN_SIZE\t720\t480")
+        {
+            return format!("FALHA: Nuance com BIOS: {output}{detail}");
+        }
+        "OpenGL 2.1 de compatibilidade aceito; sem BIOS recusado sem cair; \
+         com BIOS rodou a 720x480"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4261,6 +4332,7 @@ mod tests {
                 ("openlara_libretro", "ok") => openlara_smoke(&host, &path, &cores_dir),
                 ("boom3_libretro", "ok") => boom3_smoke(&host, &path, &cores_dir),
                 ("3dengine_libretro", "ok") => engine3d_smoke(&host, &path, &cores_dir),
+                ("nuance_libretro", "ok") => nuance_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"
