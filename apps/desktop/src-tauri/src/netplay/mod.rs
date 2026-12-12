@@ -950,6 +950,16 @@ pub async fn netplay_cancel(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn check_auto_installable_netplay_core(core_id: &str) -> Result<(), &'static str> {
+    if netplay_verified(core_id).is_none() {
+        return Err("unverified_core");
+    }
+    if core_catalog::find(core_id).is_none() {
+        return Err("core_missing");
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn netplay_accept(
     app: AppHandle,
@@ -993,14 +1003,20 @@ pub async fn netplay_accept(
     if !inv.has_content && !inv.rom_offer {
         return Err("rom_missing".into());
     }
-    if !emu_session::installed_core_ids(&app.state::<AppState>().cores_dir)
+    let app_state = app.state::<AppState>();
+    if !emu_session::installed_core_ids(&app_state.cores_dir)
         .iter()
         .any(|id| id == &inv.core_id)
     {
-        return Err("core_missing".into());
+        check_auto_installable_netplay_core(&inv.core_id).map_err(str::to_owned)?;
+        crate::commands::install_core_by_id(&app_state, &inv.core_id)
+            .await
+            .map_err(|e| {
+                log::warn!("netplay: falha ao instalar core {}: {e}", inv.core_id);
+                "core_install_failed".to_owned()
+            })?;
     }
 
-    let app_state = app.state::<AppState>();
     let verified = if receive_offered_rom {
         netplay_verified(&inv.core_id).ok_or_else(|| "unverified_core".to_owned())?
     } else {
@@ -1019,6 +1035,25 @@ pub async fn netplay_accept(
 
     {
         let mut m = np.lock_match();
+        if m.phase != NetplayPhase::Invited || m.session_id.as_deref() != Some(session_id.as_str())
+        {
+            if m.end_reason.as_deref() == Some("expired") {
+                return Err("expired".into());
+            }
+            return Err("invalid_state".into());
+        }
+        if is_expired_rfc3339(m.expires_at.as_deref()) {
+            *m = Match {
+                generation: m.generation.wrapping_add(1),
+                end_reason: Some("expired".into()),
+                ..Match::default()
+            };
+            let st = m.status();
+            drop(m);
+            *np.lock_invite() = None;
+            let _ = app.emit(EVENT_STATUS, st);
+            return Err("expired".into());
+        }
         m.phase = NetplayPhase::Accepting;
         m.input_delay = prefs.netplay_input_delay.min(4);
         let st = m.status();
@@ -1611,5 +1646,38 @@ mod tests {
         let dto_no_rom = verified_dto(sameboy, None);
         assert!(dto_no_rom.single_port);
         assert!(!dto_no_rom.has_rtc);
+    }
+
+    #[test]
+    fn auto_installable_netplay_core_accepts_verified_catalog_cores_and_rejects_others() {
+        assert_eq!(
+            check_auto_installable_netplay_core("snes9x_libretro"),
+            Ok(())
+        );
+        assert_eq!(
+            check_auto_installable_netplay_core("snes9x2005_plus_libretro"),
+            Ok(())
+        );
+        assert_eq!(
+            check_auto_installable_netplay_core("pcsx2_libretro"),
+            Err("unverified_core")
+        );
+        assert_eq!(
+            check_auto_installable_netplay_core("../evil_libretro"),
+            Err("unverified_core")
+        );
+        assert_eq!(
+            check_auto_installable_netplay_core(""),
+            Err("unverified_core")
+        );
+
+        for verified in core_catalog::netplay::NETPLAY_VERIFIED {
+            assert_eq!(
+                check_auto_installable_netplay_core(verified.core_id),
+                Ok(()),
+                "core verificado {} deveria constar no catálogo para auto-instalação",
+                verified.core_id
+            );
+        }
     }
 }

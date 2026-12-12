@@ -568,6 +568,17 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-12: Instalação automática do core ausente ao aceitar convite de Netplay**.
+  `NetplayInviteDialog.tsx` permite aceitar convites de partida mesmo quando o core exigido
+  pelo host ainda não está instalado localmente (desde que conste no catálogo `core_catalog`),
+  exibindo aviso informativo e baixando o core com barra de progresso (`downloadCore`) antes de
+  iniciar o recebimento da ROM temporária ou abrir a ROM local com o core do convite (mantendo o
+  convite aberto para nova tentativa caso o download falhe e cancelando com `netplayDecline` se o
+  usuário desistir durante a instalação). No backend (`commands/cores.rs` e `netplay/mod.rs`),
+  `netplay_accept` também reutiliza `install_core_by_id` como fallback defensivo para cores
+  verificados em `NETPLAY_VERIFIED` e presentes em `core_catalog::CATALOG`, revalidando fase e
+  expiração do convite após o download.
+
 - **2026-12-11: Predefinicoes reais para Dolphin e ParaLLEl PS2, dica de reinicio, ajustes de transmissao (`live/end` + `Date`) e correcao de jogos PAL 50 Hz no Dolphin**.
   `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` acrescentam
   predefinicoes completas para `dolphin_libretro` e `pcsx2_libretro` (chaves e valores
