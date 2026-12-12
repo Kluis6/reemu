@@ -1098,9 +1098,10 @@ function make(
   const page = t.colorNeutralBackground1;
   t.reemuPage = page;
   Object.assign(t, surfaceTokens(light, page, t.colorNeutralBackground2, t.colorNeutralForeground1));
-  // Quadrado do ícone (Cores, BIOS, Bezels): ícone BRANCO em todos os temas,
-  // então o fundo é a marca ajustada pra 3:1 contra o branco (ícone não é
-  // texto: Fluent 2 › Accessibility, "non-textual components... 3:1").
+  // Quadrado do ícone (Cores, BIOS, Bezels): o fundo é a marca ajustada pra
+  // 3:1 contra o branco (ícone não é texto: Fluent 2 › Accessibility,
+  // "non-textual components... 3:1"). O ícone tem a cor do texto dos selos
+  // de render (`ForegroundOnBrand`); `themes.test.ts` confere os 3:1 dele.
   t.reemuSettingsTileBg = brandBackgroundFor(t.reemuBrandSolid, "#FFFFFF", 3);
   // Onde o app põe texto e indicadores: a página, a superfície e as duas
   // camadas de dentro (`reemuSurface2`/`3`, misturas que o CSS resolve).

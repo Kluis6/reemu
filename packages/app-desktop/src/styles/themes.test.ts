@@ -58,8 +58,8 @@ describe('tema de alto contraste', () => {
 })
 
 describe('ícone das listas de configurações', () => {
-  it.each(Object.entries(THEMES))('o ícone branco tem 3:1 sobre o quadrado no tema %s', (_, { theme }) => {
-    expect(contrast('#ffffff', theme.reemuSettingsTileBg)).toBeGreaterThanOrEqual(3)
+  it.each(Object.entries(THEMES))('o ícone (cor do texto dos selos) tem 3:1 sobre o quadrado no tema %s', (_, { theme }) => {
+    expect(contrast(theme.colorNeutralForegroundOnBrand, theme.reemuSettingsTileBg)).toBeGreaterThanOrEqual(3)
   })
 })
 

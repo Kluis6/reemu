@@ -68,10 +68,12 @@ export const useSettingsListStyles = makeStyles({
     display: 'grid',
     placeItems: 'center',
     borderRadius: tokens.borderRadiusMedium,
-    // Ícone branco em todos os temas: o fundo é a marca ajustada pra 3:1
-    // contra o branco (`reemuSettingsTileBg`, `themes.ts`).
+    // Ícone na cor do texto dos selos de render (OpenGL/Vulkan/DirectX), o
+    // `ForegroundOnBrand` que o Badge preenchido do Fluent usa: branco na
+    // maioria dos temas, escuro onde a marca é branca. O fundo tem 3:1
+    // contra ele (`reemuSettingsTileBg`, `themes.ts`).
     backgroundColor: 'var(--reemuSettingsTileBg)',
-    color: '#FFFFFF',
+    color: tokens.colorNeutralForegroundOnBrand,
     fontSize: '28px',
   },
   titleLine: {
