@@ -342,6 +342,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "boom3_libretro" {
             validate_boom3_content(Path::new(rom_path))?;
         }
+        if core_id.0 == "eduke32_libretro" {
+            validate_eduke32_content(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1210,6 +1213,100 @@ fn validate_boom3_content(path: &Path) -> Result<(), CoreLoadError> {
     ))
 }
 
+/// Cabeçalho do GRP do Build: `KenSilverman`, o número de arquivos (u32 LE)
+/// e, para cada um, 12 bytes de nome e 4 de tamanho.
+const GRP_MAGIC: &[u8; 12] = b"KenSilverman";
+
+/// Nomes guardados num GRP, ou `None` se o arquivo não é um GRP.
+fn grp_entry_names(path: &Path) -> Option<Vec<String>> {
+    use std::io::Read;
+
+    let mut file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut header = [0u8; 16];
+    file.read_exact(&mut header).ok()?;
+    if &header[..12] != GRP_MAGIC {
+        return None;
+    }
+    let count = u32::from_le_bytes(header[12..16].try_into().ok()?);
+    // O diretório vem inteiro antes dos dados; um número absurdo é arquivo
+    // corrompido, não um GRP.
+    if count > 65_536 {
+        return None;
+    }
+    let mut names = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let mut entry = [0u8; 16];
+        file.read_exact(&mut entry).ok()?;
+        let name = entry[..12]
+            .iter()
+            .take_while(|&&b| b != 0)
+            .map(|&b| b as char)
+            .collect::<String>();
+        names.push(name.trim().to_string());
+    }
+    Some(names)
+}
+
+/// Comportamento observado no core-host com o `eduke32_libretro` do buildbot
+/// (2026-12-12); o código do port não está publicado num endereço que deu
+/// para ler, então isto não foi conferido na fonte. Sem nenhum `GAME.CON` na
+/// pasta (solto, num GRP ou num ZIP/PK3/PK4), o core encerra o processo
+/// dentro do `retro_load_game`; sem o `PALETTE.DAT`, aceita o conteúdo mas o
+/// jogo não inicia e a tela fica preta. Os dois vêm no `DUKE3D.GRP`.
+fn validate_eduke32_content(path: &Path) -> Result<(), CoreLoadError> {
+    const NEEDED: [&str; 2] = ["GAME.CON", "PALETTE.DAT"];
+    let is_ext = |p: &Path, exts: &[&str]| {
+        p.extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| exts.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+    };
+    if is_ext(path, &["grp"]) && grp_entry_names(path).is_none() {
+        return Err(CoreLoadError::LoadFailed(
+            "Este arquivo .grp não é um GRP do Build Engine (o cabeçalho KenSilverman não confere)."
+                .into(),
+        ));
+    }
+    let Some(dir) = path.parent() else {
+        return Err(CoreLoadError::LoadFailed(
+            "O EDuke32 precisa do arquivo dentro da pasta do Duke Nukem 3D.".into(),
+        ));
+    };
+    let mut found = [false; NEEDED.len()];
+    let mut mark = |name: &str| {
+        // Só o nome na raiz do ZIP conta: foi onde o core achou no teste.
+        for (slot, needed) in found.iter_mut().zip(NEEDED) {
+            *slot |= name.eq_ignore_ascii_case(needed);
+        }
+    };
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let file = entry.path();
+            if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
+                mark(name);
+            }
+            if is_ext(&file, &["grp"]) {
+                grp_entry_names(&file)
+                    .into_iter()
+                    .flatten()
+                    .for_each(|n| mark(&n));
+            } else if is_ext(&file, &["zip", "pk3", "pk4"]) {
+                if let Some(zip) = std::fs::File::open(&file)
+                    .ok()
+                    .and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).ok())
+                {
+                    zip.file_names().flatten().for_each(|n| mark(&n));
+                }
+            }
+        }
+    }
+    if found.iter().all(|&ok| ok) {
+        return Ok(());
+    }
+    Err(CoreLoadError::LoadFailed(
+        "O EDuke32 precisa dos dados do Duke Nukem 3D na pasta do jogo (o DUKE3D.GRP da versão completa ou shareware). Nenhum arquivo da pasta traz o GAME.CON e o PALETTE.DAT.".into(),
+    ))
+}
+
 fn validate_dirksimple_content(path: &Path, system_dir: &Path) -> Result<(), CoreLoadError> {
     use std::io::Read;
 
@@ -1335,6 +1432,73 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod eduke32_tests {
+    use super::{validate_eduke32_content, GRP_MAGIC};
+    use std::io::Write;
+
+    fn game_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("reemu-eduke32-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn grp(path: &std::path::Path, names: &[&str]) {
+        let mut data = GRP_MAGIC.to_vec();
+        data.extend((names.len() as u32).to_le_bytes());
+        for name in names {
+            let mut entry = [0u8; 16];
+            entry[..name.len()].copy_from_slice(name.as_bytes());
+            entry[12..].copy_from_slice(&1u32.to_le_bytes());
+            data.extend(entry);
+        }
+        data.extend(std::iter::repeat_n(b'x', names.len()));
+        std::fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn accepts_the_base_grp_or_its_files_spread_over_the_folder() {
+        let dir = game_dir("grp");
+        grp(
+            &dir.join("DUKE3D.GRP"),
+            &["GAME.CON", "PALETTE.DAT", "TILES000.ART"],
+        );
+        assert!(validate_eduke32_content(&dir.join("DUKE3D.GRP")).is_ok());
+        // Um mod em ZIP ao lado do GRP base usa os arquivos dele.
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("mod.zip")).unwrap());
+        zip.start_file("USER.CON", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"// mod").unwrap();
+        zip.finish().unwrap();
+        assert!(validate_eduke32_content(&dir.join("mod.zip")).is_ok());
+
+        let dir = game_dir("solto");
+        std::fs::write(dir.join("game.con"), b"// solto").unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("dados.pk3")).unwrap());
+        zip.start_file("PALETTE.DAT", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"paleta").unwrap();
+        zip.finish().unwrap();
+        assert!(validate_eduke32_content(&dir.join("game.con")).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_bad_grp_and_a_folder_without_game_con_or_palette() {
+        let dir = game_dir("ruim");
+        std::fs::write(dir.join("JUNK.GRP"), b"nao e um grp do Build").unwrap();
+        assert!(validate_eduke32_content(&dir.join("JUNK.GRP")).is_err());
+
+        let dir = game_dir("vazio");
+        grp(&dir.join("EMPTY.GRP"), &[]);
+        assert!(validate_eduke32_content(&dir.join("EMPTY.GRP")).is_err());
+
+        let dir = game_dir("sem-paleta");
+        grp(&dir.join("CON.GRP"), &["GAME.CON"]);
+        assert!(validate_eduke32_content(&dir.join("CON.GRP")).is_err());
     }
 }
 

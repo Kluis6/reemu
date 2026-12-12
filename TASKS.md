@@ -926,9 +926,13 @@ no `emu-session`, ver `docs/historico.md`).
         garantem compatibilidade. Na NVIDIA funciona; conferir em AMD, Intel
         e Mesa (o caminho EGL faz o mesmo) antes de mudar `create_platform`
         em `gl_context.rs`.
-      - **Próximo nos cores com rota gráfica:** `eduke32` e `uzdoom`;
-        validar o contexto e a primeira saída pelo core-host (avisar antes
-        de mudar core ou GPU).
+      - EDuke32 integrado (2026-12-12): Duke Nukem 3D com o DUKE3D.GRP numa
+        pasta `Duke Nukem 3D`. Sem GAME.CON o core encerra o processo, então
+        o loader confere o GAME.CON e a PALETTE.DAT antes. O código do port
+        não está publicado num endereço legível: comportamento só testado.
+        Falta testar com os dados do jogo.
+      - **Próximo nos cores com rota gráfica:** `uzdoom`; validar o contexto
+        e a primeira saída pelo core-host (avisar antes de mudar core ou GPU).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

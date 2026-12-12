@@ -501,6 +501,14 @@ pub const CATALOG: &[CatalogEntry] = &[
     gl("openlara_libretro", "OpenLara", "Tomb Raider (OpenLara)", "BSD-2-Clause"),
     // dhewm3; escolhe o renderizador pelo `GET_PREFERRED_HW_RENDER`.
     gl("boom3_libretro", "Boom 3", "Doom 3 (PK4)", "GPLv3"),
+    // Build Engine; pede OpenGL de compatibilidade 3.0. Licença do Core Info:
+    // "GPLv2, Ken Silverman" (o motor do Build vem sob a BUILDLIC).
+    gl(
+        "eduke32_libretro",
+        "EDuke32",
+        "Duke Nukem 3D (Build Engine)",
+        "GPLv2 + BUILDLIC",
+    ),
     // Demonstração técnica do libretro GL: modelos .obj e imagens .png/.jpg.
     // Pede OpenGL de compatibilidade sem versão.
     gl("3dengine_libretro", "3D Engine", "3D Engine (demo técnica)", "GPLv3"),
@@ -971,6 +979,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("tomb raider"), "openlara");
     add(has("3d engine"), "3dengine");
     add(word("nuon"), "nuon");
+    add(has("duke nukem 3d"), "duke3d");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1359,6 +1368,7 @@ mod tests {
         assert_eq!(system_ids("boom3_libretro"), vec!["doom3"]);
         assert_eq!(system_ids("3dengine_libretro"), vec!["3dengine"]);
         assert_eq!(system_ids("nuance_libretro"), vec!["nuon"]);
+        assert_eq!(system_ids("eduke32_libretro"), vec!["duke3d"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3529,6 +3539,90 @@ mod tests {
             .into()
     }
 
+    /// Sem `GAME.CON` o EDuke32 encerra o processo; o loader recusa antes.
+    /// Com um GRP sintético (`GAME.CON` vazio e uma `PALETTE.DAT` de 32
+    /// tons), o motor sobe no OpenGL de compatibilidade e roda.
+    fn eduke32_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        fn grp(path: &Path, files: &[(&str, Vec<u8>)]) {
+            let mut data = b"KenSilverman".to_vec();
+            data.extend((files.len() as u32).to_le_bytes());
+            for (name, body) in files {
+                let mut entry = [0u8; 16];
+                entry[..name.len()].copy_from_slice(name.as_bytes());
+                entry[12..].copy_from_slice(&(body.len() as u32).to_le_bytes());
+                data.extend(entry);
+            }
+            for (_, body) in files {
+                data.extend(body);
+            }
+            std::fs::write(path, data).unwrap();
+        }
+        let system = cores_dir.join("eduke32-system");
+        let empty_dir = cores_dir.join("eduke32-vazio");
+        let game_dir = cores_dir.join("eduke32-smoke");
+        for dir in [&system, &empty_dir, &game_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let run = |content: &Path| {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "eduke32_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+
+        let empty = empty_dir.join("EMPTY.GRP");
+        grp(&empty, &[]);
+        let (status, output, detail) = run(&empty);
+        if status.and_then(|status| status.code()) != Some(2)
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains("GAME.CON"))
+        {
+            return format!("FALHA: EDuke32 sem GAME.CON: {output}{detail}");
+        }
+
+        // PALETTE.DAT: 256 cores RGB de 6 bits, o número de tons (i16) e as
+        // tabelas de tons e de transparência.
+        let mut palette: Vec<u8> = (0..768).map(|i| (i % 64) as u8).collect();
+        palette.extend(32i16.to_le_bytes());
+        palette.extend(vec![0; 32 * 256 + 65_536]);
+        let base = game_dir.join("DUKE3D.GRP");
+        grp(
+            &base,
+            &[
+                ("GAME.CON", b"// fumaca do ReEmu\n".to_vec()),
+                ("PALETTE.DAT", palette),
+            ],
+        );
+        let (status, output, detail) = run(&base);
+        if !status.is_some_and(|status| status.success())
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_HW\tset_hw_render\t1\t3.0\taceito")
+            || !output.lines().any(|line| {
+                line.strip_prefix("REEMU_RUN_OK\t")
+                    .and_then(|rest| rest.split('\t').next())
+                    .and_then(|frames| frames.parse::<u32>().ok())
+                    .is_some_and(|frames| frames > 0)
+            })
+        {
+            return format!("FALHA: EDuke32 com GRP sintético: {output}{detail}");
+        }
+        "sem GAME.CON recusado antes do core; OpenGL 3.0 de compatibilidade aceito e \
+         GRP sintético rodando"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4333,6 +4427,7 @@ mod tests {
                 ("boom3_libretro", "ok") => boom3_smoke(&host, &path, &cores_dir),
                 ("3dengine_libretro", "ok") => engine3d_smoke(&host, &path, &cores_dir),
                 ("nuance_libretro", "ok") => nuance_smoke(&host, &path, &cores_dir),
+                ("eduke32_libretro", "ok") => eduke32_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

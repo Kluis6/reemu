@@ -18,6 +18,7 @@ coolbar|Coolbar|shanghai coolbar;coolbaremu||cbe
 creativision|VTech CreatiVision|creati vision;vtech - creativision||rom;bin
 dingoo|Dingoo A320|dingoo-a320;ingenic - dingoo a320|c2s;c3s|app;cc
 doom3|Doom 3|doom_3;doom 3;boom3||pk4
+duke3d|Duke Nukem 3D|duke nukem 3d;duke_nukem_3d;eduke32;build engine||grp;con;zip;pk3;pk4
 easyrpg|RPG Maker 2000 / 2003|rpg maker 2000;rpg maker 2003|easyrpg|ldb;zip;lzh
 eternal|Eternal Computer|eternal computer||capsule;bootimage
 fm_towns|Fujitsu FM Towns|fmtowns;fm towns;fujitsu - fm towns||cue;chd;iso;zip;d77;d88;hdm;xdf;img;mfm;bin;m3u;hdd;h0;h1;h2;h3;h4;h5;h6
