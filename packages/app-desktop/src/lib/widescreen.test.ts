@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoreOption } from './tauri'
-import { widescreenActive, widescreenOption } from './widescreen'
+import { widescreenActive, widescreenActiveAtCore, widescreenOption } from './widescreen'
 
 const opt = (key: string, choices: string[]): CoreOption => ({
   key,
@@ -49,5 +49,24 @@ describe('widescreenOption', () => {
       widescreenOption('flycast_libretro', [opt('reicast_widescreen_cheats', ['off', 'on'])]),
     ).toBeNull()
     expect(widescreenOption('snes9x_libretro', [cheats])).toBeNull()
+  })
+})
+
+describe('widescreenActiveAtCore', () => {
+  const cheats = opt('reicast_widescreen_cheats', ['disabled', 'enabled'])
+  const hack = opt('reicast_widescreen_hack', ['disabled', 'enabled'])
+
+  it('olha o valor do core, não o que um jogo sobrescreve', () => {
+    // ligado só num jogo: o valor efetivo é "enabled", o do core não
+    const onlyRom = { ...cheats, value: 'enabled', romValue: 'enabled' }
+    expect(widescreenActiveAtCore(widescreenOption('flycast_libretro', [onlyRom, hack])!)).toBe(false)
+    const atCore = { ...cheats, coreValue: 'enabled' }
+    expect(widescreenActiveAtCore(widescreenOption('flycast_libretro', [atCore, hack])!)).toBe(true)
+  })
+
+  it('com o conflito ligado no core, aparece desligado', () => {
+    const atCore = { ...cheats, coreValue: 'enabled' }
+    const hackOn = { ...hack, coreValue: 'enabled' }
+    expect(widescreenActiveAtCore(widescreenOption('flycast_libretro', [atCore, hackOn])!)).toBe(false)
   })
 })

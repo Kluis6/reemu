@@ -1335,9 +1335,11 @@ export const useDetailStyles = makeStyles({
   actions: {
     gridArea: "actions",
     display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
+    // 16 epx entre os botões, como no app Xbox.
+    columnGap: "16px",
     rowGap: "16px",
+    alignItems: "center",
+    flexWrap: "wrap",
     "& .fui-Button": {
       borderRadius: tokens.borderRadiusLarge,
       "--reemuFocusRadius": tokens.borderRadiusLarge,
@@ -1432,19 +1434,12 @@ export const useDetailStyles = makeStyles({
   // ícone (não texto): o destaque do tema, 3:1 garantido (`pickAccent`)
   favIconOn: { color: "var(--reemuBrandAccent)" },
   // Botão "Jogar": 180×56 epx com texto de 14.
-  // Uma linha de botões do hero: 16 epx entre eles, como no app Xbox.
-  actionsRow: {
-    display: "flex",
-    columnGap: "16px",
-    rowGap: "10px",
-    alignItems: "center",
-    flexWrap: "wrap",
-  },
-  // Jogar online e Marcar partida: mesma altura do Jogar, alinhados à
-  // esquerda na linha de baixo.
+  // Jogar online e Marcar partida, logo depois do Jogar: mesma altura dele,
+  // largura do próprio texto.
   heroNetBtn: {
     height: `${HERO_BTN_H}px !important`,
     fontSize: `${tokens.fontSizeBase300} !important`,
+    flexShrink: 0,
   },
   playBtn: {
     minWidth: "180px !important",

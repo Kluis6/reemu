@@ -55,3 +55,10 @@ export function widescreenOption(
 export function widescreenActive(w: WidescreenOption): boolean {
   return w.option.value === w.on && w.conflicts.every((c) => c.value === c.defaultValue)
 }
+
+/** Ligada no valor do core (Configurações › Cores), sem o que um jogo
+ *  sobrescreve: o valor gravado para o core, ou o padrão do schema. */
+export function widescreenActiveAtCore(w: WidescreenOption): boolean {
+  const atCore = (o: WidescreenOption['option']) => o.coreValue ?? o.defaultValue
+  return atCore(w.option) === w.on && w.conflicts.every((c) => atCore(c) === c.defaultValue)
+}

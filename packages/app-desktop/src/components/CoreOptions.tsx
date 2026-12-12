@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getCoreOptions, resetCoreOptions, setCoreOption } from '../lib/tauri'
 import { errorToast } from '../lib/toast'
 import { toggleValues } from '../lib/coreOptions'
+import { widescreenActive, widescreenActiveAtCore, widescreenOption } from '../lib/widescreen'
 import { useToastStore } from '../stores/useToastStore'
 import { useTranslation } from 'react-i18next'
 import { BlockGroup, SelectBlock, ToggleBlock } from './SettingBlock'
@@ -79,6 +80,28 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
     onError: (e) => push(errorToast(e, 'resetCoreOptions')),
   })
 
+  // Widescreen 16:9 de verdade (o core desenha mais cena), num interruptor
+  // com nome claro no lugar da opção crua do core; só aparece se o core a
+  // declarar (`lib/widescreen.ts`).
+  const wide = widescreenOption(coreId, opts.data)
+  const toggleWide = useMutation({
+    mutationFn: async (on: boolean) => {
+      if (!wide) return
+      // No jogo, desligar limpa o valor dele; se o core inteiro estiver
+      // ligado, limpar não basta e o jogo grava o padrão.
+      const off = romId
+        ? wide.option.coreValue === wide.on ? wide.option.defaultValue : ''
+        : wide.option.defaultValue
+      await setCoreOption(coreId, wide.option.key, on ? wide.on : off, romId)
+      // ligar tira o que se somaria a ela (ver `lib/widescreen.ts`)
+      if (on)
+        for (const c of wide.conflicts)
+          await setCoreOption(coreId, c.key, c.defaultValue, romId)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+    onError: (e) => push(errorToast(e, 'applyCoreOption')),
+  })
+
   if (!coreId) return null
   if (opts.isLoading) return <Spinner size="tiny" label={t('coreOptions.loading')} />
   if (!opts.data || opts.data.length === 0)
@@ -109,7 +132,18 @@ export function CoreOptions({ coreId, romId }: { coreId: string; romId?: string 
         </Button>
       </div>
       <BlockGroup>
-        {opts.data.map((o) => {
+        {wide && (
+          <ToggleBlock
+            label={t('game.image.widescreen')}
+            description={t(
+              wide.conflicts.length > 0 ? 'game.image.widescreenPatchHint' : 'game.image.widescreenHint',
+            )}
+            checked={romId ? widescreenActive(wide) : widescreenActiveAtCore(wide)}
+            disabled={toggleWide.isPending}
+            onChange={(on) => toggleWide.mutate(on)}
+          />
+        )}
+        {opts.data.filter((o) => o.key !== wide?.option.key).map((o) => {
           const isRenderer = o.key === APP_RENDERER_OPTION
           const choiceLabel = (value: string) => {
             if (isRenderer && isRendererValue(value))
