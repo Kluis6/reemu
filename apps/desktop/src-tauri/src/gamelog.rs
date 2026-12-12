@@ -216,9 +216,24 @@ pub struct GamelogPrefsFile {
     pub auto_attach_captures: bool,
     #[serde(default = "default_visibility")]
     pub visibility: String,
+    /// Flag da primeira versao da semeadura (so os atalhos do Meu Log). Uma
+    /// instalacao com ela ligada e sem `seeded_hotkeys` ja recebeu
+    /// `LEGACY_SEEDED_HOTKEYS`.
     #[serde(default)]
     pub hotkeys_seeded: bool,
+    /// Nomes (`SystemAction::as_wire`) dos atalhos padrao ja tratados, para
+    /// que um atalho novo chegue a quem ja tinha semeado e um que a pessoa
+    /// apagou nao volte.
+    #[serde(default)]
+    pub seeded_hotkeys: Vec<String>,
 }
+
+/// O que a semeadura de uma unica vez cobria antes de ser por acao.
+const LEGACY_SEEDED_HOTKEYS: [SystemAction; 3] = [
+    SystemAction::CaptureScreenshot,
+    SystemAction::ToggleAudioNote,
+    SystemAction::ToggleVideoRecording,
+];
 
 fn default_true() -> bool {
     true
@@ -235,6 +250,7 @@ impl Default for GamelogPrefsFile {
             auto_attach_captures: true,
             visibility: default_visibility(),
             hotkeys_seeded: false,
+            seeded_hotkeys: Vec::new(),
         }
     }
 }
@@ -271,54 +287,69 @@ fn write_prefs_file(data_dir: &Path, prefs: &GamelogPrefsFile) -> Result<(), Str
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
-/// Semeia os 3 atalhos padrao do Meu Log (`F8`, `F9`, `F10`) uma unica vez na
-/// instalacao, sem sobrescrever atalhos que a pessoa ja tenha gravado ou apagado.
+/// Semeia os atalhos padrao do Meu Log (`F8`, `F9`, `F10`) e o do microfone da
+/// ligacao (`F7`), cada um uma unica vez por instalacao: so entra o padrao cuja
+/// acao ainda nao esta em `seeded_hotkeys`, sem sobrescrever tecla ocupada nem
+/// acao que a pessoa ja gravou, e todo padrao tratado fica registrado (apagado
+/// depois, nao volta).
 pub async fn seed_default_hotkeys_once(data_dir: &Path, pool: &db::Db) {
     let mut prefs = read_prefs_file(data_dir);
-    if prefs.hotkeys_seeded {
+    if prefs.hotkeys_seeded && prefs.seeded_hotkeys.is_empty() {
+        prefs.seeded_hotkeys = LEGACY_SEEDED_HOTKEYS
+            .iter()
+            .map(|a| a.as_wire().to_owned())
+            .collect();
+    }
+    let defaults = [
+        (SystemAction::CaptureScreenshot, "F8"),
+        (SystemAction::ToggleAudioNote, "F9"),
+        (SystemAction::ToggleVideoRecording, "F10"),
+        (SystemAction::ToggleMicMute, "F7"),
+    ];
+    let pending: Vec<_> = defaults
+        .iter()
+        .filter(|(a, _)| !prefs.seeded_hotkeys.iter().any(|w| w == a.as_wire()))
+        .collect();
+    if pending.is_empty() {
         return;
     }
     let repo = db::SystemHotkeysRepo::new(pool.clone());
-    let Ok(existing) = repo.list().await else {
+    let Ok(mut existing) = repo.list().await else {
         return;
     };
 
     // Garante F1 pro menu caso o banco esteja completamente vazio, para que
     // `load_system_hotkeys` nao deixe de adicionar F1 por encontrarmos a tabela populada.
-    if existing.is_empty() {
-        let _ = repo
-            .set(&HotkeyBinding {
-                action: SystemAction::ToggleMenuOverlay,
-                trigger: vec![domain::input::RawInputEvent::Keyboard {
-                    scancode: input_desktop::keymap::key_scancode("F1"),
-                }],
-                device_guid: None,
-            })
-            .await;
+    if !prefs.hotkeys_seeded && existing.is_empty() {
+        let f1 = HotkeyBinding {
+            action: SystemAction::ToggleMenuOverlay,
+            trigger: vec![domain::input::RawInputEvent::Keyboard {
+                scancode: input_desktop::keymap::key_scancode("F1"),
+            }],
+            device_guid: None,
+        };
+        if repo.set(&f1).await.is_ok() {
+            existing.push(f1);
+        }
     }
 
-    let defaults = [
-        (SystemAction::CaptureScreenshot, "F8"),
-        (SystemAction::ToggleAudioNote, "F9"),
-        (SystemAction::ToggleVideoRecording, "F10"),
-    ];
-
-    for (action, key_code) in defaults {
-        if existing.iter().any(|b| b.action == action) {
-            continue;
-        }
+    for (action, key_code) in pending.iter().map(|d| **d) {
         let sc = input_desktop::keymap::key_scancode(key_code);
         let trigger = vec![domain::input::RawInputEvent::Keyboard { scancode: sc }];
-        if existing.iter().any(|b| b.trigger == trigger) {
-            continue;
-        }
-        let _ = repo
-            .set(&HotkeyBinding {
+        let taken = existing.iter().any(|b| b.action == action)
+            || existing.iter().any(|b| b.trigger == trigger);
+        if !taken {
+            let binding = HotkeyBinding {
                 action,
                 trigger,
                 device_guid: None,
-            })
-            .await;
+            };
+            if repo.set(&binding).await.is_err() {
+                continue;
+            }
+            existing.push(binding);
+        }
+        prefs.seeded_hotkeys.push(action.as_wire().to_owned());
     }
 
     prefs.hotkeys_seeded = true;
@@ -3281,6 +3312,157 @@ pub async fn gamelog_upload_local_screenshots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn seeded_keys(
+        pre: Option<(SystemAction, &str)>,
+    ) -> Vec<(SystemAction, Vec<domain::input::RawInputEvent>)> {
+        let pool = db::connect_in_memory().await.unwrap();
+        let repo = db::SystemHotkeysRepo::new(pool.clone());
+        if let Some((action, key)) = pre {
+            repo.set(&HotkeyBinding {
+                action,
+                trigger: vec![domain::input::RawInputEvent::Keyboard {
+                    scancode: input_desktop::keymap::key_scancode(key),
+                }],
+                device_guid: None,
+            })
+            .await
+            .unwrap();
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        repo.list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.action, b.trigger))
+            .collect()
+    }
+
+    fn key_trigger(k: &str) -> Vec<domain::input::RawInputEvent> {
+        vec![domain::input::RawInputEvent::Keyboard {
+            scancode: input_desktop::keymap::key_scancode(k),
+        }]
+    }
+
+    async fn bind(pool: &db::Db, action: SystemAction, k: &str) {
+        db::SystemHotkeysRepo::new(pool.clone())
+            .set(&HotkeyBinding {
+                action,
+                trigger: key_trigger(k),
+                device_guid: None,
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn actions(pool: &db::Db) -> Vec<SystemAction> {
+        db::SystemHotkeysRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|b| b.action)
+            .collect()
+    }
+
+    /// Instalacao semeada antes da Task 5: a flag antiga ligada, sem a lista.
+    async fn legacy_install() -> (tempfile::TempDir, db::Db) {
+        let pool = db::connect_in_memory().await.unwrap();
+        bind(&pool, SystemAction::ToggleMenuOverlay, "F1").await;
+        bind(&pool, SystemAction::CaptureScreenshot, "F8").await;
+        bind(&pool, SystemAction::ToggleAudioNote, "F9").await;
+        bind(&pool, SystemAction::ToggleVideoRecording, "F10").await;
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join(PREFS_FILE),
+            br#"{"autoSessionCheckin":true,"autoAttachCaptures":true,"visibility":"friends","hotkeysSeeded":true}"#,
+        )
+        .unwrap();
+        (tmp, pool)
+    }
+
+    #[tokio::test]
+    async fn an_install_seeded_before_the_mic_hotkey_gets_f7_exactly_once() {
+        let (tmp, pool) = legacy_install().await;
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let list = db::SystemHotkeysRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap();
+        let mic: Vec<_> = list
+            .iter()
+            .filter(|b| b.action == SystemAction::ToggleMicMute)
+            .collect();
+        assert_eq!(mic.len(), 1);
+        assert_eq!(mic[0].trigger, key_trigger("F7"));
+        assert_eq!(list.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn an_action_the_user_unbound_after_seeding_is_not_seeded_again() {
+        let (tmp, pool) = legacy_install().await;
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let repo = db::SystemHotkeysRepo::new(pool.clone());
+        repo.delete(SystemAction::ToggleMicMute).await.unwrap();
+        repo.delete(SystemAction::CaptureScreenshot).await.unwrap();
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let now = actions(&pool).await;
+        assert!(!now.contains(&SystemAction::ToggleMicMute));
+        assert!(!now.contains(&SystemAction::CaptureScreenshot));
+    }
+
+    #[tokio::test]
+    async fn a_second_seeding_run_changes_nothing() {
+        let (tmp, pool) = legacy_install().await;
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let first = db::SystemHotkeysRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap();
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let second = db::SystemHotkeysRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap();
+        assert_eq!(first.len(), second.len());
+        let fresh = tempfile::tempdir().unwrap();
+        let pool2 = db::connect_in_memory().await.unwrap();
+        seed_default_hotkeys_once(fresh.path(), &pool2).await;
+        let one = actions(&pool2).await.len();
+        seed_default_hotkeys_once(fresh.path(), &pool2).await;
+        assert_eq!(actions(&pool2).await.len(), one);
+    }
+
+    #[tokio::test]
+    async fn the_old_flag_alone_does_not_hide_the_mic_default_for_an_action_the_user_bound() {
+        let (tmp, pool) = legacy_install().await;
+        bind(&pool, SystemAction::ToggleMicMute, "F6").await;
+        seed_default_hotkeys_once(tmp.path(), &pool).await;
+        let list = db::SystemHotkeysRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap();
+        let mic: Vec<_> = list
+            .iter()
+            .filter(|b| b.action == SystemAction::ToggleMicMute)
+            .collect();
+        assert_eq!(mic.len(), 1);
+        assert_eq!(mic[0].trigger, key_trigger("F6"));
+    }
+
+    #[tokio::test]
+    async fn toggle_mic_default_is_f7_unless_f7_is_taken() {
+        let f7 = vec![domain::input::RawInputEvent::Keyboard {
+            scancode: input_desktop::keymap::key_scancode("F7"),
+        }];
+        let free = seeded_keys(None).await;
+        assert!(free.contains(&(SystemAction::ToggleMicMute, f7.clone())));
+
+        let taken = seeded_keys(Some((SystemAction::QuickSave, "F7"))).await;
+        assert!(!taken.iter().any(|(a, _)| *a == SystemAction::ToggleMicMute));
+        assert!(taken.contains(&(SystemAction::QuickSave, f7)));
+    }
 
     #[test]
     fn a_preferences_change_with_check_in_or_visibility_concerns_the_live_gate() {

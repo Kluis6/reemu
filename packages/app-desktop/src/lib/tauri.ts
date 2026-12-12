@@ -12,6 +12,8 @@ import type { CatalogCore } from './bindings/CatalogCore'
 import type { CatalogSearchGame } from './bindings/CatalogSearchGame'
 import type { CatalogStatus } from './bindings/CatalogStatus'
 import type { LiveState } from './bindings/LiveState'
+import type { VoiceDevicesDto } from './bindings/VoiceDevicesDto'
+import type { VoiceStatusDto } from './bindings/VoiceStatusDto'
 import type { AspectInfo } from './bindings/AspectInfo'
 import type { AspectSettings } from './bindings/AspectSettings'
 import type { AudioConfig } from './bindings/AudioConfig'
@@ -1389,6 +1391,7 @@ export type SystemActionKey =
   | 'capture_screenshot'
   | 'toggle_audio_note'
   | 'toggle_video_recording'
+  | 'toggle_mic_mute'
 
 export async function onRawInputCaptured(
   cb: (ev: RawInputEvent) => void,
@@ -2355,6 +2358,8 @@ export interface PartnerMessage {
   isSystem: boolean
   deleted: boolean
   createdAt: string
+  /** Só a linha de uma ligação de voz traz isto (`kind: "voice_call"`). */
+  metadata?: Record<string, unknown> | null
 }
 
 export interface PartnerConversation {
@@ -2795,4 +2800,31 @@ export const liveSeatGuestLeave = () => invoke<void>('live_seat_guest_leave')
 
 export function onLiveSeatGuestChanged(cb: (st: GuestLiveSeatStateDto) => void): () => void {
   return listenAppEvent<GuestLiveSeatStateDto>('live-seats-guest-changed', cb)
+}
+
+// --- voz (ligação 1x1 pelo parceiro do Alvanista) ---
+
+export type { VoiceDevicesDto, VoiceStatusDto }
+export type { VoiceCallDto } from './bindings/VoiceCallDto'
+export type { VoicePersonDto } from './bindings/VoicePersonDto'
+
+/** `refresh`: confere de verdade com o servidor (a leitura sem ele é a local). */
+export const voiceState = (refresh = false) => invoke<VoiceStatusDto>('voice_state', { refresh })
+export const voiceCallStart = (alvaId: string) => invoke<VoiceStatusDto>('voice_call_start', { alvaId })
+export const voiceCallAccept = () => invoke<VoiceStatusDto>('voice_call_accept')
+export const voiceCallDecline = () => invoke<VoiceStatusDto>('voice_call_decline')
+export const voiceCallHangup = () => invoke<VoiceStatusDto>('voice_call_hangup')
+export const voiceSetMic = (on: boolean) => invoke<VoiceStatusDto>('voice_set_mic', { on })
+export const voiceCanCall = (alvaId: string) => invoke<boolean>('voice_can_call', { alvaId })
+export const voicePrefsGet = () => invoke<boolean>('voice_prefs_get')
+export const voicePrefsSet = (autoNetplay: boolean) =>
+  invoke<boolean>('voice_prefs_set', { autoNetplay })
+export const voiceReport = (reason: string, description: string) =>
+  invoke<void>('voice_report', { reason, description })
+export const voiceDevices = () => invoke<VoiceDevicesDto>('voice_devices')
+export const voiceSetDevices = (input: string | null, output: string | null) =>
+  invoke<VoiceDevicesDto>('voice_set_devices', { input, output })
+
+export function onVoiceStatus(cb: (st: VoiceStatusDto) => void): () => void {
+  return listenAppEvent<VoiceStatusDto>('voice-status', cb)
 }

@@ -447,6 +447,10 @@ pub struct PartnerMessageDto {
     pub is_system: bool,
     pub deleted: bool,
     pub created_at: String,
+    /// So a linha de uma ligacao de voz (`kind: "voice_call"`) traz isto; o
+    /// servidor nao manda o de nenhuma outra mensagem de sistema.
+    #[serde(default)]
+    pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -614,6 +618,8 @@ struct PartnerMessageWire {
     deleted: bool,
     #[serde(default)]
     created_at: String,
+    #[serde(default)]
+    metadata: Option<serde_json::Value>,
 }
 
 impl From<PartnerMessageWire> for PartnerMessageDto {
@@ -630,6 +636,7 @@ impl From<PartnerMessageWire> for PartnerMessageDto {
             is_system: w.is_system,
             deleted: w.deleted,
             created_at: w.created_at,
+            metadata: w.metadata.filter(|m| !m.is_null()),
         }
     }
 }
@@ -784,9 +791,14 @@ pub(crate) fn map_non_success(status: u16, body: &serde_json::Value) -> String {
             | "blocked",
         )
         | (404, "party_not_found" | "member_not_found" | "game_not_found") => code.to_owned(),
+        (404, "voice_disabled")
+        | (409, "busy" | "not_ringing")
+        | (403, "not_participant")
+        | (503, "voice_paused") => code.to_owned(),
         (403, _) => "forbidden".into(),
         (404, "netplay_not_found") => "netplay_not_found".into(),
         (404, _) => "not_found".into(),
+        (429, "report_limit_reached") => code.to_owned(),
         (429, _) => "rate_limited".into(),
         _ if !code.is_empty() => code.to_owned(),
         _ => "failed".into(),
@@ -801,6 +813,7 @@ fn has_realtime_scope_for(st: &crate::alvanista::AlvanistaStatus) -> bool {
                 || s == config::SCOPE_CHAT
                 || s == config::SCOPE_NETPLAY
                 || s == config::SCOPE_LIVE
+                || s == config::SCOPE_VOICE
         })
 }
 
@@ -896,6 +909,24 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                                             crate::live_seats::dispatch_sse_frame(&app, &frame)
                                                 .await;
                                         }
+                                        if frame.event_type.starts_with("voice_call_") {
+                                            if let Some(vs) =
+                                                app.try_state::<Arc<crate::voice::VoiceState>>()
+                                            {
+                                                vs.on_frame(&frame).await;
+                                            }
+                                        }
+                                        if frame.event_type == "init" && alva.has_scope(config::SCOPE_VOICE).await {
+                                            // Reabrir o stream (queda, troca de rede): olha de novo se ha toque.
+                                            if let Some(vs) =
+                                                app.try_state::<Arc<crate::voice::VoiceState>>()
+                                            {
+                                                let vs = Arc::clone(&vs);
+                                                tauri::async_runtime::spawn(async move {
+                                                    vs.probe().await;
+                                                });
+                                            }
+                                        }
                                         let maybe_ev = rt.apply_frame(&frame);
                                         emit_state(&app);
                                         if let Some(ev) = maybe_ev {
@@ -915,6 +946,10 @@ async fn run_sse_worker(app: AppHandle, rt: Arc<RealtimeState>) {
                 emit_state(&app);
             }
             Err(ClientError::AuthEnded) => {
+                if let Some(vs) = app.try_state::<Arc<crate::voice::VoiceState>>() {
+                    let vs = Arc::clone(&vs);
+                    tauri::async_runtime::spawn(async move { vs.on_account_ended().await });
+                }
                 rt.reset_disconnected(true);
                 emit_state(&app);
                 rt.wake.notified().await;
@@ -1569,6 +1604,85 @@ mod tests {
             ..Default::default()
         };
         assert!(has_realtime_scope_for(&status));
+    }
+
+    #[test]
+    fn voice_scope_alone_opens_the_stream() {
+        let status = AlvanistaStatus {
+            connected: true,
+            ended: false,
+            scopes: vec![config::SCOPE_VOICE.to_owned()],
+            ..Default::default()
+        };
+        assert!(has_realtime_scope_for(&status));
+    }
+
+    #[test]
+    fn voice_server_codes_map_to_ui_codes() {
+        let body = |code: &str| serde_json::json!({ "error": code });
+        assert_eq!(
+            map_non_success(404, &body("voice_disabled")),
+            "voice_disabled"
+        );
+        assert_eq!(map_non_success(409, &body("busy")), "busy");
+        assert_eq!(map_non_success(409, &body("not_ringing")), "not_ringing");
+        assert_eq!(
+            map_non_success(403, &body("not_participant")),
+            "not_participant"
+        );
+        assert_eq!(map_non_success(503, &body("voice_paused")), "voice_paused");
+        assert_eq!(map_non_success(403, &body("blocked")), "blocked");
+        assert_eq!(
+            map_non_success(403, &body("account_muted")),
+            "account_muted"
+        );
+        assert_eq!(map_non_success(403, &body("not_friends")), "not_friends");
+        assert_eq!(map_non_success(400, &body("self")), "self");
+        assert_eq!(
+            map_non_success(409, &body("already_reported")),
+            "already_reported"
+        );
+        assert_eq!(
+            map_non_success(429, &body("report_limit_reached")),
+            "report_limit_reached"
+        );
+        // Sem um desses codigos o 404 e o 403 genericos continuam como eram.
+        assert_eq!(map_non_success(404, &body("not_found")), "not_found");
+        assert_eq!(map_non_success(403, &body("other")), "forbidden");
+    }
+
+    #[test]
+    fn partner_message_keeps_voice_call_metadata() {
+        let frame = PartnerSseFrame {
+            event_type: "new_message".into(),
+            data: serde_json::json!({
+                "id": 7,
+                "message_id": "m7",
+                "sender_id": "alva_a",
+                "recipient_id": "alva_b",
+                "body": "Chamada de voz",
+                "is_system": true,
+                "metadata": { "kind": "voice_call", "call_id": "c1", "duration_s": 95 }
+            }),
+        };
+        let rt = RealtimeState::new(std::env::temp_dir());
+        let ev = rt.apply_frame(&frame).expect("evento");
+        let md = ev.message.expect("mensagem").metadata.expect("metadata");
+        assert_eq!(md["kind"], "voice_call");
+        assert_eq!(md["call_id"], "c1");
+        assert_eq!(md["duration_s"], 95);
+        // Sem metadata na rede, nada aparece.
+        let bare = PartnerSseFrame {
+            event_type: "new_message".into(),
+            data: serde_json::json!({ "id": 8, "body": "oi" }),
+        };
+        assert!(rt
+            .apply_frame(&bare)
+            .unwrap()
+            .message
+            .unwrap()
+            .metadata
+            .is_none());
     }
 
     #[test]

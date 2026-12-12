@@ -111,6 +111,14 @@ Um espectador da transmissão de um ReEmu pede um assento e joga o jogo do host 
 - [x] `done` - **Plano 5: o convidado dentro do ReEmu** (2026-12-11). `LiveSeatDeepLinkDialog.tsx` confirma explicitamente qualquer abertura `reemu://` (e pede conexao/escopo `live` se faltar) antes de chamar `live_seat_guest_start`; `LiveSeatGuestScreen.tsx` (`/live-seat/:liveId`) reproduz a live por WHEP com SDP negociado via proxy Rust (`whep_exchange` / `whep_delete`, preservando a CSP estrita do WebView2) e envia o controle/teclado local da porta 0 pelo canal `live_seat::PendingGuest` / `SeatGuest`.
 - [x] `done` - **Lado do Alvanista** (planos 2 e 3, no repositorio do Alvanista, 2026-12-11): servidor (`internal/liveseat`), interface (`LiveSeatsPanel`, encoder WebRTC `seatPad.ts`, projecao de `players` e `live_seat` nos cartoes do feed) e seed de `/help` (`seed-help-live-seats.mjs`).
 
+### Voz (ligação 1:1 pelo Alvanista e LiveKit)
+
+Ligação de voz 1:1 entre dois Gamers conectados (no chat de Mensagens e integrada às partidas de Netplay), com cancelamento de eco em dois canais de referência (som do jogo + voz recebida) pelo APM do WebRTC. Detalhes e medidas em `docs/historico.md` (entradas de 2026-12-11 e 2026-12-12).
+
+- [x] `done` - **Tasks 1 a 3: crate `crates/voice-chat` e gancho de áudio em `audio-desktop`** (2026-12-12). SDK `livekit =0.13.0` (`rustls-tls-webpki-roots`, `+crt-static` em Windows MSVC e `clang-21` verificado por SHA-256 no Linux), `Framer` 48 kHz mono 10 ms, `ToMono48k`, `Reference` de 2 canais com `Aligner` por latência medida (`tap::game_output_latency_ms`), APM WebRTC (AEC3, NS, AGC2 e HPF), publicação Opus com DTX, `Ringer` e testes offline e ao vivo contra `livekit-server`.
+- [x] `done` - **Tasks 4 e 5: módulo `voice` no Tauri, quadros SSE, escopo `voice` sob demanda e atalho `F7`** (2026-12-12). Cliente `/api/partner/v1/voice/*`, máquina de estados `VoiceState` movida por `voice_call_*` e `EngineEvent`, persistência de dispositivos em `voice.json` e `SystemAction::ToggleMicMute` (`F7` padrão, migrado por `seeded_hotkeys` e com supressão do caret browsing no WebView2).
+- [x] `done` - **Tasks 6 e 7: interface, denúncia, integração com Netplay e ativação no `release.yml`** (2026-12-12). `useVoiceStore`, `CallButton` e `CallLine` em Mensagens, `IncomingCallDialog`, `CallBar`, `CallReportHost` (preservando o alvo da denúncia após o encerramento da chamada), `NetplayVoiceHud`, `PauseVoiceSection`, `AutoVoiceQuestion`, seletores de dispositivos em Configurações > Áudio, opção de voz automática em Configurações > Jogo online e `clang-21` fixado por SHA-256 na perna Linux do `release.yml`. Lado do Alvanista ativo em produção (`VOICE_CALLS_ENABLED=true`, `VOICE_ROOMS_ENABLED=true` e guias `/help` semeados).
+
 ### Depende do dono do projeto
 
 - [x] `decidido` — **Sem versão de teste** (dono do projeto, 2026-11-05): só a versão

@@ -92,6 +92,10 @@ import {
   pickChatImage,
   type PartnerConversation,
 } from '../lib/tauri'
+import { CallButton } from '../components/voice/CallButton'
+import { CallLine } from '../components/voice/CallLine'
+import { voiceCallMeta } from '../lib/voiceCallLine'
+import { VoiceScopePrompt } from '../components/voice/VoiceScopePrompt'
 import { DIALOG_FADE_ONLY } from '../lib/motion'
 import { useRealtimeStore } from '../stores/useRealtimeStore'
 import { useToastStore } from '../stores/useToastStore'
@@ -488,8 +492,9 @@ function ChatAvatar({
   )
 }
 
-function ThreadHeader({ name, avatar, online = false, typing = false }: {
+function ThreadHeader({ name, avatar, online = false, typing = false, otherId }: {
   name?: string
+  otherId?: string
   avatar?: string | null
   online?: boolean
   typing?: boolean
@@ -510,6 +515,7 @@ function ThreadHeader({ name, avatar, online = false, typing = false }: {
         </>
       )}
       <div className={s.threadActions}>
+        {otherId && <CallButton alvaId={otherId} />}
         <Tooltip positioning={TOOLTIP_POSITION} content={t('chat.openOnAlvanista')} relationship="label">
           <Button
             appearance="secondary"
@@ -1117,7 +1123,8 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
           {t('chat.dropImage')}
         </div>
       )}
-      <ThreadHeader name={name} avatar={cache.otherAvatarUrl} online={online} typing={Boolean(typing)} />
+      <ThreadHeader name={name} avatar={cache.otherAvatarUrl} online={online} typing={Boolean(typing)} otherId={otherId} />
+      <VoiceScopePrompt />
 
       {/* Focável: com o foco aqui, o stick direito (e as setas) rolam a conversa. */}
       <div
@@ -1165,6 +1172,11 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
               >
                 {m.deleted ? (
                   <span>{t('chat.deleted')}</span>
+                ) : m.isSystem && voiceCallMeta(m.metadata) ? (
+                  <CallLine
+                    outcome={voiceCallMeta(m.metadata)!.outcome}
+                    durationS={voiceCallMeta(m.metadata)!.durationS}
+                  />
                 ) : m.isSystem ? (
                   <>
                     <span>{t('chat.systemMessage')}</span>

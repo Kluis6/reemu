@@ -7,6 +7,8 @@ import { OnScreenKeyboard } from '../components/OnScreenKeyboard'
 import { Splash, SPLASH_EXIT_MS } from '../components/Splash'
 import { FilePicker } from '../components/FilePicker'
 import { LiveSeatDeepLinkDialog } from '../components/LiveSeatDeepLinkDialog'
+import { CallBar } from '../components/voice/CallBar'
+import { IncomingCallDialog } from '../components/voice/IncomingCallDialog'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
 import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
@@ -21,6 +23,7 @@ import { usePartyEvents } from '../hooks/usePartyEvents'
 import { usePartyReminders } from '../hooks/usePartyReminders'
 import { useRaEvents } from '../hooks/useRetroAchievements'
 import { useUiActivitySync } from '../hooks/useUiActivitySync'
+import { useVoiceEvents } from '../hooks/useVoice'
 import { getProfile, setTrayLabels } from '../lib/tauri'
 import { getReduceMotion } from '../lib/uiPrefs'
 
@@ -46,6 +49,8 @@ export function RootLayout() {
   usePartyReminders()
   // Som e aviso da transmissão ao vivo: também valem dentro do jogo.
   useLiveNotices()
+  // Estado da voz (ligação 1x1): vale também dentro do jogo.
+  useVoiceEvents()
 
   const { pathname } = useLocation()
 
@@ -91,6 +96,8 @@ export function RootLayout() {
       <NetplayInviteDialog />
       <PartyInviteDialog />
       <LiveSeatDeepLinkDialog />
+      <IncomingCallDialog />
+      <CallBar />
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />

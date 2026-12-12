@@ -7,7 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use domain::audio::{AudioConfig, AudioSink};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -27,6 +27,9 @@ pub struct CpalAudioSink {
     clear_pending: Arc<AtomicBool>,
     capacity: usize,
     device_rate: u32,
+    channels: usize,
+    /// `playback - callback` do ultimo pedido da placa, escrito pelo callback.
+    device_latency_ms: Arc<AtomicU32>,
     rate_control: RateControl,
     resampler: Resampler,
     scratch: Vec<f32>,
@@ -110,11 +113,17 @@ impl CpalAudioSink {
         let cb_starved = Arc::clone(&starved);
         let clear_pending = Arc::new(AtomicBool::new(false));
         let cb_clear = Arc::clone(&clear_pending);
+        let device_latency_ms = Arc::new(AtomicU32::new(0));
+        let cb_latency = Arc::clone(&device_latency_ms);
 
         let stream = device
             .build_output_stream(
                 stream_config,
-                move |data: &mut [f32], _: &_| {
+                move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    let ts = info.timestamp();
+                    if let Some(d) = ts.playback.checked_duration_since(ts.callback) {
+                        cb_latency.store(d.as_millis() as u32, Ordering::Relaxed);
+                    }
                     if cb_clear.swap(false, Ordering::Acquire) {
                         consumer.clear();
                     }
@@ -143,6 +152,8 @@ impl CpalAudioSink {
             clear_pending,
             capacity,
             device_rate,
+            channels,
+            device_latency_ms,
             rate_control: RateControl::new(config.rate_control_delta, config.rate_control_enabled),
             resampler: Resampler::default(),
             scratch: Vec::new(),
@@ -156,6 +167,20 @@ impl CpalAudioSink {
 
     fn fill(&self) -> f32 {
         self.producer.occupied_len() as f32 / self.capacity as f32
+    }
+}
+
+/// Quanto falta para uma amostra entregue agora sair na caixa: a fila (amostras
+/// intercaladas na taxa da placa) mais a latencia da propria placa.
+fn output_latency_ms(queued: usize, channels: usize, device_rate: u32, device_ms: u32) -> u32 {
+    let frames = (queued / channels.max(1)) as u64;
+    let queued_ms = frames * 1000 / u64::from(device_rate.max(1));
+    (queued_ms as u32).saturating_add(device_ms)
+}
+
+impl Drop for CpalAudioSink {
+    fn drop(&mut self) {
+        crate::tap::set_game_output_latency_ms(None);
     }
 }
 
@@ -177,6 +202,13 @@ impl AudioSink for CpalAudioSink {
         if samples.is_empty() {
             return;
         }
+        // Antes do gancho: a voz le a latencia ao consumir estas amostras.
+        crate::tap::set_game_output_latency_ms(Some(output_latency_ms(
+            self.producer.occupied_len(),
+            self.channels,
+            self.device_rate,
+            self.device_latency_ms.load(Ordering::Relaxed),
+        )));
         crate::tap::push_game_samples(samples, core_sample_rate);
         let mut in_frames = std::mem::take(&mut self.in_frames);
         in_frames.clear();
@@ -408,6 +440,16 @@ mod tests {
         );
         // canais preservados (esquerda positiva, direita negativa)
         assert!(out[0] >= 0.0 && out[1] <= 0.0);
+    }
+
+    #[test]
+    fn output_latency_counts_the_queue_and_the_device() {
+        // 48 kHz estereo: 12.000 amostras na fila sao 6.000 quadros, 125 ms.
+        assert_eq!(output_latency_ms(12_000, 2, 48_000, 10), 135);
+        assert_eq!(output_latency_ms(0, 2, 44_100, 0), 0);
+        assert_eq!(output_latency_ms(4_410, 1, 44_100, 5), 105);
+        // Placa sem canais ou sem taxa (nunca deveria) nao divide por zero.
+        let _ = output_latency_ms(100, 0, 0, 3);
     }
 
     #[test]

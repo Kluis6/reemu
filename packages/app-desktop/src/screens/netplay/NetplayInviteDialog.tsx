@@ -22,6 +22,7 @@ import {
   listCoreCatalog,
   listInstalledCores,
   netplayAccept,
+  netplayCoreVerified,
   netplayDecline,
   netplayLeave,
   partyDeclineInvite,
@@ -82,6 +83,17 @@ export function NetplayInviteDialog() {
   const coresQuery = useQuery({
     queryKey: ['installed-cores'],
     queryFn: listInstalledCores,
+    enabled: activeInvite !== null,
+    retry: false,
+  })
+  const verifiedQuery = useQuery({
+    queryKey: [
+      'netplay-core-verified',
+      activeInvite?.coreId ?? null,
+      activeInvite?.romId ?? null,
+    ],
+    queryFn: () =>
+      netplayCoreVerified(activeInvite!.coreId, activeInvite!.romId),
     enabled: activeInvite !== null,
     retry: false,
   })
@@ -146,16 +158,23 @@ export function NetplayInviteDialog() {
 
   if (!activeInvite) return null
 
+  const coreVerified =
+    !verifiedQuery.isSuccess || verifiedQuery.data !== null
+  const coreUnverified =
+    verifiedQuery.isSuccess && verifiedQuery.data === null
   const coreInCatalog =
     !catalogQuery.isSuccess ||
     catalogQuery.data.some((c) => c.coreId === activeInvite.coreId)
-  const canAutoInstallCore = coreMissing && coreInCatalog
+  const canAutoInstallCore = coreMissing && coreVerified && coreInCatalog
 
   const hasPlayableContent =
     activeInvite.hasContent && Boolean(activeInvite.romId)
 
   const canAccept =
-    hasPlayableContent && (!coreMissing || canAutoInstallCore) && !busy
+    hasPlayableContent &&
+    coreVerified &&
+    (!coreMissing || canAutoInstallCore) &&
+    !busy
 
   const showAcceptError = (err: unknown) => {
     const code = errorText(err).replace(/^Error:\s*/i, '').trim()
@@ -234,6 +253,29 @@ export function NetplayInviteDialog() {
     setBusy(true)
 
     void (async () => {
+      if (!verifiedQuery.isSuccess) {
+        try {
+          const verified = await qc.fetchQuery({
+            queryKey: [
+              'netplay-core-verified',
+              snapshot.coreId,
+              snapshot.romId,
+            ],
+            queryFn: () =>
+              netplayCoreVerified(snapshot.coreId, snapshot.romId),
+          })
+          if (stale()) return
+          if (verified === null) {
+            giveUp()
+            pushToast(sysToast(t('netplay.errors.unverified_core'), 'Error'))
+            return
+          }
+        } catch {
+          // Sem a checagem local, o backend valida o core em `netplay_accept`.
+        }
+        if (stale()) return
+      }
+
       // Primeiro descobre se falta o core: é isso que diz se o jogo aberto
       // serve para a partida e, portanto, se é preciso confirmar o fechamento.
       let needsCoreInstall = coreMissing
@@ -280,7 +322,7 @@ export function NetplayInviteDialog() {
       const alreadyOnMatchingSession =
         pathname === `/play/${romId}` &&
         !needsCoreInstall &&
-        (currentCoreOnRoute === null || currentCoreOnRoute === snapshot.coreId)
+        currentCoreOnRoute === snapshot.coreId
 
       // A confirmação vem antes do download: aceitar fecha o jogo aberto.
       if (!alreadyOnMatchingSession && pathname.startsWith('/play/')) {
@@ -445,7 +487,15 @@ export function NetplayInviteDialog() {
           </div>
         )}
 
-        {coreMissing && !canAutoInstallCore && (
+        {coreUnverified && (
+          <MessageBar intent="warning">
+            <MessageBarBody>
+              {t('netplay.errors.unverified_core')}
+            </MessageBarBody>
+          </MessageBar>
+        )}
+
+        {!coreUnverified && coreMissing && !canAutoInstallCore && (
           <MessageBar intent="warning">
             <MessageBarBody>
               {t('netplay.invite.coreMissing', { core: activeInvite.coreId })}

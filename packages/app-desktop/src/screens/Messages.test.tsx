@@ -17,6 +17,7 @@ import type {
 } from '../lib/tauri'
 import { useRealtimeStore } from '../stores/useRealtimeStore'
 import { useToastStore } from '../stores/useToastStore'
+import { INITIAL_VOICE_STATUS, useVoiceStore } from '../stores/useVoiceStore'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -38,6 +39,7 @@ const api = vi.hoisted(() => ({
   alvanistaChatTyping: vi.fn(),
   alvanistaFriends: vi.fn(),
   alvanistaOpenSite: vi.fn(),
+  voiceCanCall: vi.fn(),
   alvanistaChatUploadImage: vi.fn(),
   alvanistaStageChatImage: vi.fn(),
   alvanistaOpenChatImage: vi.fn(),
@@ -232,6 +234,8 @@ beforeEach(() => {
   )
   useRealtimeStore.getState().reset()
   useToastStore.setState({ queue: [] })
+  useVoiceStore.setState({ status: INITIAL_VOICE_STATUS })
+  api.voiceCanCall.mockResolvedValue(true)
 })
 
 afterEach(async () => {
@@ -403,6 +407,33 @@ describe('Messages', () => {
     expect(api.alvanistaOpenSite).toHaveBeenCalledWith('chat')
     expect(host.textContent).toContain('Vocês precisam ser Gamers conectados para conversar.')
     expect(host.querySelector('textarea')!.disabled).toBe(true)
+  })
+
+  it('draws a voice call line for each outcome instead of the site-only placeholder', async () => {
+    const line = (id: number, outcome: string, duration_s: number) =>
+      msg(id, 'kess', 'Chamada de voz', {
+        isSystem: true,
+        metadata: { kind: 'voice_call', call_id: `c${id}`, outcome, duration_s },
+      })
+    api.alvanistaChatThread.mockResolvedValue(
+      thread([line(3, 'declined', 0), line(2, 'missed', 0), line(1, 'answered', 125)]),
+    )
+    await mount('/mensagens?c=alva_kess')
+    const lines = [...host.querySelectorAll('[data-testid="call-line"]')].map((e) => e.textContent)
+    expect(lines).toEqual(['Ligação de voz, 3 min', 'Ligação perdida', 'Ligação recusada'])
+    expect(host.textContent).not.toContain('só aparece no site')
+  })
+
+  it('puts the call button in the thread header only when voice is on', async () => {
+    await mount('/mensagens?c=alva_kess')
+    expect(host.querySelector('[data-testid="voice-call-button"]')).toBeNull()
+    await unmount()
+    host.remove()
+    useVoiceStore.setState({ status: { ...INITIAL_VOICE_STATUS, phase: 'idle' } })
+    await mount('/mensagens?c=alva_kess')
+    expect(host.querySelector('[data-testid="voice-call-button"]')).not.toBeNull()
+    // Sem o escopo `voice` o servidor não responde: o botão fica e leva ao consentimento.
+    expect(api.voiceCanCall).not.toHaveBeenCalled()
   })
 
   it('shows "digitando…" in the header while the other person types', async () => {

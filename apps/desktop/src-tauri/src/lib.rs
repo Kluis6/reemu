@@ -48,6 +48,7 @@ mod system;
 mod system_files;
 mod updates;
 mod video;
+mod voice;
 
 pub mod save_state;
 
@@ -239,6 +240,7 @@ pub fn run() {
             netplay::init(app.handle());
             parties::init(app.handle());
             live_seats::init(app.handle(), base.clone());
+            voice::init(app.handle(), base.clone());
             app.state::<deep_link::DeepLinkState>()
                 .attach_app(app.handle().clone());
 
@@ -758,6 +760,18 @@ pub fn run() {
             live_seats::live_seat_guest_whep_start,
             live_seats::live_seat_guest_whep_stop,
             live_seats::live_seat_guest_leave,
+            voice::voice_state,
+            voice::voice_call_start,
+            voice::voice_call_accept,
+            voice::voice_call_decline,
+            voice::voice_call_hangup,
+            voice::voice_set_mic,
+            voice::voice_can_call,
+            voice::voice_prefs_get,
+            voice::voice_prefs_set,
+            voice::voice_report,
+            voice::voice_devices,
+            voice::voice_set_devices,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao construir o app Tauri");

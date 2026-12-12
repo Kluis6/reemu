@@ -21,6 +21,7 @@ const HOTKEY_ACTIONS = [
   'capture_screenshot',
   'toggle_audio_note',
   'toggle_video_recording',
+  'toggle_mic_mute',
 ] as const satisfies readonly SystemActionKey[]
 
 const useStyles = makeStyles({

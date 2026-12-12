@@ -9,6 +9,7 @@ import {
   INITIAL_NETPLAY_STATUS,
   useNetplayStore,
 } from '../../stores/useNetplayStore'
+import { INITIAL_VOICE_STATUS, useVoiceStore } from '../../stores/useVoiceStore'
 import { NetplayHud } from './NetplayHud'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -16,6 +17,9 @@ import { NetplayHud } from './NetplayHud'
 const mocks = vi.hoisted(() => ({
   getNetplaySettings: vi.fn(),
   onNetplaySettingsChanged: vi.fn(() => () => {}),
+  alvanistaCachedStatus: vi.fn(),
+  voiceCanCall: vi.fn(),
+  voiceSetMic: vi.fn(),
 }))
 
 vi.mock('../../lib/tauri', async (importOriginal) => {
@@ -24,6 +28,9 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     ...actual,
     getNetplaySettings: mocks.getNetplaySettings,
     onNetplaySettingsChanged: mocks.onNetplaySettingsChanged,
+    alvanistaCachedStatus: mocks.alvanistaCachedStatus,
+    voiceCanCall: mocks.voiceCanCall,
+    voiceSetMic: mocks.voiceSetMic,
   }
 })
 
@@ -44,6 +51,14 @@ describe('NetplayHud', () => {
       relayOnly: false,
       showHud: true,
     })
+    useVoiceStore.setState({ status: INITIAL_VOICE_STATUS })
+    mocks.alvanistaCachedStatus.mockResolvedValue({
+      connected: true,
+      ended: false,
+      username: 'me',
+      scopes: ['chat', 'voice'],
+    })
+    mocks.voiceCanCall.mockResolvedValue(true)
   })
 
   afterEach(async () => {
@@ -154,5 +169,95 @@ describe('NetplayHud', () => {
     await mountHud()
 
     expect(host.querySelector('[data-testid="netplay-hud"]')).toBeNull()
+  })
+  const person = (username: string) => ({
+    alvaId: `alva_${username}`,
+    username,
+    avatarUrl: null,
+  })
+  const activeCall = {
+    id: 'c1',
+    caller: person('me'),
+    callee: person('fulano'),
+    state: 'active',
+    origin: 'netplay_auto',
+    createdAt: '',
+    expiresAt: null,
+    answeredAt: null,
+    endedAt: null,
+    endedReason: null,
+  }
+
+  it('NetplayHud shows who is speaking and the mic state', async () => {
+    mocks.voiceSetMic.mockResolvedValue({
+      ...INITIAL_VOICE_STATUS,
+      phase: 'active',
+      call: activeCall,
+      micOn: false,
+    })
+    useNetplayStore.setState({
+      status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer: person('fulano') },
+    })
+    useVoiceStore.setState({
+      status: {
+        ...INITIAL_VOICE_STATUS,
+        phase: 'active',
+        call: activeCall,
+        micOn: true,
+        speaking: ['alva_fulano'],
+      },
+    })
+    await mountHud()
+
+    const voice = host.querySelector<HTMLElement>('[data-testid="netplay-voice-hud"]')
+    expect(voice).toBeTruthy()
+    expect(voice!.textContent).toContain('@fulano está falando')
+    expect(voice!.getAttribute('data-mic')).toBe('on')
+    const mic = voice!.querySelector<HTMLElement>('[data-testid="voice-mic-button"]')
+    expect(mic!.getAttribute('aria-label')).toBe('Microfone aberto')
+
+    await act(async () => {
+      mic!.click()
+    })
+    expect(mocks.voiceSetMic).toHaveBeenCalledWith(false)
+    expect(
+      host
+        .querySelector('[data-testid="netplay-voice-hud"]')!
+        .getAttribute('data-mic'),
+    ).toBe('off')
+  })
+
+  it('offers to call the partner when there is no call', async () => {
+    useNetplayStore.setState({
+      status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer: person('fulano') },
+    })
+    useVoiceStore.setState({ status: { ...INITIAL_VOICE_STATUS, phase: 'idle' } })
+    await mountHud()
+    const voice = host.querySelector<HTMLElement>('[data-testid="netplay-voice-hud"]')
+    expect(voice?.textContent).toContain('Ligar para @fulano')
+  })
+
+  it('shows nothing voice-related in play when show_hud is off', async () => {
+    mocks.getNetplaySettings.mockResolvedValue({
+      inputDelay: 0,
+      relayOnly: false,
+      showHud: false,
+    })
+    useNetplayStore.setState({
+      status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer: person('fulano') },
+    })
+    useVoiceStore.setState({
+      status: { ...INITIAL_VOICE_STATUS, phase: 'active', call: activeCall, micOn: true },
+    })
+    await mountHud()
+    expect(host.querySelector('[data-testid="netplay-voice-hud"]')).toBeNull()
+  })
+
+  it('draws no voice when the voice is disabled', async () => {
+    useNetplayStore.setState({
+      status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer: person('fulano') },
+    })
+    await mountHud()
+    expect(host.querySelector('[data-testid="netplay-voice-hud"]')).toBeNull()
   })
 })

@@ -379,6 +379,7 @@ pub(crate) fn poll_hotkeys<R: tauri::Runtime>(app: &AppHandle<R>) {
         SystemAction::ToggleVideoRecording => {
             crate::gamelog::hotkey_toggle_video_recording(app.clone())
         }
+        SystemAction::ToggleMicMute => crate::voice::hotkey_toggle_mic(app.clone()),
     }
 }
 

@@ -17,6 +17,7 @@ pub const SCOPE_NOTIFICATIONS: &str = "notifications";
 pub const SCOPE_CHAT: &str = "chat";
 pub const SCOPE_NETPLAY: &str = "netplay";
 pub const SCOPE_LIVE: &str = "live";
+pub const SCOPE_VOICE: &str = "voice";
 
 /// `(site, api)`. Em release são sempre as duas URLs de produção. Só em
 /// build de debug `REEMU_ALVANISTA_BASE` troca: `"<site>,<api>"` ou uma URL

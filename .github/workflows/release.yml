@@ -70,11 +70,21 @@ jobs:
             gcc \
             g++
 
-      # Sem clang 21 aqui: o release compila só o core-host-desktop e o app, e
-      # nenhum dos dois depende do voice-chat (webrtc-sys). Quando a voz entrar
-      # no app, instalar o clang com o script fixado por checksum, como no ci.yml,
-      # e nunca baixar e rodar com sudo algo sem fixar: este job recebe a chave
-      # de assinatura.
+      # O script roda com sudo num job que recebe a chave de assinatura, entao
+      # so roda se o SHA-256 for exatamente o conferido em 2026-12-12 (mesmo
+      # hash do ci.yml). Se o apt.llvm.org mudar o script, revisar o novo antes
+      # de trocar o hash.
+      - name: Instalar clang 21 (Linux, webrtc-sys)
+        if: runner.os == 'Linux'
+        env:
+          LLVM_SH_SHA256: 03878e08f47b66cc95bc4b544b0db3c6d9ce8d60e6cf2492ae357984330a9eae
+        run: |
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          echo "${LLVM_SH_SHA256}  /tmp/llvm.sh" | sha256sum -c -
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh 21
+          echo "CC=clang-21" >> "$GITHUB_ENV"
+          echo "CXX=clang++-21" >> "$GITHUB_ENV"
 
       # O canal/componentes vêm de rust-toolchain.toml (mesmo padrão do ci.yml).
       - name: Preparar toolchain

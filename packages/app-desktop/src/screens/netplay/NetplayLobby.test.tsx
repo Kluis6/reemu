@@ -11,6 +11,7 @@ import {
   useNetplayStore,
 } from '../../stores/useNetplayStore'
 import { usePartiesStore } from '../../stores/usePartiesStore'
+import { INITIAL_VOICE_STATUS, useVoiceStore } from '../../stores/useVoiceStore'
 import { NetplayLobby } from './NetplayLobby'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   netplayCoreVerified: vi.fn(),
   netplaySetInputDelay: vi.fn(),
   getNetplaySettings: vi.fn(),
+  voiceCanCall: vi.fn(),
+  voicePrefsSet: vi.fn(),
+  voiceState: vi.fn(),
 }))
 
 vi.mock('../../lib/tauri', async (importOriginal) => {
@@ -38,6 +42,9 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     netplayCoreVerified: mocks.netplayCoreVerified,
     netplaySetInputDelay: mocks.netplaySetInputDelay,
     getNetplaySettings: mocks.getNetplaySettings,
+    voiceCanCall: mocks.voiceCanCall,
+    voicePrefsSet: mocks.voicePrefsSet,
+    voiceState: mocks.voiceState,
   }
 })
 
@@ -73,6 +80,13 @@ describe('NetplayLobby', () => {
       invite: null,
     })
     usePartiesStore.setState({ autoInvitedFor: {} })
+    localStorage.clear()
+    useVoiceStore.setState({
+      status: { ...INITIAL_VOICE_STATUS, phase: 'idle' },
+      autoNetplay: false,
+    })
+    mocks.voiceCanCall.mockResolvedValue(true)
+    mocks.voiceState.mockResolvedValue({ ...INITIAL_VOICE_STATUS, phase: 'idle' })
     mocks.alvanistaCachedStatus.mockResolvedValue({
       connected: true,
       ended: false,
@@ -446,6 +460,74 @@ describe('NetplayLobby', () => {
       expect(document.body.textContent).toContain(
         i18n.t('netplay.lobby.partyWaiting', { user: 'alva_g' }),
       )
+    })
+  })
+  describe('automatic voice question', () => {
+    const peer = { alvaId: 'alva_kess', username: 'kess', avatarUrl: null }
+    const withPeer = () =>
+      useNetplayStore.setState({
+        status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', peer },
+      })
+    const byText = (text: string) =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text))
+
+    beforeEach(() => {
+      mocks.alvanistaFriends.mockResolvedValue([])
+    })
+
+    it('the lobby asks about automatic voice once and saves the answer', async () => {
+      withPeer()
+      mocks.alvanistaConnect.mockResolvedValue({
+        connected: true,
+        ended: false,
+        username: 'toymak3r',
+        scopes: ['profile:read', 'netplay', 'friends:read', 'voice'],
+      })
+      mocks.voicePrefsSet.mockResolvedValue(true)
+      await renderLobby()
+
+      const question = document.querySelector('[data-testid="auto-voice-question"]')
+      expect(question?.textContent).toContain(
+        'Conectar a voz sozinha com @kess quando a partida começar?',
+      )
+      expect(mocks.alvanistaConnect).not.toHaveBeenCalled()
+
+      await act(async () => {
+        ;(document.querySelector('[data-testid="auto-voice-yes"]') as HTMLElement).click()
+      })
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20))
+      })
+      // Faltava o escopo: o consentimento veio do clique, e só depois a preferência.
+      expect(mocks.alvanistaConnect.mock.calls[0][2]).toEqual(['voice'])
+      expect(mocks.voicePrefsSet).toHaveBeenCalledWith(true)
+      expect(localStorage.getItem('reemu.voice.autoNetplayAsked')).toBe('1')
+      expect(document.querySelector('[data-testid="auto-voice-question"]')).toBeNull()
+
+      // Reaberto o lobby, não pergunta de novo.
+      await unmount!()
+      unmount = null
+      useVoiceStore.setState({ autoNetplay: false })
+      await renderLobby()
+      expect(document.querySelector('[data-testid="auto-voice-question"]')).toBeNull()
+    })
+
+    it('Agora não closes the question for good without saving anything', async () => {
+      withPeer()
+      await renderLobby()
+      await act(async () => {
+        ;(document.querySelector('[data-testid="auto-voice-no"]') as HTMLElement).click()
+      })
+      expect(mocks.voicePrefsSet).not.toHaveBeenCalled()
+      expect(mocks.alvanistaConnect).not.toHaveBeenCalled()
+      expect(localStorage.getItem('reemu.voice.autoNetplayAsked')).toBe('1')
+      expect(document.querySelector('[data-testid="auto-voice-question"]')).toBeNull()
+    })
+
+    it('offers to call the partner from the lobby', async () => {
+      withPeer()
+      await renderLobby()
+      expect(byText('Ligar para @kess')).toBeTruthy()
     })
   })
 })

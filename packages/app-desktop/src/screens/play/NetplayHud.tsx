@@ -7,6 +7,7 @@ import {
   onNetplaySettingsChanged,
   type NetplaySettings,
 } from '../../lib/tauri'
+import { NetplayVoiceHud } from '../../components/voice/NetplayVoiceHud'
 import { useNetplayStore } from '../../stores/useNetplayStore'
 
 const useStyles = makeStyles({
@@ -38,7 +39,7 @@ const useStyles = makeStyles({
   },
 })
 
-export function NetplayHud() {
+function NetplayStatsPill() {
   const { t } = useTranslation()
   const s = useStyles()
   const qc = useQueryClient()
@@ -125,5 +126,20 @@ export function NetplayHud() {
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * A barra do netplay: números da conexão e, ao lado, a voz com o parceiro
+ * (quem fala, microfone, "Ligar para @parceiro"). A voz não depende da
+ * opção de mostrar a barra: o microfone precisa de um botão mesmo com ela
+ * escondida, porque o atalho só vale com o ReEmu em foco.
+ */
+export function NetplayHud() {
+  return (
+    <>
+      <NetplayStatsPill />
+      <NetplayVoiceHud />
+    </>
   )
 }

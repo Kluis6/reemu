@@ -695,6 +695,8 @@ impl Client {
                         | "live_paused"
                         | "billing_unavailable"
                         | "capacity"
+                        | "voice_paused"
+                        | "reports_unavailable"
                 )
             ))
             || (status == StatusCode::INTERNAL_SERVER_ERROR
@@ -709,9 +711,11 @@ impl Client {
                             | "netplay_not_found"
                             | "party_not_found"
                             | "member_not_found"
+                            | "voice_disabled"
                     )
                 ))
-            || (status == StatusCode::TOO_MANY_REQUESTS && code == Some("rate_limited"))
+            || (status == StatusCode::TOO_MANY_REQUESTS
+                && matches!(code, Some("rate_limited" | "report_limit_reached")))
             || (status.as_u16() == 507 && code == Some("quota_exceeded"))
         {
             return Ok((status.as_u16(), parsed.unwrap_or(serde_json::Value::Null)));

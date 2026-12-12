@@ -4,8 +4,29 @@ version.workspace = true
 edition.workspace = true
 description = "Voz da sala via SDK do LiveKit"
 
+[features]
+# Fonte e destino de audio em memoria no lugar do `cpal`, so para os testes do
+# proprio crate (ligada pela dev-dependency abaixo). Nunca ligada no app.
+test-io = []
+
 [dependencies]
 # Versao fixada: o SDK nao exporta uma constante de versao, entao `SDK_VERSION`
 # em lib.rs repete este numero (conferido por um teste).
 livekit = { version = "=0.13.0", default-features = false, features = ["native", "rustls-tls-webpki-roots"] }
+# Mesma versao que o `livekit` acima usa: so para separar os erros de sinalizacao
+# sem levar o corpo da resposta do servidor para a mensagem.
+livekit-signaling = { version = "=0.4.1", default-features = false }
 cpal = "0.18"
+audio-desktop = { path = "../audio-desktop" }
+ringbuf = "0.6"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+futures-util = "0.3"
+thiserror.workspace = true
+log = "0.4"
+
+[dev-dependencies]
+voice-chat = { path = ".", features = ["test-io"] }
+# Observador cru da sala nos testes ao vivo (ve o mute da faixa como a sala ve).
+livekit = { version = "=0.13.0", default-features = false, features = ["native", "rustls-tls-webpki-roots"] }
+livekit-api = { version = "0.12.1", default-features = false, features = ["access-token"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

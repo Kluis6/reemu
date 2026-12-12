@@ -502,6 +502,18 @@ pub(crate) fn verify_core(core_id: Option<&str>) -> Result<&'static NetplayVerif
     netplay_verified(id).ok_or_else(|| "unverified_core".to_owned())
 }
 
+/// Valida que o core aberto é verificado e coincide com o `core_id` exigido pelo convite.
+pub(crate) fn verify_invited_loaded_core(
+    loaded_core_id: Option<&str>,
+    invited_core_id: &str,
+) -> Result<&'static NetplayVerified, String> {
+    let verified = verify_core(loaded_core_id)?;
+    if verified.core_id != invited_core_id {
+        return Err("core_mismatch".into());
+    }
+    Ok(verified)
+}
+
 async fn abort_host_setup(app: &AppHandle, session_id: &str, was_hardcore: bool) {
     let app_state = app.state::<AppState>();
     let _ = crate::netplay_dev::blocking(&app_state.session, |s| s.netplay_stop()).await;
@@ -741,7 +753,7 @@ pub async fn netplay_accept(
     }
 
     let loaded_core = app_state.session.loaded_core();
-    let verified = verify_core(loaded_core.as_deref())?;
+    let verified = verify_invited_loaded_core(loaded_core.as_deref(), &inv.core_id)?;
     let prefs = app.state::<SystemState>().prefs();
 
     {
@@ -1181,5 +1193,30 @@ mod tests {
                 verified.core_id
             );
         }
+    }
+
+    #[test]
+    fn verify_invited_loaded_core_requires_verified_and_matching_core() {
+        assert_eq!(
+            verify_invited_loaded_core(None, "snes9x_libretro")
+                .err()
+                .as_deref(),
+            Some("no_game")
+        );
+        assert_eq!(
+            verify_invited_loaded_core(Some("dolphin_libretro"), "snes9x_libretro")
+                .err()
+                .as_deref(),
+            Some("unverified_core")
+        );
+        assert_eq!(
+            verify_invited_loaded_core(Some("fceumm_libretro"), "snes9x_libretro")
+                .err()
+                .as_deref(),
+            Some("core_mismatch")
+        );
+        let ok = verify_invited_loaded_core(Some("snes9x_libretro"), "snes9x_libretro")
+            .expect("core do convite verificado e carregado");
+        assert_eq!(ok.core_id, "snes9x_libretro");
     }
 }

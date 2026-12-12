@@ -13,6 +13,7 @@ import type {
   UserShaderPreset,
 } from '../../lib/tauri'
 import { INITIAL_NETPLAY_STATUS, useNetplayStore } from '../../stores/useNetplayStore'
+import { INITIAL_VOICE_STATUS, useVoiceStore } from '../../stores/useVoiceStore'
 import { PauseMenu } from './PauseMenu'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -32,6 +33,10 @@ const mocks = vi.hoisted(() => ({
   getRomShader: vi.fn<(romId: string) => Promise<RomShader>>(),
   setShader: vi.fn<(...args: unknown[]) => Promise<null>>(),
   isFullscreen: vi.fn<() => Promise<boolean>>(),
+  voiceCanCall: vi.fn(),
+  voiceCallAccept: vi.fn(),
+  voiceCallDecline: vi.fn(),
+  voiceCallHangup: vi.fn(),
 }))
 
 vi.mock('../../lib/tauri', async (importOriginal) => {
@@ -118,6 +123,8 @@ describe('PauseMenu netplay integration', () => {
       atDefault: null,
     })
     mocks.isFullscreen.mockResolvedValue(false)
+    useVoiceStore.setState({ status: INITIAL_VOICE_STATUS })
+    mocks.voiceCanCall.mockResolvedValue(true)
   })
 
   afterEach(async () => {
@@ -285,6 +292,65 @@ describe('PauseMenu netplay integration', () => {
     })
     expect(onInvite).toHaveBeenCalledTimes(1)
   })
+
+  const fulano = { alvaId: 'alva_fulano', username: 'fulano', avatarUrl: null }
+  const ringingCall = {
+    id: 'c1',
+    caller: fulano,
+    callee: null,
+    state: 'ringing',
+    origin: 'manual',
+    createdAt: '',
+    expiresAt: null,
+    answeredAt: null,
+    endedAt: null,
+    endedReason: null,
+  }
+
+  it('answers and declines a ringing call from the pause menu', async () => {
+    useVoiceStore.setState({
+      status: { ...INITIAL_VOICE_STATUS, phase: 'incoming', call: ringingCall },
+    })
+    mocks.voiceCallAccept.mockResolvedValue({ ...INITIAL_VOICE_STATUS, phase: 'connecting' })
+    mocks.voiceCallDecline.mockResolvedValue({ ...INITIAL_VOICE_STATUS, phase: 'idle' })
+    await mountPause()
+    expect(document.body.textContent).toContain('@fulano está ligando')
+    await act(async () => {
+      document.querySelector<HTMLElement>('[data-testid="pause-voice-decline"]')!.click()
+    })
+    expect(mocks.voiceCallDecline).toHaveBeenCalled()
+    await act(async () => {
+      document.querySelector<HTMLElement>('[data-testid="pause-voice-accept"]')?.click()
+    })
+  })
+
+  it('shows microphone and hang up during a call, and call partner without one', async () => {
+    useNetplayStore.setState({
+      status: { ...INITIAL_NETPLAY_STATUS, phase: 'running', sessionId: 's1', peer: fulano },
+    })
+    useVoiceStore.setState({ status: { ...INITIAL_VOICE_STATUS, phase: 'idle' } })
+    await mountPause()
+    expect(document.querySelector('[data-testid="pause-voice-call"]')?.textContent).toContain(
+      'Ligar para @fulano',
+    )
+    await act(async () => {
+      useVoiceStore.setState({
+        status: {
+          ...INITIAL_VOICE_STATUS,
+          phase: 'active',
+          call: { ...ringingCall, state: 'active', caller: { ...fulano, username: 'toy' }, callee: fulano },
+        },
+      })
+    })
+    expect(document.querySelector('[data-testid="pause-voice-active"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="voice-mic-button"]')).toBeTruthy()
+    mocks.voiceCallHangup.mockResolvedValue({ ...INITIAL_VOICE_STATUS, phase: 'idle' })
+    await act(async () => {
+      document.querySelector<HTMLElement>('[data-testid="pause-voice-hangup"]')!.click()
+    })
+    expect(mocks.voiceCallHangup).toHaveBeenCalled()
+  })
+
 })
 
 describe('PauseMenu quick emulation controls', () => {

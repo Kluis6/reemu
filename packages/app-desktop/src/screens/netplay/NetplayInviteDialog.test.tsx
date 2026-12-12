@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   downloadCore: vi.fn(),
   listCoreCatalog: vi.fn(),
   netplayAccept: vi.fn(),
+  netplayCoreVerified: vi.fn(),
   netplayDecline: vi.fn(),
   listInstalledCores: vi.fn(),
   partyDeclineInvite: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     downloadCore: mocks.downloadCore,
     listCoreCatalog: mocks.listCoreCatalog,
     netplayAccept: mocks.netplayAccept,
+    netplayCoreVerified: mocks.netplayCoreVerified,
     netplayDecline: mocks.netplayDecline,
     listInstalledCores: mocks.listInstalledCores,
     partyDeclineInvite: mocks.partyDeclineInvite,
@@ -106,6 +108,14 @@ describe('NetplayInviteDialog', () => {
     mocks.partyDeclineInvite.mockResolvedValue(undefined)
     useToastStore.setState({ queue: [] })
     mocks.downloadCore.mockResolvedValue(undefined)
+    mocks.netplayCoreVerified.mockResolvedValue({
+      coreId: 'snes9x_libretro',
+      libraryVersion: '1.63',
+      testedOn: '2026-12-04',
+      notes: '',
+      singlePort: false,
+      hasRtc: false,
+    })
     mocks.listCoreCatalog.mockResolvedValue([
       {
         coreId: 'snes9x_libretro',
@@ -179,10 +189,10 @@ describe('NetplayInviteDialog', () => {
     expect(acceptBtn!.disabled).toBe(true)
   })
 
-  it('accepts directly when already on the same game and navigates otherwise', async () => {
+  it('accepts directly when already on the same game and core, and confirms reload when core differs or is omitted', async () => {
     useNetplayStore.setState({ invite: sampleInvite() })
-    let currentRoute = '/play/rom-1'
-    await mountAt('/play/rom-1', (p) => {
+    let currentRoute = '/play/rom-1?core=snes9x_libretro'
+    await mountAt('/play/rom-1?core=snes9x_libretro', (p) => {
       currentRoute = p
     })
     await act(async () => {
@@ -197,11 +207,42 @@ describe('NetplayInviteDialog', () => {
       acceptBtn!.click()
     })
     expect(mocks.netplayAccept).toHaveBeenCalledWith('s-1')
-    expect(currentRoute).toBe('/play/rom-1')
+    expect(currentRoute).toBe('/play/rom-1?core=snes9x_libretro')
 
     await unmount!()
     unmount = null
     mocks.netplayAccept.mockClear()
+
+    const confirm = vi.fn(() => true)
+    Object.defineProperty(window, 'confirm', {
+      value: confirm,
+      configurable: true,
+      writable: true,
+    })
+    onTestFinished(() => {
+      Reflect.deleteProperty(window, 'confirm')
+    })
+
+    useNetplayStore.setState({ invite: sampleInvite() })
+    await mountAt('/play/rom-1', (p) => {
+      currentRoute = p
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const acceptOmittedCore = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((b) => b.textContent?.trim() === 'Aceitar')
+    await act(async () => {
+      acceptOmittedCore!.click()
+    })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.netplayAccept).not.toHaveBeenCalled()
+    expect(currentRoute).toBe('/play/rom-1?core=snes9x_libretro')
+
+    await unmount!()
+    unmount = null
 
     useNetplayStore.setState({ invite: sampleInvite() })
     await mountAt('/', (p) => {
@@ -368,7 +409,7 @@ describe('NetplayInviteDialog', () => {
         partyMemberStatus: 'invited',
       }),
     })
-    await mountAt('/play/rom-1')
+    await mountAt('/play/rom-1?core=snes9x_libretro')
     await settle()
     expect(actionButton('Recusar a partida')).toBeTruthy()
 
@@ -519,8 +560,8 @@ describe('NetplayInviteDialog', () => {
     })
     useNetplayStore.setState({ invite: sampleInvite() })
 
-    let currentRoute = '/play/rom-1'
-    await mountAt('/play/rom-1', (p) => {
+    let currentRoute = '/play/rom-1?core=snes9x_libretro'
+    await mountAt('/play/rom-1?core=snes9x_libretro', (p) => {
       currentRoute = p
     })
     await act(async () => {
@@ -541,7 +582,7 @@ describe('NetplayInviteDialog', () => {
     const route = await acceptBeforeCoresLoad(false)
     expect(mocks.downloadCore).not.toHaveBeenCalled()
     expect(mocks.netplayAccept).not.toHaveBeenCalled()
-    expect(route()).toBe('/play/rom-1')
+    expect(route()).toBe('/play/rom-1?core=snes9x_libretro')
     expect(useNetplayStore.getState().invite).not.toBeNull()
   })
 
@@ -601,5 +642,37 @@ describe('NetplayInviteDialog', () => {
     const acceptBtn = actionButton('Aceitar')
     expect(acceptBtn).toBeTruthy()
     expect(acceptBtn!.disabled).toBe(true)
+  })
+
+  it('refuses auto-install and disables accept when invited core is unverified', async () => {
+    mocks.listInstalledCores.mockResolvedValue([])
+    mocks.netplayCoreVerified.mockResolvedValue(null)
+    mocks.listCoreCatalog.mockResolvedValue([
+      {
+        coreId: 'pcsx2_libretro',
+        name: 'PCSX2',
+        systems: 'PS2',
+        license: 'GPLv3',
+        installed: false,
+        hw: 'hardware',
+        renderers: [],
+        hasPrevious: false,
+      },
+    ])
+
+    useNetplayStore.setState({
+      invite: sampleInvite({ coreId: 'pcsx2_libretro' }),
+    })
+    await mountAt('/')
+    await settle()
+
+    expect(document.body.textContent).toContain(
+      'Este core não foi verificado para jogar online.',
+    )
+    expect(actionButton('Instalar core e aceitar')).toBeUndefined()
+    const acceptBtn = actionButton('Aceitar')
+    expect(acceptBtn).toBeTruthy()
+    expect(acceptBtn!.disabled).toBe(true)
+    expect(mocks.downloadCore).not.toHaveBeenCalled()
   })
 })

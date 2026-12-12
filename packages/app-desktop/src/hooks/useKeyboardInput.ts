@@ -4,6 +4,10 @@ import { inputKey } from '../lib/tauri'
 // Códigos que a UI usa (foco no menu, campos de texto) e não devem ir pro core.
 const UI_KEYS = new Set(['Tab', 'F5', 'F12'])
 
+// F7 é o atalho do microfone da ligação; no WebView2 (Chromium) ele também
+// abriria "Ativar a navegação com cursor?". Cancela só o padrão do navegador.
+const BROWSER_DEFAULT_KEYS = new Set(['F7'])
+
 // Máscara `enum retro_mod` (`libretro-common/include/libretro.h`).
 function retroModifiers(e: KeyboardEvent): number {
   let mods = 0
@@ -25,6 +29,7 @@ function retroModifiers(e: KeyboardEvent): number {
 export function useKeyboardInput() {
   useEffect(() => {
     const onKey = (pressed: boolean) => (e: KeyboardEvent) => {
+      if (BROWSER_DEFAULT_KEYS.has(e.code)) e.preventDefault()
       if (UI_KEYS.has(e.code)) return
       // Não rouba teclado de inputs/textareas do menu.
       const t = e.target as HTMLElement | null

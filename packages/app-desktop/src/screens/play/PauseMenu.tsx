@@ -37,6 +37,7 @@ import { CloseButton } from "../../components/CloseButton";
 import { GameAchievementsPanel } from "../../components/GameAchievementsPanel";
 import { GameLogPanel } from "../../components/GameLogPanel";
 import { LiveSeatsHostSection } from "../../components/LiveSeatsHostSection";
+import { PauseVoiceSection } from "../../components/voice/PauseVoiceSection";
 import { SaveStateThumb } from "../../components/SaveStateThumb";
 import { SelectBlock } from "../../components/SettingBlock";
 import { isUserPreset, useUserShaderPresets } from "../../components/UserShaderPresets";
@@ -416,6 +417,8 @@ export function PauseMenu({
 
       <DrawerBody className={pause.drawerBody}>
         <div ref={bodyRef} className={pause.body} role="tabpanel" data-nav-group>
+          <PauseVoiceSection partner={inMatch ? netplayStatus.peer : null} />
+
           {netplayStatus.phase === "running" && (
             <div>
               <Caption1>

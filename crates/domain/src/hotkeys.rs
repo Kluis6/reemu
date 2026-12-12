@@ -17,6 +17,7 @@ pub enum SystemAction {
     CaptureScreenshot,
     ToggleAudioNote,
     ToggleVideoRecording,
+    ToggleMicMute,
 }
 
 impl SystemAction {
@@ -31,6 +32,7 @@ impl SystemAction {
             SystemAction::CaptureScreenshot => "capture_screenshot",
             SystemAction::ToggleAudioNote => "toggle_audio_note",
             SystemAction::ToggleVideoRecording => "toggle_video_recording",
+            SystemAction::ToggleMicMute => "toggle_mic_mute",
         }
     }
 
@@ -43,11 +45,12 @@ impl SystemAction {
             "capture_screenshot" => SystemAction::CaptureScreenshot,
             "toggle_audio_note" => SystemAction::ToggleAudioNote,
             "toggle_video_recording" => SystemAction::ToggleVideoRecording,
+            "toggle_mic_mute" => SystemAction::ToggleMicMute,
             _ => return None,
         })
     }
 
-    pub const ALL: [SystemAction; 7] = [
+    pub const ALL: [SystemAction; 8] = [
         SystemAction::ToggleMenuOverlay,
         SystemAction::QuickSave,
         SystemAction::QuickLoad,
@@ -55,6 +58,7 @@ impl SystemAction {
         SystemAction::CaptureScreenshot,
         SystemAction::ToggleAudioNote,
         SystemAction::ToggleVideoRecording,
+        SystemAction::ToggleMicMute,
     ];
 }
 
@@ -79,4 +83,30 @@ pub trait SystemHotkeyRepository: Send + Sync {
     async fn list(&self) -> Result<Vec<HotkeyBinding>, RepoError>;
     async fn set(&self, binding: &HotkeyBinding) -> Result<(), RepoError>;
     async fn delete(&self, action: SystemAction) -> Result<(), RepoError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn toggle_mic_mute_round_trips_on_the_wire() {
+        assert_eq!(SystemAction::ToggleMicMute.as_wire(), "toggle_mic_mute");
+        assert_eq!(
+            SystemAction::from_wire("toggle_mic_mute"),
+            Some(SystemAction::ToggleMicMute)
+        );
+    }
+
+    #[test]
+    fn all_lists_every_action_once() {
+        assert_eq!(SystemAction::ALL.len(), 8);
+        let wires: HashSet<&str> = SystemAction::ALL.iter().map(|a| a.as_wire()).collect();
+        assert_eq!(wires.len(), SystemAction::ALL.len());
+        for a in SystemAction::ALL {
+            assert_eq!(SystemAction::from_wire(a.as_wire()), Some(a));
+        }
+        assert!(SystemAction::ALL.contains(&SystemAction::ToggleMicMute));
+    }
 }

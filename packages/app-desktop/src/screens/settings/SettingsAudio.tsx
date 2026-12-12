@@ -2,9 +2,16 @@ import { Body1, Button, Field, Input, makeStyles, tokens } from '@fluentui/react
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { LoadingState } from '../../components/EmptyState'
-import { BlockGroup, FieldBlock, ToggleBlock } from '../../components/SettingBlock'
+import { BlockGroup, FieldBlock, SelectBlock, ToggleBlock } from '../../components/SettingBlock'
 import { errorToast, sysToast } from '../../lib/toast'
-import { getAudioConfig, updateAudioConfig, type AudioConfig } from '../../lib/tauri'
+import {
+  getAudioConfig,
+  updateAudioConfig,
+  voiceDevices,
+  voiceSetDevices,
+  type AudioConfig,
+} from '../../lib/tauri'
+import { useVoiceStore } from '../../stores/useVoiceStore'
 import { useToastStore } from '../../stores/useToastStore'
 import { useTranslation } from 'react-i18next'
 
@@ -41,6 +48,24 @@ export function SettingsAudio() {
     onError: (e) => push(errorToast(e, 'saveAudioConfig')),
   })
 
+  const voicePhase = useVoiceStore((st) => st.status.phase)
+  const devices = useQuery({
+    queryKey: ['voice-devices'],
+    queryFn: voiceDevices,
+    enabled: voicePhase !== 'disabled',
+    retry: false,
+  })
+  const setDevices = useMutation({
+    mutationFn: (v: { input: string | null; output: string | null }) =>
+      voiceSetDevices(v.input, v.output),
+    onSuccess: (next) => qc.setQueryData(['voice-devices'], next),
+    onError: (e) => push(errorToast(e, 'saveAudioConfig')),
+  })
+  const deviceOptions = (names: string[]) => [
+    { value: '', label: t('audio.systemDefault') },
+    ...names.map((n) => ({ value: n, label: n })),
+  ]
+
   if (isLoading) return <LoadingState />
   if (isError || !draft)
     return <Body1>{t('audio.unavailable')}</Body1>
@@ -76,6 +101,28 @@ export function SettingsAudio() {
           </Field>
         </FieldBlock>
       </BlockGroup>
+      {devices.data && (
+        <BlockGroup>
+          <SelectBlock
+            label={t('voice.input')}
+            value={devices.data.input ?? ''}
+            options={deviceOptions(devices.data.inputs)}
+            disabled={setDevices.isPending}
+            onChange={(v) =>
+              setDevices.mutate({ input: v === '' ? null : v, output: devices.data.output })
+            }
+          />
+          <SelectBlock
+            label={t('voice.output')}
+            value={devices.data.output ?? ''}
+            options={deviceOptions(devices.data.outputs)}
+            disabled={setDevices.isPending}
+            onChange={(v) =>
+              setDevices.mutate({ input: devices.data.input, output: v === '' ? null : v })
+            }
+          />
+        </BlockGroup>
+      )}
       <Button
         className={styles.save}
         appearance="primary"

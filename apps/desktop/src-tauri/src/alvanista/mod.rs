@@ -1010,6 +1010,7 @@ fn allowed_extra_scope(s: &str) -> Option<&'static str> {
         config::SCOPE_CHAT => Some(config::SCOPE_CHAT),
         config::SCOPE_NETPLAY => Some(config::SCOPE_NETPLAY),
         config::SCOPE_LIVE => Some(config::SCOPE_LIVE),
+        config::SCOPE_VOICE => Some(config::SCOPE_VOICE),
         _ => None,
     }
 }
@@ -1070,6 +1071,10 @@ pub async fn alvanista_cached_status(app: AppHandle) -> Result<AlvanistaStatus, 
 
 #[tauri::command]
 pub async fn alvanista_disconnect(app: AppHandle) -> Result<(), String> {
+    // A voz sai antes: o servidor ainda ouve o token que o desconectar revoga.
+    if let Some(vs) = app.try_state::<std::sync::Arc<crate::voice::VoiceState>>() {
+        vs.on_account_ended().await;
+    }
     let res = state_of(&app)?.disconnect().await;
     crate::realtime::notify_auth_changed(&app);
     crate::live::notify_account_changed(&app);
@@ -2278,6 +2283,11 @@ mod tests {
     }
 
     #[test]
+    fn voice_is_an_allowed_extra_scope() {
+        assert_eq!(allowed_extra_scope("voice"), Some(config::SCOPE_VOICE));
+    }
+
+    #[test]
     fn live_is_an_allowed_extra_scope() {
         assert_eq!(allowed_extra_scope("live"), Some(config::SCOPE_LIVE));
     }
@@ -2468,5 +2478,94 @@ mod tests {
         assert_eq!(alva.live_entitlement(Duration::ZERO).await, Some(live_on()));
         alva.disconnect().await.unwrap();
         assert_eq!(alva.live_entitlement(Duration::from_secs(300)).await, None);
+    }
+
+    // --- Voz: o codigo do servidor chega inteiro ate o app -------------------
+
+    struct NullLink;
+
+    impl crate::voice::VoiceLink for NullLink {
+        fn join(
+            &self,
+            _url: String,
+            _token: String,
+        ) -> crate::voice::api::BoxFuture<'_, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn set_mic(&self, _on: bool) {}
+        fn cue(&self, _cue: voice_chat::Cue) {}
+        fn stop_ring(&self) {}
+        fn leave(&self) -> crate::voice::api::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn voice_refusals_keep_their_code_end_to_end() {
+        use crate::voice::api::{AlvanistaVoice, VoiceApi};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        for (verb, route, http, code) in [
+            ("POST", "/api/partner/v1/voice/calls", 404, "voice_disabled"),
+            ("POST", "/api/partner/v1/voice/calls", 503, "voice_paused"),
+            (
+                "POST",
+                "/api/partner/v1/voice/report",
+                429,
+                "report_limit_reached",
+            ),
+            (
+                "POST",
+                "/api/partner/v1/voice/report",
+                503,
+                "reports_unavailable",
+            ),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method(verb))
+                .and(path(route))
+                .respond_with(
+                    ResponseTemplate::new(http)
+                        .set_body_raw(format!(r#"{{"error":"{code}"}}"#), "application/json"),
+                )
+                .mount(&server)
+                .await;
+            let alva = alva_connected_to(&server).await;
+            let api = AlvanistaVoice::new(alva.client());
+            let got = if route.ends_with("/report") {
+                api.report("c1", "harassment", "x").await.unwrap_err()
+            } else {
+                api.start("alva_b").await.unwrap_err()
+            };
+            assert_eq!(got, code, "{http} {route}");
+        }
+    }
+
+    #[tokio::test]
+    async fn voice_disabled_from_the_server_reaches_the_disabled_phase() {
+        use crate::voice::api::AlvanistaVoice;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _serial = SERIAL.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/voice/calls/active"))
+            .respond_with(
+                ResponseTemplate::new(404)
+                    .set_body_raw(r#"{"error":"voice_disabled"}"#, "application/json"),
+            )
+            .mount(&server)
+            .await;
+        let alva = alva_connected_to(&server).await;
+        let state = crate::voice::VoiceState::new(
+            std::sync::Arc::new(AlvanistaVoice::new(alva.client())),
+            std::sync::Arc::new(NullLink),
+            std::sync::Arc::new(std::sync::Mutex::new(voice_chat::Devices::default())),
+            None,
+            std::sync::Arc::new(|_| {}),
+        );
+        assert_eq!(state.probe().await.phase, "disabled");
+        assert_eq!(state.start("alva_b").await.unwrap_err(), "voice_disabled");
     }
 }

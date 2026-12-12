@@ -75,7 +75,7 @@ pub struct NetplayStatusDto {
     pub input_delay: Option<u8>,
     pub stalled: bool,
     pub transfer: Option<NetplayTransferDto>,
-    /// `"rom"`, `"state"` ou `"resync"` enquanto há transferência em curso.
+    /// `"state"` ou `"resync"` enquanto há transferência em curso.
     pub transfer_kind: Option<String>,
     /// `host_left`, `guest_left`, `disconnected`, `desync`, `error`,
     /// `expired`, `superseded` ou `declined`.

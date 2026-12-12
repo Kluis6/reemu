@@ -35,6 +35,9 @@ import {
 } from '../../lib/tauri'
 import { useNetplayStore } from '../../stores/useNetplayStore'
 import { usePartiesStore } from '../../stores/usePartiesStore'
+import { AutoVoiceQuestion } from '../../components/voice/AutoVoiceQuestion'
+import { CallButton } from '../../components/voice/CallButton'
+import { VoiceScopePrompt } from '../../components/voice/VoiceScopePrompt'
 import { NetplayGameCard } from './NetplayGameCard'
 
 const useStyles = makeStyles({
@@ -312,6 +315,9 @@ export function NetplayLobby({
     return matched?.username ?? peer.username
   }, [friendsQuery.data, status.peer])
 
+  // Com quem a voz vai conectar: o parceiro da sessão ou o convidado da vaga.
+  const voicePartner = peerName || guest?.name || ''
+
   const secondsLeft = useMemo(() => {
     if (!status.expiresAt) return 0
     const parsed = Date.parse(status.expiresAt)
@@ -344,6 +350,22 @@ export function NetplayLobby({
           <MessageBar intent="error">
             <MessageBarBody>{errorMsg}</MessageBarBody>
           </MessageBar>
+        )}
+
+        {voicePartner ? (
+          <>
+            <AutoVoiceQuestion partner={voicePartner} />
+            {status.peer && (
+              <div>
+                <CallButton
+                  alvaId={status.peer.alvaId}
+                  label={t('voice.callPartner', { name: voicePartner })}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <VoiceScopePrompt />
         )}
 
         {isHosting && !addressed ? (
