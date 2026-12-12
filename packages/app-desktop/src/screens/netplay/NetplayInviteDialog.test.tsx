@@ -51,7 +51,6 @@ function sampleInvite(patch: Partial<NetplayInviteDto> = {}): NetplayInviteDto {
     coreVersion: '1.63',
     hasContent: true,
     romId: 'rom-1',
-    romOffer: false,
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
     partyId: null,
     partyMemberStatus: null,
@@ -170,81 +169,6 @@ describe('NetplayInviteDialog', () => {
     ).find((b) => b.textContent?.trim() === 'Aceitar')
     expect(acceptBtn).toBeTruthy()
     expect(acceptBtn!.disabled).toBe(true)
-  })
-
-  it('allows accepting an offered temporary ROM with live progress and navigates to ephemeral play', async () => {
-    let resolveAccept!: (value: unknown) => void
-    mocks.netplayAccept.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveAccept = resolve
-        }),
-    )
-    useNetplayStore.setState({
-      invite: sampleInvite({
-        hasContent: false,
-        romId: null,
-        romOffer: true,
-      }),
-    })
-
-    let currentRoute = '/'
-    await mountAt('/', (p) => {
-      currentRoute = p
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20))
-    })
-
-    expect(document.body.textContent).toContain(
-      'Cópia temporária oferecida para esta partida.',
-    )
-    expect(document.body.textContent).toContain(
-      'não entra na sua biblioteca, não grava save (.srm)',
-    )
-
-    const acceptBtn = Array.from(
-      document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ).find(
-      (b) => b.textContent?.trim() === 'Aceitar e receber para esta partida',
-    )
-    expect(acceptBtn).toBeTruthy()
-    expect(acceptBtn!.disabled).toBe(false)
-
-    await act(async () => {
-      acceptBtn!.click()
-    })
-    expect(mocks.netplayAccept).toHaveBeenCalledWith('s-1')
-
-    // Simula `useNetplayEvents` limpando `invite` ao entrar em `connecting` e
-    // enviando progresso de download da ROM.
-    await act(async () => {
-      useNetplayStore.setState({
-        invite: null,
-        status: {
-          ...INITIAL_NETPLAY_STATUS,
-          phase: 'connecting',
-          transfer: { received: 2 * 1024 * 1024, total: 4 * 1024 * 1024 },
-          transferKind: 'rom',
-        },
-      })
-    })
-
-    expect(document.body.textContent).toContain(
-      'Recebendo jogo para esta partida: 2.0 MB / 4.0 MB (50%)',
-    )
-
-    await act(async () => {
-      resolveAccept({
-        ...INITIAL_NETPLAY_STATUS,
-        phase: 'connecting',
-      })
-      await new Promise((r) => setTimeout(r, 15))
-    })
-
-    expect(currentRoute).toBe(
-      '/play/__netplay_ephemeral__?core=snes9x_libretro',
-    )
   })
 
   it('accepts directly when already on the same game and navigates otherwise', async () => {
@@ -428,30 +352,27 @@ describe('NetplayInviteDialog', () => {
     expect(mocks.partyDeclineInvite).not.toHaveBeenCalled()
   })
 
-  it('ephemeral_accept_in_flight_hides_decline_party', async () => {
+  it('in_flight_accept_on_open_game_hides_decline_party', async () => {
     mocks.netplayAccept.mockImplementation(() => new Promise(() => {}))
     useNetplayStore.setState({
       invite: sampleInvite({
-        hasContent: false,
-        romId: null,
-        romOffer: true,
         partyId: 'p1',
         partyMemberStatus: 'invited',
       }),
     })
-    await mountAt('/')
+    await mountAt('/play/rom-1')
     await settle()
     expect(actionButton('Recusar a partida')).toBeTruthy()
 
     await act(async () => {
-      actionButton('Aceitar e receber para esta partida')!.click()
+      actionButton('Aceitar')!.click()
     })
     expect(mocks.netplayAccept).toHaveBeenCalledWith('s-1')
     expect(actionButton('Cancelar')).toBeTruthy()
     expect(actionButton('Recusar a partida')).toBeUndefined()
   })
 
-  it('auto-installs missing core before downloading offered temporary ROM', async () => {
+  it('auto-installs missing core before opening local ROM', async () => {
     mocks.listInstalledCores.mockResolvedValue([])
     let resolveDownload!: () => void
     mocks.downloadCore.mockImplementation(
@@ -465,21 +386,8 @@ describe('NetplayInviteDialog', () => {
           }
         }),
     )
-    let resolveAccept!: (value: unknown) => void
-    mocks.netplayAccept.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveAccept = resolve
-        }),
-    )
 
-    useNetplayStore.setState({
-      invite: sampleInvite({
-        hasContent: false,
-        romId: null,
-        romOffer: true,
-      }),
-    })
+    useNetplayStore.setState({ invite: sampleInvite() })
 
     let currentRoute = '/'
     await mountAt('/', (p) => {
@@ -490,9 +398,7 @@ describe('NetplayInviteDialog', () => {
     expect(document.body.textContent).toContain(
       'O core snes9x_libretro não está instalado e será baixado automaticamente ao aceitar.',
     )
-    const acceptBtn = actionButton(
-      'Instalar core e receber para esta partida',
-    )
+    const acceptBtn = actionButton('Instalar core e aceitar')
     expect(acceptBtn).toBeTruthy()
     expect(acceptBtn!.disabled).toBe(false)
 
@@ -500,7 +406,6 @@ describe('NetplayInviteDialog', () => {
       acceptBtn!.click()
     })
     expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
-    expect(mocks.netplayAccept).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain(
       'Instalando o core snes9x_libretro...',
     )
@@ -510,53 +415,6 @@ describe('NetplayInviteDialog', () => {
       await new Promise((r) => setTimeout(r, 20))
     })
 
-    expect(mocks.netplayAccept).toHaveBeenCalledWith('s-1')
-    expect(mocks.downloadCore.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.netplayAccept.mock.invocationCallOrder[0],
-    )
-    expect(document.body.textContent).toContain(
-      'Conectando para receber o jogo para esta partida...',
-    )
-
-    await act(async () => {
-      resolveAccept({
-        ...INITIAL_NETPLAY_STATUS,
-        phase: 'connecting',
-      })
-      await new Promise((r) => setTimeout(r, 15))
-    })
-
-    expect(currentRoute).toBe(
-      '/play/__netplay_ephemeral__?core=snes9x_libretro',
-    )
-  })
-
-  it('auto-installs missing core before opening local ROM', async () => {
-    mocks.listInstalledCores.mockResolvedValue([])
-    mocks.downloadCore.mockImplementation(async () => {
-      mocks.listInstalledCores.mockResolvedValue([
-        { coreId: 'snes9x_libretro', version: '1.63', installedAt: 2 },
-      ])
-    })
-
-    useNetplayStore.setState({ invite: sampleInvite() })
-
-    let currentRoute = '/'
-    await mountAt('/', (p) => {
-      currentRoute = p
-    })
-    await settle()
-
-    const acceptBtn = actionButton('Instalar core e aceitar')
-    expect(acceptBtn).toBeTruthy()
-    expect(acceptBtn!.disabled).toBe(false)
-
-    await act(async () => {
-      acceptBtn!.click()
-      await new Promise((r) => setTimeout(r, 20))
-    })
-
-    expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
     expect(mocks.netplayAccept).not.toHaveBeenCalled()
     expect(currentRoute).toBe('/play/rom-1?core=snes9x_libretro')
   })
@@ -566,19 +424,13 @@ describe('NetplayInviteDialog', () => {
     mocks.downloadCore.mockRejectedValueOnce(new Error('network timeout'))
 
     useNetplayStore.setState({
-      invite: sampleInvite({
-        hasContent: false,
-        romId: null,
-        romOffer: true,
-      }),
+      invite: sampleInvite(),
     })
 
     await mountAt('/')
     await settle()
 
-    const acceptBtn = actionButton(
-      'Instalar core e receber para esta partida',
-    )
+    const acceptBtn = actionButton('Instalar core e aceitar')
     expect(acceptBtn).toBeTruthy()
 
     await act(async () => {
@@ -592,9 +444,7 @@ describe('NetplayInviteDialog', () => {
     expect(
       useToastStore.getState().queue.some((x) => x.variant === 'Error'),
     ).toBe(true)
-    expect(
-      actionButton('Instalar core e receber para esta partida')!.disabled,
-    ).toBe(false)
+    expect(actionButton('Instalar core e aceitar')!.disabled).toBe(false)
   })
 
   it('cancels invite cleanly if user declines while core is downloading', async () => {
@@ -608,11 +458,7 @@ describe('NetplayInviteDialog', () => {
     )
 
     useNetplayStore.setState({
-      invite: sampleInvite({
-        hasContent: false,
-        romId: null,
-        romOffer: true,
-      }),
+      invite: sampleInvite(),
     })
 
     let currentRoute = '/'
@@ -622,7 +468,7 @@ describe('NetplayInviteDialog', () => {
     await settle()
 
     await act(async () => {
-      actionButton('Instalar core e receber para esta partida')!.click()
+      actionButton('Instalar core e aceitar')!.click()
     })
     expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
 

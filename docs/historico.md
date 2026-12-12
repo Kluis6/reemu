@@ -568,6 +568,17 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-12: Remoção da transferência temporária de ROM (`rom_offer`) entre jogadores no Netplay**.
+  Por segurança jurídica do Alvanista e do ReEmu, remove toda a capacidade de envio e recebimento
+  de ROM entre jogadores (`rom_offer`, `Control::RequestRom`, `Control::Rom`, `EphemeralRomDir`,
+  `EPHEMERAL_NETPLAY_ROM_ID`, `netplayRomOfferDefault` e controles de UI correspondentes no lobby,
+  configurações e diálogo de convite), incrementando `PROTOCOL_VERSION` para `2` em
+  `crates/netplay`. Cada jogador usa sempre a própria cópia local na biblioteca (`hasContent`
+  validado tanto no ReEmu quanto no endpoint `POST /api/partner/v1/netplay/sessions/:id/accept` do
+  Alvanista), mantendo intactos sinalização, relay TURN, rollback P2P, 41 cores verificados,
+  partidas marcadas, check-in compartilhado, troca P1/P2, conquistas softcore e instalação
+  automática do core ausente ao aceitar um convite.
+
 - **2026-12-12: Instalação automática do core ausente ao aceitar convite de Netplay**.
   `NetplayInviteDialog.tsx` permite aceitar convites de partida mesmo quando o core exigido
   pelo host ainda não está instalado localmente (desde que conste no catálogo `core_catalog`),

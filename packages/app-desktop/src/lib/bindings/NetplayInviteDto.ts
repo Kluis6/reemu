@@ -7,10 +7,6 @@ import type { NetplayPeerDto } from "./NetplayPeerDto";
  */
 export type NetplayInviteDto = { sessionId: string, host: NetplayPeerDto, gameTitle: string, system: string, coreId: string, coreVersion: string, hasContent: boolean, romId: string | null, 
 /**
- * O host ofereceu enviar uma cópia temporária da ROM para esta partida.
- */
-romOffer: boolean, 
-/**
  * RFC 3339 do servidor.
  */
 expiresAt: string, 

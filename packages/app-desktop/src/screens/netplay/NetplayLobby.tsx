@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AlvanistaButton } from '../../components/AlvanistaButton'
 import { FullscreenDialog } from '../../components/FullscreenDialog'
-import { SelectBlock, ToggleBlock } from '../../components/SettingBlock'
+import { SelectBlock } from '../../components/SettingBlock'
 import { useAlvanistaCachedStatus } from '../../hooks/useCreatorRadar'
 import {
   isNetplayAuthorized,
@@ -169,7 +169,6 @@ export function NetplayLobby({
 
   const [search, setSearch] = useState('')
   const [delayOverride, setDelayOverride] = useState<number | null>(null)
-  const [romOfferOverride, setRomOfferOverride] = useState<boolean | null>(null)
   const [invitingId, setInvitingId] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -217,8 +216,6 @@ export function NetplayLobby({
   }, [open, isHosting])
 
   const selectedDelay = delayOverride ?? settingsQuery.data?.inputDelay ?? 0
-  const romOffer =
-    romOfferOverride ?? settingsQuery.data?.romOfferDefault ?? false
 
   const delayOptions = useMemo(
     () => [
@@ -253,7 +250,7 @@ export function NetplayLobby({
     setErrorMsg(null)
     setInvitingId(alvaId)
     setNowMs(Date.now())
-    void netplayInvite(alvaId, romId, romOffer, partyId ?? null)
+    void netplayInvite(alvaId, romId, partyId ?? null)
       .catch((err: unknown) => {
         const translate = t as unknown as (k: string) => string
         setErrorMsg(friendlyNetplayError(err, translate))
@@ -272,25 +269,23 @@ export function NetplayLobby({
   }
 
   // Sem sessão de pé, o lobby endereçado chama quem tem a vaga ao abrir (o
-  // pai aceita convidar em `idle` e em `ended`). Espera as preferências para
-  // o envio da ROM sair com o padrão da pessoa.
+  // pai aceita convidar em `idle` e em `ended`).
   const canAutoInvite =
     open &&
     autoState === undefined &&
     alvaLoaded &&
     isNetplayAuthorized(alvaStatus.data) &&
-    settingsQuery.isFetched &&
     (status.phase === 'idle' || status.phase === 'ended')
   useEffect(() => {
     if (!canAutoInvite || !autoKey || !inviteAlvaId) return
     if (!claimAutoInvite(autoKey)) return
-    void netplayInvite(inviteAlvaId, romId, romOffer, partyId)
+    void netplayInvite(inviteAlvaId, romId, partyId)
       .catch((err: unknown) => {
         const translate = t as unknown as (k: string) => string
         setErrorMsg(friendlyNetplayError(err, translate))
       })
       .finally(() => finishAutoInvite(autoKey))
-  }, [canAutoInvite, autoKey, inviteAlvaId, romId, romOffer, partyId, claimAutoInvite, finishAutoInvite, t])
+  }, [canAutoInvite, autoKey, inviteAlvaId, romId, partyId, claimAutoInvite, finishAutoInvite, t])
 
   // Cancelar a partida marcada daqui encerra só a sessão online: a partida
   // continua marcada e a pessoa vai para a aba Partidas.
@@ -439,19 +434,6 @@ export function NetplayLobby({
                 onChange={handleDelayChange}
               />
             </div>
-
-            <ToggleBlock
-              label={t('netplay.lobby.romOfferLabel')}
-              checked={romOffer}
-              busy={invitingId !== null}
-              onChange={setRomOfferOverride}
-            />
-
-            {romOffer && (
-              <MessageBar intent="info">
-                <MessageBarBody>{t('netplay.lobby.romOfferNotice')}</MessageBarBody>
-              </MessageBar>
-            )}
           </>
         ) : (
           <>
@@ -470,21 +452,6 @@ export function NetplayLobby({
                 onChange={handleDelayChange}
               />
             </div>
-
-            <ToggleBlock
-              label={t('netplay.lobby.romOfferLabel')}
-              checked={romOffer}
-              busy={invitingId !== null}
-              onChange={setRomOfferOverride}
-            />
-
-            {romOffer && (
-              <MessageBar intent="info">
-                <MessageBarBody>
-                  {t('netplay.lobby.romOfferNotice')}
-                </MessageBarBody>
-              </MessageBar>
-            )}
 
             {friendsQuery.isSuccess && (friendsQuery.data?.length ?? 0) === 0 ? (
               <Caption1 className={s.muted}>{t('netplay.lobby.noFriends')}</Caption1>

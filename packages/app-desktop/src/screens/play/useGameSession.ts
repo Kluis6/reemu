@@ -17,10 +17,7 @@ import {
 } from "../../lib/tauri";
 import { useFocusStore } from "../../stores/useFocusStore";
 import { useToastStore } from "../../stores/useToastStore";
-import {
-  EPHEMERAL_NETPLAY_ROM_ID,
-  type LaunchInfo,
-} from "./useLaunchInfo";
+import type { LaunchInfo } from "./useLaunchInfo";
 
 /** `conflict`: a checagem da nuvem achou o save deste jogo mudado aqui e em
  *  outra máquina, e o jogo espera a pessoa escolher (D118). */
@@ -82,19 +79,6 @@ export function useGameSession(launch: LaunchInfo | null, romId: string) {
     // não recarrega; a promise em voo checa `loadedKey` e continua.
     if (loadedKey.current !== key) {
       loadedKey.current = key;
-      const isEphemeral =
-        romId === EPHEMERAL_NETPLAY_ROM_ID ||
-        launch.netplay?.kind === "ephemeral";
-      if (isEphemeral) {
-        setStatus("ready");
-        void (async () => {
-          const f = await currentFocus().catch(() => "GameFocused" as const);
-          if (loadedKey.current !== key) return;
-          if (f === "MenuFocused") await toggleFocus().catch(() => {});
-          setFocus("GameFocused");
-        })();
-        return scheduleUnload;
-      }
       setStatus("loading");
       void (async () => {
         try {

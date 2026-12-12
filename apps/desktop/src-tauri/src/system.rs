@@ -53,8 +53,6 @@ pub struct SystemPrefs {
     pub netplay_relay_only: bool,
     /// Mostra o HUD de conexão (ping e rollback) durante a partida online.
     pub netplay_show_hud: bool,
-    /// Marca por padrão a opção de enviar a ROM no lobby de jogo online.
-    pub netplay_rom_offer_default: bool,
     /// Quadros especulativos de Run-Ahead (`0` = desligado, `1` ou `2` quadros)
     /// para reduzir latência de entrada em cores de software.
     pub run_ahead_frames: u8,
@@ -74,7 +72,6 @@ impl Default for SystemPrefs {
             netplay_input_delay: 0,
             netplay_relay_only: false,
             netplay_show_hud: true,
-            netplay_rom_offer_default: false,
             run_ahead_frames: 0,
         }
     }
@@ -331,7 +328,6 @@ pub(crate) fn netplay_settings_of(p: &SystemPrefs) -> crate::netplay::dto::Netpl
         input_delay: p.netplay_input_delay.min(4),
         relay_only: p.netplay_relay_only,
         show_hud: p.netplay_show_hud,
-        rom_offer_default: p.netplay_rom_offer_default,
     }
 }
 
@@ -353,7 +349,6 @@ pub fn set_netplay_settings(
         p.netplay_input_delay = settings.input_delay;
         p.netplay_relay_only = settings.relay_only;
         p.netplay_show_hud = settings.show_hud;
-        p.netplay_rom_offer_default = settings.rom_offer_default;
     })?;
     let _ = app.emit("netplay-settings-changed", &settings);
     Ok(settings)

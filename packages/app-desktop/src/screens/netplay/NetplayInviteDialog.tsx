@@ -35,7 +35,6 @@ import { useRealtimeStore } from '../../stores/useRealtimeStore'
 import { useToastStore } from '../../stores/useToastStore'
 import { partyStartsLabel } from '../parties/partyTime'
 import { useNow } from '../parties/useNow'
-import { EPHEMERAL_NETPLAY_ROM_ID } from '../play/useLaunchInfo'
 
 const useStyles = makeStyles({
   content: {
@@ -56,10 +55,6 @@ const useStyles = makeStyles({
   },
 })
 
-function formatMb(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1)
-}
-
 export function NetplayInviteDialog() {
   const { t } = useTranslation()
   const s = useStyles()
@@ -68,7 +63,6 @@ export function NetplayInviteDialog() {
   const qc = useQueryClient()
 
   const invite = useNetplayStore((st) => st.invite)
-  const status = useNetplayStore((st) => st.status)
   const setInvite = useNetplayStore((st) => st.setInvite)
   const pushToast = useToastStore((st) => st.push)
 
@@ -157,10 +151,8 @@ export function NetplayInviteDialog() {
     catalogQuery.data.some((c) => c.coreId === activeInvite.coreId)
   const canAutoInstallCore = coreMissing && coreInCatalog
 
-  const usesOfferedRom = !activeInvite.hasContent && activeInvite.romOffer
-  const hasPlayableContent = activeInvite.hasContent
-    ? Boolean(activeInvite.romId)
-    : activeInvite.romOffer
+  const hasPlayableContent =
+    activeInvite.hasContent && Boolean(activeInvite.romId)
 
   const canAccept =
     hasPlayableContent && (!coreMissing || canAutoInstallCore) && !busy
@@ -243,7 +235,6 @@ export function NetplayInviteDialog() {
     }
 
     const snapshot = activeInvite
-    const snapshotUsesOfferedRom = !snapshot.hasContent && snapshot.romOffer
     const myAttempt = ++attemptRef.current
     setEphemeralAccept(snapshot)
     setBusy(true)
@@ -283,38 +274,6 @@ export function NetplayInviteDialog() {
         }
         if (attemptRef.current !== myAttempt) return
         setInstallingCore(false)
-      }
-
-      if (snapshotUsesOfferedRom) {
-        acceptInFlightRef.current = true
-        try {
-          await netplayAccept(snapshot.sessionId)
-          if (attemptRef.current !== myAttempt) return
-          setEphemeralAccept(null)
-          setInvite(null)
-          navigate(
-            `/play/${EPHEMERAL_NETPLAY_ROM_ID}?core=${encodeURIComponent(snapshot.coreId)}`,
-            {
-              state: {
-                coreId: snapshot.coreId,
-                title: snapshot.gameTitle,
-                system: snapshot.system,
-                netplay: { kind: 'ephemeral', sessionId: snapshot.sessionId },
-              },
-            },
-          )
-        } catch (err: unknown) {
-          if (attemptRef.current === myAttempt) {
-            setEphemeralAccept(null)
-            showAcceptError(err)
-          }
-        } finally {
-          acceptInFlightRef.current = false
-          if (attemptRef.current === myAttempt) {
-            setBusy(false)
-          }
-        }
-        return
       }
 
       if (!snapshot.hasContent || !snapshot.romId) {
@@ -357,18 +316,6 @@ export function NetplayInviteDialog() {
       )
     })()
   }
-
-  const romTransfer =
-    busy &&
-    usesOfferedRom &&
-    status.transfer &&
-    status.transfer.total > 0 &&
-    (status.transferKind === 'rom' || status.transferKind === null)
-      ? status.transfer
-      : null
-  const romPct = romTransfer
-    ? Math.min(100, Math.round((romTransfer.received / romTransfer.total) * 100))
-    : null
 
   const invitedToParty =
     activeInvite.partyId !== null && activeInvite.partyMemberStatus === 'invited'
@@ -419,12 +366,8 @@ export function NetplayInviteDialog() {
             onClick={handleAccept}
           >
             {canAutoInstallCore
-              ? usesOfferedRom
-                ? t('netplay.invite.installCoreAndAcceptWithRom')
-                : t('netplay.invite.installCoreAndAccept')
-              : usesOfferedRom
-                ? t('netplay.invite.acceptWithRom')
-                : t('netplay.invite.accept')}
+              ? t('netplay.invite.installCoreAndAccept')
+              : t('netplay.invite.accept')}
           </Button>
         </>
       }
@@ -442,19 +385,11 @@ export function NetplayInviteDialog() {
         <div className={s.metaRow}>
           <Badge
             appearance="tint"
-            color={
-              activeInvite.hasContent
-                ? 'success'
-                : usesOfferedRom
-                  ? 'informative'
-                  : 'warning'
-            }
+            color={activeInvite.hasContent ? 'success' : 'warning'}
           >
             {activeInvite.hasContent
               ? t('netplay.invite.haveGame')
-              : usesOfferedRom
-                ? t('netplay.invite.hostOffersRom')
-                : t('netplay.invite.missingGame')}
+              : t('netplay.invite.missingGame')}
           </Badge>
           {!busy && (
             <Badge appearance="tint" color="informative">
@@ -462,16 +397,6 @@ export function NetplayInviteDialog() {
             </Badge>
           )}
         </div>
-
-        {usesOfferedRom && (
-          <MessageBar intent="info">
-            <MessageBarBody>
-              {t('netplay.invite.romOfferNotice', {
-                name: activeInvite.host.username,
-              })}
-            </MessageBarBody>
-          </MessageBar>
-        )}
 
         {hasPlayableContent && canAutoInstallCore && !busy && (
           <MessageBar intent="info">
@@ -483,27 +408,13 @@ export function NetplayInviteDialog() {
           </MessageBar>
         )}
 
-        {busy && (installingCore || usesOfferedRom) && (
+        {busy && installingCore && (
           <div className={s.progressBox} role="status" aria-live="polite">
-            <ProgressBar
-              value={
-                !installingCore && romTransfer
-                  ? Math.min(1, romTransfer.received / romTransfer.total)
-                  : undefined
-              }
-            />
+            <ProgressBar />
             <Caption1>
-              {installingCore
-                ? t('netplay.invite.installingCore', {
-                    core: activeInvite.coreId,
-                  })
-                : romTransfer && romPct !== null
-                  ? t('netplay.invite.receivingProgress', {
-                      received: formatMb(romTransfer.received),
-                      total: formatMb(romTransfer.total),
-                      pct: romPct,
-                    })
-                  : t('netplay.invite.preparingReceive')}
+              {t('netplay.invite.installingCore', {
+                core: activeInvite.coreId,
+              })}
             </Caption1>
           </div>
         )}

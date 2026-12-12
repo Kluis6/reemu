@@ -32,7 +32,6 @@ fn manifest() -> Manifest {
         md5: "aaaa".into(),
         sha1: None,
         bios: Vec::new(),
-        rom_offer: false,
     }
 }
 

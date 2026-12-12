@@ -202,14 +202,6 @@ impl Match {
                 vec![Effect::EmitStatus]
             }
             NetplayEvent::Connected => self.start(),
-            // Com `rom_bytes` no convidado durante a conexão, o `mod.rs` grava a
-            // ROM temporária e anexa o core; sem `rom_bytes`, falta conteúdo.
-            NetplayEvent::NeedsLoad {
-                rom_bytes: Some(_), ..
-            } if self.role == Some(Role::Guest) && self.is_connecting() => {
-                self.transfer = None;
-                vec![Effect::EmitStatus]
-            }
             NetplayEvent::NeedsLoad { .. } => self.fail(),
             NetplayEvent::TransferProgress {
                 what,
@@ -695,7 +687,6 @@ pub fn path_wire(kind: PathKind) -> Option<&'static str> {
 
 pub fn transfer_what_wire(what: TransferWhat) -> &'static str {
     match what {
-        TransferWhat::Rom => "rom",
         TransferWhat::InitialState => "state",
         TransferWhat::ResyncState => "resync",
     }
@@ -753,10 +744,6 @@ fn parse_invite(
         core_version: text(game, "core_version").unwrap_or_default(),
         has_content,
         rom_id,
-        rom_offer: game
-            .get("rom_offer")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
         expires_at: text(data, "expires_at")?,
         party_id: text(data, "party_id").filter(|s| !s.is_empty()),
         party_member_status: text(data, "party_member_status").filter(|s| !s.is_empty()),
@@ -949,7 +936,7 @@ mod tests {
         let mut m = Match::default();
         let data = json!({"session_id": "s1", "party_id": "p1", "party_member_status": "invited",
             "host": {"alva_id": "alva_h", "username": "toy", "avatar_url": null},
-            "game": {"game_id": null, "game_title": "Zelda", "system": "snes", "core_id": "snes9x", "core_version": "1.63", "content_md5": "ab", "rom_offer": false},
+            "game": {"game_id": null, "game_title": "Zelda", "system": "snes", "core_id": "snes9x", "core_version": "1.63", "content_md5": "ab"},
             "relay": null, "expires_at": "2026-12-07T12:02:00Z"});
         let fx = m.on_frame("netplay_invite", &data, true, Some("rom-1".into()));
         assert!(
@@ -963,7 +950,7 @@ mod tests {
     fn invite_frame_becomes_invited_with_has_content() {
         let mut m = Match::default();
         let data = json!({"session_id": "s1", "host": {"alva_id": "alva_h", "username": "toy", "avatar_url": null},
-            "game": {"game_id": null, "game_title": "Zelda", "system": "snes", "core_id": "snes9x", "core_version": "1.63", "content_md5": "ab", "rom_offer": false},
+            "game": {"game_id": null, "game_title": "Zelda", "system": "snes", "core_id": "snes9x", "core_version": "1.63", "content_md5": "ab"},
             "relay": {"urls": ["turn:turn.cloudflare.com:3478?transport=udp"], "username": "u", "credential": "c", "ttl": 7200}, "expires_at": "2026-12-07T12:02:00Z"});
         let fx = m.on_frame("netplay_invite", &data, true, Some("rom-1".into()));
         assert_eq!(m.phase, NetplayPhase::Invited);
@@ -1098,10 +1085,10 @@ mod tests {
     }
 
     #[test]
-    fn guest_rom_offer_invite_and_needs_load_keep_match_alive() {
+    fn guest_invite_without_local_rom_preserves_game_meta_and_needs_load_fails() {
         let mut m = Match::default();
         let data = json!({
-            "session_id": "s-offer",
+            "session_id": "s-missing",
             "host": {"alva_id": "alva_h", "username": "toy", "avatar_url": null},
             "game": {
                 "game_id": "22222222-2222-2222-2222-222222222222",
@@ -1110,8 +1097,7 @@ mod tests {
                 "system": "nes",
                 "core_id": "fceumm_libretro",
                 "core_version": "1.0",
-                "content_md5": "ab",
-                "rom_offer": true
+                "content_md5": "ab"
             },
             "relay": null,
             "expires_at": "2026-12-07T12:02:00Z"
@@ -1120,7 +1106,7 @@ mod tests {
         assert!(matches!(
             &fx[..],
             [Effect::EmitInvite(inv), Effect::EmitStatus]
-                if !inv.has_content && inv.rom_offer && inv.rom_id.is_none()
+                if !inv.has_content && inv.rom_id.is_none()
         ));
         assert_eq!(
             m.invite_game,
@@ -1133,31 +1119,6 @@ mod tests {
         );
 
         m.phase = NetplayPhase::Connecting;
-        m.on_child(&NetplayEvent::TransferProgress {
-            what: TransferWhat::Rom,
-            received: 4096,
-            total: 16384,
-        });
-        assert_eq!(m.status().transfer_kind.as_deref(), Some("rom"));
-
-        let fx = m.on_child(&NetplayEvent::NeedsLoad {
-            options: Vec::new(),
-            manifest: Box::new(netplay::handshake::Manifest {
-                system: "nes".into(),
-                rom_size: 16384,
-                crc32: 1,
-                md5: "ab".into(),
-                sha1: None,
-                bios: Vec::new(),
-                rom_offer: true,
-            }),
-            rom_bytes: Some(vec![1, 2, 3]),
-        });
-        assert_eq!(fx, vec![Effect::EmitStatus]);
-        assert_eq!(m.phase, NetplayPhase::Connecting);
-        assert_eq!(m.status().transfer, None);
-
-        // Sem `rom_bytes`, `NeedsLoad` continua falhando.
         let fx = m.on_child(&NetplayEvent::NeedsLoad {
             options: Vec::new(),
             manifest: Box::new(netplay::handshake::Manifest {
@@ -1167,9 +1128,7 @@ mod tests {
                 md5: String::new(),
                 sha1: None,
                 bios: Vec::new(),
-                rom_offer: false,
             }),
-            rom_bytes: None,
         });
         assert!(fx.contains(&Effect::StopChild));
         assert_eq!(m.phase, NetplayPhase::Ended);

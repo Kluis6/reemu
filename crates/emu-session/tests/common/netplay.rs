@@ -33,7 +33,6 @@ pub fn prepare_args(role: Role) -> NetplayPrepareArgs {
         forced_options: Vec::new(),
         stun_servers: Vec::new(),
         relay: None,
-        rom_offer: false,
         relay_only: false,
     }
 }

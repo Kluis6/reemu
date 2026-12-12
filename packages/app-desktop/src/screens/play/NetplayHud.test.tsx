@@ -43,7 +43,6 @@ describe('NetplayHud', () => {
       inputDelay: 0,
       relayOnly: false,
       showHud: true,
-      romOfferDefault: false,
     })
   })
 
@@ -136,18 +135,6 @@ describe('NetplayHud', () => {
     const hud = host.querySelector<HTMLElement>('[data-testid="netplay-hud"]')
     expect(hud).toBeTruthy()
     expect(hud!.textContent).toContain('Recebendo o estado inicial: 50%')
-
-    await act(async () => {
-      useNetplayStore.setState({
-        status: {
-          ...INITIAL_NETPLAY_STATUS,
-          phase: 'connecting',
-          transfer: { received: 512, total: 1024 },
-          transferKind: 'rom',
-        },
-      })
-    })
-    expect(hud!.textContent).toContain('Recebendo o jogo: 50%')
   })
 
   it('renders nothing when show_hud is off', async () => {
@@ -155,7 +142,6 @@ describe('NetplayHud', () => {
       inputDelay: 0,
       relayOnly: false,
       showHud: false,
-      romOfferDefault: false,
     })
     useNetplayStore.setState({
       status: {

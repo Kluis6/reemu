@@ -650,7 +650,6 @@ fn killed_child_fails_the_netplay_prepare_at_once() {
             forced_options: Vec::new(),
             stun_servers: Vec::new(),
             relay: None,
-            rom_offer: false,
             relay_only: false,
         })
         .expect_err("com o filho morto, o preparo falha");

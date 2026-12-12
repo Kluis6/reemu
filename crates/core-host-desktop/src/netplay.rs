@@ -108,10 +108,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-pub use wire::{empty_manifest, manifest_for, verify_offered_rom};
+pub use wire::{empty_manifest, manifest_for};
 use wire::{
     event_for, frame_us, held_cost, hello_for, in_match, mask_input, pack_initial,
-    parse_drop_after, port_for, read_offered_rom, unpack_initial,
+    parse_drop_after, port_for, unpack_initial,
 };
 
 /// Intervalo dos `Stats` para o pai.
@@ -160,8 +160,6 @@ pub struct NetplayConfig {
     pub quirks: u64,
     /// Opções do core: o host as manda no handshake.
     pub options: Vec<(String, String)>,
-    /// Host oferece os bytes da ROM no handshake (até 64 MiB).
-    pub rom_offer: bool,
 }
 
 /// O que um período de frame produziu.
@@ -188,8 +186,6 @@ enum Failure {
     NoSavestate,
     #[error("não deu para ler a ROM ou a BIOS: {0}")]
     Content(io::Error),
-    #[error("não deu para servir a ROM oferecida: {0}")]
-    OfferRom(String),
     #[error("o core não salvou o estado do frame {0}")]
     SaveState(Frame),
     #[error("o estado do frame {0} não está no anel (RingMiss)")]
@@ -449,7 +445,7 @@ impl NetplayHost {
             send_error_bye(&link);
             return Err(Failure::NoSavestate.to_string());
         };
-        let mut manifest = match precomputed_manifest {
+        let manifest = match precomputed_manifest {
             Some(m) => m,
             None => match manifest_for(&cfg) {
                 Ok(m) => m,
@@ -460,9 +456,6 @@ impl NetplayHost {
                 }
             },
         };
-        if !cfg.rom_offer {
-            manifest.rom_offer = false;
-        }
         let has_system_ram = core.system_ram().is_some();
         let local_port = port_for(cfg.role);
         let session = Session::new(Config {
@@ -512,16 +505,6 @@ impl NetplayHost {
         host.session.begin(hello, host.now_us(), &mut out);
         host.run_detached(out);
         Ok(host)
-    }
-
-    /// Convidado que já recebeu o `Hello` do host durante a transferência da
-    /// ROM antes de abrir o core: alimenta o `Hello` guardado na sessão recém
-    /// iniciada para concluir o handshake sem pedir outro `Hello` ao host.
-    pub fn accept_early_hello(&mut self, remote: netplay::handshake::Hello) {
-        let mut out = Vec::new();
-        self.session
-            .receive_control(Control::Hello(remote), self.now_us(), &mut out);
-        self.run_detached(out);
     }
 
     /// `NetplayStart`: abre o portão da partida ([`StartGate`]). Antes dele o
@@ -928,12 +911,6 @@ impl NetplayHost {
                     .provide_initial_state(0, bytes, options, follow);
                 Ok(())
             }
-            Action::ServeRom => {
-                let bytes = read_offered_rom(&self.cfg.rom_path, &self.manifest)
-                    .map_err(Failure::OfferRom)?;
-                self.session.provide_rom(bytes, follow);
-                Ok(())
-            }
             Action::ServeResync { frame } => {
                 let bytes = pack_current(core)?;
                 self.session.provide_resync_state(frame, bytes, follow);
@@ -1157,7 +1134,6 @@ mod tests {
             sample_rate: 32_040.5,
             quirks: netplay::handshake::CORE_VARIABLE_SIZE,
             options: vec![("snes9x_region".into(), "auto".into())],
-            rom_offer: false,
         }
     }
 

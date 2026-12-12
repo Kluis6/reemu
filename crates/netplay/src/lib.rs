@@ -13,7 +13,7 @@ pub type Frame = u32;
 pub type Input = u32;
 
 /// Versão do protocolo de rede; um peer com outra versão é recusado no handshake.
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 
 /// Portas de controle da sessão. Na v1 são duas: host e convidado.
 pub const MAX_PORTS: usize = 2;
@@ -53,9 +53,6 @@ pub const MAX_RESYNCS_PER_MINUTE: u32 = 3;
 /// Prazo para o estado da ressinc chegar ao convidado, contado do pedido, em
 /// microssegundos. Passado o prazo, a partida encerra com erro.
 pub const RESYNC_TIMEOUT_US: u64 = 10_000_000;
-
-/// Teto da ROM transferida por oferta no handshake (64 MiB, D199 / seção 7.2).
-pub const MAX_ROM_OFFER_BYTES: u64 = 64 * 1024 * 1024;
 
 pub mod checksum;
 pub mod delay;

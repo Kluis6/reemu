@@ -175,13 +175,6 @@ export function SettingsNetplay() {
           busy={saveMut.isPending}
           onChange={(showHud) => update({ showHud })}
         />
-        <ToggleBlock
-          label={t('netplay.settings.romOfferDefault')}
-          description={t('netplay.settings.romOfferDefaultDesc')}
-          checked={settings.romOfferDefault}
-          busy={saveMut.isPending}
-          onChange={(romOfferDefault) => update({ romOfferDefault })}
-        />
       </BlockGroup>
     </div>
   )

@@ -93,7 +93,6 @@ describe('NetplayLobby', () => {
       inputDelay: 0,
       relayOnly: false,
       showHud: true,
-      romOfferDefault: false,
     })
     mocks.netplayCoreVerified.mockResolvedValue({
       coreId: 'snes9x_libretro',
@@ -195,54 +194,7 @@ describe('NetplayLobby', () => {
     await act(async () => {
       inviteButtons[0].click()
     })
-    expect(mocks.netplayInvite).toHaveBeenCalledWith('alva_g', 'rom-1', false, null)
-  })
-
-  it('toggles temporary ROM offer, shows responsibility notice, and passes romOffer=true', async () => {
-    mocks.alvanistaFriends.mockResolvedValue([
-      {
-        id: 'alva_g',
-        username: 'kess',
-        avatarUrl: null,
-        profileUrl: 'https://www.alvanista.com/kess',
-        online: true,
-        playingNow: null,
-      },
-    ])
-    mocks.netplayInvite.mockRejectedValue('rom_too_large')
-
-    await renderLobby()
-
-    expect(document.body.textContent).not.toContain(
-      'Ao ligar, você confirma que pode compartilhar este arquivo',
-    )
-
-    const romSwitch = document.body.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]',
-    )
-    expect(romSwitch).toBeTruthy()
-    expect(romSwitch!.checked).toBe(false)
-
-    await act(async () => {
-      romSwitch!.click()
-    })
-
-    expect(document.body.textContent).toContain(
-      'Ao ligar, você confirma que pode compartilhar este arquivo',
-    )
-
-    const inviteBtn = Array.from(
-      document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => b.textContent?.trim() === 'Convidar')
-    await act(async () => {
-      inviteBtn!.click()
-      await new Promise((r) => setTimeout(r, 20))
-    })
-
-    expect(mocks.netplayInvite).toHaveBeenCalledWith('alva_g', 'rom-1', true, null)
-    expect(document.body.textContent).toContain(
-      'Este arquivo passa do limite de 64 MB para envio temporário.',
-    )
+    expect(mocks.netplayInvite).toHaveBeenCalledWith('alva_g', 'rom-1', null)
   })
 
   it('shows the waiting state with a countdown and cancel while hosting', async () => {
@@ -399,7 +351,7 @@ describe('NetplayLobby', () => {
       await renderLobby(vi.fn(), PARTY)
 
       expect(mocks.netplayInvite).toHaveBeenCalledTimes(1)
-      expect(mocks.netplayInvite).toHaveBeenCalledWith('alva_g', 'rom-1', false, 'p1')
+      expect(mocks.netplayInvite).toHaveBeenCalledWith('alva_g', 'rom-1', 'p1')
       const text = document.body.textContent ?? ''
       expect(text).toContain(i18n.t('netplay.lobby.partyTitle'))
       expect(text).toContain(i18n.t('netplay.lobby.partyWaiting', { user: 'kess' }))
@@ -443,7 +395,7 @@ describe('NetplayLobby', () => {
         await new Promise((r) => setTimeout(r, 20))
       })
       expect(mocks.netplayInvite).toHaveBeenCalledTimes(2)
-      expect(mocks.netplayInvite).toHaveBeenLastCalledWith('alva_g', 'rom-1', false, 'p1')
+      expect(mocks.netplayInvite).toHaveBeenLastCalledWith('alva_g', 'rom-1', 'p1')
     })
 
     it('a declined invite also offers call again', async () => {

@@ -6,8 +6,6 @@ pub mod alvanista;
 pub mod dto;
 pub mod flow;
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -33,34 +31,6 @@ const EVENT_INVITE: &str = "netplay-invite";
 const EVENT_TOAST: &str = "netplay-toast";
 const HOST_INVITE_TTL: Duration = Duration::from_secs(120);
 const MAX_INVITE_TTL: Duration = Duration::from_secs(125);
-const ROM_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(95);
-
-static EPHEMERAL_NONCE: AtomicU64 = AtomicU64::new(0);
-
-/// Pasta temporária exclusiva de uma partida online recebida via `rom_offer`.
-/// Ao ser descartada (`Drop`), remove a pasta e a ROM temporária do disco.
-pub(crate) struct EphemeralRomDir(PathBuf);
-
-impl EphemeralRomDir {
-    #[cfg(test)]
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for EphemeralRomDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-enum PendingRomDownload {
-    Ready {
-        options: Vec<(String, String)>,
-        rom_bytes: Vec<u8>,
-    },
-    Aborted(String),
-}
 
 struct NoAccountSignaling;
 
@@ -116,8 +86,6 @@ impl Signaling for NoAccountSignaling {
 pub struct NetplayState {
     m: Mutex<Match>,
     invite: Mutex<Option<NetplayInviteDto>>,
-    ephemeral_rom: Mutex<Option<EphemeralRomDir>>,
-    rom_waiter: Mutex<Option<(String, tokio::sync::oneshot::Sender<PendingRomDownload>)>>,
     op_lock: tokio::sync::Mutex<()>,
     signaling: Arc<dyn Signaling>,
 }
@@ -128,8 +96,6 @@ impl NetplayState {
         Self {
             m: Mutex::new(Match::default()),
             invite: Mutex::new(None),
-            ephemeral_rom: Mutex::new(None),
-            rom_waiter: Mutex::new(None),
             op_lock: tokio::sync::Mutex::new(()),
             signaling,
         }
@@ -141,54 +107,6 @@ impl NetplayState {
 
     fn lock_invite(&self) -> MutexGuard<'_, Option<NetplayInviteDto>> {
         self.invite.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    fn clear_ephemeral(&self) {
-        let _ = self
-            .ephemeral_rom
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
-    }
-
-    fn set_ephemeral(&self, dir: EphemeralRomDir) {
-        *self.ephemeral_rom.lock().unwrap_or_else(|p| p.into_inner()) = Some(dir);
-    }
-
-    fn set_rom_waiter(
-        &self,
-        session_id: String,
-        tx: tokio::sync::oneshot::Sender<PendingRomDownload>,
-    ) {
-        *self.rom_waiter.lock().unwrap_or_else(|p| p.into_inner()) = Some((session_id, tx));
-    }
-
-    fn abort_rom_waiter(&self, reason: &str) {
-        if let Some((_, tx)) = self
-            .rom_waiter
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-        {
-            let _ = tx.send(PendingRomDownload::Aborted(reason.to_owned()));
-        }
-    }
-
-    fn deliver_rom_download(
-        &self,
-        session_id: Option<&str>,
-        options: Vec<(String, String)>,
-        rom_bytes: Vec<u8>,
-    ) {
-        let mut slot = self.rom_waiter.lock().unwrap_or_else(|p| p.into_inner());
-        let matches_sid = slot
-            .as_ref()
-            .is_some_and(|(sid, _)| Some(sid.as_str()) == session_id);
-        if matches_sid {
-            if let Some((_, tx)) = slot.take() {
-                let _ = tx.send(PendingRomDownload::Ready { options, rom_bytes });
-            }
-        }
     }
 
     /// Recebe um quadro `netplay_*` do fluxo SSE. Nunca grava o corpo em log.
@@ -246,23 +164,14 @@ impl NetplayState {
             return;
         }
 
-        let (fx, clear_invite, abort_reason) = {
+        let (fx, clear_invite) = {
             let mut m = self.lock_match();
             let fx = m.on_frame(&frame.event_type, &frame.data, false, None);
             let clear = m.phase != NetplayPhase::Invited;
-            let abort = (!matches!(m.phase, NetplayPhase::Accepting | NetplayPhase::Connecting))
-                .then(|| {
-                    m.end_reason
-                        .clone()
-                        .unwrap_or_else(|| "prepare_failed".to_owned())
-                });
-            (fx, clear, abort)
+            (fx, clear)
         };
         if clear_invite {
             *self.lock_invite() = None;
-        }
-        if let Some(reason) = abort_reason {
-            self.abort_rom_waiter(&reason);
         }
         run_effects(app, fx);
     }
@@ -358,13 +267,6 @@ pub(crate) fn invited_guest_game_id<R: Runtime>(
     matches_invite.then_some(host_gid)
 }
 
-/// Remove imediatamente qualquer pasta temporária de ROM recebida no netplay.
-pub(crate) fn clear_ephemeral_rom(app: &AppHandle) {
-    if let Some(np) = app.try_state::<NetplayState>() {
-        np.clear_ephemeral();
-    }
-}
-
 /// Chamado ao descarregar ou trocar de jogo. Antes de `Connected`, o filho não
 /// emite `Ended` ao encerrar, então limpamos a sessão aqui.
 pub(crate) fn on_game_unloaded(app: &AppHandle) {
@@ -377,7 +279,6 @@ pub(crate) fn on_game_unloaded(app: &AppHandle) {
     if child_active {
         return;
     }
-    np.abort_rom_waiter("guest_left");
     let cleanup = {
         let mut m = np.lock_match();
         if !matches!(
@@ -414,37 +315,14 @@ pub(crate) fn on_child_event(app: &AppHandle, ev: NetplayEvent) {
     let Some(np) = app.try_state::<NetplayState>() else {
         return;
     };
-    let (fx, clear_invite, ready_rom, abort_reason) = {
+    let (fx, clear_invite) = {
         let mut m = np.lock_match();
-        let ready = match &ev {
-            NetplayEvent::NeedsLoad {
-                options,
-                rom_bytes: Some(bytes),
-                ..
-            } if m.role == Some(Role::Guest)
-                && matches!(m.phase, NetplayPhase::Accepting | NetplayPhase::Connecting) =>
-            {
-                Some((m.session_id.clone(), options.clone(), bytes.clone()))
-            }
-            _ => None,
-        };
         let fx = m.on_child(&ev);
         let clear = m.phase != NetplayPhase::Invited;
-        let abort =
-            (!matches!(m.phase, NetplayPhase::Accepting | NetplayPhase::Connecting)).then(|| {
-                m.end_reason
-                    .clone()
-                    .unwrap_or_else(|| "prepare_failed".to_owned())
-            });
-        (fx, clear, ready, abort)
+        (fx, clear)
     };
     if clear_invite {
         *np.lock_invite() = None;
-    }
-    if let Some((sid, options, rom_bytes)) = ready_rom {
-        np.deliver_rom_download(sid.as_deref(), options, rom_bytes);
-    } else if let Some(reason) = abort_reason {
-        np.abort_rom_waiter(&reason);
     }
     run_effects(app, fx);
 }
@@ -594,7 +472,6 @@ pub(crate) fn installed_core_version(app: &AppHandle, core_id: &str) -> Option<S
 
 /// Monta o corpo de criação da sessão a partir da ROM carregada, do `game_id`
 /// mapeado na biblioteca do host e do jogo RA ativo.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_body_for(
     core_id: &str,
     core_version: &str,
@@ -602,7 +479,6 @@ pub(crate) fn create_body_for(
     game_id: Option<String>,
     resolved_title: Option<String>,
     ra_game_id: Option<u32>,
-    rom_offer: bool,
     party_id: Option<String>,
 ) -> CreateBody {
     let game_title = resolved_title
@@ -616,137 +492,8 @@ pub(crate) fn create_body_for(
         core_id: core_id.to_owned(),
         core_version: core_version.to_owned(),
         content_md5: rom.md5.clone(),
-        rom_offer,
         party_id,
     }
-}
-
-/// Extensão segura para gravar a ROM temporária do convidado, nunca derivada de
-/// nome enviado pelo outro jogador.
-pub(crate) fn ephemeral_rom_ext(system: &str, bytes: &[u8]) -> &'static str {
-    if bytes.starts_with(b"NES\x1a") {
-        return "nes";
-    }
-    if bytes.starts_with(b"LNX\x00") {
-        return "lnx";
-    }
-    match system.trim().to_ascii_lowercase().as_str() {
-        "nes" => "nes",
-        "snes" => "sfc",
-        "megadrive" | "genesis" | "md" => "md",
-        "mastersystem" | "sms" => "sms",
-        "gamegear" | "gg" => "gg",
-        "sg1000" => "sg",
-        "atari2600" => "a26",
-        "pcengine" | "pce" => "pce",
-        "supergrafx" => "sgx",
-        "gb" => "gb",
-        "gbc" => "gbc",
-        "gba" => "gba",
-        "lynx" => "lnx",
-        "wonderswan" => "wsc",
-        "ngp" => "ngc",
-        "supervision" => "sv",
-        "megaduck" => "duck",
-        "arduboy" => {
-            if bytes.starts_with(b":") {
-                "hex"
-            } else {
-                "arduboy"
-            }
-        }
-        "gametank" => "gtr",
-        "uzebox" => "uze",
-        _ => "bin",
-    }
-}
-
-/// Grava `bytes` em uma pasta temporária exclusiva da sessão e devolve o guard
-/// [`EphemeralRomDir`] junto com o caminho do arquivo.
-pub(crate) fn write_ephemeral_rom_file(
-    base_temp: &Path,
-    session_id: &str,
-    system: &str,
-    bytes: &[u8],
-) -> Result<(EphemeralRomDir, PathBuf), String> {
-    if bytes.is_empty() || (bytes.len() as u64) > netplay::MAX_ROM_OFFER_BYTES {
-        return Err("rom_too_large".into());
-    }
-    let safe_sid: String = session_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .take(48)
-        .collect();
-    let nonce = EPHEMERAL_NONCE.fetch_add(1, Ordering::Relaxed);
-    let folder = format!(
-        "reemu-netplay-rom-{}-{nonce}-{}",
-        std::process::id(),
-        if safe_sid.is_empty() {
-            "sessao"
-        } else {
-            &safe_sid
-        }
-    );
-    let dir_path = base_temp.join(folder);
-    std::fs::create_dir_all(&dir_path).map_err(|_| "prepare_failed".to_owned())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir_path, std::fs::Permissions::from_mode(0o700));
-    }
-    let guard = EphemeralRomDir(dir_path.clone());
-    let file_path = dir_path.join(format!("rom.{}", ephemeral_rom_ext(system, bytes)));
-    std::fs::write(&file_path, bytes).map_err(|_| "prepare_failed".to_owned())?;
-    Ok((guard, file_path))
-}
-
-/// Valida que a ROM do host existe, é um cartucho/arquivo único transferível e
-/// cabe em [`netplay::MAX_ROM_OFFER_BYTES`] (descomprimida, caso esteja em
-/// `.zip` ou `.7z`). Romsets de arcade (que exigem o nome do driver e sets-pai
-/// ou BIOS de placa) e planilhas multi-arquivo (`.cue`, `.m3u`, `.ccd`, `.gdi`)
-/// não podem ser servidos como arquivo temporário único (`rom.ext`).
-pub(crate) fn offered_rom_size_ok(path: &Path, system_id: &str) -> Result<(), String> {
-    if !path.is_file() {
-        return Err("rom_missing".into());
-    }
-    let sys = system_id.trim().to_ascii_lowercase();
-    if matches!(sys.as_str(), "arcade" | "naomi" | "atomiswave") {
-        return Err("rom_too_large".into());
-    }
-    let ext_lower = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    if matches!(ext_lower.as_str(), "cue" | "m3u" | "ccd" | "gdi") {
-        return Err("rom_too_large".into());
-    }
-    let is_archive = !ext_lower.is_empty() && library_scan::is_supported_archive(&ext_lower);
-    if is_archive {
-        let Some(arch) = library_scan::peek_archive(path, Some(system_id)) else {
-            return Err("rom_too_large".into());
-        };
-        let cap = (netplay::MAX_ROM_OFFER_BYTES as usize).saturating_add(1);
-        let bytes = library_scan::read_archive_entry_capped(path, &arch.entry, cap)
-            .map_err(|_| "rom_missing".to_owned())?;
-        if bytes.is_empty() {
-            return Err("rom_missing".into());
-        }
-        if (bytes.len() as u64) > netplay::MAX_ROM_OFFER_BYTES {
-            return Err("rom_too_large".into());
-        }
-        return Ok(());
-    }
-    let len = std::fs::metadata(path)
-        .map_err(|_| "rom_missing".to_owned())?
-        .len();
-    if len == 0 {
-        return Err("rom_missing".into());
-    }
-    if len > netplay::MAX_ROM_OFFER_BYTES {
-        return Err("rom_too_large".into());
-    }
-    Ok(())
 }
 
 /// Valida que há um core aberto e que ele consta em [`core_catalog::netplay::NETPLAY_VERIFIED`].
@@ -773,7 +520,6 @@ pub async fn netplay_invite(
     app: AppHandle,
     alva_id: String,
     rom_id: String,
-    rom_offer: Option<bool>,
     party_id: Option<String>,
 ) -> Result<NetplayStatusDto, String> {
     let np = app.state::<NetplayState>();
@@ -809,14 +555,6 @@ pub async fn netplay_invite(
     let core_version = installed_core_version(&app, core_id).unwrap_or_default();
     let ra_game_id = app.state::<crate::ra::RaState>().active_game_id();
     let prefs = app.state::<SystemState>().prefs();
-    let offer = rom_offer.unwrap_or(prefs.netplay_rom_offer_default);
-    if offer {
-        let rom_path = PathBuf::from(&rom.file_path);
-        let rom_sys = rom.system_id.clone();
-        tokio::task::spawn_blocking(move || offered_rom_size_ok(&rom_path, &rom_sys))
-            .await
-            .map_err(|_| "failed".to_owned())??;
-    }
     let requested_delay = {
         let m = np.lock_match();
         if m.input_delay <= 4 && m.input_delay != 0 {
@@ -833,7 +571,6 @@ pub async fn netplay_invite(
         mapped_game_id,
         mapped_title,
         ra_game_id,
-        offer,
         party_id.clone(),
     );
     let created = np.signaling.create(&body).await?;
@@ -853,7 +590,6 @@ pub async fn netplay_invite(
             .collect(),
         stun_servers: stun,
         relay: created.relay.clone(),
-        rom_offer: offer,
         relay_only: prefs.netplay_relay_only,
     };
 
@@ -966,10 +702,10 @@ pub async fn netplay_accept(
     session_id: String,
 ) -> Result<NetplayStatusDto, String> {
     let np = app.state::<NetplayState>();
-    let op = np.op_lock.lock().await;
+    let _op = np.op_lock.lock().await;
 
     let inv = np.lock_invite().clone();
-    let (relay, invite_meta) = {
+    let relay = {
         let mut m = np.lock_match();
         if m.phase != NetplayPhase::Invited {
             if m.end_reason.as_deref() == Some("expired") {
@@ -992,15 +728,14 @@ pub async fn netplay_accept(
             let _ = app.emit(EVENT_STATUS, st);
             return Err("expired".into());
         }
-        (m.relay.clone(), m.invite_game.clone())
+        m.relay.clone()
     };
 
     let inv = inv.ok_or_else(|| "invalid_state".to_owned())?;
     if inv.session_id != session_id {
         return Err("invalid_state".into());
     }
-    let receive_offered_rom = !inv.has_content && inv.rom_offer;
-    if !inv.has_content && !inv.rom_offer {
+    if !inv.has_content {
         return Err("rom_missing".into());
     }
     let app_state = app.state::<AppState>();
@@ -1017,21 +752,9 @@ pub async fn netplay_accept(
             })?;
     }
 
-    let verified = if receive_offered_rom {
-        netplay_verified(&inv.core_id).ok_or_else(|| "unverified_core".to_owned())?
-    } else {
-        let loaded_core = app_state.session.loaded_core();
-        verify_core(loaded_core.as_deref())?
-    };
+    let loaded_core = app_state.session.loaded_core();
+    let verified = verify_core(loaded_core.as_deref())?;
     let prefs = app.state::<SystemState>().prefs();
-
-    if receive_offered_rom {
-        // Garante que não haja jogo anterior aberto antes de subir o filho pré-jogo.
-        if !matches!(app_state.session.state(), emu_session::SessionState::Idle) {
-            let _ = crate::commands::unload_game(app.clone()).await;
-        }
-        np.clear_ephemeral();
-    }
 
     {
         let mut m = np.lock_match();
@@ -1076,7 +799,6 @@ pub async fn netplay_accept(
             .collect(),
         stun_servers: stun,
         relay,
-        rom_offer: receive_offered_rom,
         relay_only: prefs.netplay_relay_only,
     };
 
@@ -1085,8 +807,6 @@ pub async fn netplay_accept(
             let _ = crate::ra::rearm_achievements(app, true);
         }
         let np = app.state::<NetplayState>();
-        np.clear_ephemeral();
-        np.abort_rom_waiter("prepare_failed");
         let st = {
             let mut m = np.lock_match();
             *m = Match {
@@ -1125,14 +845,6 @@ pub async fn netplay_accept(
         }
     };
 
-    let rom_rx = if receive_offered_rom {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        np.set_rom_waiter(session_id.clone(), tx);
-        Some(rx)
-    } else {
-        None
-    };
-
     let host_fp = accepted.host_fingerprint.clone();
     let host_cands = accepted.host_candidates.clone();
 
@@ -1169,112 +881,6 @@ pub async fn netplay_accept(
             let _ = sig.end(&sid, "guest_left").await;
         });
         return Err("prepare_failed".into());
-    }
-
-    if let Some(rx) = rom_rx {
-        // Libera `op_lock` durante o download para permitir cancelamento imediato
-        // (`netplay_leave`) enquanto os bytes chegam pelo canal QUIC/TURN.
-        drop(op);
-        let downloaded = match tokio::time::timeout(ROM_DOWNLOAD_TIMEOUT, rx).await {
-            Ok(Ok(PendingRomDownload::Ready { options, rom_bytes })) => (options, rom_bytes),
-            Ok(Ok(PendingRomDownload::Aborted(reason))) => {
-                let _ =
-                    crate::netplay_dev::blocking(&app_state.session, |s| s.netplay_stop()).await;
-                reset_on_error(&app, was_hardcore);
-                return Err(reason);
-            }
-            _ => {
-                let _ =
-                    crate::netplay_dev::blocking(&app_state.session, |s| s.netplay_stop()).await;
-                reset_on_error(&app, was_hardcore);
-                let sig = Arc::clone(&np.signaling);
-                let sid = session_id.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = sig.end(&sid, "disconnected").await;
-                });
-                return Err("prepare_failed".into());
-            }
-        };
-
-        let _op_resume = np.op_lock.lock().await;
-        {
-            let m = np.lock_match();
-            if m.session_id.as_deref() != Some(session_id.as_str())
-                || !matches!(m.phase, NetplayPhase::Accepting | NetplayPhase::Connecting)
-            {
-                return Err("invalid_state".into());
-            }
-        }
-
-        let (host_options, rom_bytes) = downloaded;
-        let sys_for_file = inv.system.clone();
-        let sid_for_file = session_id.clone();
-        let (dir_guard, rom_path) = tokio::task::spawn_blocking(move || {
-            write_ephemeral_rom_file(
-                &std::env::temp_dir(),
-                &sid_for_file,
-                &sys_for_file,
-                &rom_bytes,
-            )
-        })
-        .await
-        .map_err(|_| "prepare_failed".to_owned())??;
-
-        let rom_path_str = rom_path
-            .to_str()
-            .ok_or_else(|| "prepare_failed".to_owned())?
-            .to_owned();
-        np.set_ephemeral(dir_guard);
-
-        let meta = crate::commands::EphemeralNetplayGameMeta {
-            game_id: invite_meta.as_ref().and_then(|g| g.game_id.clone()),
-            ra_game_id: invite_meta.as_ref().map_or(0, |g| g.ra_game_id),
-            game_title: invite_meta
-                .as_ref()
-                .map_or_else(|| inv.game_title.clone(), |g| g.game_title.clone()),
-            system_id: inv.system.clone(),
-        };
-
-        if crate::commands::load_ephemeral_netplay_game(
-            &app,
-            &inv.core_id,
-            &rom_path_str,
-            &host_options,
-            meta,
-        )
-        .await
-        .is_err()
-        {
-            let _ = crate::commands::unload_game(app.clone()).await;
-            reset_on_error(&app, was_hardcore);
-            let sig = Arc::clone(&np.signaling);
-            let sid = session_id.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = sig.end(&sid, "error").await;
-            });
-            return Err("prepare_failed".into());
-        }
-
-        if crate::netplay_dev::blocking(&app_state.session, |s| s.netplay_attach_loaded())
-            .await
-            .is_err()
-        {
-            let _ = crate::commands::unload_game(app.clone()).await;
-            reset_on_error(&app, was_hardcore);
-            let sig = Arc::clone(&np.signaling);
-            let sid = session_id.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = sig.end(&sid, "error").await;
-            });
-            return Err("prepare_failed".into());
-        }
-
-        if was_hardcore {
-            let _ = app.emit(EVENT_TOAST, toast_wire(&ToastKind::Softcore));
-        }
-        let latest = np.lock_match().status();
-        let _ = app.emit(EVENT_STATUS, &latest);
-        return Ok(latest);
     }
 
     if was_hardcore {
@@ -1321,7 +927,6 @@ pub async fn netplay_leave(app: AppHandle) -> Result<(), String> {
 
     let app_state = app.state::<AppState>();
     let child_connected = app_state.session.netplay_active();
-    np.abort_rom_waiter("guest_left");
     let _ = crate::netplay_dev::blocking(&app_state.session, |s| s.netplay_stop()).await;
 
     if !child_connected {
@@ -1492,7 +1097,6 @@ mod tests {
             Some("020b5499-ccb5-48d6-b5c7-eb7fff60c502".into()),
             Some("Super Mario Kart".into()),
             Some(232),
-            true,
             Some("p1".into()),
         );
         assert_eq!(b.party_id.as_deref(), Some("p1"));
@@ -1504,7 +1108,6 @@ mod tests {
                 b.content_md5.as_str(),
                 b.core_version.as_str(),
                 b.game_title.as_str(),
-                b.rom_offer,
             ),
             (
                 Some("020b5499-ccb5-48d6-b5c7-eb7fff60c502"),
@@ -1513,7 +1116,6 @@ mod tests {
                 "0123456789abcdef0123456789abcdef",
                 "1.63",
                 "Super Mario Kart",
-                true,
             )
         );
         let b2 = create_body_for(
@@ -1523,79 +1125,12 @@ mod tests {
             None,
             None,
             None,
-            false,
             None,
         );
         assert_eq!(b2.game_id, None);
         assert_eq!(b2.content_md5, "");
         assert_eq!(b2.ra_game_id, 0);
         assert_eq!(b2.game_title, "super_metroid");
-        assert!(!b2.rom_offer);
-    }
-
-    #[test]
-    fn ephemeral_rom_file_sanitizes_session_id_and_removes_dir_on_drop() {
-        let tmp = tempfile::tempdir().unwrap();
-        let nes_bytes = b"NES\x1a\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00ROM";
-        let (guard, rom_path) =
-            write_ephemeral_rom_file(tmp.path(), "../sessao/42", "snes", nes_bytes).unwrap();
-        let dir_path = guard.path().to_path_buf();
-        assert!(rom_path.is_file());
-        assert_eq!(
-            rom_path.extension().and_then(|e| e.to_str()),
-            Some("nes"),
-            "cabeçalho iNES escolhe .nes"
-        );
-        assert_eq!(std::fs::read(&rom_path).unwrap(), nes_bytes);
-        drop(guard);
-        assert!(
-            !dir_path.exists(),
-            "Drop de EphemeralRomDir deve apagar a pasta temporária"
-        );
-    }
-
-    #[test]
-    fn offered_rom_size_check_accepts_cartridge_and_rejects_empty_or_missing() {
-        let tmp = tempfile::tempdir().unwrap();
-        let missing = tmp.path().join("missing.sfc");
-        assert_eq!(
-            offered_rom_size_ok(&missing, "snes").err(),
-            Some("rom_missing".into())
-        );
-
-        let empty = tmp.path().join("empty.sfc");
-        std::fs::write(&empty, b"").unwrap();
-        assert_eq!(
-            offered_rom_size_ok(&empty, "snes").err(),
-            Some("rom_missing".into())
-        );
-
-        let ok_rom = tmp.path().join("ok.sfc");
-        std::fs::write(&ok_rom, vec![0xAA; 4096]).unwrap();
-        assert!(offered_rom_size_ok(&ok_rom, "snes").is_ok());
-
-        let arcade_zip = tmp.path().join("robby.zip");
-        std::fs::write(&arcade_zip, vec![0x50; 1024]).unwrap();
-        assert_eq!(
-            offered_rom_size_ok(&arcade_zip, "arcade").err(),
-            Some("rom_too_large".into())
-        );
-
-        let cue_sheet = tmp.path().join("game.cue");
-        std::fs::write(&cue_sheet, b"FILE \"game.bin\" BINARY\n").unwrap();
-        assert_eq!(
-            offered_rom_size_ok(&cue_sheet, "psx").err(),
-            Some("rom_too_large".into())
-        );
-
-        assert_eq!(ephemeral_rom_ext("pcengine", b"ROM"), "pce");
-        assert_eq!(ephemeral_rom_ext("supergrafx", b"ROM"), "sgx");
-        assert_eq!(ephemeral_rom_ext("lynx", b"ROM"), "lnx");
-        assert_eq!(ephemeral_rom_ext("wonderswan", b"ROM"), "wsc");
-        assert_eq!(ephemeral_rom_ext("ngp", b"ROM"), "ngc");
-        assert_eq!(ephemeral_rom_ext("supervision", b"ROM"), "sv");
-        assert_eq!(ephemeral_rom_ext("arduboy", b":10000000"), "hex");
-        assert_eq!(ephemeral_rom_ext("arduboy", b"PK\x03\x04"), "arduboy");
     }
 
     #[test]

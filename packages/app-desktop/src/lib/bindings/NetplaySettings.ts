@@ -11,8 +11,4 @@ inputDelay: number,
 /**
  * A partida sempre passa pelo relay; nenhum endereço deste lado sai.
  */
-relayOnly: boolean, showHud: boolean, 
-/**
- * Valor inicial da chave de oferta de ROM ao abrir o lobby como host.
- */
-romOfferDefault: boolean, };
+relayOnly: boolean, showHud: boolean, };
