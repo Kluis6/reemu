@@ -138,8 +138,7 @@ pub enum ToChild {
     },
     /// Pai para filho: prepara a partida de netplay no core já carregado (o pai
     /// manda depois do `Load`): papel, sistema, máscara de botões da ficha do
-    /// core, servidores STUN e relay opcional. `rom_offer` e `relay_only`
-    /// ajustam o fluxo de conexão.
+    /// core, servidores STUN e relay opcional (`relay_only` força uso do relay).
     NetplayPrepare {
         request_id: u64,
         session_id: String,
@@ -149,7 +148,6 @@ pub enum ToChild {
         forced_options: Vec<(String, String)>,
         stun_servers: Vec<String>,
         relay: Option<RelayCredentials>,
-        rom_offer: bool,
         relay_only: bool,
     },
     /// Pai para filho: impressão digital e candidatos de rede do outro jogador,
@@ -158,10 +156,6 @@ pub enum ToChild {
         fingerprint: String,
         candidates: Vec<String>,
     },
-    /// Pai para filho: depois de `NeedsLoad` com a ROM oferecida pelo host e de
-    /// carregar o core neste mesmo filho (`Load`), liga o core aberto ao link
-    /// já conectado para concluir o handshake e entrar na partida.
-    NetplayAttachLoaded,
     /// Pai para filho: inicia a partida depois de `NetplayEvent::Connected`.
     /// `input_delay` vazio deixa o motor escolher pelo RTT; `local_port` é a
     /// porta do controle local (0 host, 1 convidado).
@@ -349,8 +343,6 @@ pub enum PathKind {
 pub enum TransferWhat {
     /// Estado do frame 0 do host, com a SRAM.
     InitialState,
-    /// ROM oferecida pelo host.
-    Rom,
     /// Estado da ressincronização depois de um desync.
     ResyncState,
 }
@@ -368,9 +360,8 @@ pub enum NetplayEvent {
     NeedsLoad {
         options: Vec<(String, String)>,
         manifest: Box<netplay::handshake::Manifest>,
-        rom_bytes: Option<Vec<u8>>,
     },
-    /// O filho informa o avanço de uma transferência (estado inicial, ROM, ressinc).
+    /// O filho informa o avanço de uma transferência (estado inicial ou ressinc).
     TransferProgress {
         what: TransferWhat,
         received: u64,
@@ -479,7 +470,6 @@ mod tests {
             forced_options: Vec::new(),
             stun_servers: Vec::new(),
             relay: Some(relay.clone()),
-            rom_offer: false,
             relay_only: true,
         };
         for shown in [
@@ -510,7 +500,6 @@ mod tests {
                 "stun.l.google.com:19302".into(),
             ],
             relay: None,
-            rom_offer: false,
             relay_only: false,
         };
         let ToChild::NetplayPrepare {
@@ -522,7 +511,6 @@ mod tests {
             forced_options,
             stun_servers,
             relay,
-            rom_offer,
             relay_only,
         } = round_trip(&to_child)
         else {
@@ -542,11 +530,7 @@ mod tests {
             ["stun.cloudflare.com:3478", "stun.l.google.com:19302"]
         );
         assert!(relay.is_none());
-        assert!(!rom_offer && !relay_only);
-        assert!(matches!(
-            round_trip(&ToChild::NetplayAttachLoaded),
-            ToChild::NetplayAttachLoaded
-        ));
+        assert!(!relay_only);
 
         let ev = ToParent::NetplayEvent(NetplayEvent::PathSelected {
             kind: PathKind::Direct6,
@@ -568,24 +552,20 @@ mod tests {
             md5: "0123456789abcdef0123456789abcdef".into(),
             sha1: Some("0123456789abcdef0123456789abcdef01234567".into()),
             bios: vec![("bios.bin".into(), "fedcba9876543210fedcba9876543210".into())],
-            rom_offer: true,
         };
         let ev = ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
             options: vec![("snes9x_region".into(), "auto".into())],
             manifest: Box::new(manifest.clone()),
-            rom_bytes: Some(vec![1, 2, 3]),
         });
         let ToParent::NetplayEvent(NetplayEvent::NeedsLoad {
             options,
             manifest: back,
-            rom_bytes,
         }) = round_trip(&ev)
         else {
             panic!("variante trocada no caminho");
         };
         assert_eq!(options, [("snes9x_region".to_string(), "auto".to_string())]);
         assert_eq!(*back, manifest);
-        assert_eq!(rom_bytes, Some(vec![1, 2, 3]));
 
         let stats = netplay::Stats {
             frame: 1_234,

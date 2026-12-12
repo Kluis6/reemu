@@ -112,7 +112,6 @@ describe('SettingsNetplay', () => {
       inputDelay: 0,
       relayOnly: false,
       showHud: true,
-      romOfferDefault: false,
     })
     mocks.setNetplaySettings.mockImplementation(async (next) => next)
 
@@ -122,10 +121,9 @@ describe('SettingsNetplay', () => {
     const switches = host.querySelectorAll<HTMLInputElement>(
       'input[type="checkbox"]',
     )
-    expect(switches.length).toBe(3)
+    expect(switches.length).toBe(2)
     expect(switches[0].checked).toBe(false)
     expect(switches[1].checked).toBe(true)
-    expect(switches[2].checked).toBe(false)
 
     await act(async () => {
       switches[0].click()
@@ -136,19 +134,17 @@ describe('SettingsNetplay', () => {
       inputDelay: 0,
       relayOnly: true,
       showHud: true,
-      romOfferDefault: false,
     })
 
     await act(async () => {
-      switches[2].click()
+      switches[1].click()
       await new Promise((r) => setTimeout(r, 15))
     })
 
     expect(mocks.setNetplaySettings).toHaveBeenCalledWith({
       inputDelay: 0,
       relayOnly: true,
-      showHud: true,
-      romOfferDefault: true,
+      showHud: false,
     })
 
     const authBtn = Array.from(

@@ -3,3 +3,9 @@
 [env]
 TS_RS_EXPORT_DIR = { value = "packages/app-desktop/src/lib/bindings", relative = true }
 TS_RS_LARGE_INT = "number"
+
+# O libwebrtc do SDK do LiveKit (crate voice-chat) e compilado com a CRT estatica; sem isto o
+# link no Windows msvc falha com LNK2038/LNK1169. Restrito ao alvo msvc: Linux e o
+# check cruzado windows-gnu nao mudam.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -50,7 +50,6 @@ pub struct CreateBody {
     pub core_id: String,
     pub core_version: String,
     pub content_md5: String,
-    pub rom_offer: bool,
     /// Partida marcada a que esta sessão pertence; só vai ao fio quando `Some`.
     pub party_id: Option<String>,
 }
@@ -125,7 +124,6 @@ impl Signaling for AlvanistaSignaling {
                 "core_id": body.core_id,
                 "core_version": body.core_version,
                 "content_md5": body.content_md5,
-                "rom_offer": body.rom_offer,
             });
             if let Some(pid) = body.party_id.as_deref().filter(|s| !s.is_empty()) {
                 if let Some(obj) = payload.as_object_mut() {
@@ -357,7 +355,6 @@ mod tests {
             core_id: "snes9x".into(),
             core_version: "1.63".into(),
             content_md5: "0123456789abcdef0123456789abcdef".into(),
-            rom_offer: false,
             party_id: None,
         }
     }
@@ -376,7 +373,7 @@ mod tests {
         let (srv, client) = fake_api(|req| match (req.method.as_str(), req.url.path()) {
             ("POST", "/api/partner/v1/netplay/sessions") => {
                 let b: Value = serde_json::from_slice(&req.body).unwrap();
-                assert_eq!(b["rom_offer"], false);
+                assert!(b.get("rom_offer").is_none());
                 assert_eq!(b["ra_game_id"], 228);
                 assert_eq!(b["system"], "snes");
                 assert!(b.get("cert_fingerprint").is_none());
@@ -438,11 +435,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_forwards_rom_offer_when_enabled() {
+    async fn create_forwards_game_id_when_set() {
         let (srv, client) = fake_api(|req| match (req.method.as_str(), req.url.path()) {
             ("POST", "/api/partner/v1/netplay/sessions") => {
                 let b: Value = serde_json::from_slice(&req.body).unwrap();
-                assert_eq!(b["rom_offer"], true);
+                assert!(b.get("rom_offer").is_none());
                 assert_eq!(b["game_id"], "11111111-1111-1111-1111-111111111111");
                 (
                     201,
@@ -460,7 +457,6 @@ mod tests {
         let s = AlvanistaSignaling::new(client);
         let mut body = sample_body();
         body.game_id = Some("11111111-1111-1111-1111-111111111111".into());
-        body.rom_offer = true;
         let c = s.create(&body).await.unwrap();
         assert_eq!(c.session_id, "s2");
         assert!(c.game_id_known);

@@ -18,6 +18,8 @@ import { realtimeToastsAllowed } from '../../hooks/useAlvanistaRealtime'
 import { PARTIES_QUERY_KEY, useParties } from '../../hooks/useParties'
 import { errorText } from '../../lib/errors'
 import {
+  downloadCore,
+  listCoreCatalog,
   listInstalledCores,
   netplayAccept,
   netplayDecline,
@@ -33,7 +35,6 @@ import { useRealtimeStore } from '../../stores/useRealtimeStore'
 import { useToastStore } from '../../stores/useToastStore'
 import { partyStartsLabel } from '../parties/partyTime'
 import { useNow } from '../parties/useNow'
-import { EPHEMERAL_NETPLAY_ROM_ID } from '../play/useLaunchInfo'
 
 const useStyles = makeStyles({
   content: {
@@ -54,10 +55,6 @@ const useStyles = makeStyles({
   },
 })
 
-function formatMb(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1)
-}
-
 export function NetplayInviteDialog() {
   const { t } = useTranslation()
   const s = useStyles()
@@ -66,7 +63,6 @@ export function NetplayInviteDialog() {
   const qc = useQueryClient()
 
   const invite = useNetplayStore((st) => st.invite)
-  const status = useNetplayStore((st) => st.status)
   const setInvite = useNetplayStore((st) => st.setInvite)
   const pushToast = useToastStore((st) => st.push)
 
@@ -74,9 +70,12 @@ export function NetplayInviteDialog() {
   // relógio parado desde o último convite não vaza para a contagem.
   const nowMs = useNow(1000, invite !== null)
   const [busy, setBusy] = useState(false)
+  const [installingCore, setInstallingCore] = useState(false)
   const [ephemeralAccept, setEphemeralAccept] =
     useState<NetplayInviteDto | null>(null)
   const toastedRef = useRef<string | null>(null)
+  const attemptRef = useRef(0)
+  const acceptInFlightRef = useRef(false)
 
   const activeInvite = invite ?? ephemeralAccept
 
@@ -84,6 +83,16 @@ export function NetplayInviteDialog() {
     queryKey: ['installed-cores'],
     queryFn: listInstalledCores,
     enabled: activeInvite !== null,
+    retry: false,
+  })
+  const coreMissing =
+    activeInvite !== null &&
+    coresQuery.isSuccess &&
+    !coresQuery.data.some((c) => c.coreId === activeInvite.coreId)
+  const catalogQuery = useQuery({
+    queryKey: ['core-catalog'],
+    queryFn: listCoreCatalog,
+    enabled: activeInvite !== null && coreMissing,
     retry: false,
   })
   // Só o que já está em `['parties']`: o diálogo não busca a lista.
@@ -137,18 +146,16 @@ export function NetplayInviteDialog() {
 
   if (!activeInvite) return null
 
-  const coreMissing =
-    coresQuery.isSuccess &&
-    !coresQuery.data.some((c) => c.coreId === activeInvite.coreId)
+  const coreInCatalog =
+    !catalogQuery.isSuccess ||
+    catalogQuery.data.some((c) => c.coreId === activeInvite.coreId)
+  const canAutoInstallCore = coreMissing && coreInCatalog
 
-  const usesOfferedRom = !activeInvite.hasContent && activeInvite.romOffer
+  const hasPlayableContent =
+    activeInvite.hasContent && Boolean(activeInvite.romId)
 
   const canAccept =
-    (activeInvite.hasContent
-      ? Boolean(activeInvite.romId)
-      : activeInvite.romOffer) &&
-    !coreMissing &&
-    !busy
+    hasPlayableContent && (!coreMissing || canAutoInstallCore) && !busy
 
   const showAcceptError = (err: unknown) => {
     const code = errorText(err).replace(/^Error:\s*/i, '').trim()
@@ -165,15 +172,20 @@ export function NetplayInviteDialog() {
   }
 
   const handleDecline = () => {
+    attemptRef.current += 1
     const sid = activeInvite.sessionId
-    if (busy && ephemeralAccept) {
+    if (acceptInFlightRef.current) {
+      acceptInFlightRef.current = false
+      setInstallingCore(false)
       setEphemeralAccept(null)
       setBusy(false)
       setInvite(null)
       void netplayLeave().catch(() => {})
       return
     }
+    setInstallingCore(false)
     setEphemeralAccept(null)
+    setBusy(false)
     setInvite(null)
     void netplayDecline(sid).catch(() => {})
   }
@@ -200,90 +212,110 @@ export function NetplayInviteDialog() {
   }
 
   const handleAccept = () => {
-    if (coreMissing || busy) return
+    if (!canAccept) return
 
-    if (usesOfferedRom) {
-      if (location.pathname.startsWith('/play/')) {
-        if (!window.confirm(t('netplay.invite.closeRunning'))) {
-          return
-        }
-      }
-      const snapshot = activeInvite
-      setEphemeralAccept(snapshot)
-      setBusy(true)
-      void netplayAccept(snapshot.sessionId)
-        .then(() => {
-          setEphemeralAccept(null)
-          setInvite(null)
-          navigate(
-            `/play/${EPHEMERAL_NETPLAY_ROM_ID}?core=${encodeURIComponent(snapshot.coreId)}`,
-            {
-              state: {
-                coreId: snapshot.coreId,
-                title: snapshot.gameTitle,
-                system: snapshot.system,
-                netplay: { kind: 'ephemeral', sessionId: snapshot.sessionId },
-              },
-            },
-          )
-        })
-        .catch((err: unknown) => {
-          setEphemeralAccept(null)
-          showAcceptError(err)
-        })
-        .finally(() => {
-          setBusy(false)
-        })
-      return
-    }
+    const targetPlayPath =
+      activeInvite.hasContent && activeInvite.romId
+        ? `/play/${activeInvite.romId}`
+        : null
+    const currentCoreOnRoute =
+      new URLSearchParams(location.search).get('core') ??
+      (location.state as { coreId?: string } | null)?.coreId ??
+      null
+    const alreadyOnMatchingSession =
+      targetPlayPath !== null &&
+      location.pathname === targetPlayPath &&
+      !coreMissing &&
+      (currentCoreOnRoute === null || currentCoreOnRoute === activeInvite.coreId)
 
-    if (!activeInvite.hasContent || !activeInvite.romId) return
-    const targetPlayPath = `/play/${activeInvite.romId}`
-
-    if (location.pathname === targetPlayPath) {
-      setBusy(true)
-      const sid = activeInvite.sessionId
-      void netplayAccept(sid)
-        .then(() => {
-          setInvite(null)
-        })
-        .catch((err: unknown) => {
-          showAcceptError(err)
-        })
-        .finally(() => {
-          setBusy(false)
-        })
-      return
-    }
-
-    if (location.pathname.startsWith('/play/')) {
+    if (!alreadyOnMatchingSession && location.pathname.startsWith('/play/')) {
       if (!window.confirm(t('netplay.invite.closeRunning'))) {
         return
       }
     }
 
-    const sid = activeInvite.sessionId
-    const romId = activeInvite.romId
-    const coreId = activeInvite.coreId
-    setInvite(null)
-    navigate(`/play/${romId}?core=${encodeURIComponent(coreId)}`, {
-      state: {
-        netplay: { kind: 'accept', sessionId: sid },
-      },
-    })
-  }
+    const snapshot = activeInvite
+    const myAttempt = ++attemptRef.current
+    setEphemeralAccept(snapshot)
+    setBusy(true)
 
-  const romTransfer =
-    busy &&
-    usesOfferedRom &&
-    status.transfer &&
-    status.transfer.total > 0 &&
-    (status.transferKind === 'rom' || status.transferKind === null)
-      ? status.transfer
-      : null
-  const romPct = romTransfer
-    ? Math.min(100, Math.round((romTransfer.received / romTransfer.total) * 100))
-    : null
+    void (async () => {
+      let needsCoreInstall = coreMissing
+      if (!coresQuery.isSuccess) {
+        try {
+          const installed = await qc.fetchQuery({
+            queryKey: ['installed-cores'],
+            queryFn: listInstalledCores,
+          })
+          if (attemptRef.current !== myAttempt) return
+          needsCoreInstall = !installed.some(
+            (c) => c.coreId === snapshot.coreId,
+          )
+        } catch {
+          if (attemptRef.current !== myAttempt) return
+          needsCoreInstall = false
+        }
+      }
+
+      if (needsCoreInstall) {
+        setInstallingCore(true)
+        try {
+          await downloadCore(snapshot.coreId)
+          void qc.invalidateQueries({ queryKey: ['core-catalog'] })
+          await qc.invalidateQueries({ queryKey: ['installed-cores'] })
+        } catch (err: unknown) {
+          if (attemptRef.current === myAttempt) {
+            setInstallingCore(false)
+            setBusy(false)
+            setEphemeralAccept(null)
+            pushToast(errorToast(err, 'downloadCore'))
+          }
+          return
+        }
+        if (attemptRef.current !== myAttempt) return
+        setInstallingCore(false)
+      }
+
+      if (!snapshot.hasContent || !snapshot.romId) {
+        setEphemeralAccept(null)
+        setBusy(false)
+        return
+      }
+
+      if (alreadyOnMatchingSession && !needsCoreInstall) {
+        acceptInFlightRef.current = true
+        try {
+          await netplayAccept(snapshot.sessionId)
+          if (attemptRef.current !== myAttempt) return
+          setEphemeralAccept(null)
+          setInvite(null)
+        } catch (err: unknown) {
+          if (attemptRef.current === myAttempt) {
+            setEphemeralAccept(null)
+            showAcceptError(err)
+          }
+        } finally {
+          acceptInFlightRef.current = false
+          if (attemptRef.current === myAttempt) {
+            setBusy(false)
+          }
+        }
+        return
+      }
+
+      setEphemeralAccept(null)
+      setBusy(false)
+      setInvite(null)
+      navigate(
+        `/play/${snapshot.romId}?core=${encodeURIComponent(snapshot.coreId)}`,
+        {
+          state: {
+            netplay: { kind: 'accept', sessionId: snapshot.sessionId },
+          },
+        },
+      )
+    })()
+  }
 
   const invitedToParty =
     activeInvite.partyId !== null && activeInvite.partyMemberStatus === 'invited'
@@ -333,8 +365,8 @@ export function NetplayInviteDialog() {
             disabled={!canAccept}
             onClick={handleAccept}
           >
-            {usesOfferedRom
-              ? t('netplay.invite.acceptWithRom')
+            {canAutoInstallCore
+              ? t('netplay.invite.installCoreAndAccept')
               : t('netplay.invite.accept')}
           </Button>
         </>
@@ -353,19 +385,11 @@ export function NetplayInviteDialog() {
         <div className={s.metaRow}>
           <Badge
             appearance="tint"
-            color={
-              activeInvite.hasContent
-                ? 'success'
-                : usesOfferedRom
-                  ? 'informative'
-                  : 'warning'
-            }
+            color={activeInvite.hasContent ? 'success' : 'warning'}
           >
             {activeInvite.hasContent
               ? t('netplay.invite.haveGame')
-              : usesOfferedRom
-                ? t('netplay.invite.hostOffersRom')
-                : t('netplay.invite.missingGame')}
+              : t('netplay.invite.missingGame')}
           </Badge>
           {!busy && (
             <Badge appearance="tint" color="informative">
@@ -374,38 +398,28 @@ export function NetplayInviteDialog() {
           )}
         </div>
 
-        {usesOfferedRom && (
+        {hasPlayableContent && canAutoInstallCore && !busy && (
           <MessageBar intent="info">
             <MessageBarBody>
-              {t('netplay.invite.romOfferNotice', {
-                name: activeInvite.host.username,
+              {t('netplay.invite.coreAutoInstallNotice', {
+                core: activeInvite.coreId,
               })}
             </MessageBarBody>
           </MessageBar>
         )}
 
-        {busy && usesOfferedRom && (
+        {busy && installingCore && (
           <div className={s.progressBox} role="status" aria-live="polite">
-            <ProgressBar
-              value={
-                romTransfer
-                  ? Math.min(1, romTransfer.received / romTransfer.total)
-                  : undefined
-              }
-            />
+            <ProgressBar />
             <Caption1>
-              {romTransfer && romPct !== null
-                ? t('netplay.invite.receivingProgress', {
-                    received: formatMb(romTransfer.received),
-                    total: formatMb(romTransfer.total),
-                    pct: romPct,
-                  })
-                : t('netplay.invite.preparingReceive')}
+              {t('netplay.invite.installingCore', {
+                core: activeInvite.coreId,
+              })}
             </Caption1>
           </div>
         )}
 
-        {coreMissing && (
+        {coreMissing && !canAutoInstallCore && (
           <MessageBar intent="warning">
             <MessageBarBody>
               {t('netplay.invite.coreMissing', { core: activeInvite.coreId })}

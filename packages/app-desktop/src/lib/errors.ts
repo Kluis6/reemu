@@ -71,6 +71,7 @@ const RULES: Rule[] = [
   { test: /^prepare_failed$/, id: 'netplayPrepareFailed' },
   { test: /^rom_missing$/, id: 'netplayRomMissing' },
   { test: /^core_missing$/, id: 'netplayCoreMissing', fix: 'cores' },
+  { test: /^core_install_failed$/, id: 'netplayCoreInstallFailed', fix: 'cores' },
   { test: /^unsupported$/, id: 'netplayUnsupported' },
   { test: /^failed$/, id: 'netplayFailed' },
   { test: /^game_unresolved$/, id: 'partyGameUnresolved' },

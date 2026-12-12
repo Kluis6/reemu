@@ -213,8 +213,6 @@ pub enum Notice {
 pub enum Action {
     /// Host, depois do `ContentOk`: `serialize_state()` normal → [`Session::provide_initial_state`].
     ServeInitialState,
-    /// Host, depois do `RequestRom`: ler os bytes da ROM oferecida → [`Session::provide_rom`].
-    ServeRom,
     /// Convidado: procurar no índice o conteúdo do manifesto do host → [`Session::provide_content`].
     LookUpContent(Manifest),
     /// Convidado, no handshake: aplicar já estas opções do core, antes do
@@ -374,7 +372,6 @@ pub struct Session {
     remote_checksums: VecDeque<(Frame, u32)>,
     last_sent_checksum: Option<Frame>,
     resync_times: VecDeque<u64>,
-    rom_served: bool,
     /// Histórico monotônico `(effective_frame, swapped)` das inversões de porta.
     swaps: VecDeque<(Frame, bool)>,
 
@@ -433,7 +430,6 @@ impl Session {
             remote_checksums: VecDeque::new(),
             last_sent_checksum: None,
             resync_times: VecDeque::new(),
-            rom_served: false,
             swaps: VecDeque::new(),
             counters: Counters::default(),
             cfg,
@@ -568,8 +564,6 @@ impl Session {
         match msg {
             Control::Hello(remote) => self.on_hello(remote, out),
             Control::Manifest(manifest) => self.on_manifest(manifest, out),
-            Control::RequestRom => self.on_request_rom(out),
-            Control::Rom { .. } => {}
             Control::ContentOk => self.on_content_ok(out),
             Control::Options(options) => self.on_options(options, out),
             Control::State { frame, bytes } => self.on_initial_state(frame, bytes, out),
@@ -622,29 +616,6 @@ impl Session {
             Ok(()) => out.push(Action::SendControl(Control::ContentOk)),
             Err(why) => self.finish(EndReason::Incompatible(why), true, out),
         }
-    }
-
-    /// Host, depois de `ServeRom`: envia o manifesto, as opções atuais e os
-    /// bytes da ROM oferecida (respeitando `MAX_ROM_OFFER_BYTES`).
-    pub fn provide_rom(&mut self, bytes: Vec<u8>, out: &mut Vec<Action>) {
-        if self.is_ended()
-            || self.cfg.role != Role::Host
-            || self.state != State::Handshake
-            || self.started
-        {
-            return;
-        }
-        if bytes.is_empty() || bytes.len() as u64 > crate::MAX_ROM_OFFER_BYTES {
-            self.finish(EndReason::Incompatible(Incompatible::Content), true, out);
-            return;
-        }
-        out.push(Action::SendControl(Control::Manifest(
-            self.cfg.manifest.clone(),
-        )));
-        out.push(Action::SendControl(Control::Options(
-            self.cfg.options.clone(),
-        )));
-        out.push(Action::SendControl(Control::Rom { bytes }));
     }
 
     /// Host, depois de `ServeInitialState`: o estado do início de `frame` em

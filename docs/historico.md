@@ -568,6 +568,28 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-12: Remoção da transferência temporária de ROM (`rom_offer`) entre jogadores no Netplay**.
+  Por segurança jurídica do Alvanista e do ReEmu, remove toda a capacidade de envio e recebimento
+  de ROM entre jogadores (`rom_offer`, `Control::RequestRom`, `Control::Rom`, `EphemeralRomDir`,
+  `EPHEMERAL_NETPLAY_ROM_ID`, `netplayRomOfferDefault` e controles de UI correspondentes no lobby,
+  configurações e diálogo de convite), incrementando `PROTOCOL_VERSION` para `2` em
+  `crates/netplay`. Cada jogador usa sempre a própria cópia local na biblioteca (`hasContent`
+  validado tanto no ReEmu quanto no endpoint `POST /api/partner/v1/netplay/sessions/:id/accept` do
+  Alvanista), mantendo intactos sinalização, relay TURN, rollback P2P, 41 cores verificados,
+  partidas marcadas, check-in compartilhado, troca P1/P2, conquistas softcore e instalação
+  automática do core ausente ao aceitar um convite.
+
+- **2026-12-12: Instalação automática do core ausente ao aceitar convite de Netplay**.
+  `NetplayInviteDialog.tsx` permite aceitar convites de partida mesmo quando o core exigido
+  pelo host ainda não está instalado localmente (desde que conste no catálogo `core_catalog`),
+  exibindo aviso informativo e baixando o core com barra de progresso (`downloadCore`) antes de
+  iniciar o recebimento da ROM temporária ou abrir a ROM local com o core do convite (mantendo o
+  convite aberto para nova tentativa caso o download falhe e cancelando com `netplayDecline` se o
+  usuário desistir durante a instalação). No backend (`commands/cores.rs` e `netplay/mod.rs`),
+  `netplay_accept` também reutiliza `install_core_by_id` como fallback defensivo para cores
+  verificados em `NETPLAY_VERIFIED` e presentes em `core_catalog::CATALOG`, revalidando fase e
+  expiração do convite após o download.
+
 - **2026-12-11: Predefinicoes reais para Dolphin e ParaLLEl PS2, dica de reinicio, ajustes de transmissao (`live/end` + `Date`) e correcao de jogos PAL 50 Hz no Dolphin**.
   `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` acrescentam
   predefinicoes completas para `dolphin_libretro` e `pcsx2_libretro` (chaves e valores
@@ -6228,3 +6250,15 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Hero da página do jogo (`RomDetail.tsx`, `useDetailStyles` em `xbox.ts`):** a linha de cima tem o Jogar e as ações só com ícone (favoritar, editar, informações, remover); a de baixo, Jogar online e Marcar partida, alinhados à esquerda e com a altura do Jogar. A coluna da esquerda (capa, nome e ações) passou de 5fr para 7fr e a do Tempo jogado, que vai receber mais informações, de 4fr para 3fr.
 - **Rewind em Configurações › Sistema (`SettingBlock.tsx`, `SettingsSystem.tsx`):** "Ativar rewind" ocupa duas colunas e o "Limite de memória" fica ao lado, na mesma linha, quando a grade tem três colunas (a partir de 924 px: 3 × 300 + 2 × 12). Com menos colunas, um bloco por coluna, sem coluna extra. A grade só mede a própria largura (`container-type: inline-size`) nesse grupo (`BlockGroup measured`), porque a contenção não serve a um pai que encolhe ao conteúdo.
 - **Fonte:** CSS Containment Module Level 3, container queries (<https://www.w3.org/TR/css-contain-3/#container-queries>); CSS Grid Level 1, `grid-column: span N` (<https://www.w3.org/TR/css-grid-1/#line-placement>).
+
+## 2026-12-11 - Voz: portão do SDK do LiveKit (crate `voice-chat`)
+
+- **O que é:** primeira tarefa do plano de voz do ReEmu. Prova se o SDK do LiveKit para Rust compila e liga em todos os alvos antes de qualquer código de voz. Crate novo `crates/voice-chat` (nome escolhido para o `mod voice` do app Tauri não ficar ambíguo com um crate `voice`), com `sdk_version()` e um teste de fumaça. Branch `feat/voice`, PR de rascunho TellurianCorp/reemu#31 (só no fork).
+- **Versões:** `livekit =0.13.0` (a mais nova do crates.io em 2026-12-11, publicada em 2026-12-07; `libwebrtc 0.5.0`, `webrtc-sys 0.4.0`), `default-features = false`, features `native` e `rustls-tls-webpki-roots`. TLS por rustls para casar com o `reqwest` do projeto (`rustls-tls`). `cpal 0.18`, igual ao `audio-desktop`. O SDK não exporta constante de versão, então `SDK_VERSION` repete o número fixado e um teste confere o `Cargo.toml`.
+- **Fontes:** <https://crates.io/crates/livekit> (versões e features), <https://docs.rs/livekit>, README do repositório <https://github.com/livekit/rust-sdks> (seção Building/Linux: libs de sistema e clang 21 ou mais novo), `.cargo/config.toml` do mesmo repositório (`+crt-static` no Windows msvc), `webrtc-sys/build.rs` (confere a versão do clang). A necessidade do clang 21 foi confirmada pelo próprio erro do build. Dívida para a próxima tarefa (plano 3, Task 2, conexão e processamento de áudio do `voice-chat`): docs.livekit.io e a documentação do áudio do libwebrtc não foram consultadas neste portão, só o README e o código do SDK; ler antes de decidir qualquer coisa de conexão ou áudio.
+- **Windows msvc (local e CI `Windows (testes)`), primeira rodada:** `cargo test -p voice-chat` não ligava: `LNK2038 RuntimeLibrary 'MT_StaticRelease' doesn't match 'MD_DynamicRelease'` e `LNK1169`, porque o libwebrtc é compilado com a CRT estática (`/MT`) e o Rust usa `/MD` por padrão. Corrigido com `[target.x86_64-pc-windows-msvc] rustflags = ["-C", "target-feature=+crt-static"]` em `.cargo/config.toml` (o que o repositório do SDK faz), restrito ao alvo msvc e aplicado ao app inteiro por decisão do dono. Sem `RUSTFLAGS`, só com o arquivo de configuração, `cargo test -p voice-chat` passa (2 testes).
+- **Linux glibc 2.35 (container `ubuntu:22.04`, local):** passa, 2 testes, depois de instalar `libasound2-dev` (cpal), `libglib2.0-dev`, `libclang-dev`, `libjpeg-turbo8-dev` e o clang 21 do apt.llvm.org (`CC=clang-21 CXX=clang++-21`). Sem clang 21 o `webrtc-sys` não compila.
+- **CI, primeira rodada:** `Rust (fmt · clippy · test)` em ubuntu-24.04 falhou porque o `webrtc-sys` reprova o clang 18 do runner ("requires clang 21 or later"); corrigido instalando o clang 21 do apt.llvm.org no job e exportando `CC`/`CXX`. `Windows (testes)` falhou pelo mesmo erro de CRT do msvc, corrigido como acima. `Rust (cargo audit)` e `Windows (cargo check cruzado)` (x86_64-pc-windows-gnu) passaram desde o início. Depois disso, `Windows (testes)` foi cancelado duas vezes no limite de 60 minutos: com o cache frio o build do SDK leva cerca de 54 minutos sozinho, e um job cancelado não salva cache. O `timeout-minutes` do job foi para 120; a rodada seguinte completou (1h17) e salvou o cache. Um teste intermitente de `live-publish` (`intake_switches_sinks`, ordem de pacotes UDP) reprovou uma vez e passou na repetição; não é da voz. Com tudo isso o PR #31 ficou com os cinco checks verdes.
+- **Tamanho (sonda fora do repositório, release, lto thin, programa que só referencia `RoomOptions`):** Windows sem o SDK 233.472 bytes, com o SDK 3.939.328 bytes (+3,7 MB); Linux glibc 2.35 (container ubuntu:22.04) sem o SDK 436.152 bytes, com o SDK 2.313.896 bytes (+1,9 MB). São pisos, a sonda não usa a pilha de áudio, e não são o crescimento do instalador. A medida do instalador fica adiada para o plano 3, Task 7: o `workflow_dispatch` da `release.yml` exige a aprovação do ambiente pelo Edward e a `release.yml` não foi disparada aqui. Por isso o passo do clang 21 na perna Linux (ubuntu-22.04, `llvm.sh 21`) está sem exercício, e o piso de glibc do instalador depois da troca para o clang 21 não foi verificado; uma quebra latente do release é possível até a Task 7.
+- **Pendências:** (1) medir o instalador e exercitar o passo do clang 21 do `release.yml` (plano 3, Task 7); (2) conferir o piso de glibc do instalador Linux com o clang 21; (3) ler docs.livekit.io e a documentação do áudio do libwebrtc na Task 2 do plano 3.
+- **Decisão do dono:** CRT estática no Windows msvc para o app inteiro (`[target.x86_64-pc-windows-msvc]` com `+crt-static` em `.cargo/config.toml`, restrito ao alvo) e clang 21 do apt.llvm.org no `ci.yml` (job de testes Rust) e no `release.yml` (perna Linux), com `CC`/`CXX` apontando para ele. As duas mudanças sobem para o upstream junto com o trabalho de voz.

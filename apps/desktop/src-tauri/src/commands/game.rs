@@ -259,166 +259,10 @@ pub async fn load_game(
     // de fora da biblioteca.
     let launched_rom = rom_id.clone();
     *state.current_rom.lock().unwrap_or_else(|p| p.into_inner()) = rom_id;
-    crate::netplay::clear_ephemeral_rom(&app);
     crate::gamelog::on_game_launched(&app, launched_rom.as_deref()).await;
     persist_core_set_options(&state).await;
     // Load concluído: o pump pode voltar a apresentar a subsurface (agora com
     // frames do jogo NOVO — `latest_frame` foi zerado no `Command::Load`).
-    state
-        .loading_game
-        .store(false, std::sync::atomic::Ordering::Relaxed);
-    Ok(LoadedGame {
-        base_width: av.geometry.base_width,
-        base_height: av.geometry.base_height,
-        fps: av.timing.fps,
-        sample_rate: av.timing.sample_rate,
-        aspect_ratio: display_aspect,
-    })
-}
-
-/// Metadados do convite para abrir o jogo temporário do convidado no netplay.
-pub(crate) struct EphemeralNetplayGameMeta {
-    pub game_id: Option<String>,
-    pub ra_game_id: u32,
-    pub game_title: String,
-    pub system_id: String,
-}
-
-/// Abre a ROM temporária recebida no netplay reutilizando o processo filho que
-/// já segura o link QUIC estacionado (`load_for_netplay_guest`). Nunca grava
-/// na biblioteca (`RomsRepo`), nunca sincroniza Cloud Save nem grava `.srm`,
-/// mantendo RetroAchievements em softcore e o check-in compartilhado.
-pub(crate) async fn load_ephemeral_netplay_game(
-    app: &AppHandle,
-    core_id: &str,
-    rom_path: &str,
-    host_options: &[(String, String)],
-    meta: EphemeralNetplayGameMeta,
-) -> Result<LoadedGame, crate::app_error::AppError> {
-    use domain::core_options::CoreOptionsStore;
-    let state = app.state::<AppState>();
-    let session = Arc::clone(&state.session);
-
-    state
-        .loading_game
-        .store(true, std::sync::atomic::Ordering::Relaxed);
-    *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) = VideoMenu::Playing;
-    *state.pause_bg.lock().unwrap_or_else(|p| p.into_inner()) = None;
-    crate::gamelog::on_game_unloaded(app).await;
-    crate::ra::on_game_unloaded(app);
-
-    let mut initial_option_values = match state.db.clone() {
-        Some(pool) => db::CoreOptionsRepo::new(pool)
-            .values_for(core_id)
-            .await
-            .unwrap_or_default(),
-        None => Default::default(),
-    };
-    for (k, v) in host_options {
-        initial_option_values.insert(k.clone(), v.clone());
-    }
-
-    let pre_adjusted_options = crate::ra::prepare_core_options_for_launch(
-        app,
-        core_id,
-        None,
-        rom_path,
-        &mut initial_option_values,
-    )
-    .await;
-    for (k, v) in host_options {
-        initial_option_values.insert(k.clone(), v.clone());
-    }
-
-    let av = {
-        let core_id_owned = core_id.to_owned();
-        let rom_path_owned = rom_path.to_owned();
-        let joined = tauri::async_runtime::spawn_blocking(move || {
-            session.load_for_netplay_guest(&core_id_owned, &rom_path_owned, initial_option_values)
-        })
-        .await;
-        match joined {
-            Ok(Ok(av)) => av,
-            Ok(Err(e)) => {
-                state
-                    .loading_game
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-                return Err(e.into());
-            }
-            Err(e) => {
-                state
-                    .loading_game
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-                return Err(e.to_string().into());
-            }
-        }
-    };
-
-    if let Some(pool) = state.db.clone() {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let cores = db::InstalledCoresRepo::new(pool.clone());
-        if matches!(cores.get(core_id).await, Ok(None)) {
-            let version = emu_session::discover_cores(&state.cores_dir)
-                .into_iter()
-                .find(|c| c.core_id == core_id)
-                .map(|c| c.library_version)
-                .unwrap_or_default();
-            let _ = cores
-                .register(&domain::core_loader::InstalledCore {
-                    core_id: core_id.to_owned(),
-                    version,
-                    installed_at: now,
-                    render_requirements: None,
-                })
-                .await;
-        }
-        let (schema, _) = state.session.core_options();
-        let _ = db::CoreOptionsRepo::new(pool)
-            .replace_schema(core_id, &schema)
-            .await;
-    }
-
-    let _ =
-        crate::ra::on_game_launched(app, Some(core_id), None, rom_path, pre_adjusted_options).await;
-
-    // Durante partida online, cheats e rewind ficam desligados.
-    super::cheats::apply_cheats(&state, true, None).await;
-    super::apply_rewind_for_session(app, true, None, core_id).await;
-
-    if let Some(pool) = state.db.clone() {
-        let aspect = db::AspectRepo::new(pool)
-            .get(None, &meta.system_id)
-            .await
-            .map(|a| a.resolved().to_string())
-            .unwrap_or_else(|_| "core".into());
-        if let Some(fp) = state.gpu.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
-            fp.set_aspect_mode(crate::gpu::AspectMode::parse(&aspect));
-        }
-    }
-    let shader_has_bezel = apply_scope_shader_ex(&state, Some(&meta.system_id), None, false).await;
-    apply_resolved_decoration(&state, None, shader_has_bezel).await;
-
-    let display_aspect = {
-        let guard = state.gpu.lock().unwrap_or_else(|p| p.into_inner());
-        guard.as_ref().map_or(av.geometry.aspect_ratio, |fp| {
-            fp.decoration_aspect()
-                .unwrap_or_else(|| fp.effective_aspect(av.geometry.aspect_ratio))
-        })
-    };
-
-    *state.current_rom.lock().unwrap_or_else(|p| p.into_inner()) = None;
-    let _ = state.session.take_core_set_options();
-    crate::gamelog::on_ephemeral_netplay_game_launched(
-        app,
-        meta.game_id,
-        meta.ra_game_id,
-        Some(meta.game_title),
-        Some(meta.system_id),
-    )
-    .await;
     state
         .loading_game
         .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -898,7 +742,6 @@ pub async fn unload_game(app: AppHandle) -> Result<(), AppError> {
         .await
         .map_err(AppError::from)?
         .map_err(AppError::from);
-    crate::netplay::clear_ephemeral_rom(&app);
     persist_core_set_options(&state).await;
     // O save está em disco: sobe em segundo plano, sem segurar a volta ao menu.
     if let (Ok(()), Some(rid)) = (&r, rom_id) {

@@ -42,7 +42,6 @@ pub struct Manifest {
     pub sha1: Option<String>,
     /// Pares (nome, md5) de cada BIOS exigida.
     pub bios: Vec<(String, String)>,
-    pub rom_offer: bool,
 }
 
 /// Resultado de um handshake compatível.
@@ -185,7 +184,6 @@ mod tests {
             md5: "aaaa".into(),
             sha1: Some("bbbb".into()),
             bios: vec![("a.bin".into(), "1".into()), ("b.bin".into(), "2".into())],
-            rom_offer: false,
         }
     }
 

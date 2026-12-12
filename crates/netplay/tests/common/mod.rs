@@ -381,14 +381,12 @@ fn manifest() -> Manifest {
         md5: "aaaa".into(),
         sha1: Some("bbbb".into()),
         bios: Vec::new(),
-        rom_offer: false,
     }
 }
 
 fn action_name(action: &Action) -> &'static str {
     match action {
         Action::ServeInitialState => "ServeInitialState",
-        Action::ServeRom => "ServeRom",
         Action::LookUpContent(_) => "LookUpContent",
         Action::ApplyOptions(_) => "ApplyOptions",
         Action::SaveState { .. } => "SaveState",
@@ -441,9 +439,6 @@ pub fn apply(
                 let options = peer.options.clone();
                 peer.session
                     .provide_initial_state(peer.machine.frame, bytes, options, &mut more);
-            }
-            Action::ServeRom => {
-                peer.session.provide_rom(b"ROM".to_vec(), &mut more);
             }
             Action::LookUpContent(found) => {
                 // O convidado tem a ROM: o índice dele devolve o mesmo manifesto.

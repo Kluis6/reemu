@@ -85,12 +85,6 @@ pub enum ProtoError {
 pub enum Control {
     Hello(Hello),
     Manifest(Manifest),
-    /// Convidado sem a ROM local pede a cópia oferecida pelo host (`rom_offer`).
-    RequestRom,
-    /// Host envia os bytes da ROM oferecida (até `MAX_ROM_OFFER_BYTES`).
-    Rom {
-        bytes: Vec<u8>,
-    },
     // Convidado: tem o conteúdo do manifesto; o host pode servir o estado inicial.
     ContentOk,
     Options(Vec<(String, String)>),
@@ -425,7 +419,6 @@ mod tests {
                 md5: "m".into(),
                 sha1: None,
                 bios: vec![("a.bin".into(), "1".into())],
-                rom_offer: true,
             }),
             Control::ContentOk,
             Control::Options(vec![("a".into(), "b".into())]),

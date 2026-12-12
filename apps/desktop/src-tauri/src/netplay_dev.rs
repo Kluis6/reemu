@@ -205,23 +205,10 @@ fn env_text(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
 
-/// O evento como texto para o log e para o evento Tauri: o `Debug` do evento,
-/// mas os bytes da ROM de um `NeedsLoad` viram só o tamanho. As credenciais do
-/// relay nunca estão num evento.
+/// O evento como texto para o log e para o evento Tauri (`Debug` do evento;
+/// as credenciais do relay nunca estão num evento).
 fn describe_event(ev: &NetplayEvent) -> String {
-    match ev {
-        NetplayEvent::NeedsLoad {
-            options,
-            manifest,
-            rom_bytes,
-        } => format!(
-            "NeedsLoad {{ options: {options:?}, manifest: {manifest:?}, rom_bytes: {} }}",
-            rom_bytes
-                .as_ref()
-                .map_or("None".to_owned(), |b| format!("<{} bytes>", b.len()))
-        ),
-        other => format!("{other:?}"),
-    }
+    format!("{ev:?}")
 }
 
 /// Decide os botões da partida. `verified` é a máscara da ficha do core no
@@ -355,7 +342,6 @@ async fn prepare(
         forced_options,
         stun_servers: stun_servers(env_text("REEMU_NETPLAY_STUN").as_deref()),
         relay,
-        rom_offer: false,
         relay_only,
     };
     let (fingerprint, candidates) = blocking(session, move |s| s.netplay_prepare(args)).await?;

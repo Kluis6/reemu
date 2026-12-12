@@ -102,8 +102,6 @@ pub struct NetplayInviteDto {
     pub core_version: String,
     pub has_content: bool,
     pub rom_id: Option<String>,
-    /// O host ofereceu enviar uma cópia temporária da ROM para esta partida.
-    pub rom_offer: bool,
     /// RFC 3339 do servidor.
     pub expires_at: String,
     /// Partida marcada a que o convite pertence.
@@ -135,7 +133,4 @@ pub struct NetplaySettings {
     /// A partida sempre passa pelo relay; nenhum endereço deste lado sai.
     pub relay_only: bool,
     pub show_hud: bool,
-    /// Valor inicial da chave de oferta de ROM ao abrir o lobby como host.
-    #[serde(default)]
-    pub rom_offer_default: bool,
 }
