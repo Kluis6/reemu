@@ -1526,6 +1526,11 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
     // `create_device` (`vk_surface`, janela oculta). Testado em 2026-12-04:
     // 1200 quadros pelo anel em 640×528 (`DolphinLibretro/Vulkan.cpp`).
     ("dolphin", Some((APP_RENDERER_OPTION, "vulkan"))),
+    // ParaLLEl DC só com a escolha explícita (`reemu_renderer=vulkan`): por
+    // padrão o app responde OpenGL e ele segue no filho em GL. Negocia a v2
+    // quando o frontend a tem (`lr_vk_negotiation_interface` em
+    // `core/libretro/lr_contexts.c` do `libretro/parallel-dc`, c8a2ec8).
+    ("parallel_dc", Some((APP_RENDERER_OPTION, "vulkan"))),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -3832,6 +3837,12 @@ mod vk_route_tests {
         assert!(vk_capable("dolphin_libretro", &with("vulkan")));
         assert!(!vk_capable("dolphin_libretro", &with("opengl")));
         assert!(!vk_capable("dolphin_libretro", &with("d3d12")));
+        // ParaLLEl DC: como o Dolphin.
+        assert!(!vk_capable("parallel_dc_libretro", &HashMap::new()));
+        assert!(!vk_capable("parallel_dc_libretro", &with("default")));
+        assert!(vk_capable("parallel_dc_libretro", &with("vulkan")));
+        assert!(!vk_capable("parallel_dc_libretro", &with("d3d11")));
+        assert!(!vk_capable("parallel_dc_libretro", &with("d3d12")));
     }
 
     #[test]

@@ -34,6 +34,7 @@ identificadores `RETRO_HW_CONTEXT_D3D*` e `RETRO_HW_RENDER_INTERFACE_D3D*`).
 | **Flycast** · `flycast_libretro` | Dreamcast, NAOMI e Atomiswave | D3D11 (`RETRO_HW_CONTEXT_DIRECT3D`, versão 11) | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL ou Vulkan |
 | **ParaLLEl PS2** · `pcsx2_libretro` (o catálogo ainda o chama de LRPS2) | PS2 | D3D11 e D3D12 | Opção `pcsx2_renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
 | **Dolphin** · `dolphin_libretro` | GameCube e Wii | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
+| **ParaLLEl DC** · `parallel_dc_libretro` | Dreamcast, NAOMI e Atomiswave | D3D11 e D3D12 (e D3D9, sem interface no ReEmu) | `GET_PREFERRED_HW_RENDER` | Negocia v2 nos dois | OpenGL; Vulkan, D3D11 e D3D12 pela opção do app (2026-12-12) |
 
 Arquivos consultados:
 
@@ -42,7 +43,8 @@ Arquivos consultados:
 - [Flycast `libretro.cpp`](https://github.com/flyinghead/flycast/blob/master/shell/libretro/libretro.cpp);
 - [`main.c` do `libretro/ps2`](https://github.com/libretro/ps2/blob/master/libretro/main.c), hoje o ParaLLEl PS2;
 - [Dolphin `Video.cpp`](https://github.com/libretro/dolphin/blob/master/Source/Core/DolphinLibretro/Video.cpp);
-- [ParaLLEl PS2 `main.c`](https://github.com/libretro/parallel-ps2/blob/master/libretro/main.c).
+- [ParaLLEl PS2 `main.c`](https://github.com/libretro/parallel-ps2/blob/master/libretro/main.c);
+- [ParaLLEl DC `libretro.c` e `lr_contexts.c`](https://github.com/libretro/parallel-dc/tree/master/core/libretro) (revisão `c8a2ec8`: `set_dx11_hw_render`, `set_dx12_hw_render`, `lr_vk_negotiation_interface`).
 
 Mupen64Plus-Next, ParaLLEl N64, Beetle PSX HW, Kronos, YabaSanshiro,
 melonDS DS e Citra não implementam Direct3D e continuam nas rotas

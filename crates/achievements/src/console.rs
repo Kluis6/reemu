@@ -201,7 +201,7 @@ pub fn console_id_for_core(core_id: &str) -> Option<u32> {
         | "mednafen_psx_libretro"
         | "mednafen_psx_hw_libretro" => Some(RC_CONSOLE_PLAYSTATION),
         "ppsspp_libretro" => Some(RC_CONSOLE_PSP),
-        "flycast_libretro" => Some(RC_CONSOLE_DREAMCAST),
+        "flycast_libretro" | "parallel_dc_libretro" => Some(RC_CONSOLE_DREAMCAST),
         "mednafen_saturn_libretro" | "yabasanshiro_libretro" | "kronos_libretro" => {
             Some(RC_CONSOLE_SATURN)
         }

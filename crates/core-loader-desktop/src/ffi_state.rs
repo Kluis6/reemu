@@ -350,8 +350,10 @@ const D3D11_BY_OPTION: &[(&str, &str)] = &[
     // `gs_d3d11_negotiate_hw_interface` (`GSDevice11.c`), num device 11_0
     // (`d3d11_context::cap_feature_level_11_0`).
     ("pcsx2_renderer", "D3D11"),
-    // Flycast e Dolphin: a opção do app (`core_catalog::APP_RENDERER_OPTION`),
-    // respondida também em `GET_PREFERRED_HW_RENDER`.
+    // Flycast, Dolphin e ParaLLEl DC: a opção do app
+    // (`core_catalog::APP_RENDERER_OPTION`), respondida também em
+    // `GET_PREFERRED_HW_RENDER`. O ParaLLEl DC negocia a v2
+    // (`set_dx11_hw_render` em `core/libretro/libretro.c`).
     (APP_RENDERER_OPTION, "d3d11"),
 ];
 
@@ -369,9 +371,11 @@ fn d3d12_accepted(st: &FrontendState, cb: &sys::retro_hw_render_callback) -> boo
 /// Cores cuja opção escolhe o D3D12 e que já passaram nos critérios do plano
 /// 24 (Fase 4).
 const D3D12_BY_OPTION: &[(&str, &str)] = &[
-    // Dolphin: a opção do app (`core_catalog::APP_RENDERER_OPTION`),
-    // respondida em `GET_PREFERRED_HW_RENDER`. Interface v1 só
-    // (`DolphinLibretro/Video.cpp`).
+    // Dolphin e ParaLLEl DC: a opção do app
+    // (`core_catalog::APP_RENDERER_OPTION`), respondida em
+    // `GET_PREFERRED_HW_RENDER`. O Dolphin só tem a interface v1
+    // (`DolphinLibretro/Video.cpp`); o ParaLLEl DC negocia a v2, com fence
+    // (`set_dx12_hw_render` em `core/libretro/libretro.c`).
     (APP_RENDERER_OPTION, "d3d12"),
     // ParaLLEl PS2: na v1 passa a textura ao `required_state`, executa a
     // lista e chama `set_texture` (`d12_dev_present_rect` em `GSDevice12.c`

@@ -74,6 +74,8 @@ impl CoreHw {
 const MORE_RENDERERS: &[(&str, &[&str])] = &[
     ("mednafen_psx_hw_libretro", &["opengl", "vulkan"]),
     ("flycast_libretro", &["opengl", "vulkan", "directx"]),
+    // ParaLLEl DC: Direct3D 11 e 12 pela opção do app.
+    ("parallel_dc_libretro", &["opengl", "vulkan", "directx"]),
     ("dolphin_libretro", &["opengl", "vulkan", "directx"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
@@ -93,19 +95,22 @@ pub const APP_RENDERER_OPTION: &str = "reemu_renderer";
 
 /// Valores de [`APP_RENDERER_OPTION`] para `core_id`, ou `None` se o core
 /// escolhe a API sozinho. `default` mantém a rota de sempre do core
-/// (Flycast em Vulkan, Dolphin em OpenGL). `d3d11` só no Windows; `d3d12`
-/// só no Windows e só para o Dolphin (Fase 4 do plano 24): o Flycast não
-/// implementa Direct3D 12 (Fase 0).
+/// (Flycast em Vulkan, Dolphin e ParaLLEl DC em OpenGL). `d3d11` só no
+/// Windows; `d3d12` só no Windows e só para Dolphin e ParaLLEl DC (Fase 4
+/// do plano 24): o Flycast não implementa Direct3D 12 (Fase 0).
 pub fn app_renderer_choices(core_id: &str) -> Option<Vec<&'static str>> {
     let base = core_id.rsplit(['/', '\\']).next().unwrap_or(core_id);
     let stem = base.split('.').next().unwrap_or(base);
-    if !matches!(stem, "flycast_libretro" | "dolphin_libretro") {
+    if !matches!(
+        stem,
+        "flycast_libretro" | "dolphin_libretro" | "parallel_dc_libretro"
+    ) {
         return None;
     }
     let mut out = vec!["default", "opengl", "vulkan"];
     if cfg!(windows) {
         out.push("d3d11");
-        if stem == "dolphin_libretro" {
+        if matches!(stem, "dolphin_libretro" | "parallel_dc_libretro") {
             out.push("d3d12");
         }
     }
@@ -296,6 +301,15 @@ pub const CATALOG: &[CatalogEntry] = &[
     gl(
         "flycast_libretro",
         "Flycast",
+        "Dreamcast / NAOMI / Atomiswave",
+        "GPLv2",
+    ),
+    // Fork do Flycast mantido pelo libretro (libretro/parallel-dc). Usa a API
+    // que o frontend prefere (`GET_PREFERRED_HW_RENDER`): OpenGL por padrão;
+    // Vulkan, Direct3D 11 e 12 pela opção do app. Roda sem BIOS (HLE).
+    gl(
+        "parallel_dc_libretro",
+        "ParaLLEl DC",
         "Dreamcast / NAOMI / Atomiswave",
         "GPLv2",
     ),
@@ -1297,6 +1311,7 @@ mod tests {
         assert_eq!(of("parallel_n64_libretro"), ["opengl", "vulkan"]);
         assert_eq!(of("dolphin_libretro"), ["opengl", "vulkan", "directx"]);
         assert_eq!(of("flycast_libretro"), ["opengl", "vulkan", "directx"]);
+        assert_eq!(of("parallel_dc_libretro"), ["opengl", "vulkan", "directx"]);
         assert!(of("fceumm_libretro").is_empty());
         // Toda entrada da tabela existe no catálogo.
         for (id, _) in MORE_RENDERERS {
@@ -1321,6 +1336,10 @@ mod tests {
         assert_eq!(&flycast[..3], ["default", "opengl", "vulkan"]);
         assert_eq!(flycast.contains(&"d3d11"), cfg!(windows));
         assert!(!flycast.contains(&"d3d12"), "o Flycast não tem Direct3D 12");
+        let pdc = app_renderer_choices("parallel_dc_libretro").unwrap();
+        assert_eq!(&pdc[..3], ["default", "opengl", "vulkan"]);
+        assert_eq!(pdc.contains(&"d3d11"), cfg!(windows));
+        assert_eq!(pdc.contains(&"d3d12"), cfg!(windows));
         let dolphin = app_renderer_choices("C:/cores/dolphin_libretro.dll").unwrap();
         assert_eq!(&dolphin[..3], ["default", "opengl", "vulkan"]);
         assert_eq!(dolphin.contains(&"d3d12"), cfg!(windows));
@@ -1461,6 +1480,10 @@ mod tests {
         assert_eq!(system_ids("thepowdertoy_libretro"), vec!["powdertoy"]);
         assert_eq!(system_ids("omicron_libretro"), vec!["omicron"]);
         assert_eq!(system_ids("azahar_libretro"), vec!["n3ds"]);
+        assert_eq!(
+            system_ids("parallel_dc_libretro"),
+            vec!["dreamcast", "naomi", "atomiswave"]
+        );
         assert_eq!(system_ids("citra_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("citra2018_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("panda3ds_libretro"), vec!["n3ds"]);
@@ -4141,6 +4164,56 @@ mod tests {
         )
     }
 
+    /// Sem BIOS na pasta de sistema, o ParaLLEl DC usa o BIOS reimplementado
+    /// (HLE, "Did not load bios, using reios"). Com `REEMU_DC_GAME` (um disco
+    /// de Dreamcast em CUE, GDI, CHD ou CDI), roda o jogo no OpenGL e exige
+    /// imagem com cor, som e o `SET_HW_RENDER` aceito.
+    fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
+            return "jogo pendente (REEMU_DC_GAME)".into();
+        };
+        let system = cores_dir.join("parallel_dc-system");
+        let saves = cores_dir.join("parallel_dc-saves");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "parallel_dc_libretro".as_ref(),
+                game.as_os_str(),
+                "900".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[
+                ("REEMU_HW_TRACE", "1".as_ref()),
+                ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+            ],
+        );
+        let colored = output.lines().any(|line| {
+            line.strip_prefix("REEMU_RUN_OK\t").is_some_and(|rest| {
+                rest.split('\t')
+                    .nth(1)
+                    .and_then(|f| f.parse::<u64>().ok())
+                    .is_some_and(|n| n > 0)
+            })
+        });
+        let hw = output.lines().any(|line| {
+            line.starts_with("REEMU_HW\tset_hw_render\t") && line.ends_with("\taceito")
+        });
+        if !status.is_some_and(|status| status.success())
+            || !colored
+            || !hw
+            || !output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+        {
+            return format!("FALHA: ParaLLEl DC com o jogo: {output}{detail}");
+        }
+        "OpenGL aceito; disco rodando sem BIOS (HLE), com imagem e som".into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4972,6 +5045,7 @@ mod tests {
                     ("citra2018_libretro", "Citra 2018", "3.3"),
                     ("não é um jogo de 3DS", "criptografada"),
                 ),
+                ("parallel_dc_libretro", "ok") => parallel_dc_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

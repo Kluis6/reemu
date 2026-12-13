@@ -6504,3 +6504,23 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Armazenamento:** `config.toml` e `Emulator Files/` (NAND, dados de sistema, saves por jogo) ficam na pasta de saves.
 - **Não verificado:** áudio, toque, jogos comerciais, ROM criptografada real e Linux x64.
 - **Fontes:** <https://docs.libretro.com/library/panda3ds/>, <https://github.com/libretro/libretro-core-info/blob/master/panda3ds_libretro.info> e <https://github.com/wheremyfoodat/Panda3DS> (`src/libretro_core.cpp`, revisão `0e9550e`).
+
+## 2026-12-12 — Cores: ParaLLEl DC (Dreamcast) integrado em OpenGL
+
+- **O que entrou:** `parallel_dc_libretro` no catálogo, com os sistemas do Flycast (Dreamcast, NAOMI e Atomiswave). O Flycast continua o padrão pela ordem do catálogo. É o fork do Flycast mantido em libretro/parallel-dc.
+- **GPU:** o core usa a API que o frontend prefere (README). Sem escolha no app, o ReEmu responde OpenGL ao `GET_PREFERRED_HW_RENDER`, e ele pede `RETRO_HW_CONTEXT_OPENGL_CORE` 3.0 ("OpenGL version: 4.6.0 NVIDIA" no log do core). As outras APIs vieram na rodada seguinte, abaixo.
+- **BIOS:** não precisa. Sem `dc/dc_boot.bin` o core usa o BIOS reimplementado ("Did not load bios, using reios"); com BIOS real na pasta, usa o real (opção *Use Real BIOS*, ligada por padrão).
+- **Teste com jogo:** MSR (CUE, do acervo do dono do projeto, só leitura) rodou com imagem e som no `core-host --run` (699 quadros, 662 com cor) e pelo anel do app (`d3d11_zero_copy_frames_flow_through_the_ring`: 600 quadros sem cópia, 562 com cor). O teste do anel levou 16,2 s, contra 11,5 s do Flycast; não medi se é a compilação de shaders na partida que o README descreve.
+- **Fumaça:** `parallel_dc_smoke` roda o disco de `REEMU_DC_GAME` sem BIOS e exige imagem, som e o `SET_HW_RENDER` aceito.
+- **Conquistas:** o core mapeia para Dreamcast quando o sistema salvo é genérico, como o Flycast.
+- **Não verificado:** Vulkan, Direct3D 11/12, NAOMI e Atomiswave, save state idêntico após restaurar e Linux x64.
+- **Fontes:** <https://github.com/libretro/libretro-core-info/blob/master/parallel_dc_libretro.info> e <https://github.com/libretro/parallel-dc> (`README.md`, revisão `c8a2ec8`). A página da documentação do libretro para o core não existe (404).
+
+## 2026-12-12 — ParaLLEl DC em Vulkan, Direct3D 11 e Direct3D 12 (pedido do dono do projeto)
+
+- **O que mudou:** a opção do app `reemu_renderer` passou a valer para o ParaLLEl DC, com padrão (OpenGL), OpenGL, Vulkan e, no Windows, Direct3D 11 e 12 (`app_renderer_choices`). O Vulkan entrou em `VK_CAPABLE_CORES` só com `reemu_renderer=vulkan`, como o Dolphin: sem a escolha, o core segue no filho em OpenGL. O Direct3D já era aceito pela opção do app (`D3D11_BY_OPTION` e `D3D12_BY_OPTION`, só comentários atualizados). `MORE_RENDERERS` lista OpenGL, Vulkan e Direct3D para o core.
+- **Como o core negocia** (`core/libretro/libretro.c` e `lr_contexts.c` do `libretro/parallel-dc`, revisão `c8a2ec8`): escolhe pela resposta do `GET_PREFERRED_HW_RENDER`. Vulkan com a interface de negociação v2 quando o frontend a tem (`lr_vk_negotiation_interface`, `VkCreateDevice2`); Direct3D 11 e 12 pedem a v2 da interface (`set_dx11_hw_render`, `set_dx12_hw_render`). O D3D9 também existe no core, sem interface no ReEmu.
+- **Teste pelo anel do app** (`d3d11_zero_copy_frames_flow_through_the_ring`, MSR, 600 quadros): Vulkan (device criado pelo core no filho, negociação v2; camada `VK_LAYER_KHRONOS_validation` com sincronização carregada, sem nenhum VUID nem SYNC-HAZARD), Direct3D 11 (interface v2, `set_texture`), Direct3D 12 (interface v2, 2 índices de sincronia, quadro com fence) e OpenGL: em todos, 600 quadros sem cópia, 562 com cor e o mesmo quadro. O tempo (16,1 a 16,5 s) é o mesmo nas quatro APIs, então a diferença para o Flycast vem do core, não da rota de GPU.
+- **Renderizador por compute** (`reicast_rendering_method=compute`; o prefixo das opções do core é `reicast`): Vulkan desenhou 601 quadros pelo compute, sem fallback, com GPU em média 5,9 ms por quadro (0,14 ms no rasterizador), sem erro de validação; Direct3D 12 desenhou 602 quadros pelo compute, sem fallback. O core o marca como experimental.
+- **Limite do teste:** até o quadro 600 o MSR só mostra a abertura em vídeo; cenas 3D de jogo não foram exercitadas.
+- **Fontes:** <https://github.com/libretro/parallel-dc> (`README.md`, `core/libretro/libretro.c`, `core/libretro/lr_contexts.c` e `core/libretro/libretro_core_options.h`, revisão `c8a2ec8`), `libretro.h` e `libretro_vulkan.h` de <https://github.com/libretro/libretro-common> e o [guia de programação do Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/directx-12-programming-guide) para o modelo de fences.

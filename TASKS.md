@@ -998,7 +998,18 @@ no `emu-session`, ver `docs/historico.md`).
         mouse ou pointer. Recusa sem mensagem; o loader escreve a dele. O
         áudio vem desligado por padrão (`panda3ds_use_audio`) e o homebrew
         de teste não gerou amostras nem com ele ligado: não verificado.
-      - **Próximo, pela ordem aprovada:** `parallel_dc` (Dreamcast).
+      - ParaLLEl DC integrado só em OpenGL (2026-12-12): alternativa ao
+        Flycast no Dreamcast, NAOMI e Atomiswave, que segue o padrão pela
+        ordem. Roda sem BIOS (HLE do próprio core) e pelo anel do app.
+        Rodada Vulkan/Direct3D feita no mesmo dia: a opção do app
+        `reemu_renderer` oferece OpenGL (padrão), Vulkan, D3D11 e D3D12, e
+        o Vulkan entra em `VK_CAPABLE_CORES` só com a escolha explícita,
+        como o Dolphin. As quatro APIs e o renderizador por compute
+        (`reicast_rendering_method`, Vulkan e D3D12) passaram pelo anel do
+        app com o MSR; falta exercitar cenas 3D de jogo.
+      - **Próximo, pela ordem aprovada:** pilotos de outros consoles
+        (etapa 6): `play` e `pcee2` (PS2), `cemu`, `rpcs3`, `vita3k`,
+        `xemu` e `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

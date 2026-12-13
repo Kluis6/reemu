@@ -114,9 +114,10 @@ acompanham a fila de integração.
    entrou do mesmo jeito, depois de o contexto OpenGL core subir até a
    versão mais alta do driver, e `citra2018` depois de a leitura do quadro
    ignorar o scissor deixado pelo core. `panda3ds` entrou em OpenGL core
-   4.1, sem toque até o ReEmu repassar mouse e pointer. Segue validar
-   `parallel_dc` como alternativa ao Flycast. GameCube e Wii já estão no
-   catálogo via Dolphin, com as validações restantes no
+   4.1, sem toque até o ReEmu repassar mouse e pointer. `parallel_dc`
+   entrou como alternativa ao Flycast, em OpenGL por padrão e em Vulkan,
+   Direct3D 11 e 12 pela opção do app. GameCube e Wii já
+   estão no catálogo via Dolphin, com as validações restantes no
    [plano do Dolphin](25-dolphin-libretro.md).
 4. **Pilotos de outros consoles (etapa 6).** `play` e `pcee2` como
    alternativas de PS2, `cemu` para Wii U, `rpcs3` para PS3, `vita3k` para
