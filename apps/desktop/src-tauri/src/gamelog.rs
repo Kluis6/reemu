@@ -359,6 +359,9 @@ pub async fn seed_default_hotkeys_once(data_dir: &Path, pool: &db::Db) {
 #[derive(Debug, Clone, Default)]
 struct ActivePlaySession {
     rom_id: Option<String>,
+    /// Chave de jogo externo de PC (`steam:<id>`, `epic:<id>`, `gog:<id>`, `custom:<path>`).
+    /// `None` quando a sessão pertence a um core emulado pelo ReEmu.
+    external_key: Option<String>,
     game_id: Option<String>,
     game_title: Option<String>,
     system_id: Option<String>,
@@ -1235,6 +1238,7 @@ fn begin_play_session(
     let same_rom = prev.rom_id.as_deref() == rom_id && rom_id.is_some();
     ActivePlaySession {
         rom_id: rom_id.map(str::to_owned),
+        external_key: None,
         game_id,
         game_title,
         system_id,
@@ -1595,6 +1599,177 @@ pub async fn on_game_unloaded(app: &AppHandle) {
                 .await;
         }
     });
+}
+
+/// Inicia (ou atualiza) a sessão de check-in de um jogo externo de PC detectado
+/// pelo ReEmu. Nunca sobrescreve uma sessão de jogo emulado ativa.
+pub fn on_external_game_started(
+    app: &AppHandle,
+    external_key: &str,
+    game_id: Option<String>,
+    game_title: Option<String>,
+    auto_checkin: bool,
+) {
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return;
+    };
+    let clean_id = game_id
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| is_valid_uuid(s));
+
+    {
+        let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
+        if s.rom_id.is_some() {
+            return;
+        }
+        let same_ext = s.external_key.as_deref() == Some(external_key);
+        if same_ext {
+            if clean_id.is_some() {
+                s.game_id = clean_id.clone();
+            }
+            if let Some(t) = game_title.filter(|t| !t.trim().is_empty()) {
+                s.game_title = Some(t);
+            }
+        } else {
+            *s = ActivePlaySession {
+                rom_id: None,
+                external_key: Some(external_key.to_owned()),
+                game_id: clean_id.clone(),
+                game_title: game_title.filter(|t| !t.trim().is_empty()),
+                system_id: Some("pc".to_owned()),
+                ra_game_id: 0,
+                hardcore: false,
+                session_id: None,
+                checkin_id: None,
+                post_id: None,
+                started_at: Some(Instant::now()),
+                party_id: None,
+            };
+        }
+    }
+    emit_state(app);
+
+    if auto_checkin && clean_id.is_some() {
+        let app_bg = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
+                log::debug!("meu-log: check-in automatico de jogo PC ignorado: {e}");
+            }
+        });
+    }
+}
+
+/// Encerra a sessão de check-in de um jogo externo de PC se ela ainda for a
+/// sessão ativa no `GamelogState`.
+pub async fn on_external_game_ended(app: &AppHandle, external_key: &str) {
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return;
+    };
+    let prev = {
+        let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
+        if s.external_key.as_deref() != Some(external_key) {
+            return;
+        }
+        std::mem::take(&mut *s)
+    };
+    emit_state(app);
+
+    let Some(gid) = prev.game_id else {
+        return;
+    };
+    let Some(alva) = app.try_state::<Alvanista>() else {
+        return;
+    };
+    if !has_gamelog_scope(&alva).await {
+        return;
+    }
+
+    let playtime_min = prev
+        .started_at
+        .map(|t| ((t.elapsed().as_secs() + 30) / 60) as i64)
+        .unwrap_or(0);
+    let mut payload = serde_json::Map::new();
+    payload.insert("game_id".into(), serde_json::Value::String(gid));
+    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+
+    let _ = alva
+        .partner_json(
+            reqwest::Method::POST,
+            "/api/partner/v1/play-sessions/end",
+            Some(&serde_json::Value::Object(payload)),
+        )
+        .await;
+}
+
+/// Envia uma screenshot detectada em jogo externo de PC para o Meu Log e a
+/// anexa à sessão de check-in ativa (quando a preferência de anexo automático
+/// estiver ligada e a visibilidade não for `private`). Deduplica por SHA-256
+/// no ledger local para nunca subir o mesmo arquivo duas vezes.
+pub async fn upload_external_screenshot(
+    app: &AppHandle,
+    game_id: &str,
+    file_path: &Path,
+    taken_at_ms: i64,
+) -> Result<Option<String>, String> {
+    let clean_gid = game_id.trim().to_ascii_lowercase();
+    if !is_valid_uuid(&clean_gid) {
+        return Err("game_not_mapped".into());
+    }
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return Err("failed".into());
+    };
+    let (kind, mime_type) = infer_media_kind_and_mime(file_path, None)?;
+    if kind != "screenshot" {
+        return Err("unsupported_media".into());
+    }
+    let meta_fs = std::fs::metadata(file_path).map_err(|_| "not_found".to_owned())?;
+    if !meta_fs.is_file() || meta_fs.len() == 0 || meta_fs.len() > MAX_LOCAL_SCREENSHOT_BYTES {
+        return Err("file_too_large".into());
+    }
+    let bytes = std::fs::read(file_path).map_err(|_| "not_found".to_owned())?;
+    let hash = sha256_hex(&bytes);
+    {
+        let _guard = gl
+            .uploads_ledger_lock
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let ledger = gl.read_uploads_ledger();
+        if let Some(existing_id) = ledger.items.get(&format!("{clean_gid}:sha256:{hash}")) {
+            return Ok(Some(existing_id.clone()));
+        }
+    }
+
+    let file_name = file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("screenshot.png")
+        .to_owned();
+    let taken_at = rfc3339_from_epoch_ms(taken_at_ms).unwrap_or_else(now_rfc3339);
+    let bytes_for_ledger = bytes.clone();
+
+    let (item_opt, _post_id, err_opt) = upload_and_maybe_attach(
+        app,
+        Some(&clean_gid),
+        Some("pc"),
+        "screenshot",
+        None,
+        None,
+        None,
+        Some(&taken_at),
+        None,
+        &file_name,
+        mime_type,
+        bytes,
+    )
+    .await;
+
+    if let Some(item) = item_opt {
+        gl.record_local_upload(&clean_gid, None, &bytes_for_ledger, &item.id);
+        return Ok(Some(item.id));
+    }
+    Err(err_opt.unwrap_or_else(|| "failed".into()))
 }
 
 // --- Captura de tela em resolucao cheia ------------------------------------

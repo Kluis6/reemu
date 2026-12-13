@@ -521,6 +521,23 @@ impl SyncService {
     /// A revogação e o esquecer rodam numa tarefa própria: quem chamou pode
     /// desistir de esperar (o prazo de antes de abrir um jogo), e o token não
     /// pode ficar no chaveiro por isso.
+    /// Token do aparelho de cloud save já emitido pelo ReEmu (`asv_...`), para
+    /// reutilização pelo motor de Cloud Save de jogos de PC (`pc_saves.rs`).
+    pub(crate) fn current_device_token(&self) -> Result<Option<String>, SyncError> {
+        self.devices.token().map_err(|_| SyncError::Keyring)
+    }
+
+    pub(crate) async fn current_device_label(&self) -> String {
+        self.devices
+            .device()
+            .await
+            .ok()
+            .flatten()
+            .map(|d| d.label)
+            .filter(|l| !l.trim().is_empty())
+            .unwrap_or_else(device::default_label)
+    }
+
     pub async fn forget_device(&self, revoke: bool) -> Result<(), SyncError> {
         let (api, devices) = (self.api.clone(), self.devices.clone());
         let joined = tokio::spawn(async move { forget_now(&api, &devices, revoke).await }).await;

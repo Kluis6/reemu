@@ -63,6 +63,7 @@ export const router = createHashRouter([
                   { index: true, lazy: page(() => import('./screens/settings/SettingsHome'), (m) => m.SettingsHome) },
                   { path: 'perfil', lazy: page(() => import('./screens/settings/SettingsProfile'), (m) => m.SettingsProfile) },
                   { path: 'sincronizacao', lazy: page(() => import('./screens/settings/SettingsSync'), (m) => m.SettingsSync) },
+                  { path: 'jogos-pc', lazy: page(() => import('./screens/settings/SettingsPcGames'), (m) => m.SettingsPcGames) },
                   { path: 'conquistas', lazy: page(() => import('./screens/settings/SettingsAchievements'), (m) => m.SettingsAchievements) },
                   { path: 'aparencia', lazy: page(() => import('./screens/settings/SettingsAppearance'), (m) => m.SettingsAppearance) },
                   { path: 'aparencia/temas', lazy: page(() => import('./screens/settings/SettingsAppearance'), (m) => m.SettingsAppearance, { section: 'temas' as const }) },

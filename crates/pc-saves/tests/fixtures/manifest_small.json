@@ -1,0 +1,36 @@
+{
+  "rev": "abc123def456",
+  "generated_at": "2026-09-28T00:00:00Z",
+  "entries": {
+    "Cyberpunk 2077": {
+      "files": {
+        "<winDocuments>/CD Projekt Red/Cyberpunk 2077": { "tags": ["save"], "when": [{ "os": "windows" }] },
+        "<winLocalAppData>/CD Projekt Red/Cyberpunk 2077/UserSettings.json": { "tags": ["config"], "when": [{ "os": "windows" }] }
+      },
+      "installDir": { "Cyberpunk 2077": {} },
+      "steam": { "id": 1091500 },
+      "gog": { "id": 1423049311 },
+      "id": { "steamExtra": [1091501], "gogExtra": [1423049312] },
+      "cloud": { "steam": true, "gog": true },
+      "launch": { "<base>/bin/x64/Cyberpunk2077.exe": [{ "when": [{ "os": "windows" }] }] }
+    },
+    "Kena: Bridge of Spirits": {
+      "files": { "<winLocalAppData>/Kena/Saved/SaveGames": { "tags": ["save"], "when": [{ "os": "windows" }] } },
+      "installDir": { "Kena": {} }
+    },
+    "Fallout: New Vegas": {
+      "registry": { "HKEY_CURRENT_USER/Software/Bethesda Softworks/FalloutNV": { "tags": ["save"] } },
+      "steam": { "id": 22380 },
+      "unsupported": "registry_only"
+    },
+    "Stardew Valley": {
+      "files": {
+        "<winAppData>/StardewValley/Saves": { "tags": ["save"], "when": [{ "os": "windows" }] },
+        "<xdgConfig>/StardewValley/Saves": { "tags": ["save"], "when": [{ "os": "linux" }] }
+      },
+      "installDir": { "Stardew Valley": {} },
+      "steam": { "id": 413150 },
+      "gog": { "id": 1453375253 }
+    }
+  }
+}

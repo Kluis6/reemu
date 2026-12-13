@@ -2,6 +2,7 @@ import {
   CloudSyncRegular,
   DesktopRegular,
   DeveloperBoardRegular,
+  GamesRegular,
   GlobeRegular,
   KeyboardRegular,
   LibraryRegular,
@@ -22,6 +23,7 @@ import type { FluentIcon } from "@fluentui/react-icons";
 export const SETTINGS_SECTIONS = [
   { key: "perfil", id: "profile", Icon: PersonRegular },
   { key: "sincronizacao", id: "sync", Icon: CloudSyncRegular },
+  { key: "jogos-pc", id: "pcGames", Icon: GamesRegular },
   { key: "conquistas", id: "achievements", Icon: TrophyRegular },
   { key: "aparencia", id: "appearance", Icon: PaintBrushRegular },
   { key: "biblioteca", id: "library", Icon: LibraryRegular },
