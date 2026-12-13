@@ -945,9 +945,13 @@ no `emu-session`, ver `docs/historico.md`).
         abre o `Doukutsu.exe` freeware (só ele vira jogo na pasta), OpenGL
         core 2.1. O loader confere a pasta `data`. O Quit do menu do jogo
         pede SHUTDOWN (item acima).
-      - **Restam no grupo de rota gráfica:** `thepowdertoy` (depende da
-        abertura sem conteúdo, etapa 4) e `omicron` (só Linux x64). Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar`
-        primeiro).
+      - The Powder Toy integrado (2026-12-12): plataforma nova `powdertoy`,
+        abre um save `.cps`; desenha por software apesar do Core Info. O
+        loader confere o cabeçalho do save (sem ele o processo cai); Rewind
+        desligado. Falta o ReEmu repassar mouse/pointer aos cores (o jogo
+        é feito para mouse; hoje vai pelo RetroPad).
+      - **Resta no grupo de rota gráfica:** `omicron` (só Linux x64).
+        Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar` primeiro).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

@@ -541,6 +541,15 @@ pub const CATALOG: &[CatalogEntry] = &[
         "Cave Story (Doukutsu.exe)",
         "MIT",
     ),
+    // Simulação de física; abre um `.cps` (save do The Powder Toy). O Core
+    // Info diz `hw_render = true`, mas o port desenha por software (não chama
+    // SET_HW_RENDER).
+    sw(
+        "thepowdertoy_libretro",
+        "The Powder Toy",
+        "The Powder Toy (simulação de física)",
+        "GPLv3",
+    ),
     // --- gerados por scripts/gen_core_catalog.py (libretro-core-info) ---
     sw("crocods_libretro", "CrocoDS", "Amstrad CPC", "MIT"),
     sw("dice_libretro", "DICE", "Arcade", "GPLv3"),
@@ -1005,6 +1014,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("duke nukem 3d"), "duke3d");
     add(word("vircon32"), "vircon32");
     add(has("cave story"), "cavestory");
+    add(has("powder toy"), "powdertoy");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1397,6 +1407,7 @@ mod tests {
         assert_eq!(system_ids("uzdoom_libretro"), vec!["doom"]);
         assert_eq!(system_ids("vircon32_libretro"), vec!["vircon32"]);
         assert_eq!(system_ids("doukutsu_rs_libretro"), vec!["cavestory"]);
+        assert_eq!(system_ids("thepowdertoy_libretro"), vec!["powdertoy"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3867,6 +3878,88 @@ mod tests {
             .into()
     }
 
+    /// Um `.cps` sem cabeçalho de save é recusado antes do core: o `GameSave`
+    /// do port lança `ParseException` e o `retro_load_game` não a captura (o
+    /// processo cai). Dois saves OPS1 sintéticos, gerados aqui com um
+    /// documento BSON e bzip2: um vazio e um com `wallMap` todo de parede
+    /// (tipo 8, `WL_WALL`). A parede pinta o centro de cinza; o vazio fica
+    /// preto.
+    fn powdertoy_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        // "OPS1", versão 92, CELL 4, 153x96 blocos, tamanho do BSON e o BSON
+        // em bzip2. Vazio: `{}`. Parede: `{wallMap: <bin 0x80, 153*96 x 8>}`.
+        const EMPTY_SAVE: [u8; 49] = [
+            0x4f, 0x50, 0x53, 0x31, 0x5c, 0x04, 0x99, 0x60, 0x05, 0x00, 0x00, 0x00, 0x42, 0x5a,
+            0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0xd1, 0x16, 0xa0, 0x6d, 0x00, 0x00,
+            0x02, 0xc0, 0x00, 0x42, 0x00, 0x20, 0x00, 0x21, 0x00, 0x82, 0x93, 0x17, 0x72, 0x45,
+            0x38, 0x50, 0x90, 0xd1, 0x16, 0xa0, 0x6d,
+        ];
+        const WALL_SAVE: [u8; 85] = [
+            0x4f, 0x50, 0x53, 0x31, 0x5c, 0x04, 0x99, 0x60, 0x73, 0x39, 0x00, 0x00, 0x42, 0x5a,
+            0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0xa9, 0xa9, 0x4b, 0x4a, 0x00, 0x00,
+            0x7c, 0x4d, 0xe0, 0xc2, 0x40, 0x00, 0x20, 0x00, 0x02, 0x60, 0x04, 0x48, 0x80, 0x40,
+            0x00, 0x02, 0x00, 0x00, 0x08, 0x20, 0x00, 0x21, 0x15, 0x09, 0x84, 0x3d, 0xa8, 0x40,
+            0x00, 0x0c, 0x16, 0xe5, 0x5c, 0x88, 0x2c, 0xd8, 0xa8, 0x95, 0xf5, 0x6a, 0x56, 0x21,
+            0xe4, 0xb7, 0x04, 0x5e, 0x8b, 0xb9, 0x22, 0x9c, 0x28, 0x48, 0x54, 0xd4, 0xa5, 0xa5,
+            0x00,
+        ];
+        let system = cores_dir.join("powdertoy-system");
+        std::fs::create_dir_all(&system).unwrap();
+        let run = |name: &str, bytes: &[u8]| {
+            let content = cores_dir.join(name);
+            std::fs::write(&content, bytes).unwrap();
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "thepowdertoy_libretro".as_ref(),
+                    content.as_os_str(),
+                    "30".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join("run.txt"),
+                &[("REEMU_HW_TRACE", "1".as_ref())],
+            )
+        };
+        let center = |output: &str| {
+            output.lines().find_map(|line| {
+                let rgb: Vec<u8> = line
+                    .strip_prefix("REEMU_RUN_CENTER\t")?
+                    .split('\t')
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                (rgb.len() == 3).then(|| [rgb[0], rgb[1], rgb[2]])
+            })
+        };
+
+        let (status, output, detail) = run("powdertoy-lixo.cps", b"nao e um save do TPT");
+        if status.and_then(|status| status.code()) != Some(2)
+            || !output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains("OPS1"))
+        {
+            return format!("FALHA: The Powder Toy com save inválido: {output}{detail}");
+        }
+        let (status, empty, detail) = run("powdertoy-vazio.cps", &EMPTY_SAVE);
+        if !status.is_some_and(|status| status.success()) || center(&empty) != Some([0, 0, 0]) {
+            return format!("FALHA: The Powder Toy com save vazio: {empty}{detail}");
+        }
+        let (status, wall, detail) = run("powdertoy-parede.cps", &WALL_SAVE);
+        let gray = center(&wall).is_some_and(|[r, g, b]| r > 0 && r == g && g == b);
+        if !status.is_some_and(|status| status.success())
+            || !gray
+            || wall.lines().any(|line| line.starts_with("REEMU_HW\t"))
+            || !wall
+                .lines()
+                .any(|line| line.ends_with("\tok") && line.starts_with("REEMU_RUN_OK\t"))
+        {
+            return format!("FALHA: The Powder Toy com save de parede: {wall}{detail}");
+        }
+        "save inválido recusado antes do core; save sintético desenha a parede por software e serializa"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4675,6 +4768,7 @@ mod tests {
                 ("uzdoom_libretro", "ok") => uzdoom_smoke(&host, &path, &cores_dir),
                 ("vircon32_libretro", "ok") => vircon32_smoke(&host, &path, &cores_dir),
                 ("doukutsu_rs_libretro", "ok") => doukutsu_rs_smoke(&host, &path, &cores_dir),
+                ("thepowdertoy_libretro", "ok") => powdertoy_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

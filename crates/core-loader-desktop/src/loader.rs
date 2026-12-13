@@ -354,6 +354,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "doukutsu_rs_libretro" {
             validate_doukutsu_rs_content(Path::new(rom_path))?;
         }
+        if core_id.0 == "thepowdertoy_libretro" {
+            validate_powdertoy_save(Path::new(rom_path))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1354,6 +1357,30 @@ fn validate_doukutsu_rs_content(path: &Path) -> Result<(), CoreLoadError> {
     }
 }
 
+/// Um save do The Powder Toy tem mais de 15 bytes e começa com `OPS1` ou,
+/// nos formatos antigos, `fuC` ou `PSv` (`GameSave::read` no
+/// `src/client/GameSave.cpp` do port libretro). Fora disso o `GameSave` lança
+/// `ParseException`, que o `retro_load_game` do port não captura: o processo
+/// cai. A conferência só cobre o cabeçalho; um save com o cabeçalho certo e o
+/// resto corrompido ainda derruba o core-host (não verificado além disso).
+fn validate_powdertoy_save(path: &Path) -> Result<(), CoreLoadError> {
+    use std::io::Read;
+
+    let mut head = [0u8; 16];
+    let ok = std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .is_ok()
+        && (head.starts_with(b"OPS1") || head.starts_with(b"fuC") || head.starts_with(b"PSv"));
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreLoadError::LoadFailed(
+            "Este arquivo .cps não é um save do The Powder Toy (o cabeçalho OPS1 não confere)."
+                .into(),
+        ))
+    }
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1534,6 +1561,28 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod powdertoy_tests {
+    use super::validate_powdertoy_save;
+
+    #[test]
+    fn accepts_only_save_headers_the_port_reads() {
+        let dir = std::env::temp_dir().join(format!("reemu-powdertoy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let check = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            validate_powdertoy_save(&path).is_ok()
+        };
+        assert!(check("ops.cps", b"OPS1\x5c\x04\x99\x60\x05\0\0\0BZh91AY"));
+        assert!(check("antigo.cps", b"fuC\0\0\0\0\0\0\0\0\0\0\0\0\0"));
+        assert!(!check("nova.cps", b"OPS2\x5c\x04\x99\x60\x05\0\0\0BZh91AY"));
+        assert!(!check("curto.cps", b"OPS1"));
+        assert!(!check("lixo.cps", b"nao e um save do TPT"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

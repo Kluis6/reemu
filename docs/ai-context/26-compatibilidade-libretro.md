@@ -104,9 +104,10 @@ acompanham a fila de integração.
    `eduke32` entrou com a conferência do `GAME.CON` e da paleta no loader,
    e `uzdoom` com a do IWAD. `vircon32` entrou com a conferência do
    cartucho e sem Rewind. `doukutsu_rs` entrou abrindo o `Doukutsu.exe`
-   (plataforma `cavestory`), com a conferência da pasta `data`. O grupo
-   segue com `vitaquake3`, `thepowdertoy` e `omicron` (este só para Linux
-   x64).
+   (plataforma `cavestory`), com a conferência da pasta `data`, e
+   `thepowdertoy` abrindo um save `.cps` (plataforma `powdertoy`), por
+   software. O grupo segue com `vitaquake3` e `omicron` (este só para
+   Linux x64).
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
    `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
    alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,

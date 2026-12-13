@@ -71,9 +71,11 @@ pub fn rewind_stride_for(system_id: &str, core_id: &str) -> Option<u32> {
 
     match sys.as_str() {
         // Vircon32: o estado leva os 16 MiB de RAM e as texturas de 4 MiB do
-        // cartucho (`Constants.hpp` do vircon32-libretro).
+        // cartucho (`Constants.hpp` do vircon32-libretro). The Powder Toy: o
+        // estado é a simulação inteira salva e comprimida a cada chamada
+        // (`Simulation::Save` + `Serialise` no port), de tamanho variável.
         "dreamcast" | "naomi" | "atomiswave" | "model3" | "psp" | "ps2" | "gamecube" | "wii"
-        | "laserdisc" | "vircon32" => None,
+        | "laserdisc" | "vircon32" | "powdertoy" => None,
         "nes"
         | "fds"
         | "snes"
@@ -214,7 +216,15 @@ mod tests {
             );
         }
 
-        for heavy in ["dreamcast", "model3", "psp", "ps2", "gamecube", "vircon32"] {
+        for heavy in [
+            "dreamcast",
+            "model3",
+            "psp",
+            "ps2",
+            "gamecube",
+            "vircon32",
+            "powdertoy",
+        ] {
             assert_eq!(rewind_stride_for(heavy, "some_libretro"), None, "{heavy}");
         }
 
