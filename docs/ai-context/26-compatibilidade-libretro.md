@@ -110,8 +110,9 @@ acompanham a fila de integração.
    dono do projeto, como o primeiro core só de Linux do catálogo. O grupo
    segue com `vitaquake3`.
 3. **3DS e Dreamcast (etapa 5).** `azahar` entrou em OpenGL, com as duas
-   telas empilhadas por padrão e o toque pelo analógico direito; seguem
-   `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
+   telas empilhadas por padrão e o toque pelo analógico direito. `citra`
+   entrou do mesmo jeito, depois de o contexto OpenGL core subir até a
+   versão mais alta do driver; seguem `citra2018` e `panda3ds`. Validar `parallel_dc` como
    alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,
    com as validações restantes no [plano do Dolphin](25-dolphin-libretro.md).
 4. **Pilotos de outros consoles (etapa 6).** `play` e `pcee2` como

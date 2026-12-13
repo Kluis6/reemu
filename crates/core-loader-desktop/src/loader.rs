@@ -746,11 +746,13 @@ impl DesktopCoreLoader {
             if let Some(st) = ffi_state::lock().as_mut() {
                 // O HypseusHW devolve true para mostrar a própria tela de
                 // erro. Entregamos a mensagem ao app e encerramos o load. O
-                // Azahar devolve false e explica o motivo (ROM criptografada,
-                // formato) por SET_MESSAGE.
-                st.load_message =
-                    matches!(core_id.0.as_str(), "hypseushw_libretro" | "azahar_libretro")
-                        .then(String::new);
+                // Azahar e o Citra devolvem false e explicam o motivo (ROM
+                // criptografada, formato) por SET_MESSAGE.
+                st.load_message = matches!(
+                    core_id.0.as_str(),
+                    "hypseushw_libretro" | "azahar_libretro" | "citra_libretro"
+                )
+                .then(String::new);
                 st.game_info_ext = Some(ffi_state::GameInfoExt::new(
                     Path::new(original_path),
                     Path::new(rom_path),
@@ -781,12 +783,10 @@ impl DesktopCoreLoader {
             }
             drop(raw);
             drop(guard);
-            let load_error = load_error.map(|msg| {
-                if core_id.0 == "azahar_libretro" {
-                    azahar_load_message(&msg)
-                } else {
-                    msg
-                }
+            let load_error = load_error.map(|msg| match core_id.0.as_str() {
+                "azahar_libretro" => azahar_load_message(&msg),
+                "citra_libretro" => citra_load_message(&msg),
+                _ => msg,
             });
             let load_error = load_error.or_else(|| {
                 (core_id.0 == "openmsx_libretro").then(|| match content_ext.as_str() {
@@ -1440,6 +1440,36 @@ fn azahar_load_message(msg: &str) -> String {
     }
 }
 
+/// Mensagens do `retro_load_game` do Citra (`citra_libretro.cpp` do
+/// libretro/citra, revisão a0483e9, `switch (load_result)`) em português;
+/// outra mensagem passa como veio. A de ROM criptografada continua com um
+/// link da wiki do Citra, por isso a comparação pelo começo. Sem as chaves
+/// AES, o Citra recusa uma ROM criptografada com a mesma mensagem de um
+/// arquivo que não é jogo ("Failed to determine system mode!", depois de
+/// registrar "Secure1 KeyX missing"), então essa tradução cobre os dois.
+fn citra_load_message(msg: &str) -> String {
+    if msg.starts_with("The game that you are trying to load must be decrypted") {
+        return "Esta ROM de 3DS está criptografada. O Citra só abre ROMs descriptografadas."
+            .into();
+    }
+    match msg {
+        "Error while loading ROM: The ROM format is not supported."
+        | "Failed to obtain loader for specified ROM!" => {
+            "O Citra não reconhece o formato deste arquivo como jogo de 3DS.".into()
+        }
+        "Failed to determine system mode!" => {
+            "O Citra não conseguiu abrir este arquivo: não é um jogo de 3DS ou é uma ROM \
+             criptografada (o Citra só abre ROMs descriptografadas)."
+                .into()
+        }
+        "Failed to load ROM!" => "O Citra não conseguiu carregar este jogo de 3DS.".into(),
+        "Error loading the specified application as it is GBA Virtual Console" => {
+            "O Citra não roda títulos do Virtual Console de Game Boy Advance.".into()
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1638,6 +1668,33 @@ mod azahar_tests {
         );
         assert!(azahar_load_message("Failed to load ROM metadata.").contains("formato"));
         assert_eq!(azahar_load_message("outra"), "outra");
+    }
+}
+
+#[cfg(test)]
+mod citra_tests {
+    use super::citra_load_message;
+
+    #[test]
+    fn translates_the_cores_load_messages() {
+        let encrypted = "The game that you are trying to load must be decrypted before being \
+                         used with Citra. \n\n For more information on dumping and decrypting \
+                         games, please refer to: https://citra-emu.org/wiki/Dumping-Game-Cartridges";
+        assert!(citra_load_message(encrypted).contains("criptografada"));
+        for format in [
+            "Error while loading ROM: The ROM format is not supported.",
+            "Failed to obtain loader for specified ROM!",
+        ] {
+            assert!(citra_load_message(format).contains("formato"), "{format}");
+        }
+        let mode = citra_load_message("Failed to determine system mode!");
+        assert!(mode.contains("não é um jogo de 3DS") && mode.contains("criptografada"));
+        assert!(citra_load_message("Failed to load ROM!").contains("carregar"));
+        assert!(citra_load_message(
+            "Error loading the specified application as it is GBA Virtual Console"
+        )
+        .contains("Virtual Console"));
+        assert_eq!(citra_load_message("outra"), "outra");
     }
 }
 

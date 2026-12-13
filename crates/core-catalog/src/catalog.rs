@@ -235,6 +235,10 @@ pub const CATALOG: &[CatalogEntry] = &[
     // Pergunta GET_PREFERRED_HW_RENDER e pede OpenGL core 4.3; só abre ROMs
     // descriptografadas.
     gl("azahar_libretro", "Azahar", "Nintendo 3DS", "GPLv3+"),
+    // Pede OpenGL core 3.3, mas o renderizador usa funções do 4.x: depende de
+    // o contexto subir até a versão mais alta do driver (`gl_context.rs`).
+    // Só abre ROMs descriptografadas.
+    gl("citra_libretro", "Citra", "Nintendo 3DS", "GPLv2+"),
     // --- Nintendo 64 (GL) ---
     gl(
         "mupen64plus_next_libretro",
@@ -1450,6 +1454,7 @@ mod tests {
         assert_eq!(system_ids("thepowdertoy_libretro"), vec!["powdertoy"]);
         assert_eq!(system_ids("omicron_libretro"), vec!["omicron"]);
         assert_eq!(system_ids("azahar_libretro"), vec!["n3ds"]);
+        assert_eq!(system_ids("citra_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -1555,8 +1560,16 @@ mod tests {
     ) -> (Option<std::process::ExitStatus>, String, String) {
         use std::process::{Command, Stdio};
         use std::time::{Duration, Instant};
+        // Caminho absoluto: a pasta de trabalho do filho muda logo abaixo.
+        let host = std::path::absolute(host).unwrap_or_else(|_| host.to_path_buf());
         let mut cmd = Command::new(host);
         cmd.envs(envs.iter().copied());
+        // Pasta de trabalho temporária (a do arquivo de saída): cores gravam
+        // arquivos nela (`grpfiles.cache` do EDuke32, `imgui.ini` do
+        // doukutsu-rs), e a pasta do teste é a do crate, dentro do repositório.
+        if let Some(dir) = out_path.parent() {
+            cmd.current_dir(dir);
+        }
         // mesmo tratamento do app pra core que pede pilha executável
         if let Some((k, v)) = core_loader_desktop::exec_stack_env(core) {
             cmd.env(k, v);
@@ -4005,12 +4018,21 @@ mod tests {
     /// Um arquivo que não é jogo de 3DS e um NCCH sintético sem o flag
     /// `NoCrypto` são recusados no `retro_load_game`, com a mensagem do core
     /// traduzida pelo loader. Com `REEMU_3DS_GAME` (um `.3dsx` homebrew, como
-    /// o Super Haxagon), roda o jogo no OpenGL core 4.3 e exige imagem com cor
+    /// o Super Haxagon), roda o jogo no OpenGL core e exige imagem com cor
     /// nas duas telas empilhadas (400x480). Áudio fica de fora: homebrew só
-    /// toca som com o firmware DSP copiado de um 3DS.
-    fn azahar_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
-        let system = cores_dir.join("azahar-system");
-        let saves = cores_dir.join("azahar-saves");
+    /// toca som com o firmware DSP copiado de um 3DS. Serve ao Azahar (pede
+    /// 4.3) e ao Citra (pede 3.3, mas só roda num contexto 4.x). `refusals`
+    /// é o trecho esperado na recusa do arquivo inválido e na do NCCH: o
+    /// Citra dá a mesma mensagem para os dois.
+    fn n3ds_smoke(
+        host: &Path,
+        core: &Path,
+        cores_dir: &Path,
+        (core_id, name, gl_version): (&str, &str, &str),
+        refusals: (&str, &str),
+    ) -> String {
+        let system = cores_dir.join(format!("{core_id}-system"));
+        let saves = cores_dir.join(format!("{core_id}-saves"));
         std::fs::create_dir_all(&system).unwrap();
         std::fs::create_dir_all(&saves).unwrap();
         let run = |content: &Path, frames: &str| {
@@ -4020,7 +4042,7 @@ mod tests {
                 &[
                     "--run".as_ref(),
                     cores_dir.as_os_str(),
-                    "azahar_libretro".as_ref(),
+                    core_id.as_ref(),
                     content.as_os_str(),
                     frames.as_ref(),
                     system.as_os_str(),
@@ -4039,23 +4061,22 @@ mod tests {
                 .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains(text))
         };
 
-        let junk = cores_dir.join("azahar-lixo.3ds");
+        let junk = cores_dir.join(format!("{core_id}-lixo.3ds"));
         std::fs::write(&junk, b"nao e um jogo de 3DS").unwrap();
         let (status, output, detail) = run(&junk, "10");
-        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, "formato") {
-            return format!("FALHA: Azahar com arquivo inválido: {output}{detail}");
+        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, refusals.0) {
+            return format!("FALHA: {name} com arquivo inválido: {output}{detail}");
         }
         // NCCH na 0x100, tamanho em unidades de 0x200, `flags[7]` (0x18F) sem
         // o bit `NoCrypto` (0x04): o loader do core o trata como criptografado.
         let mut ncch = vec![0u8; 0x4000];
         ncch[0x100..0x104].copy_from_slice(b"NCCH");
         ncch[0x104..0x108].copy_from_slice(&(0x4000u32 / 0x200).to_le_bytes());
-        let encrypted = cores_dir.join("azahar-cripto.cxi");
+        let encrypted = cores_dir.join(format!("{core_id}-cripto.cxi"));
         std::fs::write(&encrypted, &ncch).unwrap();
         let (status, output, detail) = run(&encrypted, "10");
-        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, "criptografada")
-        {
-            return format!("FALHA: Azahar com NCCH criptografado: {output}{detail}");
+        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, refusals.1) {
+            return format!("FALHA: {name} com NCCH criptografado: {output}{detail}");
         }
         let Some(game) = std::env::var_os("REEMU_3DS_GAME").map(PathBuf::from) else {
             return "inválido e criptografado recusados com a mensagem do core; jogo pendente (REEMU_3DS_GAME)"
@@ -4072,19 +4093,19 @@ mod tests {
                 fields.len() == 2 && fields[1] > 0
             })
         });
+        let hw = format!("REEMU_HW\tset_hw_render\t3\t{gl_version}\taceito");
         if !status.is_some_and(|status| status.success())
             || !played
             || !output
                 .lines()
                 .any(|line| line == "REEMU_RUN_SIZE\t400\t480")
-            || !output
-                .lines()
-                .any(|line| line == "REEMU_HW\tset_hw_render\t3\t4.3\taceito")
+            || !output.lines().any(|line| line == hw)
         {
-            return format!("FALHA: Azahar com o jogo: {output}{detail}");
+            return format!("FALHA: {name} com o jogo: {output}{detail}");
         }
-        "inválido e criptografado recusados com a mensagem do core; OpenGL core 4.3 aceito e jogo nas duas telas (400x480)"
-            .into()
+        format!(
+            "inválido e criptografado recusados com a mensagem do core; OpenGL core {gl_version} aceito e jogo nas duas telas (400x480)"
+        )
     }
 
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
@@ -4897,7 +4918,20 @@ mod tests {
                 ("vircon32_libretro", "ok") => vircon32_smoke(&host, &path, &cores_dir),
                 ("doukutsu_rs_libretro", "ok") => doukutsu_rs_smoke(&host, &path, &cores_dir),
                 ("thepowdertoy_libretro", "ok") => powdertoy_smoke(&host, &path, &cores_dir),
-                ("azahar_libretro", "ok") => azahar_smoke(&host, &path, &cores_dir),
+                ("azahar_libretro", "ok") => n3ds_smoke(
+                    &host,
+                    &path,
+                    &cores_dir,
+                    ("azahar_libretro", "Azahar", "4.3"),
+                    ("formato", "criptografada"),
+                ),
+                ("citra_libretro", "ok") => n3ds_smoke(
+                    &host,
+                    &path,
+                    &cores_dir,
+                    ("citra_libretro", "Citra", "3.3"),
+                    ("não é um jogo de 3DS", "criptografada"),
+                ),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

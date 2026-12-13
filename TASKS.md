@@ -216,6 +216,10 @@ o card atual fica.
       sessão desktop Linux para os testes de interface, controle e vídeo.
       - **Menu de energia.** Validar desligamento e reinício numa sessão
         desktop Linux com systemd e conferir o aviso quando o sistema recusar.
+      - **Contexto OpenGL core no EGL.** No Windows, o contexto core passou
+        a subir da versão pedida até 4.6 (2026-12-12, por causa do Citra).
+        Conferir com o Citra se o EGL do Mesa e o da NVIDIA já entregam a
+        versão mais alta ou se precisam da mesma escada.
       - **Cores Libretro.** Rodar a fumaça do catálogo com `bsnes-jg`,
         `Mesen-S`, `Mesen2` e `DoubleCherryGB`. Repetir os testes de cartucho,
         vídeo, áudio, RetroPad, save states e persistência da SRAM. Cobrir Famicom Disk
@@ -565,6 +569,15 @@ Regra do projeto: cada decisão de GPU com a documentação oficial (CLAUDE.md).
 As fontes já conferidas estão citadas em cada item; o resto fica marcado "a
 conferir".
 
+- [x] `done` — **Contexto OpenGL core na versão mais alta** (2026-12-12):
+      o `Wgl::create` tenta 4.6, 4.5, ... até a versão pedida quando o core
+      pede perfil core 3.2 ou mais, como o `wgl_ctx.c` do RetroArch (revisão
+      63537b0). A WGL_ARB_create_context permite devolver uma versão maior
+      no mesmo perfil, mas o driver da NVIDIA dá a exata; o Citra pede 3.3,
+      usa funções do 4.x e caía. Compatibilidade e ES seguem na versão
+      exata. Revalidados em 4.6 com jogos reais: SwanStation, Flycast,
+      Dolphin, PCSX2, melonDS DS, Citra e Azahar. EGL fica na
+      [tarefa de Linux](#testes-em-linux-x64).
 - [x] `done` — **Interop GL devolve o FBO do core** (2026-12-06): o Dolphin
       em OpenGL dava tela preta nas telas 2D porque o filho trocava o FBO
       ligado antes de cada `retro_run` (`CoreFbBindings` em `gl_context.rs`,
@@ -962,8 +975,14 @@ no `emu-session`, ver `docs/historico.md`).
         formato). Pendentes: áudio com jogo real (homebrew precisa do
         firmware DSP), Vulkan (mudaria a rota de GPU; avisar antes), mouse
         e pointer como toque.
-      - **Próximo, pela ordem aprovada:** `citra`, `citra2018` e
-        `panda3ds`; depois `parallel_dc` (Dreamcast).
+      - Citra integrado (2026-12-12): 3DS em OpenGL, ao lado do Azahar (que
+        segue o padrão pela ordem do catálogo). Pede OpenGL core 3.3, mas o
+        renderizador usa funções do 4.x e caía com o contexto exato; o WGL
+        passou a criar o contexto core da versão mais alta até a pedida,
+        como o RetroArch. Sem as chaves AES, ROM criptografada e arquivo
+        inválido dão a mesma recusa. Pendentes os mesmos do Azahar.
+      - **Próximo, pela ordem aprovada:** `citra2018` e `panda3ds`; depois
+        `parallel_dc` (Dreamcast).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

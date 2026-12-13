@@ -1608,7 +1608,7 @@ fn create_platform(cfg: &GlConfig) -> Result<(PlatCtx, glow::Context), String> {
     let major = cfg.version_major.max(if is_gles { 2 } else { 3 });
     let ctx = wgl::Wgl::create(major, cfg.version_minor, profile)?;
     log::info!(
-        "WGL {major}.{} ({profile:?}) pra HW render",
+        "WGL pedido {major}.{} ({profile:?}) pra HW render",
         cfg.version_minor
     );
     let gl = unsafe { glow::Context::from_loader_function_cstr(wgl::proc_address) };
@@ -1928,16 +1928,35 @@ mod wgl {
                             Profile::Compat => WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,
                             Profile::Es => WGL_CONTEXT_ES2_PROFILE_BIT_EXT,
                         };
-                        let attrs = [
-                            WGL_CONTEXT_MAJOR_VERSION_ARB,
-                            major as i32,
-                            WGL_CONTEXT_MINOR_VERSION_ARB,
-                            minor as i32,
-                            WGL_CONTEXT_PROFILE_MASK_ARB,
-                            bit,
-                            0,
-                        ];
-                        let ctx = create(hdc, std::ptr::null_mut(), attrs.as_ptr());
+                        // Perfil Core: da versão mais alta até a pedida, como o
+                        // RetroArch (ver `core_profile_versions`). Compat e ES
+                        // continuam na versão exata que o core pediu.
+                        let versions = if profile == Profile::Core {
+                            super::core_profile_versions(major, minor)
+                        } else {
+                            vec![(major, minor)]
+                        };
+                        let mut ctx = std::ptr::null_mut();
+                        for (ma, mi) in versions {
+                            let attrs = [
+                                WGL_CONTEXT_MAJOR_VERSION_ARB,
+                                ma as i32,
+                                WGL_CONTEXT_MINOR_VERSION_ARB,
+                                mi as i32,
+                                WGL_CONTEXT_PROFILE_MASK_ARB,
+                                bit,
+                                0,
+                            ];
+                            ctx = create(hdc, std::ptr::null_mut(), attrs.as_ptr());
+                            if !ctx.is_null() {
+                                if (ma, mi) != (major, minor) {
+                                    log::info!(
+                                        "WGL: core pediu {major}.{minor} ({profile:?}); criado {ma}.{mi}"
+                                    );
+                                }
+                                break;
+                            }
+                        }
                         wglMakeCurrent(hdc, std::ptr::null_mut());
                         wglDeleteContext(tmp);
                         if ctx.is_null() {
@@ -2267,6 +2286,41 @@ pub mod readback_stats {
     }
 }
 
+/// Versões de OpenGL Core a tentar, da mais alta até a pedida pelo core.
+///
+/// A WGL_ARB_create_context (registro Khronos) permite devolver, pra um
+/// pedido de 3.2 ou mais, "the requested profile of any later version, so
+/// long as no features have been removed", mas o driver não é obrigado a
+/// subir (o da NVIDIA dá exatamente 3.3 quando se pede 3.3). Cores como o
+/// `citra_libretro` pedem 3.3 e usam funções do 4.x, contando com o que o
+/// RetroArch faz em `gfx/drivers_context/wgl_ctx.c` (revisão 63537b0):
+/// tentar 4.6, 4.5, ... até a versão pedida e ficar com a primeira que o
+/// driver criar. Abaixo de 3.2 não existe perfil Core, então só a pedida.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn core_profile_versions(major: u32, minor: u32) -> Vec<(u32, u32)> {
+    const LADDER: [(u32, u32); 9] = [
+        (4, 6),
+        (4, 5),
+        (4, 4),
+        (4, 3),
+        (4, 2),
+        (4, 1),
+        (4, 0),
+        (3, 3),
+        (3, 2),
+    ];
+    let wanted = (major, minor);
+    if wanted < (3, 2) {
+        return vec![wanted];
+    }
+    let mut out: Vec<(u32, u32)> = LADDER.iter().copied().filter(|&v| v >= wanted).collect();
+    if !out.contains(&wanted) {
+        // versão que a escada não conhece (ex.: 3.4 ou 4.7): tenta ela por último
+        out.push(wanted);
+    }
+    out
+}
+
 /// Inverte as linhas de um buffer RGBA8 `w×h` no lugar (GL bottom-left → top-left).
 /// Só quando a inversão na GPU não está disponível (ver `read_pixels`).
 fn flip_rows_in_place(buf: &mut [u8], w: u32, h: u32) {
@@ -2465,6 +2519,29 @@ impl InteropGlProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_profile_tries_newest_first_down_to_the_request() {
+        assert_eq!(
+            core_profile_versions(3, 3),
+            vec![
+                (4, 6),
+                (4, 5),
+                (4, 4),
+                (4, 3),
+                (4, 2),
+                (4, 1),
+                (4, 0),
+                (3, 3)
+            ]
+        );
+        assert_eq!(core_profile_versions(4, 5), vec![(4, 6), (4, 5)]);
+        assert_eq!(core_profile_versions(3, 2).last(), Some(&(3, 2)));
+        // abaixo de 3.2 não há perfil Core: só a versão pedida
+        assert_eq!(core_profile_versions(3, 1), vec![(3, 1)]);
+        // versão fora da escada entra por último
+        assert_eq!(core_profile_versions(4, 7), vec![(4, 7)]);
+    }
 
     #[test]
     #[ignore = "precisa de EGL em runtime (libEGL + Mesa surfaceless ou $DISPLAY)"]
