@@ -745,8 +745,12 @@ impl DesktopCoreLoader {
             // `GET_GAME_INFO_EXT` só responde durante o `retro_load_game`.
             if let Some(st) = ffi_state::lock().as_mut() {
                 // O HypseusHW devolve true para mostrar a própria tela de
-                // erro. Entregamos a mensagem ao app e encerramos o load.
-                st.load_message = (core_id.0 == "hypseushw_libretro").then(String::new);
+                // erro. Entregamos a mensagem ao app e encerramos o load. O
+                // Azahar devolve false e explica o motivo (ROM criptografada,
+                // formato) por SET_MESSAGE.
+                st.load_message =
+                    matches!(core_id.0.as_str(), "hypseushw_libretro" | "azahar_libretro")
+                        .then(String::new);
                 st.game_info_ext = Some(ffi_state::GameInfoExt::new(
                     Path::new(original_path),
                     Path::new(rom_path),
@@ -777,6 +781,13 @@ impl DesktopCoreLoader {
             }
             drop(raw);
             drop(guard);
+            let load_error = load_error.map(|msg| {
+                if core_id.0 == "azahar_libretro" {
+                    azahar_load_message(&msg)
+                } else {
+                    msg
+                }
+            });
             let load_error = load_error.or_else(|| {
                 (core_id.0 == "openmsx_libretro").then(|| match content_ext.as_str() {
                     "dsk" | "di1" | "di2" | "dmk" | "xsa" | "m3u" => format!(
@@ -1409,6 +1420,26 @@ fn validate_omicron_setup(
     Ok(())
 }
 
+/// Mensagens do `retro_load_game` do Azahar (`citra_libretro.cpp`, conferência
+/// do `LoadKernelMemoryMode` antes do contexto de vídeo) em português; outra
+/// mensagem passa como veio.
+fn azahar_load_message(msg: &str) -> String {
+    match msg {
+        "This ROM is encrypted and must be decrypted before use with Azahar." => {
+            "Esta ROM de 3DS está criptografada. O Azahar só abre ROMs descriptografadas.".into()
+        }
+        "The ROM format is not supported."
+        | "Failed to obtain loader for the specified ROM."
+        | "Failed to load ROM metadata." => {
+            "O Azahar não reconhece o formato deste arquivo como jogo de 3DS.".into()
+        }
+        "GBA Virtual Console titles are not supported." => {
+            "O Azahar não roda títulos do Virtual Console de Game Boy Advance.".into()
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1589,6 +1620,24 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod azahar_tests {
+    use super::azahar_load_message;
+
+    #[test]
+    fn translates_the_cores_load_messages() {
+        let encrypted = "This ROM is encrypted and must be decrypted before use with Azahar.";
+        assert!(azahar_load_message(encrypted).contains("criptografada"));
+        assert!(azahar_load_message("The ROM format is not supported.").contains("formato"));
+        assert!(
+            azahar_load_message("Failed to obtain loader for the specified ROM.")
+                .contains("formato")
+        );
+        assert!(azahar_load_message("Failed to load ROM metadata.").contains("formato"));
+        assert_eq!(azahar_load_message("outra"), "outra");
     }
 }
 

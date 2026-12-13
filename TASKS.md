@@ -956,8 +956,14 @@ no `emu-session`, ver `docs/historico.md`).
         Windows. O loader confere o `omicron.jar` em `system/omicron` e o
         Java. **Pendente:** rodar num Linux x64 (contexto GL, JVM no
         core-host, imagem, áudio, controles e encerramento).
-      - **Próximo, pela ordem aprovada:** 3DS e Dreamcast (`azahar`
-        primeiro).
+      - Azahar integrado (2026-12-12): 3DS em OpenGL core 4.3, duas telas
+        empilhadas (400x480), toque pelo analógico direito. O loader mostra
+        em português o motivo da recusa do core (ROM criptografada,
+        formato). Pendentes: áudio com jogo real (homebrew precisa do
+        firmware DSP), Vulkan (mudaria a rota de GPU; avisar antes), mouse
+        e pointer como toque.
+      - **Próximo, pela ordem aprovada:** `citra`, `citra2018` e
+        `panda3ds`; depois `parallel_dc` (Dreamcast).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

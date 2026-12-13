@@ -74,8 +74,9 @@ pub fn rewind_stride_for(system_id: &str, core_id: &str) -> Option<u32> {
         // cartucho (`Constants.hpp` do vircon32-libretro). The Powder Toy: o
         // estado é a simulação inteira salva e comprimida a cada chamada
         // (`Simulation::Save` + `Serialise` no port), de tamanho variável.
+        // 3DS: a documentação do Azahar diz que o core não tem Rewind.
         "dreamcast" | "naomi" | "atomiswave" | "model3" | "psp" | "ps2" | "gamecube" | "wii"
-        | "laserdisc" | "vircon32" | "powdertoy" => None,
+        | "laserdisc" | "vircon32" | "powdertoy" | "n3ds" => None,
         "nes"
         | "fds"
         | "snes"
@@ -224,6 +225,7 @@ mod tests {
             "gamecube",
             "vircon32",
             "powdertoy",
+            "n3ds",
         ] {
             assert_eq!(rewind_stride_for(heavy, "some_libretro"), None, "{heavy}");
         }

@@ -231,6 +231,10 @@ pub const CATALOG: &[CatalogEntry] = &[
     sw("desmume_libretro", "DeSmuME", "Nintendo DS", "GPLv2"),
     sw("melonds_libretro", "melonDS", "Nintendo DS", "GPLv3"),
     sw("mednafen_vb_libretro", "Beetle VB", "Virtual Boy", "GPLv2"),
+    // --- Nintendo 3DS (GL) ---
+    // Pergunta GET_PREFERRED_HW_RENDER e pede OpenGL core 4.3; só abre ROMs
+    // descriptografadas.
+    gl("azahar_libretro", "Azahar", "Nintendo 3DS", "GPLv3+"),
     // --- Nintendo 64 (GL) ---
     gl(
         "mupen64plus_next_libretro",
@@ -917,6 +921,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(gb, "gb");
     add(gb, "gbc");
     add(has("nintendo ds") || word("nds"), "nds");
+    add(has("nintendo 3ds"), "n3ds");
     add(has("virtual boy"), "vb");
     add(has("nintendo 64"), "n64");
     add(has("gamecube") || word("ngc"), "gamecube");
@@ -1444,6 +1449,7 @@ mod tests {
         assert_eq!(system_ids("doukutsu_rs_libretro"), vec!["cavestory"]);
         assert_eq!(system_ids("thepowdertoy_libretro"), vec!["powdertoy"]);
         assert_eq!(system_ids("omicron_libretro"), vec!["omicron"]);
+        assert_eq!(system_ids("azahar_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -3996,6 +4002,91 @@ mod tests {
             .into()
     }
 
+    /// Um arquivo que não é jogo de 3DS e um NCCH sintético sem o flag
+    /// `NoCrypto` são recusados no `retro_load_game`, com a mensagem do core
+    /// traduzida pelo loader. Com `REEMU_3DS_GAME` (um `.3dsx` homebrew, como
+    /// o Super Haxagon), roda o jogo no OpenGL core 4.3 e exige imagem com cor
+    /// nas duas telas empilhadas (400x480). Áudio fica de fora: homebrew só
+    /// toca som com o firmware DSP copiado de um 3DS.
+    fn azahar_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let system = cores_dir.join("azahar-system");
+        let saves = cores_dir.join("azahar-saves");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        let run = |content: &Path, frames: &str| {
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "azahar_libretro".as_ref(),
+                    content.as_os_str(),
+                    frames.as_ref(),
+                    system.as_os_str(),
+                    "--paced".as_ref(),
+                ],
+                &system.join("run.txt"),
+                &[
+                    ("REEMU_HW_TRACE", "1".as_ref()),
+                    ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                ],
+            )
+        };
+        let refused = |output: &str, text: &str| {
+            output
+                .lines()
+                .any(|line| line.starts_with("REEMU_RUN_ERR\t") && line.contains(text))
+        };
+
+        let junk = cores_dir.join("azahar-lixo.3ds");
+        std::fs::write(&junk, b"nao e um jogo de 3DS").unwrap();
+        let (status, output, detail) = run(&junk, "10");
+        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, "formato") {
+            return format!("FALHA: Azahar com arquivo inválido: {output}{detail}");
+        }
+        // NCCH na 0x100, tamanho em unidades de 0x200, `flags[7]` (0x18F) sem
+        // o bit `NoCrypto` (0x04): o loader do core o trata como criptografado.
+        let mut ncch = vec![0u8; 0x4000];
+        ncch[0x100..0x104].copy_from_slice(b"NCCH");
+        ncch[0x104..0x108].copy_from_slice(&(0x4000u32 / 0x200).to_le_bytes());
+        let encrypted = cores_dir.join("azahar-cripto.cxi");
+        std::fs::write(&encrypted, &ncch).unwrap();
+        let (status, output, detail) = run(&encrypted, "10");
+        if status.and_then(|status| status.code()) != Some(2) || !refused(&output, "criptografada")
+        {
+            return format!("FALHA: Azahar com NCCH criptografado: {output}{detail}");
+        }
+        let Some(game) = std::env::var_os("REEMU_3DS_GAME").map(PathBuf::from) else {
+            return "inválido e criptografado recusados com a mensagem do core; jogo pendente (REEMU_3DS_GAME)"
+                .into();
+        };
+        let (status, output, detail) = run(&game, "300");
+        let played = output.lines().any(|line| {
+            line.strip_prefix("REEMU_RUN_OK\t").is_some_and(|rest| {
+                let fields: Vec<u64> = rest
+                    .split('\t')
+                    .take(2)
+                    .filter_map(|f| f.parse().ok())
+                    .collect();
+                fields.len() == 2 && fields[1] > 0
+            })
+        });
+        if !status.is_some_and(|status| status.success())
+            || !played
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_RUN_SIZE\t400\t480")
+            || !output
+                .lines()
+                .any(|line| line == "REEMU_HW\tset_hw_render\t3\t4.3\taceito")
+        {
+            return format!("FALHA: Azahar com o jogo: {output}{detail}");
+        }
+        "inválido e criptografado recusados com a mensagem do core; OpenGL core 4.3 aceito e jogo nas duas telas (400x480)"
+            .into()
+    }
+
     fn bk_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         use std::io::Write;
 
@@ -4806,6 +4897,7 @@ mod tests {
                 ("vircon32_libretro", "ok") => vircon32_smoke(&host, &path, &cores_dir),
                 ("doukutsu_rs_libretro", "ok") => doukutsu_rs_smoke(&host, &path, &cores_dir),
                 ("thepowdertoy_libretro", "ok") => powdertoy_smoke(&host, &path, &cores_dir),
+                ("azahar_libretro", "ok") => azahar_smoke(&host, &path, &cores_dir),
                 (
                     "vice_xvic_libretro"
                     | "vice_xplus4_libretro"

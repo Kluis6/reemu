@@ -109,7 +109,8 @@ acompanham a fila de integração.
    software. `omicron` (só Linux x64) entrou sem execução, por decisão do
    dono do projeto, como o primeiro core só de Linux do catálogo. O grupo
    segue com `vitaquake3`.
-3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
+3. **3DS e Dreamcast (etapa 5).** `azahar` entrou em OpenGL, com as duas
+   telas empilhadas por padrão e o toque pelo analógico direito; seguem
    `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
    alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,
    com as validações restantes no [plano do Dolphin](25-dolphin-libretro.md).
