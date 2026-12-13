@@ -1382,3 +1382,31 @@ fn dev_autoload(session: &std::sync::Arc<emu_session::EmuSession>) {
         },
     );
 }
+
+#[cfg(test)]
+mod window_config_tests {
+    /// O `tauri.windows.conf.json` entra por JSON Merge Patch (RFC 7396,
+    /// `json_patch::merge` no `tauri-utils`), que troca a lista
+    /// `app.windows` inteira: ele repete a janela do `tauri.conf.json`. Aqui
+    /// os dois só podem diferir no `decorations: false` do Windows, que tira
+    /// a barra nativa para a barra própria do app (`WindowCaption`).
+    #[test]
+    fn windows_config_only_drops_the_native_title_bar() {
+        let base: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let win: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+        assert_eq!(
+            win.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["app"],
+            "o arquivo do Windows só mexe na janela"
+        );
+        assert_eq!(
+            win["app"].as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["windows"]
+        );
+        let mut expected = base["app"]["windows"].clone();
+        expected[0]["decorations"] = serde_json::Value::Bool(false);
+        assert_eq!(win["app"]["windows"], expected);
+    }
+}

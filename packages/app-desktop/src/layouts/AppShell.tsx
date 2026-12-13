@@ -40,6 +40,7 @@ import { PowerMenuDialog } from "../components/PowerMenuDialog";
 import { ProfileDrawer } from "../components/ProfileDrawer";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { RouteTransition } from "../components/RouteTransition";
+import { useCustomCaption } from "../components/WindowCaption";
 import { LoadingState } from "../components/EmptyState";
 import { UpdateDialog } from "../components/UpdateDialog";
 import { ShaderFailureDialog } from "../components/ShaderFailureDialog";
@@ -183,6 +184,9 @@ export function AppShell() {
   const loadingSettings = !!pendingPath && pendingPath !== pathname && SETTINGS_PATH.test(pendingPath);
   const settingsSurface = loadingSettings || SETTINGS_PATH.test(pathname);
   const { on: fullscreen, toggle: toggleFullscreen } = useFullscreen();
+  // Barra própria no Windows (`WindowCaption`): a área vazia da topbar
+  // arrasta a janela, e o clique duplo maximiza.
+  const dragRegion = useCustomCaption() ? "" : undefined;
   const atRoot = pathname === "/";
   const screensaver = useScreensaver(pathname);
   const wallpaperScope = useWallpaperStore((st) => st.scope);
@@ -356,7 +360,7 @@ export function AppShell() {
       <ShaderFailureDialog />
 
       <div className={mergeClasses(s.main, settingsSurface && l.settingsSurface)} data-settings-surface={settingsSurface ? "" : undefined}>
-        <div className={s.topbar} ref={topbarRef} data-nav-topbar>
+        <div className={s.topbar} ref={topbarRef} data-nav-topbar data-tauri-drag-region={dragRegion}>
           <div className={l.topbarControls} ref={topbarControlsRef}>
             {!settingsSurface && !atRoot && backButton}
             <SearchBox
@@ -379,7 +383,7 @@ export function AppShell() {
                 }
               }}
             />
-            <div className={s.topbarSpacer} />
+            <div className={s.topbarSpacer} data-tauri-drag-region={dragRegion} />
             <Tooltip positioning={TOOLTIP_POSITION}
               content={
                 fullscreen

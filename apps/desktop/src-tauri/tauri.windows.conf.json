@@ -1,0 +1,18 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "ReEmu",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": true,
+        "transparent": false,
+        "backgroundColor": "#050506",
+        "decorations": false
+      }
+    ]
+  }
+}
