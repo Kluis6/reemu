@@ -511,19 +511,13 @@ impl DesktopCore {
     /// Drena atualizações de vibração (`RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE`)
     /// registradas desde a última chamada: lista de `(port, strong, weak)`.
     pub fn take_rumble_updates(&mut self) -> Vec<(u8, u16, u16)> {
-        let mut guard = ffi_state::lock();
-        let Some(st) = guard.as_mut() else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for port in 0..4 {
-            if st.rumble_dirty[port] {
-                st.rumble_dirty[port] = false;
-                let (strong, weak) = st.rumble_ports[port];
-                out.push((port as u8, strong, weak));
-            }
-        }
-        out
+        ffi_state::take_rumble()
+    }
+
+    /// Ao retomar da pausa: os motores ligados saem de novo no próximo
+    /// [`Self::take_rumble_updates`] (a pausa mandou zero ao convidado).
+    pub fn resend_rumble(&mut self) {
+        ffi_state::resend_rumble();
     }
 
     /// Core com HW render (GL, Vulkan ou Direct3D 11/12). Os anéis desses

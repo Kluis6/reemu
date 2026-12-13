@@ -1290,6 +1290,10 @@ type RumbleSinkFn = Arc<dyn Fn(u16, u16) + Send + Sync>;
 static LIVE_SEAT_RUMBLE_SINKS: std::sync::LazyLock<Mutex<[Option<RumbleSinkFn>; 4]>> =
     std::sync::LazyLock::new(|| Mutex::new([None, None, None, None]));
 
+/// Bit N = a porta N tem destino de vibração registrado (lido a cada quadro pelo
+/// `snapshot_input`, sem passar pela trava dos destinos).
+static LIVE_SEAT_RUMBLE_MASK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 /// Registra ou remove o destino de vibração (host → convidado) de uma porta de assento.
 pub fn set_live_seat_rumble_sink(port: usize, sink: Option<RumbleSinkFn>) {
     if port >= 4 {
@@ -1298,6 +1302,12 @@ pub fn set_live_seat_rumble_sink(port: usize, sink: Option<RumbleSinkFn>) {
     let mut guard = LIVE_SEAT_RUMBLE_SINKS
         .lock()
         .unwrap_or_else(|p| p.into_inner());
+    let bit = 1u8 << port;
+    if sink.is_some() {
+        LIVE_SEAT_RUMBLE_MASK.fetch_or(bit, Ordering::AcqRel);
+    } else {
+        LIVE_SEAT_RUMBLE_MASK.fetch_and(!bit, Ordering::AcqRel);
+    }
     guard[port] = sink;
 }
 
@@ -1456,6 +1466,7 @@ fn snapshot_input() -> [PortInput; 4] {
             joypad_mask: local_mask | seat_mask,
             sticks,
             triggers,
+            rumble: LIVE_SEAT_RUMBLE_MASK.load(Ordering::Acquire) & (1 << port) != 0,
         }
     })
 }
@@ -3872,6 +3883,23 @@ mod input_merge_tests {
     }
 
     #[test]
+    fn rumble_reaches_the_core_only_on_ports_with_a_seat_sink() {
+        let _guard = GLOBAL_PAD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        clear_live_seat_inputs();
+        assert!(snapshot_input().iter().all(|p| !p.rumble));
+        set_live_seat_rumble_sink(2, Some(Arc::new(|_, _| {})));
+        let snap = snapshot_input();
+        assert_eq!(snap.map(|p| p.rumble), [false, false, true, false]);
+        clear_live_seat_port(2);
+        assert!(!snapshot_input()[2].rumble, "a porta solta não vibra mais");
+        set_live_seat_rumble_sink(1, Some(Arc::new(|_, _| {})));
+        clear_live_seat_inputs();
+        assert!(snapshot_input().iter().all(|p| !p.rumble));
+    }
+
+    #[test]
     fn live_seat_coop_merges_ports_1_to_3_while_keeping_host_on_port_0() {
         let _guard = GLOBAL_PAD_TEST_LOCK
             .lock()
@@ -3969,6 +3997,7 @@ mod input_merge_tests {
             joypad_mask: 0b0001,
             sticks: [(100, 0), (0, 0)],
             triggers: (10, 500),
+            rumble: false,
         };
         let mut ports = [real; 4];
         let mut test = [PortInput::default(); 4];
@@ -3976,6 +4005,7 @@ mod input_merge_tests {
             joypad_mask: 0b0100,
             sticks: [(0, 0), (-200, 300)],
             triggers: (300, 20),
+            rumble: false,
         };
         merge_test_input(&mut ports, &test);
         assert_eq!(ports[1].joypad_mask, 0b0101, "botões por OR");

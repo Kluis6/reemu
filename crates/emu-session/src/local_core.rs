@@ -121,6 +121,9 @@ impl LocalCore {
     pub(crate) fn apply_input(&self, ports: &[PortInput; 4]) {
         let pad = core_loader_desktop::retropad();
         let analog = core_loader_desktop::analog();
+        // Esta rota ainda não leva a vibração do core ao app (só o
+        // `reemu-core-host` a recolhe), então o core ouve `false` em toda porta.
+        core_loader_desktop::set_rumble_ports(0);
         for (port, input) in ports.iter().enumerate() {
             pad.set_mask(port, input.joypad_mask);
             analog.set_stick(port, 0, input.sticks[0].0, input.sticks[0].1);

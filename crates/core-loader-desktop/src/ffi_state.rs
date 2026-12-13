@@ -457,6 +457,18 @@ pub(crate) fn acquire(
 // Callbacks extern "C"
 // ---------------------------------------------------------------------------
 
+/// Portas (bit N = porta N) em que a vibração chega a algum lugar: hoje, um
+/// convidado de assento ao vivo naquela porta. O app manda a cada quadro, junto
+/// do controle (`PortInput::rumble`).
+static RUMBLE_PORTS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Marca as portas com destino de vibração (bit N = porta N). O
+/// `set_rumble_state` responde `true` só nelas, como pede o `libretro.h`
+/// ("If the controller doesn't support rumble, will return false").
+pub fn set_rumble_ports(mask: u8) {
+    RUMBLE_PORTS.store(mask, std::sync::atomic::Ordering::Release);
+}
+
 unsafe extern "C" fn set_rumble_state_cb(port: c_uint, effect: c_uint, strength: u16) -> bool {
     let idx = port as usize;
     if idx >= 4 {
@@ -476,7 +488,41 @@ unsafe extern "C" fn set_rumble_state_cb(port: c_uint, effect: c_uint, strength:
     if *entry != prev {
         st.rumble_dirty[idx] = true;
     }
-    true
+    // O estado fica guardado mesmo sem destino, mas o core só ouve `true`
+    // onde a vibração é atendida.
+    RUMBLE_PORTS.load(std::sync::atomic::Ordering::Acquire) & (1 << idx) != 0
+}
+
+/// Recolhe as portas cuja vibração mudou desde a última chamada:
+/// `(porta, forte, fraco)`.
+pub(crate) fn take_rumble() -> Vec<(u8, u16, u16)> {
+    let mut guard = lock();
+    let Some(st) = guard.as_mut() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for port in 0..4 {
+        if std::mem::take(&mut st.rumble_dirty[port]) {
+            let (strong, weak) = st.rumble_ports[port];
+            out.push((port as u8, strong, weak));
+        }
+    }
+    out
+}
+
+/// Marca para reenvio as portas com motor ligado. A pausa manda zero ao
+/// convidado sem mexer no estado do core; ao retomar, o core pode repetir o
+/// mesmo valor, que não conta como mudança, e o convidado ficaria parado.
+pub(crate) fn resend_rumble() {
+    let mut guard = lock();
+    let Some(st) = guard.as_mut() else {
+        return;
+    };
+    for port in 0..4 {
+        if st.rumble_ports[port] != (0, 0) {
+            st.rumble_dirty[port] = true;
+        }
+    }
 }
 
 pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -> bool {
@@ -1448,6 +1494,60 @@ mod serialization_tests {
 
     fn exclusive() -> std::sync::MutexGuard<'static, ()> {
         CORE_STATE.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn rumble_interface() -> sys::retro_rumble_interface {
+        let mut iface = sys::retro_rumble_interface {
+            set_rumble_state: None,
+        };
+        assert!(unsafe {
+            environment_cb(
+                sys::RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE,
+                (&mut iface as *mut sys::retro_rumble_interface).cast(),
+            )
+        });
+        iface
+    }
+
+    #[test]
+    fn rumble_is_honored_only_on_ports_with_a_destination() {
+        let _serial = exclusive();
+        let dir = std::env::temp_dir();
+        let _guard = acquire(&dir, &dir, &dir).expect("estado do core");
+        let set = rumble_interface()
+            .set_rumble_state
+            .expect("set_rumble_state");
+        set_rumble_ports(0b0010);
+        assert!(!unsafe { set(0, sys::RETRO_RUMBLE_STRONG, 0x8000) });
+        assert!(unsafe { set(1, sys::RETRO_RUMBLE_WEAK, 0x4000) });
+        assert!(!unsafe { set(4, sys::RETRO_RUMBLE_STRONG, 1) });
+        // Sem destino, o estado fica guardado e sai do mesmo jeito.
+        assert_eq!(take_rumble(), vec![(0, 0x8000, 0), (1, 0, 0x4000)]);
+        set_rumble_ports(0);
+        assert!(!unsafe { set(1, sys::RETRO_RUMBLE_WEAK, 0x4000) });
+    }
+
+    #[test]
+    fn resuming_resends_the_motors_that_are_on() {
+        let _serial = exclusive();
+        let dir = std::env::temp_dir();
+        let _guard = acquire(&dir, &dir, &dir).expect("estado do core");
+        let set = rumble_interface()
+            .set_rumble_state
+            .expect("set_rumble_state");
+        unsafe {
+            set(2, sys::RETRO_RUMBLE_STRONG, 0xffff);
+            set(3, sys::RETRO_RUMBLE_WEAK, 0x1000);
+            set(3, sys::RETRO_RUMBLE_WEAK, 0);
+        }
+        assert_eq!(take_rumble(), vec![(2, 0xffff, 0), (3, 0, 0)]);
+        // O core repete o mesmo valor depois da pausa: não é mudança.
+        unsafe { set(2, sys::RETRO_RUMBLE_STRONG, 0xffff) };
+        assert!(take_rumble().is_empty());
+        // Ao retomar, só o motor ligado volta a sair.
+        resend_rumble();
+        assert_eq!(take_rumble(), vec![(2, 0xffff, 0)]);
+        assert!(take_rumble().is_empty());
     }
 
     #[test]

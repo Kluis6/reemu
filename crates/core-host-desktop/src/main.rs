@@ -936,6 +936,10 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 if paused != p {
                     if let Some(c) = core.as_mut() {
                         c.reset_frame_time();
+                        if !p {
+                            // A pausa mandou zero; o motor que segue ligado sai de novo.
+                            c.resend_rumble();
+                        }
                     }
                 }
                 paused = p;
@@ -1349,6 +1353,7 @@ fn apply_input(ports: &[PortInput; 4]) {
     let debug = *DEBUG.get_or_init(|| std::env::var_os("REEMU_INPUT_DEBUG").is_some());
     let pad = core_loader_desktop::retropad();
     let analog = core_loader_desktop::analog();
+    core_loader_desktop::set_rumble_ports(rumble_mask(ports));
     for (port, input) in ports.iter().enumerate() {
         // Diagnóstico: o que o core VAI ver nesta porta (botões + analógico
         // esquerdo), só quando muda.
@@ -1365,6 +1370,15 @@ fn apply_input(ports: &[PortInput; 4]) {
         analog.set_stick(port, 1, input.sticks[1].0, input.sticks[1].1);
         analog.set_triggers(port, input.triggers.0, input.triggers.1);
     }
+}
+
+/// Bit N = a porta N tem destino de vibração (`PortInput::rumble`).
+fn rumble_mask(ports: &[PortInput; 4]) -> u8 {
+    ports
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.rumble)
+        .fold(0, |mask, (port, _)| mask | (1 << port))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1737,16 +1751,15 @@ mod tests {
 
     #[test]
     fn apply_input_reaches_what_the_core_reads() {
-        let mut ports = [PortInput {
-            joypad_mask: 0,
-            sticks: [(0, 0); 2],
-            triggers: (0, 0),
-        }; 4];
+        let mut ports = [PortInput::default(); 4];
         ports[1] = PortInput {
             joypad_mask: 1 << 8,
             sticks: [(100, -200), (-0x8000, 0x7fff)],
             triggers: (10, 0x7fff),
+            rumble: true,
         };
+        ports[3].rumble = true;
+        assert_eq!(rumble_mask(&ports), 0b1010);
         apply_input(&ports);
         let pad = core_loader_desktop::retropad();
         let analog = core_loader_desktop::analog();

@@ -6342,3 +6342,10 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Por quê:** no core-host, VICE (`vice_x64sc`), PUAE, DOSBox Pure e UZDoom registram o callback. Com o modo exclusivo, quem jogava C64 ou Amiga com as setas no lugar do joystick perdia o controle.
 - **Teste:** `keyboard_only_core` em `apps/desktop/src-tauri/src/commands/input.rs`.
 
+
+## 2026-12-13 — Vibração do assento ao vivo: retomar da pausa e resposta do `set_rumble_state` (revisão do PR #135)
+
+- **Pausa:** a pausa manda zero ao convidado sem mexer no estado guardado do core. Ao retomar, o core que repetia o mesmo valor não contava como mudança e o convidado ficava sem vibrar até a intensidade mudar. Agora, ao retomar, o `reemu-core-host` marca para reenvio as portas com motor ligado (`DesktopCore::resend_rumble`).
+- **Resposta ao core:** o `set_rumble_state` respondia `true` em toda porta. O `libretro.h` diz que ele devolve `true` "if the requested rumble state was honored" e `false` quando o controle não tem vibração. O app passa a mandar a cada quadro, no `PortInput::rumble`, quais portas têm destino de vibração (hoje, um convidado de assento ao vivo), e o core só ouve `true` nelas. O estado continua guardado nas outras portas. Na rota de dentro do app (cores Vulkan sem processo filho), que ainda não leva a vibração ao app, a resposta é `false` em toda porta.
+- **Em aberto, da mesma revisão:** levar a vibração da rota de dentro do app ao convidado; e, no convidado ReEmu, usar a vibração recebida, com prazo de validade, porque o canal `pad` perde pacotes e o zero sai uma vez só.
+- **Fonte:** `libretro.h` de <https://github.com/libretro/libretro-common> (`retro_set_rumble_state_t`, `RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE`).
