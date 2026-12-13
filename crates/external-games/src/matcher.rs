@@ -16,6 +16,7 @@ pub struct ProcessSnapshot {
     pub exe: Option<PathBuf>,
     pub cmd: Vec<OsString>,
     pub cwd: Option<PathBuf>,
+    pub run_time_secs: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +37,8 @@ pub struct RunningGame {
     pub install_dir: PathBuf,
     pub source: DetectionSource,
     pub matched_process: Option<String>,
+    #[serde(default)]
+    pub process_run_secs: u64,
 }
 
 /// Processos auxiliares que costumam morar dentro da pasta de um jogo mas
@@ -256,6 +259,11 @@ pub fn find_running_game(
         if let Some(game) = installed.iter().find(|g| {
             g.store == Store::Steam && g.store_id == app_id_str && !ignored_keys.contains(&g.key)
         }) {
+            let fallback_names = fallback_exe_names(game);
+            let matched = processes.iter().find_map(|proc| {
+                match_process_to_game(proc, game, &fallback_names)
+                    .map(|_| (proc.name.to_string_lossy().into_owned(), proc.run_time_secs))
+            });
             return Some(RunningGame {
                 key: game.key.clone(),
                 store: game.store,
@@ -263,7 +271,8 @@ pub fn find_running_game(
                 title: game.title.clone(),
                 install_dir: game.install_dir.clone(),
                 source: DetectionSource::SteamRegistry,
-                matched_process: None,
+                matched_process: matched.as_ref().map(|(n, _)| n.clone()),
+                process_run_secs: matched.map(|(_, secs)| secs).unwrap_or(0),
             });
         }
     }
@@ -289,6 +298,7 @@ pub fn find_running_game(
                     install_dir: game.install_dir.clone(),
                     source,
                     matched_process: Some(proc.name.to_string_lossy().into_owned()),
+                    process_run_secs: proc.run_time_secs,
                 });
             }
         }
@@ -388,6 +398,7 @@ mod tests {
             )),
             cmd: vec![],
             cwd: None,
+            run_time_secs: 5,
         };
         assert!(find_running_game(&games, &[crash], None, &HashSet::new()).is_none());
 
@@ -399,10 +410,12 @@ mod tests {
             )),
             cmd: vec![],
             cwd: None,
+            run_time_secs: 185,
         };
         let found = find_running_game(&games, &[game_proc], None, &HashSet::new()).unwrap();
         assert_eq!(found.source, DetectionSource::ProcessPath);
         assert_eq!(found.matched_process.as_deref(), Some("Cyberpunk2077.exe"));
+        assert_eq!(found.process_run_secs, 185);
     }
 
     #[test]
@@ -414,9 +427,11 @@ mod tests {
             exe: None,
             cmd: vec![],
             cwd: None,
+            run_time_secs: 42,
         };
         let found = find_running_game(&games, &[protected], None, &HashSet::new()).unwrap();
         assert_eq!(found.source, DetectionSource::ProcessNameFallback);
+        assert_eq!(found.process_run_secs, 42);
     }
 
     #[test]
@@ -440,6 +455,7 @@ mod tests {
                 r"Z:\home\deck\.local\share\Steam\steamapps\common\Hades\x64\Hades.exe".into(),
             ],
             cwd: None,
+            run_time_secs: 0,
         };
         let found = find_running_game(&[game], &[proc], None, &HashSet::new()).unwrap();
         assert_eq!(found.key, "steam:1145360");
@@ -481,10 +497,12 @@ mod tests {
             )),
             cmd: vec![],
             cwd: None,
+            run_time_secs: 90,
         };
         let found = find_running_game(&[xbox], &[proc], None, &HashSet::new()).unwrap();
         assert_eq!(found.key, "xbox:9NC7NRD0CM11");
         assert_eq!(found.source, DetectionSource::ProcessPath);
+        assert_eq!(found.process_run_secs, 90);
 
         let gog_dos = InstalledGame {
             key: "gog:1207661913".into(),
@@ -502,6 +520,7 @@ mod tests {
             exe: None,
             cmd: vec![],
             cwd: None,
+            run_time_secs: 0,
         };
         assert!(find_running_game(
             std::slice::from_ref(&gog_dos),
@@ -517,6 +536,7 @@ mod tests {
             exe: Some(PathBuf::from(r"D:\games\Bloodnet\DOSBOX\dosbox.exe")),
             cmd: vec![],
             cwd: None,
+            run_time_secs: 0,
         };
         assert_eq!(
             find_running_game(&[gog_dos], &[path_dosbox], None, &HashSet::new())

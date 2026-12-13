@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import {
   alvanistaAchievements,
   alvanistaFriends,
   alvanistaGameAchievements,
+  onAlvanistaAchievementsRefresh,
 } from '../lib/tauri'
 
 export const ALVANISTA_FRIENDS_KEY = ['alvanista-friends'] as const
@@ -38,6 +39,15 @@ export function preferredAlvanistaAchievementPlatform(
   }
   if (sys === 'xbox' || sys === 'xbox360') {
     return 'xbox'
+  }
+  if (sys === 'steam') {
+    return 'steam'
+  }
+  if (sys === 'gog') {
+    return 'gog'
+  }
+  if (sys === 'epic') {
+    return 'epic'
   }
   return null
 }
@@ -122,6 +132,17 @@ export function useAlvanistaGameAchievements({
   preferPlatform?: string | null
   enabled: boolean
 }) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!enabled || !gameId) return
+    return onAlvanistaAchievementsRefresh((ev) => {
+      if (!ev?.gameId || ev.gameId.toLowerCase() === gameId.toLowerCase()) {
+        void qc.invalidateQueries({ queryKey: [...ALVANISTA_GAME_ACHIEVEMENTS_KEY, gameId] })
+        void qc.invalidateQueries({ queryKey: ALVANISTA_ACHIEVEMENTS_KEY })
+      }
+    })
+  }, [qc, enabled, gameId])
+
   return useQuery({
     queryKey: alvanistaGameAchievementsKey(gameId, platform, preferPlatform),
     queryFn: () =>

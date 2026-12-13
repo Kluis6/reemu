@@ -437,7 +437,7 @@ export function PcGameDetail() {
           <GameAchievementsPanel
             romId=""
             gameUuid={game.gameId ?? null}
-            systemId={game.store === 'xbox' ? 'xbox' : 'pc'}
+            systemId={game.store}
             onPickCatalogGame={openPicker}
             onNavigateSettings={() => navigate('/settings/conquistas')}
             onNavigateAlvanistaSettings={() => navigate('/settings/perfil')}

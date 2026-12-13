@@ -295,6 +295,7 @@ mod tests {
             install_dir: PathBuf::from("/games/Hades"),
             source: DetectionSource::SteamRegistry,
             matched_process: None,
+            process_run_secs: 0,
         }
     }
 

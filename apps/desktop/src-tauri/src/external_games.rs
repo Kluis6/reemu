@@ -835,7 +835,13 @@ async fn resolve_link_for_running(
     (None, game.title.clone())
 }
 
-async fn handle_game_started(app: &AppHandle, st: &Arc<ExternalGamesState>, game: RunningGame) {
+async fn handle_game_started(
+    app: &AppHandle,
+    st: &Arc<ExternalGamesState>,
+    game: RunningGame,
+    started_at: Instant,
+) {
+    let store_slug = game.store.as_str();
     let (game_id, title) = resolve_link_for_running(app, st, &game).await;
     let auto_checkin = {
         let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
@@ -861,11 +867,24 @@ async fn handle_game_started(app: &AppHandle, st: &Arc<ExternalGamesState>, game
             platform: Some("PC".to_owned()),
         }),
     );
-    crate::gamelog::on_external_game_started(app, &game.key, game_id, Some(title), auto_checkin);
+    crate::gamelog::on_external_game_started(
+        app,
+        &game.key,
+        Some(store_slug),
+        game_id,
+        Some(title),
+        Some(started_at),
+        auto_checkin,
+    );
     emit_changed(app);
 }
 
-async fn handle_game_ended(app: &AppHandle, st: &Arc<ExternalGamesState>, game: RunningGame) {
+async fn handle_game_ended(
+    app: &AppHandle,
+    st: &Arc<ExternalGamesState>,
+    game: RunningGame,
+    ended_at: Option<Instant>,
+) {
     {
         let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
         if data.active.as_ref().map(|a| a.key.as_str()) == Some(game.key.as_str()) {
@@ -875,7 +894,7 @@ async fn handle_game_ended(app: &AppHandle, st: &Arc<ExternalGamesState>, game: 
     log::info!("external-games: encerrado '{}' ({})", game.title, game.key);
 
     crate::presence::on_external_game_changed(app, None);
-    crate::gamelog::on_external_game_ended(app, &game.key).await;
+    crate::gamelog::on_external_game_ended(app, &game.key, ended_at).await;
     emit_changed(app);
 }
 
@@ -1028,8 +1047,8 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
             };
             if shutting_down {
                 shot_watcher.clear();
-                if let Some(DetectorEvent::GameEnded(g)) = tracker.clear() {
-                    handle_game_ended(&handle, &st, g).await;
+                if let Some(DetectorEvent::GameEnded { game, ended_at, .. }) = tracker.clear() {
+                    handle_game_ended(&handle, &st, game, Some(ended_at)).await;
                 }
                 break;
             }
@@ -1037,8 +1056,8 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
 
             if !enabled || is_emulator_running(&handle) {
                 shot_watcher.clear();
-                if let Some(DetectorEvent::GameEnded(g)) = tracker.clear() {
-                    handle_game_ended(&handle, &st, g).await;
+                if let Some(DetectorEvent::GameEnded { game, ended_at, .. }) = tracker.clear() {
+                    handle_game_ended(&handle, &st, game, Some(ended_at)).await;
                 } else {
                     let changed = {
                         let mut d = st.inner.lock().unwrap_or_else(|p| p.into_inner());
@@ -1092,13 +1111,13 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
 
             for ev in events {
                 match ev {
-                    DetectorEvent::GameStarted(g) => {
+                    DetectorEvent::GameStarted { game, started_at } => {
                         shot_watcher.start_session(SystemTime::now());
-                        handle_game_started(&handle, &st, g).await;
+                        handle_game_started(&handle, &st, game, started_at).await;
                     }
-                    DetectorEvent::GameEnded(g) => {
+                    DetectorEvent::GameEnded { game, ended_at, .. } => {
                         shot_watcher.clear();
-                        handle_game_ended(&handle, &st, g).await;
+                        handle_game_ended(&handle, &st, game, Some(ended_at)).await;
                     }
                 }
             }
@@ -1143,7 +1162,7 @@ pub async fn on_app_exit(app: &AppHandle) {
     st.wake.notify_waiters();
     if let Some(game) = active {
         crate::presence::on_external_game_changed(app, None);
-        crate::gamelog::on_external_game_ended(app, &game.key).await;
+        crate::gamelog::on_external_game_ended(app, &game.key, None).await;
     }
 }
 
@@ -1387,13 +1406,17 @@ pub fn external_games_set_link(
         let auto_checkin = d.store.prefs.auto_checkin;
         st.persist_locked(&d).map_err(AppError::from)?;
 
-        d.active
-            .as_ref()
-            .filter(|a| a.key == key)
-            .map(|a| (a.title.clone(), resolved_title, auto_checkin))
+        d.active.as_ref().filter(|a| a.key == key).map(|a| {
+            (
+                a.title.clone(),
+                resolved_title,
+                auto_checkin,
+                a.store.as_str(),
+            )
+        })
     };
 
-    if let Some((local_title, resolved_title, auto_checkin)) = active_match {
+    if let Some((local_title, resolved_title, auto_checkin, store_slug)) = active_match {
         let title = resolved_title.unwrap_or(local_title);
         crate::presence::on_external_game_changed(
             &app,
@@ -1404,7 +1427,15 @@ pub fn external_games_set_link(
                 platform: Some("PC".to_owned()),
             }),
         );
-        crate::gamelog::on_external_game_started(&app, &key, clean_id, Some(title), auto_checkin);
+        crate::gamelog::on_external_game_started(
+            &app,
+            &key,
+            Some(store_slug),
+            clean_id,
+            Some(title),
+            None,
+            auto_checkin,
+        );
     }
 
     let dto = st.snapshot_dto();
@@ -1438,7 +1469,7 @@ pub async fn external_games_set_ignored(
     };
 
     if let Some(game) = ended_active {
-        handle_game_ended(&app, &st, game).await;
+        handle_game_ended(&app, &st, game, None).await;
     }
 
     st.wake.notify_waiters();

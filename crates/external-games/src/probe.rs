@@ -45,28 +45,51 @@ impl SysinfoProcessProbe {
                 exe: p.exe().map(std::path::Path::to_path_buf),
                 cmd: p.cmd().to_vec(),
                 cwd: p.cwd().map(std::path::Path::to_path_buf),
+                run_time_secs: p.run_time(),
             })
             .collect()
     }
 }
 
+/// Teto máximo de retroação pelo tempo de execução do processo (12 horas),
+/// alinhado ao limite máximo de uma sessão no Alvanista (`720` minutos).
+const MAX_BACKDATED_PROCESS_RUN_SECS: u64 = 12 * 3600;
+
+fn effective_origin(now: Instant, first_seen: Instant, process_run_secs: u64) -> Instant {
+    let capped = Duration::from_secs(process_run_secs.min(MAX_BACKDATED_PROCESS_RUN_SECS));
+    match now.checked_sub(capped) {
+        Some(proc_start) if proc_start < first_seen => proc_start,
+        _ => first_seen,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DetectorEvent {
-    GameStarted(RunningGame),
-    GameEnded(RunningGame),
+    GameStarted {
+        game: RunningGame,
+        started_at: Instant,
+    },
+    GameEnded {
+        game: RunningGame,
+        started_at: Instant,
+        ended_at: Instant,
+    },
 }
 
 /// Máquina de estados de detecção:
 /// - Exige que o mesmo jogo fique visível por `min_stable` antes de promover
-///   a `active` e emitir `GameStarted` (evita disparos por splash/crash).
-/// - Tolera ausência breve por até `exit_grace` antes de emitir `GameEnded`
-///   (evita cortes quando um launcher passa o bastão ao executável do jogo).
+///   a `active` e emitir `GameStarted` (evita disparos por splash/crash),
+///   preservando o instante real de entrada no processo (`started_at`).
+/// - Tolera ausência breve por até `exit_grace` antes de emitir `GameEnded`,
+///   reportando `ended_at` no último instante em que o processo estava vivo.
 pub struct StabilityTracker {
     min_stable: Duration,
     exit_grace: Duration,
     active: Option<RunningGame>,
+    active_started_at: Option<Instant>,
+    last_seen_at: Option<Instant>,
     missing_since: Option<Instant>,
-    pending: Option<(RunningGame, Instant)>,
+    pending: Option<(RunningGame, Instant, Instant)>,
 }
 
 impl StabilityTracker {
@@ -75,6 +98,8 @@ impl StabilityTracker {
             min_stable,
             exit_grace,
             active: None,
+            active_started_at: None,
+            last_seen_at: None,
             missing_since: None,
             pending: None,
         }
@@ -88,8 +113,12 @@ impl StabilityTracker {
         self.active.as_ref()
     }
 
+    pub fn active_started_at(&self) -> Option<Instant> {
+        self.active_started_at
+    }
+
     pub fn pending(&self) -> Option<&RunningGame> {
-        self.pending.as_ref().map(|(g, _)| g)
+        self.pending.as_ref().map(|(g, _, _)| g)
     }
 
     /// Zera o estado emitindo `GameEnded` se havia um jogo ativo (ex.: quando
@@ -97,7 +126,25 @@ impl StabilityTracker {
     pub fn clear(&mut self) -> Option<DetectorEvent> {
         self.pending = None;
         self.missing_since = None;
-        self.active.take().map(DetectorEvent::GameEnded)
+        let ended_at = self.last_seen_at.take().unwrap_or_else(Instant::now);
+        let started_at = self.active_started_at.take().unwrap_or(ended_at);
+        self.active.take().map(|game| DetectorEvent::GameEnded {
+            game,
+            started_at,
+            ended_at,
+        })
+    }
+
+    fn take_ended_active(&mut self, fallback_now: Instant) -> Option<DetectorEvent> {
+        let game = self.active.take()?;
+        let ended_at = self.last_seen_at.take().unwrap_or(fallback_now);
+        let started_at = self.active_started_at.take().unwrap_or(ended_at);
+        self.missing_since = None;
+        Some(DetectorEvent::GameEnded {
+            game,
+            started_at,
+            ended_at,
+        })
     }
 
     pub fn observe(&mut self, observed: Option<RunningGame>, now: Instant) -> Vec<DetectorEvent> {
@@ -107,7 +154,11 @@ impl StabilityTracker {
             Some(cand) => {
                 if let Some(active) = &self.active {
                     if active.key == cand.key {
-                        // Mesmo jogo continua rodando: atualiza metadados e limpa graça de saída.
+                        // Mesmo jogo continua rodando: atualiza metadados, marca visto agora e limpa graça de saída.
+                        let current_start = self.active_started_at.unwrap_or(now);
+                        self.active_started_at =
+                            Some(effective_origin(now, current_start, cand.process_run_secs));
+                        self.last_seen_at = Some(now);
                         self.active = Some(cand);
                         self.missing_since = None;
                         self.pending = None;
@@ -116,13 +167,18 @@ impl StabilityTracker {
                 }
 
                 // Outro jogo (ou nenhum ativo ainda): acompanha estabilidade do candidato.
-                let promote = match &self.pending {
-                    Some((p, since)) if p.key == cand.key => {
-                        now.saturating_duration_since(*since) >= self.min_stable
+                let (promote, cand_origin) = match &self.pending {
+                    Some((p, seen_since, first_origin)) if p.key == cand.key => {
+                        let origin = effective_origin(now, *first_origin, cand.process_run_secs);
+                        (
+                            now.saturating_duration_since(*seen_since) >= self.min_stable,
+                            origin,
+                        )
                     }
                     _ => {
-                        self.pending = Some((cand.clone(), now));
-                        self.min_stable.is_zero()
+                        let origin = effective_origin(now, now, cand.process_run_secs);
+                        self.pending = Some((cand.clone(), now, origin));
+                        (self.min_stable.is_zero(), origin)
                     }
                 };
 
@@ -130,21 +186,25 @@ impl StabilityTracker {
                 if self.active.is_some() && !promote {
                     let missing_since = *self.missing_since.get_or_insert(now);
                     if now.saturating_duration_since(missing_since) >= self.exit_grace {
-                        if let Some(ended) = self.active.take() {
-                            events.push(DetectorEvent::GameEnded(ended));
+                        if let Some(ev) = self.take_ended_active(missing_since) {
+                            events.push(ev);
                         }
-                        self.missing_since = None;
                     }
                 }
 
                 if promote {
-                    if let Some(ended) = self.active.take() {
-                        events.push(DetectorEvent::GameEnded(ended));
+                    if let Some(ev) = self.take_ended_active(now) {
+                        events.push(ev);
                     }
                     self.missing_since = None;
                     self.pending = None;
+                    self.active_started_at = Some(cand_origin);
+                    self.last_seen_at = Some(now);
                     self.active = Some(cand.clone());
-                    events.push(DetectorEvent::GameStarted(cand));
+                    events.push(DetectorEvent::GameStarted {
+                        game: cand,
+                        started_at: cand_origin,
+                    });
                 }
             }
             None => {
@@ -152,10 +212,9 @@ impl StabilityTracker {
                 if self.active.is_some() {
                     let missing_since = *self.missing_since.get_or_insert(now);
                     if now.saturating_duration_since(missing_since) >= self.exit_grace {
-                        if let Some(ended) = self.active.take() {
-                            events.push(DetectorEvent::GameEnded(ended));
+                        if let Some(ev) = self.take_ended_active(missing_since) {
+                            events.push(ev);
                         }
-                        self.missing_since = None;
                     }
                 }
             }
@@ -181,6 +240,7 @@ mod tests {
             install_dir: PathBuf::from(format!("/games/{id}")),
             source: DetectionSource::ProcessPath,
             matched_process: Some(format!("{id}.exe")),
+            process_run_secs: 0,
         }
     }
 
@@ -198,10 +258,13 @@ mod tests {
             .observe(Some(g.clone()), t0 + Duration::from_secs(20))
             .is_empty());
 
-        // Aos 30s, promove a ativo.
+        // Aos 30s, promove a ativo preservando t0 como started_at!
         assert_eq!(
             tracker.observe(Some(g.clone()), t0 + Duration::from_secs(30)),
-            vec![DetectorEvent::GameStarted(g.clone())]
+            vec![DetectorEvent::GameStarted {
+                game: g.clone(),
+                started_at: t0,
+            }]
         );
         assert_eq!(tracker.active(), Some(&g));
 
@@ -213,15 +276,39 @@ mod tests {
             .observe(Some(g.clone()), t0 + Duration::from_secs(40))
             .is_empty());
 
-        // Ausência de >= 10s encerra.
+        // Ausência de >= 10s encerra reportando ended_at no último instante vivo (t0 + 40s)!
         assert!(tracker
             .observe(None, t0 + Duration::from_secs(50))
             .is_empty());
         assert_eq!(
             tracker.observe(None, t0 + Duration::from_secs(60)),
-            vec![DetectorEvent::GameEnded(g)]
+            vec![DetectorEvent::GameEnded {
+                game: g,
+                started_at: t0,
+                ended_at: t0 + Duration::from_secs(40),
+            }]
         );
         assert!(tracker.active().is_none());
+    }
+
+    #[test]
+    fn backdates_started_at_when_process_was_already_running() {
+        let mut tracker = StabilityTracker::new(Duration::from_secs(30), Duration::from_secs(10));
+        let base = Instant::now();
+        let t0 = base + Duration::from_secs(600);
+        let mut g = mk_game("300", "Heretic + Hexen");
+        g.process_run_secs = 300; // já rodava há 5 minutos antes do ReEmu observar
+
+        assert!(tracker.observe(Some(g.clone()), t0).is_empty());
+        g.process_run_secs = 330;
+        let events = tracker.observe(Some(g.clone()), t0 + Duration::from_secs(30));
+        assert_eq!(
+            events,
+            vec![DetectorEvent::GameStarted {
+                game: g,
+                started_at: base + Duration::from_secs(300),
+            }]
+        );
     }
 
     #[test]
@@ -248,20 +335,30 @@ mod tests {
         tracker.observe(Some(a.clone()), t0);
         assert_eq!(
             tracker.observe(Some(a.clone()), t0 + Duration::from_secs(15)),
-            vec![DetectorEvent::GameStarted(a.clone())]
+            vec![DetectorEvent::GameStarted {
+                game: a.clone(),
+                started_at: t0,
+            }]
         );
 
-        // B aparece em t+20, A some; em t+30 A expira por grace; em t+35 B estabiliza.
+        // B aparece em t+20, A some; em t+30 A expira por grace (ended_at = t+15); em t+35 B estabiliza (started_at = t+20).
         assert!(tracker
             .observe(Some(b.clone()), t0 + Duration::from_secs(20))
             .is_empty());
         assert_eq!(
             tracker.observe(Some(b.clone()), t0 + Duration::from_secs(30)),
-            vec![DetectorEvent::GameEnded(a)]
+            vec![DetectorEvent::GameEnded {
+                game: a,
+                started_at: t0,
+                ended_at: t0 + Duration::from_secs(15),
+            }]
         );
         assert_eq!(
             tracker.observe(Some(b.clone()), t0 + Duration::from_secs(35)),
-            vec![DetectorEvent::GameStarted(b)]
+            vec![DetectorEvent::GameStarted {
+                game: b,
+                started_at: t0 + Duration::from_secs(20),
+            }]
         );
     }
 }

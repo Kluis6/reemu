@@ -37,6 +37,10 @@ const VIDEO_FRAME_INTERVAL_MS: u64 = 33;
 /// Resolucao maxima de gravacao de video em tempo real.
 const MAX_VIDEO_WIDTH: u32 = 1280;
 const MAX_VIDEO_HEIGHT: u32 = 720;
+/// Batimento periodico da sessao de check-in ativo para atualizar tempo jogado
+/// e sincronizar trofeus ganhos durante a partida.
+const PLAY_SESSION_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(120);
+const ACHIEVEMENTS_REFRESH_EVENT: &str = "alvanista-achievements-refresh";
 
 type VideoFramePacket = (u32, u32, Vec<u8>);
 
@@ -359,9 +363,11 @@ pub async fn seed_default_hotkeys_once(data_dir: &Path, pool: &db::Db) {
 #[derive(Debug, Clone, Default)]
 struct ActivePlaySession {
     rom_id: Option<String>,
-    /// Chave de jogo externo de PC (`steam:<id>`, `epic:<id>`, `gog:<id>`, `custom:<path>`).
+    /// Chave de jogo externo de PC (`steam:<id>`, `xbox:<id>`, `epic:<id>`, `gog:<id>`, `custom:<path>`).
     /// `None` quando a sessão pertence a um core emulado pelo ReEmu.
     external_key: Option<String>,
+    /// Loja de origem do jogo externo (`xbox`, `steam`, `gog`, `epic`, etc.).
+    external_store: Option<String>,
     game_id: Option<String>,
     game_title: Option<String>,
     system_id: Option<String>,
@@ -413,6 +419,7 @@ pub struct GamelogState {
     ffmpeg_bin: Mutex<Option<PathBuf>>,
     prefs: Mutex<GamelogPrefsFile>,
     session: Mutex<ActivePlaySession>,
+    heartbeat_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     mic: Mutex<Option<ActiveMicNote>>,
     video: Mutex<Option<ActiveVideoCapture>>,
     uploads_ledger_lock: Mutex<()>,
@@ -517,6 +524,7 @@ impl GamelogState {
             ffmpeg_bin: Mutex::new(ffmpeg),
             prefs: Mutex::new(prefs),
             session: Mutex::new(ActivePlaySession::default()),
+            heartbeat_task: Mutex::new(None),
             mic: Mutex::new(None),
             video: Mutex::new(None),
             uploads_ledger_lock: Mutex::new(()),
@@ -1095,6 +1103,124 @@ fn emit_items_updated<R: tauri::Runtime>(app: &AppHandle<R>, game_id: Option<&st
     let _ = app.emit("gamelog-updated", serde_json::json!({ "gameId": game_id }));
 }
 
+fn emit_achievements_refresh<R: tauri::Runtime>(app: &AppHandle<R>, game_id: Option<&str>) {
+    let _ = app.emit(
+        ACHIEVEMENTS_REFRESH_EVENT,
+        serde_json::json!({ "gameId": game_id }),
+    );
+}
+
+fn schedule_delayed_achievements_refresh(
+    app: &AppHandle,
+    game_id: Option<String>,
+    delay: Duration,
+) {
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(delay).await;
+        emit_achievements_refresh(&app_bg, game_id.as_deref());
+    });
+}
+
+fn stop_play_session_heartbeat(gl: &GamelogState) {
+    if let Some(task) = gl
+        .heartbeat_task
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+    {
+        task.abort();
+    }
+}
+
+fn start_play_session_heartbeat(app: &AppHandle) {
+    let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
+        return;
+    };
+    stop_play_session_heartbeat(&gl);
+    let app_loop = app.clone();
+    let task = tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(PLAY_SESSION_HEARTBEAT_INTERVAL).await;
+            let Some(gl_loop) = app_loop.try_state::<Arc<GamelogState>>() else {
+                break;
+            };
+            let (still_active, is_rom_session, active_gid) = {
+                let s = gl_loop.session.lock().unwrap_or_else(|p| p.into_inner());
+                (
+                    s.started_at.is_some() && (s.game_id.is_some() || s.ra_game_id > 0),
+                    s.rom_id.is_some(),
+                    s.game_id.clone(),
+                )
+            };
+            if !still_active {
+                break;
+            }
+            if is_rom_session {
+                let paused = app_loop.try_state::<AppState>().is_some_and(|st| {
+                    matches!(st.session.state(), emu_session::SessionState::Paused)
+                });
+                if paused {
+                    continue;
+                }
+            }
+            if sync_active_play_session(&app_loop, Vec::new())
+                .await
+                .is_ok()
+            {
+                emit_achievements_refresh(&app_loop, active_gid.as_deref());
+                schedule_delayed_achievements_refresh(
+                    &app_loop,
+                    active_gid,
+                    Duration::from_secs(10),
+                );
+            }
+        }
+    });
+    *gl.heartbeat_task.lock().unwrap_or_else(|p| p.into_inner()) = Some(task);
+}
+
+fn compute_ended_playtime_min(started_at: Option<Instant>, ended_at: Instant) -> i64 {
+    let Some(start) = started_at else {
+        return 0;
+    };
+    let elapsed_secs = ended_at.saturating_duration_since(start).as_secs();
+    if elapsed_secs == 0 {
+        return 0;
+    }
+    (((elapsed_secs + 30) / 60).clamp(1, 720)) as i64
+}
+
+fn build_end_payload(
+    prev: &ActivePlaySession,
+    playtime_min: i64,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut payload = serde_json::Map::new();
+    if let Some(sid) = prev.session_id.filter(|&id| id > 0) {
+        payload.insert("session_id".into(), serde_json::json!(sid));
+    }
+    if let Some(gid) = &prev.game_id {
+        payload.insert("game_id".into(), serde_json::Value::String(gid.clone()));
+    }
+    if prev.ra_game_id > 0 {
+        payload.insert("ra_game_id".into(), serde_json::json!(prev.ra_game_id));
+    }
+    if let Some(store) = &prev.external_store {
+        payload.insert(
+            "platform_store".into(),
+            serde_json::Value::String(store.clone()),
+        );
+    }
+    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    if let Some(party_id) = &prev.party_id {
+        payload.insert(
+            "party_id".into(),
+            serde_json::Value::String(party_id.clone()),
+        );
+    }
+    payload
+}
+
 // --- Sincronia da sessao unificada (Check-in + RetroAchievements + Midia) --
 
 #[derive(Default, Clone)]
@@ -1141,8 +1267,17 @@ fn sync_payload_for(
             serde_json::Value::String(sys.clone()),
         );
     }
+    if let Some(store) = &snap.external_store {
+        payload.insert(
+            "platform_store".into(),
+            serde_json::Value::String(store.clone()),
+        );
+    }
     payload.insert("hardcore".into(), serde_json::Value::Bool(snap.hardcore));
-    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    payload.insert(
+        "playtime_min".into(),
+        serde_json::json!(playtime_min.clamp(0, 720)),
+    );
     payload.insert(
         "visibility".into(),
         serde_json::Value::String(visibility.to_owned()),
@@ -1239,6 +1374,7 @@ fn begin_play_session(
     ActivePlaySession {
         rom_id: rom_id.map(str::to_owned),
         external_key: None,
+        external_store: None,
         game_id,
         game_title,
         system_id,
@@ -1450,6 +1586,7 @@ pub async fn on_game_launched(app: &AppHandle, rom_id: Option<&str>) {
         });
     }
     emit_state(app);
+    start_play_session_heartbeat(app);
 
     let app_bg = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1545,6 +1682,7 @@ pub async fn on_game_unloaded(app: &AppHandle) {
     let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
         return;
     };
+    stop_play_session_heartbeat(&gl);
 
     let has_mic = gl.mic.lock().unwrap_or_else(|p| p.into_inner()).is_some();
     if has_mic {
@@ -1555,7 +1693,9 @@ pub async fn on_game_unloaded(app: &AppHandle) {
         let _ = stop_video_recording_inner(app, None, None).await;
     }
 
+    let ended_at = Instant::now();
     let prev = {
+        let _guard = gl.sync_lock.lock().await;
         let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
         std::mem::take(&mut *s)
     };
@@ -1571,21 +1711,9 @@ pub async fn on_game_unloaded(app: &AppHandle) {
         return;
     }
 
-    let playtime_min = prev
-        .started_at
-        .map(|t| ((t.elapsed().as_secs() + 30) / 60) as i64)
-        .unwrap_or(0);
-    let mut payload = serde_json::Map::new();
-    if let Some(gid) = prev.game_id {
-        payload.insert("game_id".into(), serde_json::Value::String(gid));
-    }
-    if prev.ra_game_id > 0 {
-        payload.insert("ra_game_id".into(), serde_json::json!(prev.ra_game_id));
-    }
-    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
-    if let Some(party_id) = prev.party_id {
-        payload.insert("party_id".into(), serde_json::Value::String(party_id));
-    }
+    let playtime_min = compute_ended_playtime_min(prev.started_at, ended_at);
+    let ended_gid = prev.game_id.clone();
+    let payload = build_end_payload(&prev, playtime_min);
 
     let alva_owned = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1597,6 +1725,8 @@ pub async fn on_game_unloaded(app: &AppHandle) {
                     Some(&serde_json::Value::Object(payload)),
                 )
                 .await;
+            emit_achievements_refresh(&alva_owned, ended_gid.as_deref());
+            schedule_delayed_achievements_refresh(&alva_owned, ended_gid, Duration::from_secs(10));
         }
     });
 }
@@ -1606,8 +1736,10 @@ pub async fn on_game_unloaded(app: &AppHandle) {
 pub fn on_external_game_started(
     app: &AppHandle,
     external_key: &str,
+    external_store: Option<&str>,
     game_id: Option<String>,
     game_title: Option<String>,
+    started_at: Option<Instant>,
     auto_checkin: bool,
 ) {
     let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
@@ -1617,7 +1749,11 @@ pub fn on_external_game_started(
         .as_deref()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| is_valid_uuid(s));
+    let clean_store = external_store
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
 
+    let mut is_new_session = false;
     {
         let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
         if s.rom_id.is_some() {
@@ -1628,13 +1764,23 @@ pub fn on_external_game_started(
             if clean_id.is_some() {
                 s.game_id = clean_id.clone();
             }
+            if clean_store.is_some() {
+                s.external_store = clean_store;
+            }
             if let Some(t) = game_title.filter(|t| !t.trim().is_empty()) {
                 s.game_title = Some(t);
             }
+            if let Some(earlier) = started_at {
+                if s.started_at.map(|cur| earlier < cur).unwrap_or(true) {
+                    s.started_at = Some(earlier);
+                }
+            }
         } else {
+            is_new_session = true;
             *s = ActivePlaySession {
                 rom_id: None,
                 external_key: Some(external_key.to_owned()),
+                external_store: clean_store,
                 game_id: clean_id.clone(),
                 game_title: game_title.filter(|t| !t.trim().is_empty()),
                 system_id: Some("PC".to_owned()),
@@ -1643,20 +1789,30 @@ pub fn on_external_game_started(
                 session_id: None,
                 checkin_id: None,
                 post_id: None,
-                started_at: Some(Instant::now()),
+                started_at: Some(started_at.unwrap_or_else(Instant::now)),
                 party_id: None,
             };
         }
     }
+    if is_new_session {
+        crate::gas::on_game_launched(app, None, clean_id.clone(), Some("pc".to_owned()), false);
+    }
     emit_state(app);
 
     if auto_checkin && clean_id.is_some() {
+        start_play_session_heartbeat(app);
         let app_bg = app.clone();
+        let refresh_gid = clean_id;
         tauri::async_runtime::spawn(async move {
             match sync_active_play_session(&app_bg, Vec::new()).await {
                 Ok(Some(post_id)) => {
                     log::info!(
                         "meu-log: check-in automatico de jogo PC criado (post_id={post_id})"
+                    );
+                    schedule_delayed_achievements_refresh(
+                        &app_bg,
+                        refresh_gid,
+                        Duration::from_secs(10),
                     );
                 }
                 Ok(None) => {
@@ -1674,11 +1830,20 @@ pub fn on_external_game_started(
 
 /// Encerra a sessão de check-in de um jogo externo de PC se ela ainda for a
 /// sessão ativa no `GamelogState`.
-pub async fn on_external_game_ended(app: &AppHandle, external_key: &str) {
+pub async fn on_external_game_ended(
+    app: &AppHandle,
+    external_key: &str,
+    ended_at: Option<Instant>,
+) {
     let Some(gl) = app.try_state::<Arc<GamelogState>>() else {
         return;
     };
+    stop_play_session_heartbeat(&gl);
+    crate::gas::on_game_unloaded(app);
+
+    let end_instant = ended_at.unwrap_or_else(Instant::now);
     let prev = {
+        let _guard = gl.sync_lock.lock().await;
         let mut s = gl.session.lock().unwrap_or_else(|p| p.into_inner());
         if s.external_key.as_deref() != Some(external_key) {
             return;
@@ -1687,7 +1852,7 @@ pub async fn on_external_game_ended(app: &AppHandle, external_key: &str) {
     };
     emit_state(app);
 
-    let Some(gid) = prev.game_id else {
+    let Some(gid) = prev.game_id.clone() else {
         return;
     };
     let Some(alva) = app.try_state::<Alvanista>() else {
@@ -1697,21 +1862,38 @@ pub async fn on_external_game_ended(app: &AppHandle, external_key: &str) {
         return;
     }
 
-    let playtime_min = prev
-        .started_at
-        .map(|t| ((t.elapsed().as_secs() + 30) / 60) as i64)
-        .unwrap_or(0);
-    let mut payload = serde_json::Map::new();
-    payload.insert("game_id".into(), serde_json::Value::String(gid));
-    payload.insert("playtime_min".into(), serde_json::json!(playtime_min));
+    let playtime_min = compute_ended_playtime_min(prev.started_at, end_instant);
+    let payload = build_end_payload(&prev, playtime_min);
 
-    let _ = alva
+    match alva
         .partner_json(
             reqwest::Method::POST,
             "/api/partner/v1/play-sessions/end",
             Some(&serde_json::Value::Object(payload)),
         )
-        .await;
+        .await
+    {
+        Ok((status, _)) if (200..300).contains(&status) => {
+            log::info!(
+                "meu-log: check-in automatico de jogo PC encerrado (session_id={:?}, playtime_min={playtime_min})",
+                prev.session_id
+            );
+            emit_achievements_refresh(app, Some(&gid));
+            schedule_delayed_achievements_refresh(app, Some(gid), Duration::from_secs(12));
+        }
+        Ok((status, _)) => {
+            log::warn!(
+                "meu-log: servidor respondeu {status} ao encerrar check-in de jogo PC (session_id={:?})",
+                prev.session_id
+            );
+        }
+        Err(err) => {
+            log::warn!(
+                "meu-log: falha de rede ao encerrar check-in de jogo PC: {}",
+                map_client_error(err)
+            );
+        }
+    }
 }
 
 /// Envia uma screenshot detectada em jogo externo de PC para o Meu Log e a
@@ -4508,5 +4690,48 @@ mod tests {
             r#"{"used_bytes":10,"quota_bytes":20,"item_count":2}"#
         )
         .is_err());
+    }
+
+    #[test]
+    fn compute_ended_playtime_and_end_payload_preserve_short_runs_and_session_id() {
+        let t0 = Instant::now();
+        assert_eq!(compute_ended_playtime_min(None, t0), 0);
+        assert_eq!(compute_ended_playtime_min(Some(t0), t0), 0);
+        assert_eq!(
+            compute_ended_playtime_min(Some(t0), t0 + Duration::from_secs(15)),
+            1
+        );
+        assert_eq!(
+            compute_ended_playtime_min(Some(t0), t0 + Duration::from_secs(89)),
+            1
+        );
+        assert_eq!(
+            compute_ended_playtime_min(Some(t0), t0 + Duration::from_secs(90)),
+            2
+        );
+        assert_eq!(
+            compute_ended_playtime_min(Some(t0), t0 + Duration::from_secs(20 * 3600)),
+            720
+        );
+
+        let sess = ActivePlaySession {
+            external_key: Some("xbox:9NC7NRD0CM11".into()),
+            external_store: Some("xbox".into()),
+            game_id: Some("fcee163d-89e1-4c78-b122-3f806166159f".into()),
+            game_title: Some("Heretic + Hexen".into()),
+            system_id: Some("PC".into()),
+            session_id: Some(987),
+            started_at: Some(t0),
+            ..ActivePlaySession::default()
+        };
+        let sync_body = sync_payload_for(&sess, "friends", 42, None, Vec::new());
+        assert_eq!(sync_body["platform_store"], "xbox");
+        assert_eq!(sync_body["playtime_min"], 42);
+
+        let end_body = build_end_payload(&sess, 42);
+        assert_eq!(end_body["session_id"], 987);
+        assert_eq!(end_body["game_id"], "fcee163d-89e1-4c78-b122-3f806166159f");
+        assert_eq!(end_body["platform_store"], "xbox");
+        assert_eq!(end_body["playtime_min"], 42);
     }
 }

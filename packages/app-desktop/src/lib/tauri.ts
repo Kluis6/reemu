@@ -3009,6 +3009,12 @@ export function onExternalGamesChanged(cb: (st: ExternalGamesStateDto) => void):
   return listenAppEvent<ExternalGamesStateDto>('external-games-changed', cb)
 }
 
+export function onAlvanistaAchievementsRefresh(
+  cb: (ev: { gameId?: string | null }) => void,
+): () => void {
+  return listenAppEvent<{ gameId?: string | null }>('alvanista-achievements-refresh', cb)
+}
+
 // --- Cloud Save de jogos de PC (crates/pc-saves) ---
 
 export interface PcSavesStatusDto {
