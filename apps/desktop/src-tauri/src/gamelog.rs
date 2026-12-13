@@ -1637,7 +1637,7 @@ pub fn on_external_game_started(
                 external_key: Some(external_key.to_owned()),
                 game_id: clean_id.clone(),
                 game_title: game_title.filter(|t| !t.trim().is_empty()),
-                system_id: Some("pc".to_owned()),
+                system_id: Some("PC".to_owned()),
                 ra_game_id: 0,
                 hardcore: false,
                 session_id: None,
@@ -1653,8 +1653,20 @@ pub fn on_external_game_started(
     if auto_checkin && clean_id.is_some() {
         let app_bg = app.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = sync_active_play_session(&app_bg, Vec::new()).await {
-                log::debug!("meu-log: check-in automatico de jogo PC ignorado: {e}");
+            match sync_active_play_session(&app_bg, Vec::new()).await {
+                Ok(Some(post_id)) => {
+                    log::info!(
+                        "meu-log: check-in automatico de jogo PC criado (post_id={post_id})"
+                    );
+                }
+                Ok(None) => {
+                    log::info!(
+                        "meu-log: sessao de jogo PC ativa sem post de check-in (verifique autoSessionCheckin ou escopo gamelog)"
+                    );
+                }
+                Err(e) => {
+                    log::warn!("meu-log: falha no check-in automatico de jogo PC: {e}");
+                }
             }
         });
     }

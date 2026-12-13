@@ -373,9 +373,34 @@ fn is_emulator_running(app: &AppHandle) -> bool {
 }
 
 #[derive(Deserialize)]
+struct CatalogSearchHitWire {
+    #[serde(alias = "gameId", alias = "id", alias = "uuid")]
+    game_id: String,
+    title: String,
+    #[serde(default)]
+    platforms: Vec<String>,
+    #[serde(default, alias = "releaseDate")]
+    release_date: Option<String>,
+    #[serde(default, alias = "cover_url", alias = "coverUrl")]
+    cover: Option<String>,
+}
+
+impl From<CatalogSearchHitWire> for ExternalCatalogHitDto {
+    fn from(w: CatalogSearchHitWire) -> Self {
+        Self {
+            game_id: w.game_id,
+            title: w.title,
+            platforms: w.platforms,
+            release_date: w.release_date,
+            cover: w.cover.as_deref().and_then(net::http::https_url),
+        }
+    }
+}
+
+#[derive(Deserialize)]
 struct CatalogSearchRespWire {
     #[serde(default)]
-    games: Vec<ExternalCatalogHitDto>,
+    games: Vec<CatalogSearchHitWire>,
 }
 
 #[derive(Deserialize)]
@@ -418,22 +443,18 @@ async fn resolve_partner_by_store(
         .filter(|r| is_valid_uuid(&r.game_id))
 }
 
-async fn search_partner_catalog(
+async fn search_partner_catalog_with_platform(
     alva: &Alvanista,
-    query: &str,
+    trimmed: &str,
+    platform: Option<&str>,
     limit: usize,
 ) -> Result<Vec<ExternalCatalogHitDto>, String> {
-    let trimmed: String = query.trim().chars().take(100).collect();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !alva.has_session().await {
-        return Err("no_account".into());
-    }
     let path = {
         let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        ser.append_pair("q", &trimmed);
-        ser.append_pair("platform", "pc");
+        ser.append_pair("q", trimmed);
+        if let Some(plat) = platform {
+            ser.append_pair("platform", plat);
+        }
         ser.append_pair("limit", &limit.clamp(1, 20).to_string());
         format!("/api/partner/v1/games/search?{}", ser.finish())
     };
@@ -446,11 +467,42 @@ async fn search_partner_catalog(
         return Err(format!("catalog_status_{status}"));
     }
     let parsed: CatalogSearchRespWire = serde_json::from_value(val).map_err(|e| e.to_string())?;
-    Ok(parsed.games)
+    Ok(parsed
+        .games
+        .into_iter()
+        .map(ExternalCatalogHitDto::from)
+        .collect())
 }
 
-/// Seleciona correspondência automática conservadora: só aceita quando existe
-/// exatamente um resultado com título normalizado idêntico.
+async fn search_partner_catalog(
+    alva: &Alvanista,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ExternalCatalogHitDto>, String> {
+    let trimmed: String = query.trim().chars().take(100).collect();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !alva.has_session().await {
+        return Err("no_account".into());
+    }
+    // No catálogo do GameKave/Alvanista o slug de Windows é `pc-microsoft-windows`
+    // (não `pc`). Caso um jogo clássico de PC esteja cadastrado apenas em `dos`,
+    // `linux` ou `mac`, faz fallback sem filtro de plataforma.
+    let pc_hits =
+        search_partner_catalog_with_platform(alva, &trimmed, Some("pc-microsoft-windows"), limit)
+            .await?;
+    if !pc_hits.is_empty() {
+        return Ok(pc_hits);
+    }
+    search_partner_catalog_with_platform(alva, &trimmed, None, limit).await
+}
+
+/// Seleciona correspondência automática por título normalizado idêntico.
+/// Quando o catálogo tem mais de uma entrada com o mesmo título exato
+/// (ex.: jogo clássico + remaster no IGDB), prioriza o melhor ranqueado pelo
+/// GameKave que possua capa (ou o primeiro da lista), mantendo a possibilidade
+/// de troca manual na tela de configurações.
 fn pick_exact_catalog_match<'a>(
     local_title: &str,
     hits: &'a [ExternalCatalogHitDto],
@@ -459,15 +511,15 @@ fn pick_exact_catalog_match<'a>(
     if needle.is_empty() {
         return None;
     }
-    let mut matches = hits
+    let exact: Vec<&'a ExternalCatalogHitDto> = hits
         .iter()
-        .filter(|h| is_valid_uuid(&h.game_id) && normalize_title_for_match(&h.title) == needle);
-    let first = matches.next()?;
-    if matches.next().is_some() {
-        // Ambíguo (mais de um jogo com o mesmo título exato): deixa para escolha manual.
-        return None;
-    }
-    Some(first)
+        .filter(|h| is_valid_uuid(&h.game_id) && normalize_title_for_match(&h.title) == needle)
+        .collect();
+    exact
+        .iter()
+        .copied()
+        .find(|h| h.cover.is_some())
+        .or_else(|| exact.first().copied())
 }
 
 async fn resolve_link_for_running(
@@ -506,21 +558,34 @@ async fn resolve_link_for_running(
             return (Some(gid), hit.title);
         }
 
-        if let Ok(hits) = search_partner_catalog(&alva, &game.title, 5).await {
-            if let Some(hit) = pick_exact_catalog_match(&game.title, &hits) {
-                let gid = hit.game_id.to_ascii_lowercase();
-                {
-                    let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
-                    let entry = data.store.links.entry(game.key.clone()).or_default();
-                    if entry.game_id.is_none() {
-                        entry.game_id = Some(gid.clone());
-                        entry.game_title = Some(hit.title.clone());
-                        entry.cover = hit.cover.clone();
-                        entry.auto_matched = true;
-                        let _ = st.persist_locked(&data);
+        match search_partner_catalog(&alva, &game.title, 5).await {
+            Ok(hits) => {
+                if let Some(hit) = pick_exact_catalog_match(&game.title, &hits) {
+                    let gid = hit.game_id.to_ascii_lowercase();
+                    {
+                        let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+                        let entry = data.store.links.entry(game.key.clone()).or_default();
+                        if entry.game_id.is_none() {
+                            entry.game_id = Some(gid.clone());
+                            entry.game_title = Some(hit.title.clone());
+                            entry.cover = hit.cover.clone();
+                            entry.auto_matched = true;
+                            let _ = st.persist_locked(&data);
+                        }
                     }
+                    return (Some(gid), hit.title.clone());
                 }
-                return (Some(gid), hit.title.clone());
+                log::info!(
+                    "external-games: sem correspondencia exata automatica para '{}' ({} candidato(s))",
+                    game.title,
+                    hits.len()
+                );
+            }
+            Err(err) => {
+                log::warn!(
+                    "external-games: falha ao buscar '{}' no catalogo Alvanista: {err}",
+                    game.title
+                );
             }
         }
     }
@@ -551,7 +616,7 @@ async fn handle_game_started(app: &AppHandle, st: &Arc<ExternalGamesState>, game
             rom_id: None,
             game_id: game_id.clone(),
             game_title: Some(title.clone()),
-            platform: Some("pc".to_owned()),
+            platform: Some("PC".to_owned()),
         }),
     );
     crate::gamelog::on_external_game_started(app, &game.key, game_id, Some(title), auto_checkin);
@@ -1040,7 +1105,7 @@ pub fn external_games_set_link(
                 rom_id: None,
                 game_id: clean_id.clone(),
                 game_title: Some(title.clone()),
-                platform: Some("pc".to_owned()),
+                platform: Some("PC".to_owned()),
             }),
         );
         crate::gamelog::on_external_game_started(&app, &key, clean_id, Some(title), auto_checkin);
@@ -1251,7 +1316,36 @@ mod tests {
     }
 
     #[test]
-    fn exact_catalog_match_accepts_unique_normalized_title_and_rejects_ambiguity() {
+    fn exact_catalog_match_deserializes_snake_case_wire_and_picks_top_exact_hit() {
+        let raw = serde_json::json!({
+            "games": [
+                {
+                    "game_id": "fcee163d-89e1-4c78-b122-3f806166159f",
+                    "title": "Heretic + Hexen",
+                    "platforms": ["pc-microsoft-windows", "xbox-series-x-s"],
+                    "release_date": "2025-08-07",
+                    "cover": "https://cdn.gamekave.net/igdb-assets/covers/coa91h.jpg"
+                },
+                {
+                    "game_id": "6debaac9-ee52-48af-a6b4-def337a10167",
+                    "title": "Heretic + Hexen Collection",
+                    "platforms": ["pc-microsoft-windows"],
+                    "release_date": null,
+                    "cover": "https://cdn.gamekave.net/igdb-assets/covers/co3cut.jpg"
+                }
+            ]
+        });
+        let parsed: CatalogSearchRespWire = serde_json::from_value(raw).unwrap();
+        let hits: Vec<ExternalCatalogHitDto> = parsed
+            .games
+            .into_iter()
+            .map(ExternalCatalogHitDto::from)
+            .collect();
+        assert_eq!(
+            pick_exact_catalog_match("Heretic + Hexen", &hits).map(|h| h.game_id.as_str()),
+            Some("fcee163d-89e1-4c78-b122-3f806166159f")
+        );
+
         let id1 = "550e8400-e29b-41d4-a716-446655440000";
         let id2 = "550e8400-e29b-41d4-a716-446655440001";
         let unique = vec![
@@ -1263,8 +1357,14 @@ mod tests {
             Some(id1)
         );
 
-        let ambiguous = vec![hit(id1, "Doom"), hit(id2, "DOOM")];
-        assert!(pick_exact_catalog_match("DOOM", &ambiguous).is_none());
+        let mut second_with_cover = hit(id2, "Quake");
+        second_with_cover.cover = Some("https://cdn.gamekave.net/covers/quake.jpg".into());
+        let duplicate_igdb = vec![hit(id1, "Quake"), second_with_cover];
+        assert_eq!(
+            pick_exact_catalog_match("QUAKE", &duplicate_igdb).map(|h| h.game_id.as_str()),
+            Some(id2)
+        );
+        assert!(pick_exact_catalog_match("Quake III Arena", &duplicate_igdb).is_none());
     }
 
     #[test]
