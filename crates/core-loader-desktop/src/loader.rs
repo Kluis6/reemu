@@ -750,7 +750,10 @@ impl DesktopCoreLoader {
                 // criptografada, formato) por SET_MESSAGE.
                 st.load_message = matches!(
                     core_id.0.as_str(),
-                    "hypseushw_libretro" | "azahar_libretro" | "citra_libretro"
+                    "hypseushw_libretro"
+                        | "azahar_libretro"
+                        | "citra_libretro"
+                        | "citra2018_libretro"
                 )
                 .then(String::new);
                 st.game_info_ext = Some(ffi_state::GameInfoExt::new(
@@ -785,7 +788,7 @@ impl DesktopCoreLoader {
             drop(guard);
             let load_error = load_error.map(|msg| match core_id.0.as_str() {
                 "azahar_libretro" => azahar_load_message(&msg),
-                "citra_libretro" => citra_load_message(&msg),
+                "citra_libretro" | "citra2018_libretro" => citra_load_message(&msg),
                 _ => msg,
             });
             let load_error = load_error.or_else(|| {
@@ -1442,6 +1445,7 @@ fn azahar_load_message(msg: &str) -> String {
 
 /// Mensagens do `retro_load_game` do Citra (`citra_libretro.cpp` do
 /// libretro/citra, revisão a0483e9, `switch (load_result)`) em português;
+/// o Citra 2018 (libretro/citra2018, revisão 95e2f06) usa os mesmos textos;
 /// outra mensagem passa como veio. A de ROM criptografada continua com um
 /// link da wiki do Citra, por isso a comparação pelo começo. Sem as chaves
 /// AES, o Citra recusa uma ROM criptografada com a mesma mensagem de um

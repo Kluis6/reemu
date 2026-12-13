@@ -590,6 +590,14 @@ impl GlContext {
     /// (EXT_framebuffer_blit), pra um FBO à parte. Devolve se inverteu na
     /// GPU; nesse caso o chamador devolve o FBO do core (`FRAMEBUFFER`)
     /// depois de ler.
+    ///
+    /// O scissor é estado do contexto e vale para o blit: "The only fragment
+    /// operations which affect the blit are the pixel ownership test and the
+    /// scissor test" (EXT_framebuffer_blit e ARB_framebuffer_object). Core
+    /// que termina o quadro com ele ligado (o Citra 2018 deixa 240x400)
+    /// cortaria a cópia, então ele fica desligado só durante o blit e volta
+    /// como o core deixou. O `gl2.c` do RetroArch também o desliga depois do
+    /// quadro do core. O `glReadPixels` não passa pelo scissor.
     fn bind_read_source(&mut self, w: u32, h: u32) -> bool {
         let gpu_flip = self.flip && self.blit_flip && self.ensure_flip_target(w, h);
         unsafe {
@@ -602,6 +610,10 @@ impl GlContext {
                     .bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo));
                 self.gl
                     .bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target.fbo));
+                let scissor = self.gl.is_enabled(glow::SCISSOR_TEST);
+                if scissor {
+                    self.gl.disable(glow::SCISSOR_TEST);
+                }
                 let (wi, hi) = (w as i32, h as i32);
                 self.gl.blit_framebuffer(
                     0,
@@ -615,6 +627,9 @@ impl GlContext {
                     glow::COLOR_BUFFER_BIT,
                     glow::NEAREST,
                 );
+                if scissor {
+                    self.gl.enable(glow::SCISSOR_TEST);
+                }
                 self.gl
                     .bind_framebuffer(glow::READ_FRAMEBUFFER, Some(target.fbo));
             } else {
@@ -2580,6 +2595,48 @@ mod tests {
             &[255, 0, 0, 255],
             "linha de baixo vermelha"
         );
+    }
+
+    /// Core que termina o quadro com o scissor ligado (o Citra 2018 deixa
+    /// 240x400) não pode cortar a leitura: o blit da inversão passa pelo
+    /// scissor (EXT_framebuffer_blit). Depois da leitura, o scissor volta
+    /// como o core deixou.
+    #[test]
+    #[ignore = "precisa de contexto GL real (WGL no Windows, EGL no Linux)"]
+    fn readback_ignores_the_scissor_the_core_left_on() {
+        let cfg = GlConfig {
+            context_type: sys::RETRO_HW_CONTEXT_OPENGL_CORE,
+            version_major: 3,
+            version_minor: 3,
+            depth: false,
+            stencil: false,
+            bottom_left_origin: true,
+        };
+        let mut ctx = GlContext::create(&cfg, 64, 64).expect("criar contexto GL");
+        unsafe {
+            ctx.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(ctx.fbo));
+            ctx.gl.viewport(0, 0, 8, 8);
+            ctx.gl.clear_color(0.0, 1.0, 0.0, 1.0);
+            ctx.gl.clear(glow::COLOR_BUFFER_BIT);
+            // o "core" sai do quadro com um scissor de 2x2 ligado
+            ctx.gl.enable(glow::SCISSOR_TEST);
+            ctx.gl.scissor(0, 0, 2, 2);
+            ctx.gl.finish();
+        }
+        let px = ctx.read_pixels(8, 8);
+        let row = 8 * 4;
+        assert_eq!(&px[0..4], &[0, 255, 0, 255], "canto de cima à esquerda");
+        assert_eq!(
+            &px[7 * row + 7 * 4..7 * row + 8 * 4],
+            &[0, 255, 0, 255],
+            "canto de baixo à direita"
+        );
+        unsafe {
+            assert!(ctx.gl.is_enabled(glow::SCISSOR_TEST), "scissor devolvido");
+            let mut b = [0i32; 4];
+            ctx.gl.get_parameter_i32_slice(glow::SCISSOR_BOX, &mut b);
+            assert_eq!(b, [0, 0, 2, 2], "caixa do scissor devolvida");
+        }
     }
 
     /// B1 numa GPU real: com `GL_EXT_memory_object`/`GL_EXT_semaphore`, os

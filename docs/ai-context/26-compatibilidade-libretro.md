@@ -112,8 +112,9 @@ acompanham a fila de integração.
 3. **3DS e Dreamcast (etapa 5).** `azahar` entrou em OpenGL, com as duas
    telas empilhadas por padrão e o toque pelo analógico direito. `citra`
    entrou do mesmo jeito, depois de o contexto OpenGL core subir até a
-   versão mais alta do driver; seguem `citra2018` e `panda3ds`. Validar `parallel_dc` como
-   alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,
+   versão mais alta do driver, e `citra2018` depois de a leitura do quadro
+   ignorar o scissor deixado pelo core; segue `panda3ds`. Validar
+   `parallel_dc` como alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,
    com as validações restantes no [plano do Dolphin](25-dolphin-libretro.md).
 4. **Pilotos de outros consoles (etapa 6).** `play` e `pcee2` como
    alternativas de PS2, `cemu` para Wii U, `rpcs3` para PS3, `vita3k` para

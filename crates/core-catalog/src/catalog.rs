@@ -239,6 +239,9 @@ pub const CATALOG: &[CatalogEntry] = &[
     // o contexto subir até a versão mais alta do driver (`gl_context.rs`).
     // Só abre ROMs descriptografadas.
     gl("citra_libretro", "Citra", "Nintendo 3DS", "GPLv2+"),
+    // Citra de 2018 (libretro/citra2018): mesmo pedido de OpenGL core 3.3 e
+    // sem save state (`retro_serialize_size` devolve 0).
+    gl("citra2018_libretro", "Citra 2018", "Nintendo 3DS", "GPLv2+"),
     // --- Nintendo 64 (GL) ---
     gl(
         "mupen64plus_next_libretro",
@@ -1455,6 +1458,7 @@ mod tests {
         assert_eq!(system_ids("omicron_libretro"), vec!["omicron"]);
         assert_eq!(system_ids("azahar_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("citra_libretro"), vec!["n3ds"]);
+        assert_eq!(system_ids("citra2018_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4023,7 +4027,10 @@ mod tests {
     /// toca som com o firmware DSP copiado de um 3DS. Serve ao Azahar (pede
     /// 4.3) e ao Citra (pede 3.3, mas só roda num contexto 4.x). `refusals`
     /// é o trecho esperado na recusa do arquivo inválido e na do NCCH: o
-    /// Citra dá a mesma mensagem para os dois.
+    /// Citra dá a mesma mensagem para os dois. O quadro capturado precisa
+    /// ter cor na metade direita da tela de cima (x de 240 a 400): um
+    /// scissor de 240x400 deixado pelo core cortava ali o quadro do Citra
+    /// 2018 no blit do ReEmu.
     fn n3ds_smoke(
         host: &Path,
         core: &Path,
@@ -4035,6 +4042,7 @@ mod tests {
         let saves = cores_dir.join(format!("{core_id}-saves"));
         std::fs::create_dir_all(&system).unwrap();
         std::fs::create_dir_all(&saves).unwrap();
+        let dump = cores_dir.join(format!("{core_id}-quadro.ppm"));
         let run = |content: &Path, frames: &str| {
             run_host_env(
                 host,
@@ -4052,6 +4060,7 @@ mod tests {
                 &[
                     ("REEMU_HW_TRACE", "1".as_ref()),
                     ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                    ("REEMU_RUN_DUMP", dump.as_os_str()),
                 ],
             )
         };
@@ -4102,6 +4111,24 @@ mod tests {
             || !output.lines().any(|line| line == hw)
         {
             return format!("FALHA: {name} com o jogo: {output}{detail}");
+        }
+        // P6\n400 480\n255\n<RGB>; tela de cima nas linhas 0 a 239.
+        let ppm = std::fs::read(&dump).unwrap_or_default();
+        let pixels = ppm.splitn(4, |&b| b == b'\n').nth(3).unwrap_or_default();
+        let (mut lit, mut total) = (0usize, 0usize);
+        for y in 0..240usize {
+            for x in 240..400usize {
+                let i = (y * 400 + x) * 3;
+                if let Some(rgb) = pixels.get(i..i + 3) {
+                    total += 1;
+                    lit += usize::from(rgb.iter().any(|&c| c > 16));
+                }
+            }
+        }
+        if total == 0 || lit * 4 < total {
+            return format!(
+                "FALHA: {name}: a metade direita da tela de cima saiu escura ({lit} de {total} pixels com cor)"
+            );
         }
         format!(
             "inválido e criptografado recusados com a mensagem do core; OpenGL core {gl_version} aceito e jogo nas duas telas (400x480)"
@@ -4930,6 +4957,13 @@ mod tests {
                     &path,
                     &cores_dir,
                     ("citra_libretro", "Citra", "3.3"),
+                    ("não é um jogo de 3DS", "criptografada"),
+                ),
+                ("citra2018_libretro", "ok") => n3ds_smoke(
+                    &host,
+                    &path,
+                    &cores_dir,
+                    ("citra2018_libretro", "Citra 2018", "3.3"),
                     ("não é um jogo de 3DS", "criptografada"),
                 ),
                 (

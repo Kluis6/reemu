@@ -578,6 +578,13 @@ conferir".
       exata. Revalidados em 4.6 com jogos reais: SwanStation, Flycast,
       Dolphin, PCSX2, melonDS DS, Citra e Azahar. EGL fica na
       [tarefa de Linux](#testes-em-linux-x64).
+- [x] `done` — **Scissor do core no blit de leitura** (2026-12-12): o
+      `glBlitFramebuffer` da inversão passa pelo scissor ("The only fragment
+      operations which affect the blit are the pixel ownership test and the
+      scissor test", EXT_framebuffer_blit). O Citra 2018 termina o quadro com
+      ele ligado em 240x400 e a leitura saía cortada. O `bind_read_source`
+      desliga o scissor só durante o blit e o devolve como o core deixou;
+      o `gl2.c` do RetroArch também o desliga depois do quadro do core.
 - [x] `done` — **Interop GL devolve o FBO do core** (2026-12-06): o Dolphin
       em OpenGL dava tela preta nas telas 2D porque o filho trocava o FBO
       ligado antes de cada `retro_run` (`CoreFbBindings` em `gl_context.rs`,
@@ -981,8 +988,12 @@ no `emu-session`, ver `docs/historico.md`).
         passou a criar o contexto core da versão mais alta até a pedida,
         como o RetroArch. Sem as chaves AES, ROM criptografada e arquivo
         inválido dão a mesma recusa. Pendentes os mesmos do Azahar.
-      - **Próximo, pela ordem aprovada:** `citra2018` e `panda3ds`; depois
-        `parallel_dc` (Dreamcast).
+      - Citra 2018 integrado (2026-12-12): mesmo caminho do Citra, sem save
+        state (o core devolve tamanho 0). Ele termina o quadro com o scissor
+        ligado (240x400), o que cortava a tela de cima no blit de inversão
+        do ReEmu; o blit passou a desligar o scissor e devolvê-lo depois.
+      - **Próximo, pela ordem aprovada:** `panda3ds`; depois `parallel_dc`
+        (Dreamcast).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam
