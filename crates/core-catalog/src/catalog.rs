@@ -87,6 +87,38 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     ("parallel_n64_libretro", &["opengl", "vulkan"]),
 ];
 
+/// Opções de core que o ReEmu define quando o usuário não as mudou: o app só
+/// manda ao core as opções salvas, e sem isto o core usaria o padrão dele. A
+/// lista de opções mostra este valor como o padrão.
+/// - PCEE2: memory cards em `<system>/pcsx2/memcards`, a pasta do LRPS2 e a
+///   que o save na nuvem lê, em vez de `<saves>/pcsx2/memcards`, o padrão
+///   `saves` da opção (`pcee2-libretro/libretro_core_options.h`, `36de3ed`).
+///   Os dois cores usam o cartão `.ps2` do PCSX2 (decisão do dono do projeto,
+///   2026-12-13).
+const APP_OPTION_DEFAULTS: &[(&str, &str, &str)] =
+    &[("pcee2_libretro", "pcsx2_memcard_folder", "system")];
+
+/// O padrão do ReEmu para a opção `key` do core, quando ele difere do padrão
+/// do core ([`APP_OPTION_DEFAULTS`]).
+pub fn app_option_default(core_id: &str, key: &str) -> Option<&'static str> {
+    APP_OPTION_DEFAULTS
+        .iter()
+        .find(|(core, k, _)| *core == core_id && *k == key)
+        .map(|(_, _, value)| *value)
+}
+
+/// Põe em `values` os padrões do ReEmu que o usuário não mudou.
+pub fn apply_app_option_defaults(
+    core_id: &str,
+    values: &mut std::collections::HashMap<String, String>,
+) {
+    for (core, key, value) in APP_OPTION_DEFAULTS {
+        if *core == core_id && !values.contains_key(*key) {
+            values.insert((*key).to_string(), (*value).to_string());
+        }
+    }
+}
+
 /// Opção do ReEmu (não do core) que escolhe a API gráfica dos cores que
 /// perguntam ao app (`GET_PREFERRED_HW_RENDER`, `libretro.h`) em vez de ter
 /// uma opção própria. Fica guardada com as opções do core, por core e por
@@ -1306,6 +1338,36 @@ mod tests {
             LINUX_ONLY.iter().all(|id| find(id).is_some()),
             "{LINUX_ONLY:?}"
         );
+    }
+
+    #[test]
+    fn pcee2_keeps_memory_cards_with_lrps2_unless_the_user_chose() {
+        use std::collections::HashMap;
+        assert_eq!(
+            app_option_default("pcee2_libretro", "pcsx2_memcard_folder"),
+            Some("system")
+        );
+        assert_eq!(
+            app_option_default("pcsx2_libretro", "pcsx2_memcard_folder"),
+            None
+        );
+        let mut v = HashMap::new();
+        apply_app_option_defaults("pcee2_libretro", &mut v);
+        assert_eq!(
+            v.get("pcsx2_memcard_folder").map(String::as_str),
+            Some("system")
+        );
+        // a escolha do usuário fica
+        let mut v = HashMap::from([("pcsx2_memcard_folder".to_string(), "saves".to_string())]);
+        apply_app_option_defaults("pcee2_libretro", &mut v);
+        assert_eq!(
+            v.get("pcsx2_memcard_folder").map(String::as_str),
+            Some("saves")
+        );
+        // outros cores não recebem nada
+        let mut v = HashMap::new();
+        apply_app_option_defaults("pcsx2_libretro", &mut v);
+        assert!(v.is_empty());
     }
 
     #[test]

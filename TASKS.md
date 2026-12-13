@@ -339,6 +339,20 @@ o card atual fica.
         spmp8000emu, native32emu, squirreljme e mojozork, executar
         `REEMU_SMOKE_ONLY` com os onze IDs (`REEMU_PALM_ROM_DIR` para o boot
         do Mu) e validar jogos e firmware reais.
+        Nos cores com rota gráfica e nos pilotos da etapa 6 integrados no
+        Windows em dezembro de 2026 (decisão do dono do projeto, 2026-12-13:
+        todo teste de Linux fica neste backlog):
+        - Omicron (só tem pacote Linux x64): contexto GL, JVM no core-host,
+          imagem, áudio, controles e encerramento.
+        - Azahar, Citra, Citra 2018 e Panda3DS: contexto OpenGL core no EGL
+          (mesma escada de versões do Windows), duas telas e toque.
+        - ParaLLEl DC: OpenGL, Vulkan in-process e o renderizador por
+          compute.
+        - Play!: a pasta pessoal própria por `XDG_CONFIG_HOME`
+          (`core_home_env`), jogo e memory card.
+        - PCEE2: Vulkan e paraLLEl-GS pela rota in-process do Linux, o
+          OpenGL por contexto EGL compartilhado (no Windows o WGL recusa) e
+          os memory cards em `<system>/pcsx2/memcards`.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
@@ -974,8 +988,8 @@ no `emu-session`, ver `docs/historico.md`).
         projeto): só tem pacote para Linux x64. O catálogo ganhou a marcação
         de core só de Linux (`LINUX_ONLY`): some da lista e do download no
         Windows. O loader confere o `omicron.jar` em `system/omicron` e o
-        Java. **Pendente:** rodar num Linux x64 (contexto GL, JVM no
-        core-host, imagem, áudio, controles e encerramento).
+        Java. **Pendente:** rodar num Linux x64, no
+        [backlog](#testes-em-linux-x64).
       - Azahar integrado (2026-12-12): 3DS em OpenGL core 4.3, duas telas
         empilhadas (400x480), toque pelo analógico direito. O loader mostra
         em português o motivo da recusa do core (ROM criptografada,
@@ -1014,16 +1028,22 @@ no `emu-session`, ver `docs/historico.md`).
         pessoal própria em `<saves>/play_libretro` (decisão do dono do
         projeto). Limite no Windows: Documentos movido para caminho fixo
         (OneDrive) volta a receber os saves. Pendentes jogo além da
-        abertura, memory card num jogo e Linux.
+        abertura e memory card num jogo; Linux no
+        [backlog](#testes-em-linux-x64).
       - PCEE2 integrado (2026-12-13): o PCSX2 atual (v2.9) como terceira
         opção de PS2, com BIOS obrigatória em `pcsx2/bios`. Vulkan é o
         padrão e vai para a rota Vulkan do filho mesmo sem a opção salva
         (`VK_BY_DEFAULT_CORES`); passou pelo anel do app. O loader troca
-        `/` por `\` no caminho do jogo para ele no Windows. Pendentes:
-        OpenGL no Windows (contexto WGL compartilhado recusado,
-        provavelmente pelo formato de pixel), paraLLEl-GS, Linux, memory
-        card num jogo e os cartões em `<saves>/pcsx2/memcards` no save na
-        nuvem.
+        `/` por `\` no caminho do jogo para ele no Windows. Revisão no
+        mesmo dia: memory cards na pasta do LRPS2 (`<system>/pcsx2/memcards`,
+        que o save na nuvem já lê), pelo padrão do ReEmu para a opção
+        `pcsx2_memcard_folder`; paraLLEl-GS na rota Vulkan, testado pelo
+        anel. O OpenGL no Windows segue fora: com o driver NVIDIA, o WGL
+        recusa compartilhar um contexto current em outra thread, e é assim
+        que o core cria o contexto da GS; a correção é no core (issue no
+        upstream ainda não aberta, por decisão do dono do projeto).
+        Pendente: salvar e carregar num jogo pelo app; Linux no
+        [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
         (etapa 6): `cemu`, `rpcs3`, `vita3k`, `xemu` e `xenia_edge`. O
         Cemu precisa de `system/Cemu/keys.txt` para `.wud`/`.wux`, e o

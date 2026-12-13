@@ -1540,9 +1540,12 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 /// - PCEE2: `pcsx2_renderer` tem `vulkan` como padrão
 ///   (`pcee2-libretro/libretro_core_options.h`, `36de3ed`) e pede
 ///   `RETRO_HW_CONTEXT_VULKAN` 1.1 com a negociação v2 quando o frontend a
-///   tem (`retro_load_game` em `pcee2-libretro/Libretro.cpp`). `opengl` e
-///   `software` ficam fora; `parallel-gs` também, até ser testado.
-const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[("pcee2", "pcsx2_renderer", &["vulkan"])];
+///   tem (`retro_load_game` em `pcee2-libretro/Libretro.cpp`). O
+///   `parallel-gs` também é Vulkan e só roda com a v2 (cria instância e
+///   device pelo `create_instance`/`create_device2`); passou pelo anel do app
+///   em 2026-12-13. `opengl` e `software` ficam fora.
+const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] =
+    &[("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"])];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
 /// DENTRO do `retro_load_game` e seguem desenhando mesmo com o
@@ -3881,7 +3884,7 @@ mod vk_route_tests {
         assert!(vk_capable("pcee2_libretro", &with("vulkan")));
         assert!(!vk_capable("pcee2_libretro", &with("opengl")));
         assert!(!vk_capable("pcee2_libretro", &with("software")));
-        assert!(!vk_capable("pcee2_libretro", &with("parallel-gs")));
+        assert!(vk_capable("pcee2_libretro", &with("parallel-gs")));
         // O LRPS2 segue pela própria regra, com os valores dele.
         assert!(!vk_capable("pcsx2_libretro", &HashMap::new()));
         assert!(!vk_capable("pcsx2_libretro", &with("vulkan")));

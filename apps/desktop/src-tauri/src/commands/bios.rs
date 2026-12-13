@@ -175,15 +175,20 @@ pub async fn get_core_options(
             };
             let core_value = core_values.get(&d.option_key).cloned();
             let rom_value = rom_values.get(&d.option_key).cloned();
+            // O padrão do ReEmu, quando ele difere do do core, é o que vale
+            // ao abrir o jogo (`core_catalog::apply_app_option_defaults`).
+            let default_value = core_catalog::app_option_default(&core_id, &d.option_key)
+                .map(str::to_string)
+                .unwrap_or(d.default_value);
             let value = rom_value
                 .clone()
                 .or_else(|| core_value.clone())
-                .unwrap_or_else(|| d.default_value.clone());
+                .unwrap_or_else(|| default_value.clone());
             CoreOptionDto {
                 key: d.option_key,
                 display_name: d.display_name,
                 choices,
-                default_value: d.default_value,
+                default_value,
                 value,
                 core_value,
                 rom_value,
@@ -237,11 +242,13 @@ pub async fn set_core_option(
             } else {
                 None
             };
-            core_fallback.or_else(|| {
-                defs.into_iter()
-                    .find(|d| d.option_key == key)
-                    .map(|d| d.default_value)
-            })
+            core_fallback
+                .or_else(|| core_catalog::app_option_default(&core_id, &key).map(str::to_string))
+                .or_else(|| {
+                    defs.into_iter()
+                        .find(|d| d.option_key == key)
+                        .map(|d| d.default_value)
+                })
         };
         if let Some(eff) = effective {
             ra.ensure_live_option_allowed(&key, &eff)?;

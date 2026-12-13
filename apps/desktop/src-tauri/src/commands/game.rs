@@ -98,6 +98,7 @@ pub async fn load_game(
         }
         None => Default::default(),
     };
+    core_catalog::apply_app_option_defaults(&core_id, &mut initial_option_values);
 
     let pre_adjusted_options = crate::ra::prepare_core_options_for_launch(
         &app,
