@@ -1015,9 +1015,19 @@ no `emu-session`, ver `docs/historico.md`).
         projeto). Limite no Windows: Documentos movido para caminho fixo
         (OneDrive) volta a receber os saves. Pendentes jogo além da
         abertura, memory card num jogo e Linux.
+      - PCEE2 integrado (2026-12-13): o PCSX2 atual (v2.9) como terceira
+        opção de PS2, com BIOS obrigatória em `pcsx2/bios`. Vulkan é o
+        padrão e vai para a rota Vulkan do filho mesmo sem a opção salva
+        (`VK_BY_DEFAULT_CORES`); passou pelo anel do app. O loader troca
+        `/` por `\` no caminho do jogo para ele no Windows. Pendentes:
+        OpenGL no Windows (contexto WGL compartilhado recusado,
+        provavelmente pelo formato de pixel), paraLLEl-GS, Linux, memory
+        card num jogo e os cartões em `<saves>/pcsx2/memcards` no save na
+        nuvem.
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `pcee2` (PS2), `cemu`, `rpcs3`, `vita3k`, `xemu` e
-        `xenia_edge`.
+        (etapa 6): `cemu`, `rpcs3`, `vita3k`, `xemu` e `xenia_edge`. O
+        Cemu precisa de `system/Cemu/keys.txt` para `.wud`/`.wux`, e o
+        ReEmu ainda não tem onde o usuário ponha esse arquivo.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

@@ -121,8 +121,10 @@ acompanham a fila de integração.
    [plano do Dolphin](25-dolphin-libretro.md).
 4. **Pilotos de outros consoles (etapa 6).** `play` entrou como
    alternativa de PS2, com pasta pessoal própria nos saves porque ignora os
-   diretórios do libretro. Seguem `pcee2` para PS2, `cemu` para Wii U, `rpcs3` para PS3, `vita3k` para
-   PS Vita, `xemu` para Xbox e `xenia_edge` para Xbox 360.
+   diretórios do libretro. `pcee2` entrou como terceira opção de PS2, em
+   Vulkan por padrão e com BIOS obrigatória. Seguem `cemu` para Wii U,
+   `rpcs3` para PS3, `vita3k` para PS Vita, `xemu` para Xbox e `xenia_edge`
+   para Xbox 360.
 5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
    depois dos pilotos de outros consoles.
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,

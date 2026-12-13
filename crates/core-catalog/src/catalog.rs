@@ -361,6 +361,9 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv3",
     ),
     gl("pcsx2_libretro", "LRPS2", "PlayStation 2", "GPLv3"),
+    // PCEE2: o PCSX2 atual (v2.9) pelo libretro, em Vulkan por padrão
+    // (`pcsx2_renderer`). Exige uma BIOS em `pcsx2/bios`, como o LRPS2.
+    vk("pcee2_libretro", "PCEE2", "PlayStation 2", "GPLv3"),
     // Play!: OpenGL core 3.2, BIOS emulada (HLE). Grava config e memory cards
     // na pasta do usuário; o ReEmu dá a ele uma pasta pessoal dentro dos saves
     // (`core_loader_desktop::core_home_env`).
@@ -1492,6 +1495,7 @@ mod tests {
         assert_eq!(system_ids("citra2018_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("panda3ds_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("play_libretro"), vec!["ps2"]);
+        assert_eq!(system_ids("pcee2_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4242,6 +4246,72 @@ mod tests {
         "OpenGL aceito; jogo rodando sem BIOS (HLE), com imagem e som; config e memory cards na pasta própria".into()
     }
 
+    /// PCEE2 com um jogo de PS2 (`REEMU_PS2_GAME`) e uma BIOS
+    /// (`REEMU_PS2_BIOS`, o arquivo `.bin`), copiada para `pcsx2/bios`. O
+    /// caminho do jogo vai com `/`, que o PCSX2 não abre no Windows sem a
+    /// troca do loader (`native_content_path`). Roda pelo renderizador por
+    /// software, para conferir a imagem no `--run`, e confere que o Vulkan,
+    /// o padrão do core, é aceito.
+    fn pcee2_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let (Some(game), Some(bios)) = (
+            std::env::var_os("REEMU_PS2_GAME").map(PathBuf::from),
+            std::env::var_os("REEMU_PS2_BIOS").map(PathBuf::from),
+        ) else {
+            return "jogo e BIOS pendentes (REEMU_PS2_GAME, REEMU_PS2_BIOS)".into();
+        };
+        let system = cores_dir.join("pcee2-system");
+        let saves = cores_dir.join("pcee2-saves");
+        let bios_dir = system.join("pcsx2").join("bios");
+        std::fs::create_dir_all(&bios_dir).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::copy(&bios, bios_dir.join(bios.file_name().unwrap())).unwrap();
+        let game = game.to_string_lossy().replace('\\', "/");
+        let run = |renderer: &str, frames: &str| {
+            let options = format!("pcsx2_renderer={renderer}");
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "pcee2_libretro".as_ref(),
+                    game.as_ref(),
+                    frames.as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join(format!("run-{renderer}.txt")),
+                &[
+                    ("REEMU_HW_TRACE", "1".as_ref()),
+                    ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                    ("REEMU_RUN_OPTIONS", options.as_ref()),
+                ],
+            )
+        };
+        let frames_of = |output: &str, field: usize| {
+            output
+                .lines()
+                .find_map(|line| line.strip_prefix("REEMU_RUN_OK\t"))
+                .and_then(|rest| rest.split('\t').nth(field))
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let (status, output, detail) = run("software", "900");
+        if !status.is_some_and(|status| status.success())
+            || frames_of(&output, 1) == 0
+            || !output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+        {
+            return format!("FALHA: PCEE2 por software: {output}{detail}");
+        }
+        let (status, output, detail) = run("vulkan", "600");
+        let vulkan = output.lines().any(|line| {
+            line.starts_with("REEMU_HW\tset_hw_render\t6\t") && line.ends_with("\taceito")
+        });
+        if !status.is_some_and(|status| status.success()) || !vulkan || frames_of(&output, 0) == 0 {
+            return format!("FALHA: PCEE2 em Vulkan: {output}{detail}");
+        }
+        "BIOS em pcsx2/bios; jogo aberto por caminho com '/'; imagem e som por software; Vulkan aceito".into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5121,6 +5191,7 @@ mod tests {
                 ),
                 ("parallel_dc_libretro", "ok") => parallel_dc_smoke(&host, &path, &cores_dir),
                 ("play_libretro", "ok") => play_smoke(&host, &path, &cores_dir),
+                ("pcee2_libretro", "ok") => pcee2_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

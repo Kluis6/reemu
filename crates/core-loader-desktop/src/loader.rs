@@ -704,7 +704,12 @@ impl DesktopCoreLoader {
             } else {
                 rom_path
             };
-            let c_path = CString::new(core_path)
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&core_id.0);
+            let core_path = native_content_path(stem, core_path);
+            let c_path = CString::new(core_path.as_ref())
                 .map_err(|_| CoreLoadError::LoadFailed("rom_path contém NUL".into()))?;
             // Como o `filestream_read_file` do libretro-common, que o
             // RetroArch usa: um ` ` depois do último byte, fora do `size`.
@@ -1183,6 +1188,26 @@ const OPENLARA_LEVEL_MAGICS: [u32; 9] = [
     0xFFFF_FFC8,
     0x0034_5254,
 ];
+
+/// Cores que só abrem o conteúdo com o separador nativo no Windows. O PCEE2
+/// (PCSX2 v2.9) passa todo caminho absoluto pelo `PathCchCanonicalizeEx` com
+/// `PATHCCH_ENSURE_IS_EXTENDED_LENGTH_PATH` (`FileSystem::GetWin32Path` em
+/// `common/FileSystem.cpp`), que devolve o caminho com `\\?\` sem trocar `/`
+/// por `\` ("This function does not convert forward slashes", Microsoft
+/// Learn); com esse prefixo o Windows manda o caminho direto ao sistema de
+/// arquivos, e `E:/roms/jogo.chd` deixa de existir para ele.
+const NATIVE_SEPARATOR_CORES: &[&str] = &["pcee2_libretro"];
+
+/// O caminho do conteúdo como o core o recebe: com `\` no Windows para os
+/// cores de [`NATIVE_SEPARATOR_CORES`] (pelo nome da DLL, sem extensão, porque o
+/// id pode ser o caminho do arquivo); nos outros, e fora do Windows, igual.
+fn native_content_path<'a>(core_id: &str, path: &'a str) -> std::borrow::Cow<'a, str> {
+    if cfg!(windows) && NATIVE_SEPARATOR_CORES.contains(&core_id) && path.contains('/') {
+        std::borrow::Cow::Owned(path.replace('/', "\\"))
+    } else {
+        std::borrow::Cow::Borrowed(path)
+    }
+}
 
 /// O `retro_load_game` do OpenLara aceita qualquer caminho e só lê a fase no
 /// `context_reset`; com um arquivo que não é fase o processo do core cai
@@ -1802,6 +1827,19 @@ mod uzdoom_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn pcee2_gets_native_separators_on_windows() {
+        let path = "E:/roms/ps2/Viewtiful Joe (USA).chd";
+        let got = super::native_content_path("pcee2_libretro", path);
+        if cfg!(windows) {
+            assert_eq!(got, r"E:\roms\ps2\Viewtiful Joe (USA).chd");
+        } else {
+            assert_eq!(got, path);
+        }
+        // os outros cores recebem o caminho como veio
+        assert_eq!(super::native_content_path("pcsx2_libretro", path), path);
     }
 
     fn wad(path: &std::path::Path, magic: &[u8; 4]) {

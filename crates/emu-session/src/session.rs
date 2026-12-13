@@ -1533,6 +1533,17 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
     ("parallel_dc", Some((APP_RENDERER_OPTION, "vulkan"))),
 ];
 
+/// Cores que vão para a rota Vulkan quando a opção do renderizador não foi
+/// mudada ou está num dos valores da lista: o padrão do core é Vulkan, e o
+/// app só manda as opções que o usuário mudou (`CoreOptionsRepo::values_for`),
+/// então a condição de [`VK_CAPABLE_CORES`] não veria o padrão.
+/// - PCEE2: `pcsx2_renderer` tem `vulkan` como padrão
+///   (`pcee2-libretro/libretro_core_options.h`, `36de3ed`) e pede
+///   `RETRO_HW_CONTEXT_VULKAN` 1.1 com a negociação v2 quando o frontend a
+///   tem (`retro_load_game` em `pcee2-libretro/Libretro.cpp`). `opengl` e
+///   `software` ficam fora; `parallel-gs` também, até ser testado.
+const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[("pcee2", "pcsx2_renderer", &["vulkan"])];
+
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
 /// DENTRO do `retro_load_game` e seguem desenhando mesmo com o
 /// `SET_HW_RENDER` recusado — in-process isso derruba o app inteiro, então
@@ -1572,6 +1583,8 @@ fn vk_capable(base: &str, options: &HashMap<String, String>) -> bool {
     }
     VK_CAPABLE_CORES.iter().any(|(name, cond)| {
         base.contains(name) && cond.is_none_or(|(k, v)| options.get(k).is_some_and(|o| o == v))
+    }) || VK_BY_DEFAULT_CORES.iter().any(|(name, k, values)| {
+        base.contains(name) && options.get(*k).is_none_or(|o| values.contains(&o.as_str()))
     })
 }
 
@@ -3857,6 +3870,22 @@ mod vk_route_tests {
         assert!(vk_capable("parallel_dc_libretro", &with("vulkan")));
         assert!(!vk_capable("parallel_dc_libretro", &with("d3d11")));
         assert!(!vk_capable("parallel_dc_libretro", &with("d3d12")));
+    }
+
+    #[test]
+    fn pcee2_is_vulkan_unless_another_renderer_is_chosen() {
+        let with = |v: &str| HashMap::from([("pcsx2_renderer".to_string(), v.to_string())]);
+        // Sem a opção (o app só manda as que o usuário mudou): o padrão do
+        // core, Vulkan.
+        assert!(vk_capable("pcee2_libretro", &HashMap::new()));
+        assert!(vk_capable("pcee2_libretro", &with("vulkan")));
+        assert!(!vk_capable("pcee2_libretro", &with("opengl")));
+        assert!(!vk_capable("pcee2_libretro", &with("software")));
+        assert!(!vk_capable("pcee2_libretro", &with("parallel-gs")));
+        // O LRPS2 segue pela própria regra, com os valores dele.
+        assert!(!vk_capable("pcsx2_libretro", &HashMap::new()));
+        assert!(!vk_capable("pcsx2_libretro", &with("vulkan")));
+        assert!(vk_capable("pcsx2_libretro", &with("Vulkan")));
     }
 
     #[test]

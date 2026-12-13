@@ -193,7 +193,9 @@ pub fn console_id_for_core(core_id: &str) -> Option<u32> {
         .or_else(|| base.strip_suffix(".dylib"))
         .unwrap_or(base);
     match stem {
-        "pcsx2_libretro" | "lrps2_libretro" | "play_libretro" => Some(RC_CONSOLE_PLAYSTATION_2),
+        "pcsx2_libretro" | "lrps2_libretro" | "pcee2_libretro" | "play_libretro" => {
+            Some(RC_CONSOLE_PLAYSTATION_2)
+        }
         "dolphin_libretro" => Some(RC_CONSOLE_GAMECUBE),
         "pcsx_rearmed_libretro"
         | "swanstation_libretro"

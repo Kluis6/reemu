@@ -58,6 +58,7 @@ pub fn rewind_stride_for(system_id: &str, core_id: &str) -> Option<u32> {
         "ppsspp",
         "pcsx2",
         "lrps2",
+        "pcee2",
         "play_",
         "dolphin",
         "hypseus",
