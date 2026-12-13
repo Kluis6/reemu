@@ -801,6 +801,15 @@ impl DesktopCoreLoader {
                     _ => format!("O openMSX não conseguiu abrir {rom_path}.")
                 })
             });
+            // O Panda3DS só devolve false (`emulator->loadROM`), sem
+            // SET_MESSAGE (`src/libretro_core.cpp`, revisão 0e9550e).
+            let load_error = load_error.or_else(|| {
+                (core_id.0 == "panda3ds_libretro").then(|| {
+                    "O Panda3DS não conseguiu abrir este arquivo: não é um jogo de 3DS ou é uma \
+                     ROM criptografada (abra ROMs descriptografadas)."
+                        .to_string()
+                })
+            });
             return Err(CoreLoadError::LoadFailed(load_error.unwrap_or_else(|| {
                 format!("retro_load_game falhou para {rom_path}")
             })));

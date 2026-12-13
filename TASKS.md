@@ -992,8 +992,13 @@ no `emu-session`, ver `docs/historico.md`).
         state (o core devolve tamanho 0). Ele termina o quadro com o scissor
         ligado (240x400), o que cortava a tela de cima no blit de inversão
         do ReEmu; o blit passou a desligar o scissor e devolvê-lo depois.
-      - **Próximo, pela ordem aprovada:** `panda3ds`; depois `parallel_dc`
-        (Dreamcast).
+      - Panda3DS integrado (2026-12-12): experimental pelo Core Info; pede
+        OpenGL core 4.1 e roda nas duas telas, também pelo anel do app. Sem
+        save state (tamanho 0) e sem toque no ReEmu: o core só lê toque por
+        mouse ou pointer. Recusa sem mensagem; o loader escreve a dele. O
+        áudio vem desligado por padrão (`panda3ds_use_audio`) e o homebrew
+        de teste não gerou amostras nem com ele ligado: não verificado.
+      - **Próximo, pela ordem aprovada:** `parallel_dc` (Dreamcast).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

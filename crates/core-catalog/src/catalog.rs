@@ -242,6 +242,10 @@ pub const CATALOG: &[CatalogEntry] = &[
     // Citra de 2018 (libretro/citra2018): mesmo pedido de OpenGL core 3.3 e
     // sem save state (`retro_serialize_size` devolve 0).
     gl("citra2018_libretro", "Citra 2018", "Nintendo 3DS", "GPLv2+"),
+    // Experimental pelo Core Info. Pergunta GET_PREFERRED_HW_RENDER e pede
+    // OpenGL core 4.1; sem save state (`retro_serialize_size` devolve 0) e
+    // com toque só por mouse ou pointer, que o ReEmu ainda não repassa.
+    gl("panda3ds_libretro", "Panda3DS", "Nintendo 3DS", "GPLv3"),
     // --- Nintendo 64 (GL) ---
     gl(
         "mupen64plus_next_libretro",
@@ -1459,6 +1463,7 @@ mod tests {
         assert_eq!(system_ids("azahar_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("citra_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("citra2018_libretro"), vec!["n3ds"]);
+        assert_eq!(system_ids("panda3ds_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4025,9 +4030,10 @@ mod tests {
     /// o Super Haxagon), roda o jogo no OpenGL core e exige imagem com cor
     /// nas duas telas empilhadas (400x480). Áudio fica de fora: homebrew só
     /// toca som com o firmware DSP copiado de um 3DS. Serve ao Azahar (pede
-    /// 4.3) e ao Citra (pede 3.3, mas só roda num contexto 4.x). `refusals`
-    /// é o trecho esperado na recusa do arquivo inválido e na do NCCH: o
-    /// Citra dá a mesma mensagem para os dois. O quadro capturado precisa
+    /// 4.3), aos dois Citra (pedem 3.3, mas só rodam num contexto 4.x) e ao
+    /// Panda3DS (pede 4.1). `refusals` é o trecho esperado na recusa do
+    /// arquivo inválido e na do NCCH: o Citra dá a mesma mensagem para os
+    /// dois, e o Panda3DS não dá nenhuma (o loader escreve a dele). O quadro capturado precisa
     /// ter cor na metade direita da tela de cima (x de 240 a 400): um
     /// scissor de 240x400 deixado pelo core cortava ali o quadro do Citra
     /// 2018 no blit do ReEmu.
@@ -4088,7 +4094,7 @@ mod tests {
             return format!("FALHA: {name} com NCCH criptografado: {output}{detail}");
         }
         let Some(game) = std::env::var_os("REEMU_3DS_GAME").map(PathBuf::from) else {
-            return "inválido e criptografado recusados com a mensagem do core; jogo pendente (REEMU_3DS_GAME)"
+            return "inválido e criptografado recusados com mensagem em português; jogo pendente (REEMU_3DS_GAME)"
                 .into();
         };
         let (status, output, detail) = run(&game, "300");
@@ -4131,7 +4137,7 @@ mod tests {
             );
         }
         format!(
-            "inválido e criptografado recusados com a mensagem do core; OpenGL core {gl_version} aceito e jogo nas duas telas (400x480)"
+            "inválido e criptografado recusados com mensagem em português; OpenGL core {gl_version} aceito e jogo nas duas telas (400x480)"
         )
     }
 
@@ -4964,6 +4970,13 @@ mod tests {
                     &path,
                     &cores_dir,
                     ("citra2018_libretro", "Citra 2018", "3.3"),
+                    ("não é um jogo de 3DS", "criptografada"),
+                ),
+                ("panda3ds_libretro", "ok") => n3ds_smoke(
+                    &host,
+                    &path,
+                    &cores_dir,
+                    ("panda3ds_libretro", "Panda3DS", "4.1"),
                     ("não é um jogo de 3DS", "criptografada"),
                 ),
                 (

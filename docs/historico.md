@@ -6491,3 +6491,16 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Armazenamento:** a pasta `Citra/` fica na pasta de saves (`citra2018_use_libretro_save_path` = "LibRetro Default"). As opções usam o prefixo `citra2018_`.
 - **Não verificado:** áudio, jogos comerciais, ROM criptografada real e Linux x64.
 - **Fontes:** <https://registry.khronos.org/OpenGL/extensions/EXT/EXT_framebuffer_blit.txt>, <https://registry.khronos.org/OpenGL/extensions/ARB/ARB_framebuffer_object.txt>, <https://registry.khronos.org/OpenGL-Refpages/gl4/html/glReadPixels.xhtml>, <https://github.com/libretro/RetroArch/blob/master/gfx/drivers/gl2.c>, <https://github.com/libretro/libretro-core-info/blob/master/citra2018_libretro.info>, <https://docs.libretro.com/library/citra2018/> e <https://github.com/libretro/citra2018> (`src/citra_libretro/citra_libretro.cpp`, `environment.cpp`, `emu_window/libretro_window.cpp` e `src/video_core/renderer_opengl/renderer_opengl.cpp`, revisão `95e2f06`).
+
+## 2026-12-12 — Cores: Panda3DS (3DS) integrado
+
+- **O que entrou:** `panda3ds_libretro` no catálogo como core OpenGL da plataforma `n3ds`, depois do Azahar e dos dois Citra. Experimental pelo Core Info.
+- **GPU:** pergunta `GET_PREFERRED_HW_RENDER` (o ReEmu responde OpenGL core) e pede `RETRO_HW_CONTEXT_OPENGL_CORE` 4.1; a escada de versões do WGL entrega 4.6.0 NVIDIA. Nada mudou no caminho de GPU.
+- **Teste com jogo:** o Super Haxagon 3.9.1 rodou nas duas telas empilhadas (400x480): 599 quadros no `core-host --run` e 300 pelo anel compartilhado do app (`d3d11_zero_copy_frames_flow_through_the_ring`), 297 com cor.
+- **Recusa:** o `retro_load_game` só devolve o resultado do `loadROM`, sem `SET_MESSAGE`. O loader escreve a mensagem para arquivo inválido ou ROM criptografada.
+- **Sem save state:** `retro_serialize_size` devolve 0 e `retro_serialize` devolve `false`, embora o Core Info diga `savestate = "true"`. Sem Rewind (`n3ds`).
+- **Toque:** o core lê o toque só de `RETRO_DEVICE_POINTER` e `RETRO_DEVICE_MOUSE`; o analógico direito não faz nada (C-Stick ainda não implementado no port). Sem mouse e pointer no ReEmu, não há toque.
+- **Áudio:** desligado por padrão (`panda3ds_use_audio` = disabled, DSP `Null`). Com áudio ligado e DSP em HLE (o `config.toml` confirmou as opções), o homebrew não gerou nenhuma amostra; não deu para separar o efeito do homebrew sem firmware DSP de um problema do core. Fica não verificado, e o padrão do core foi mantido.
+- **Armazenamento:** `config.toml` e `Emulator Files/` (NAND, dados de sistema, saves por jogo) ficam na pasta de saves.
+- **Não verificado:** áudio, toque, jogos comerciais, ROM criptografada real e Linux x64.
+- **Fontes:** <https://docs.libretro.com/library/panda3ds/>, <https://github.com/libretro/libretro-core-info/blob/master/panda3ds_libretro.info> e <https://github.com/wheremyfoodat/Panda3DS> (`src/libretro_core.cpp`, revisão `0e9550e`).
