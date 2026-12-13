@@ -1310,6 +1310,9 @@ pub fn bios_required_for_core(system_id: &str, filename: &str, core_id: &str) ->
             "tos.img",
             "hatari_libretro" | "hatari2014_libretro"
         ) | ("neogeocd", "neocdz.zip", "geolith_libretro")
+            // O LRPS2 exige uma BIOS do PS2; o Play! roda sem (HLE) e o
+            // `play_libretro.info` não declara firmware.
+            | ("ps2", "*", "pcsx2_libretro")
     )
 }
 
@@ -1511,13 +1514,24 @@ mod tests {
     }
 
     #[test]
-    fn ps2_is_one_any_of_entry_required() {
+    fn ps2_is_one_any_of_entry_required_only_by_lrps2() {
         let ps2: Vec<_> = bios_files_for_system("ps2")
             .into_iter()
             .filter(|f| !f.any_of.is_empty())
             .collect();
         assert_eq!(ps2.len(), 1);
-        assert!(ps2[0].required);
+        // O Play! roda sem BIOS: no sistema ela é opcional.
+        assert!(!ps2[0].required);
+        assert!(bios_required_for_core(
+            "ps2",
+            ps2[0].filename,
+            "pcsx2_libretro"
+        ));
+        assert!(!bios_required_for_core(
+            "ps2",
+            ps2[0].filename,
+            "play_libretro"
+        ));
         assert_eq!(ps2[0].subfolder, Some("pcsx2/bios"));
         assert!(ps2[0].any_of.len() > 10);
     }

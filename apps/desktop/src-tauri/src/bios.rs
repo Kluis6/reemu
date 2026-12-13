@@ -442,7 +442,10 @@ mod tests {
             .into_iter()
             .find(|s| s.system_id == "ps2" && s.filename == "*")
             .unwrap();
-        assert!(ps2.present && ps2.required);
+        assert!(ps2.present);
+        // Opcional no sistema (o Play! roda sem); o LRPS2 a exige pelo
+        // `bios_required_for_core`.
+        assert!(!ps2.required);
         assert_eq!(ps2.hash_ok, Some(false));
 
         remove_bios_file(&dir, "ps2", "*").unwrap();

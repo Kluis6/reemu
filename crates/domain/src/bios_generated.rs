@@ -720,7 +720,7 @@ pub(crate) const GENERATED: &[(&str, BiosFile)] = &[
         filename: "*",
         subfolder: Some("pcsx2/bios"),
         md5: &[],
-        required: true,
+        required: false,
         note: "BIOS do PlayStation 2 (qualquer região/revisão)",
         any_of: &[
             ("ps2-0100jd-20000117.bin", "32f2e4d5ff5ee11072a6bc45530f5765"),
