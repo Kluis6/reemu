@@ -21,7 +21,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use domain::input::RetroPadButton;
 use domain::library::RomRepository as _;
-use live_seat::{CloseReason, PadReader, PadState, PendingGuest, SeatEvent, SeatHost, SeatOptions};
+use live_seat::{
+    CloseReason, PadReader, PadState, PendingGuest, RumbleState, SeatEvent, SeatHost, SeatOptions,
+};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -446,6 +448,13 @@ impl LiveSeatsState {
         }
 
         let reader = seat_host.pad_reader();
+        let rumble_sender = seat_host.rumble_sender();
+        emu_session::set_live_seat_rumble_sink(
+            port as usize,
+            Some(Arc::new(move |strong, weak| {
+                rumble_sender.send(RumbleState { strong, weak });
+            })),
+        );
         if mode == "takeover" || port == 0 {
             emu_session::set_local_port0_muted(true);
         }

@@ -12,11 +12,11 @@ use std::time::Instant;
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::channel::{ChannelConfig, Reliability};
 use str0m::Rtc;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::driver::{relay_rtc, settle, Deadlines, Driver, GuestSide, Role};
 use crate::error::SeatError;
-use crate::pad::PadState;
+use crate::pad::{PadState, RumbleState};
 use crate::relay::{RelayConfig, RelayPath};
 use crate::sdp::relay_only;
 use crate::seat::{
@@ -87,23 +87,49 @@ impl PendingGuest {
         let relay_io = self.path.start(self.options.rebind_every);
         let (link, ponta) = seat::link();
         let (commands, ended) = link.sender_parts();
-        let papel = Role::Guest(GuestSide::new(self.options.keepalive));
+        let (rumble_tx, rumble_rx) = watch::channel(None);
+        let papel = Role::Guest(GuestSide::new(self.options.keepalive, rumble_tx));
         let prazos = Deadlines::new(&self.options, inicio);
         Driver::new(self.rtc, relay_io, relayed, papel, ponta, prazos).spawn();
         Ok(SeatGuest {
             link,
-            sender: PadSender { commands, ended },
+            sender: PadSender {
+                commands,
+                ended: ended.clone(),
+            },
+            rumble: RumbleReader {
+                rumble: rumble_rx,
+                ended,
+            },
         })
     }
 }
 
-/// Um assento do lado do convidado: manda o estado do controle ao host.
+/// Um assento do lado do convidado: manda o estado do controle ao host e recebe vibração.
 ///
 /// Largar o `SeatGuest` fecha o assento como [`SeatGuest::close`], mesmo com [`PadSender`]
 /// clonados vivos.
 pub struct SeatGuest {
     link: SeatLink,
     sender: PadSender,
+    rumble: RumbleReader,
+}
+
+/// Leitor de vibração recebida do host no lado do convidado.
+#[derive(Clone)]
+pub struct RumbleReader {
+    rumble: watch::Receiver<Option<RumbleState>>,
+    ended: EndMark,
+}
+
+impl RumbleReader {
+    /// Último estado de vibração aceito do host, ou `None` após encerramento.
+    pub fn latest(&self) -> Option<RumbleState> {
+        if self.ended.is_set() || self.rumble.has_changed().is_err() {
+            return None;
+        }
+        *self.rumble.borrow()
+    }
 }
 
 /// O remetente do controle de um assento do convidado, para quem lê o controle (a thread de
@@ -142,6 +168,16 @@ impl SeatGuest {
     /// eventos neste handle. Ver [`PadSender`].
     pub fn sender(&self) -> PadSender {
         self.sender.clone()
+    }
+
+    /// Último comando de vibração recebido do host.
+    pub fn latest_rumble(&self) -> Option<RumbleState> {
+        self.rumble.latest()
+    }
+
+    /// Leitor clonável de vibração do host.
+    pub fn rumble_reader(&self) -> RumbleReader {
+        self.rumble.clone()
     }
 
     /// O próximo evento do assento: [`SeatEvent::Connected`] quando o canal do controle abre,

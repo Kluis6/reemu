@@ -215,6 +215,12 @@ pub enum ToParent {
         samples: Vec<i16>,
         sample_rate: u32,
     },
+    /// Atualização de vibração (`RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE`) em uma porta (`0..4`).
+    Rumble {
+        port: u8,
+        strong: u16,
+        weak: u16,
+    },
     /// O core mudou fps/sample_rate em runtime (`SET_SYSTEM_AV_INFO`).
     AvInfoChanged {
         fps: f64,

@@ -10,6 +10,59 @@ pub const PAD_WIRE_VERSION: u8 = 2;
 /// Tamanho fixo da mensagem, em bytes.
 pub const PAD_MESSAGE_LEN: usize = 19;
 
+/// Tag do formato de vibração (host → convidado) no primeiro byte.
+pub const RUMBLE_WIRE_TAG: u8 = 0x81;
+/// Tamanho fixo da mensagem de vibração, em bytes:
+/// `[0]` tag (`0x81`), `[1..5]` seq `u32` LE, `[5..7]` strong `u16` LE, `[7..9]` weak `u16` LE.
+pub const RUMBLE_MESSAGE_LEN: usize = 9;
+
+/// Estado de vibração (motores forte e fraco do libretro: `0..=65535`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RumbleState {
+    pub strong: u16,
+    pub weak: u16,
+}
+
+impl RumbleState {
+    pub fn is_zero(self) -> bool {
+        self.strong == 0 && self.weak == 0
+    }
+}
+
+/// Uma mensagem de vibração: número de sequência e intensidades.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RumbleMessage {
+    pub seq: u32,
+    pub rumble: RumbleState,
+}
+
+/// Serializa a mensagem de vibração nos 9 bytes little-endian.
+pub fn encode_rumble(msg: &RumbleMessage) -> [u8; RUMBLE_MESSAGE_LEN] {
+    let mut b = [0u8; RUMBLE_MESSAGE_LEN];
+    b[0] = RUMBLE_WIRE_TAG;
+    b[1..5].copy_from_slice(&msg.seq.to_le_bytes());
+    b[5..7].copy_from_slice(&msg.rumble.strong.to_le_bytes());
+    b[7..9].copy_from_slice(&msg.rumble.weak.to_le_bytes());
+    b
+}
+
+/// Lê uma mensagem de vibração nos 9 bytes little-endian.
+pub fn decode_rumble(bytes: &[u8]) -> Result<RumbleMessage, PadError> {
+    if bytes.len() != RUMBLE_MESSAGE_LEN {
+        return Err(PadError::Length(bytes.len()));
+    }
+    if bytes[0] != RUMBLE_WIRE_TAG {
+        return Err(PadError::Version(bytes[0]));
+    }
+    Ok(RumbleMessage {
+        seq: u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]),
+        rumble: RumbleState {
+            strong: u16::from_le_bytes([bytes[5], bytes[6]]),
+            weak: u16::from_le_bytes([bytes[7], bytes[8]]),
+        },
+    })
+}
+
 /// Estado de um controle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PadState {
@@ -124,5 +177,25 @@ mod tests {
         let mut v = VETOR;
         v[0] = 1;
         assert_eq!(decode(&v), Err(PadError::Version(1)));
+    }
+
+    // Vetor de referência para vibração (deve bater byte a byte com `seatPad.ts` no Alvanista).
+    const VETOR_RUMBLE: [u8; 9] = [0x81, 0x04, 0x03, 0x02, 0x01, 0x34, 0x12, 0xCD, 0xAB];
+
+    #[test]
+    fn codifica_e_decodifica_vetor_rumble() {
+        let msg = RumbleMessage {
+            seq: 0x0102_0304,
+            rumble: RumbleState {
+                strong: 0x1234,
+                weak: 0xABCD,
+            },
+        };
+        assert_eq!(encode_rumble(&msg), VETOR_RUMBLE);
+        assert_eq!(decode_rumble(&VETOR_RUMBLE), Ok(msg));
+        assert_eq!(decode_rumble(&VETOR_RUMBLE[..8]), Err(PadError::Length(8)));
+        let mut bad = VETOR_RUMBLE;
+        bad[0] = 2;
+        assert_eq!(decode_rumble(&bad), Err(PadError::Version(2)));
     }
 }

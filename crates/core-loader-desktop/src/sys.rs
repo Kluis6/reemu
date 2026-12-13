@@ -42,6 +42,8 @@ pub const RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: c_uint = 17;
 pub const RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME: c_uint = 18;
 pub const RETRO_ENVIRONMENT_SET_FRAME_TIME_CALLBACK: c_uint = 21;
 pub const RETRO_ENVIRONMENT_SET_AUDIO_CALLBACK: c_uint = 22;
+/// `RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE` (`libretro.h`, comando 23).
+pub const RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: c_uint = 23;
 pub const RETRO_ENVIRONMENT_GET_LOG_INTERFACE: c_uint = 27;
 pub const RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
 pub const RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: c_uint = 31;
@@ -87,6 +89,19 @@ pub type retro_keyboard_event_t =
 #[derive(Clone, Copy)]
 pub struct retro_keyboard_callback {
     pub callback: retro_keyboard_event_t,
+}
+
+/// `enum retro_rumble_effect` / `struct retro_rumble_interface` (`libretro.h`).
+pub const RETRO_RUMBLE_STRONG: c_uint = 0;
+pub const RETRO_RUMBLE_WEAK: c_uint = 1;
+
+pub type retro_set_rumble_state_t =
+    Option<unsafe extern "C" fn(port: c_uint, effect: c_uint, strength: u16) -> bool>;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct retro_rumble_interface {
+    pub set_rumble_state: retro_set_rumble_state_t,
 }
 
 #[repr(C)]

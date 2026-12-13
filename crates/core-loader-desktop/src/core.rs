@@ -508,6 +508,24 @@ impl DesktopCore {
         self.last_realtime_frame = None;
     }
 
+    /// Drena atualizações de vibração (`RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE`)
+    /// registradas desde a última chamada: lista de `(port, strong, weak)`.
+    pub fn take_rumble_updates(&mut self) -> Vec<(u8, u16, u16)> {
+        let mut guard = ffi_state::lock();
+        let Some(st) = guard.as_mut() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for port in 0..4 {
+            if st.rumble_dirty[port] {
+                st.rumble_dirty[port] = false;
+                let (strong, weak) = st.rumble_ports[port];
+                out.push((port as u8, strong, weak));
+            }
+        }
+        out
+    }
+
     /// Core com HW render (GL, Vulkan ou Direct3D 11/12). Os anéis desses
     /// esperam que todo frame iniciado seja consumido por `next_hw_frame`,
     /// `next_vk_frame` ou `next_d3d_frame`, então o frame headless não vale.

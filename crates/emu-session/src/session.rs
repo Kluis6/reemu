@@ -1285,6 +1285,37 @@ pub fn is_local_port0_muted() -> bool {
     LOCAL_PORT0_MUTED.load(Ordering::Acquire)
 }
 
+type RumbleSinkFn = Arc<dyn Fn(u16, u16) + Send + Sync>;
+
+static LIVE_SEAT_RUMBLE_SINKS: std::sync::LazyLock<Mutex<[Option<RumbleSinkFn>; 4]>> =
+    std::sync::LazyLock::new(|| Mutex::new([None, None, None, None]));
+
+/// Registra ou remove o destino de vibração (host → convidado) de uma porta de assento.
+pub fn set_live_seat_rumble_sink(port: usize, sink: Option<RumbleSinkFn>) {
+    if port >= 4 {
+        return;
+    }
+    let mut guard = LIVE_SEAT_RUMBLE_SINKS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    guard[port] = sink;
+}
+
+fn dispatch_port_rumble(port: usize, strong: u16, weak: u16) {
+    if port >= 4 {
+        return;
+    }
+    let sink = {
+        let guard = LIVE_SEAT_RUMBLE_SINKS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard[port].clone()
+    };
+    if let Some(cb) = sink {
+        cb(strong, weak);
+    }
+}
+
 /// Zera uma porta de assento da live e desfaz o mute da porta 0 se `port == 0`.
 pub fn clear_live_seat_port(port: usize) {
     if port == 0 {
@@ -1294,6 +1325,7 @@ pub fn clear_live_seat_port(port: usize) {
     LIVE_SEAT_ANALOG.set_stick(port, 0, 0, 0);
     LIVE_SEAT_ANALOG.set_stick(port, 1, 0, 0);
     LIVE_SEAT_ANALOG.set_triggers(port, 0, 0);
+    set_live_seat_rumble_sink(port, None);
 }
 
 /// Zera todas as portas de assento da live e restaura a porta 0 local.
@@ -1301,6 +1333,9 @@ pub fn clear_live_seat_inputs() {
     LOCAL_PORT0_MUTED.store(false, Ordering::Release);
     LIVE_SEAT_PAD.clear();
     LIVE_SEAT_ANALOG.clear();
+    for port in 0..4 {
+        set_live_seat_rumble_sink(port, None);
+    }
 }
 
 /// Marca se este ReEmu está enviando controles como convidado de uma live.
@@ -1945,6 +1980,9 @@ fn handle_event(
                     .unwrap_or_else(|p| p.into_inner())
                     .extend_from_slice(&samples),
             }
+        }
+        ToParent::Rumble { port, strong, weak } => {
+            dispatch_port_rumble(port as usize, strong, weak);
         }
         ToParent::AvInfoChanged { fps, sample_rate } => {
             log::info!(

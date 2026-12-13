@@ -922,6 +922,16 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
                 }
                 if p {
                     rewind.set_rewinding(false);
+                    for port in 0..4u8 {
+                        let _ = channel.send(
+                            &ToParent::Rumble {
+                                port,
+                                strong: 0,
+                                weak: 0,
+                            },
+                            &[],
+                        );
+                    }
                 }
                 if paused != p {
                     if let Some(c) = core.as_mut() {
@@ -1495,6 +1505,11 @@ fn run_one_frame(
             },
             &[],
         );
+    }
+    if let Some(c) = core.as_mut() {
+        for (port, strong, weak) in c.take_rumble_updates() {
+            let _ = channel.send(&ToParent::Rumble { port, strong, weak }, &[]);
+        }
     }
 
     core_loader_desktop::stage::set(core_loader_desktop::stage::Stage::Pace);
