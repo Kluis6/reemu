@@ -1456,6 +1456,7 @@ const es: Messages = {
       nuon_bios_cof: 'BIOS principal de Nuance, distribuida con el código del emulador',
       nuon_minibios_cof: 'Minibios de los MPE 0 a 2, distribuida con el código de Nuance',
       nuon_minibiosX_cof: 'Minibios extendida, distribuida con el código de Nuance',
+      omicron_omicron_jar: 'Omicron player, generado con mvn clean package en el código de Omicron',
       bbk_a4980_8_BIN: 'ROM de fuentes obligatoria para el modelo A4980 de BBKEmu',
       bbk_a4980_E_BIN: 'ROM del sistema obligatoria para el modelo A4980 de BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fuentes obligatoria para el modelo A4988 de BBKEmu',

@@ -1272,6 +1272,20 @@ const NUON: &[BiosFile] = &[
     },
 ];
 
+// Omicron: o `retro_load_game` do core devolve `false` sem
+// `<sistema>/omicron/omicron.jar` (`omicron_libretro.c`), embora o Core Info
+// diga `firmware_count = 0`. O jar é o omicron-player, gerado por
+// `mvn clean package` no código do Omicron (`libretro/README.md`); não vem no
+// pacote do buildbot nem nas releases. Sem MD5: muda a cada compilação.
+const OMICRON: &[BiosFile] = &[BiosFile {
+    filename: "omicron.jar",
+    subfolder: Some("omicron"),
+    md5: &[],
+    required: true,
+    note: "Omicron player, gerado com mvn clean package no código do Omicron",
+    any_of: &[],
+}];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1349,6 +1363,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "pocketstation" => POCKETSTATION,
         "j2me" => J2ME,
         "nuon" => NUON,
+        "omicron" => OMICRON,
         _ => &[],
     }
 }
@@ -1374,6 +1389,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "pocketstation",
     "j2me",
     "nuon",
+    "omicron",
     "psx",
     "saturn",
     "dreamcast",

@@ -51,6 +51,7 @@ pc88|NEC PC-88|pc_88;pc-88;pc8801;nec - pc-88;nec - pc-8801|u88|d88;m3u
 pc98|NEC PC-98|pc_98;pc-98;pc9801;nec - pc-98;nec - pc-9801|d98;98d;hdi;thd;nhd|fdi;fdd;2hd;tfd;d88;88d;hdm;xdf;dup;cmd;hdd
 pcxt|IBM PC/XT|pc-xt;ibm pc xt;ibm - pcxt||img
 pet|Commodore PET|commodore_pet;commodore - pet||d64;d71;d80;d81;d82;g64;g41;x64;t64;tap;prg;p00;crt;bin;zip;gz;d6z;d7z;d8z;g6z;g4z;x6z;cmd;m3u;vfl;vsf;nib;nbz;d2m;d4m
+omicron|Omicron|msx80 - omicron|omicron|
 pico8|PICO-8|pico-8;lexaloffle - pico-8|p8|png
 powdertoy|The Powder Toy|powder toy;the_powder_toy;thepowdertoy;physics toy||cps
 piece|Aquaplus P/ECE|p-ece;aquaplus - p-ece|pfi|

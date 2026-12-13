@@ -950,8 +950,14 @@ no `emu-session`, ver `docs/historico.md`).
         loader confere o cabeçalho do save (sem ele o processo cai); Rewind
         desligado. Falta o ReEmu repassar mouse/pointer aos cores (o jogo
         é feito para mouse; hoje vai pelo RetroPad).
-      - **Resta no grupo de rota gráfica:** `omicron` (só Linux x64).
-        Depois, pela ordem aprovada, 3DS e Dreamcast (`azahar` primeiro).
+      - Omicron integrado sem execução (2026-12-12, decisão do dono do
+        projeto): só tem pacote para Linux x64. O catálogo ganhou a marcação
+        de core só de Linux (`LINUX_ONLY`): some da lista e do download no
+        Windows. O loader confere o `omicron.jar` em `system/omicron` e o
+        Java. **Pendente:** rodar num Linux x64 (contexto GL, JVM no
+        core-host, imagem, áudio, controles e encerramento).
+      - **Próximo, pela ordem aprovada:** 3DS e Dreamcast (`azahar`
+        primeiro).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

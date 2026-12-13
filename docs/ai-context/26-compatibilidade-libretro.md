@@ -106,8 +106,9 @@ acompanham a fila de integração.
    cartucho e sem Rewind. `doukutsu_rs` entrou abrindo o `Doukutsu.exe`
    (plataforma `cavestory`), com a conferência da pasta `data`, e
    `thepowdertoy` abrindo um save `.cps` (plataforma `powdertoy`), por
-   software. O grupo segue com `vitaquake3` e `omicron` (este só para
-   Linux x64).
+   software. `omicron` (só Linux x64) entrou sem execução, por decisão do
+   dono do projeto, como o primeiro core só de Linux do catálogo. O grupo
+   segue com `vitaquake3`.
 3. **3DS e Dreamcast (etapa 5).** Integrar `azahar` primeiro, depois
    `citra`, `citra2018` e `panda3ds`. Validar `parallel_dc` como
    alternativa ao Flycast. GameCube e Wii já estão no catálogo via Dolphin,

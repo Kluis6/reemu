@@ -357,6 +357,9 @@ impl DesktopCoreLoader {
         if core_id.0 == "thepowdertoy_libretro" {
             validate_powdertoy_save(Path::new(rom_path))?;
         }
+        if core_id.0 == "omicron_libretro" {
+            validate_omicron_setup(&self.system_dir, std::env::var_os("JAVA_HOME"))?;
+        }
         // Sem o firmware, retro_init do GAM4980 retorna com o emulador
         // incompleto e o core pode cair ao abrir o jogo.
         if core_id.0 == "gam4980_libretro" {
@@ -1381,6 +1384,31 @@ fn validate_powdertoy_save(path: &Path) -> Result<(), CoreLoadError> {
     }
 }
 
+/// O `retro_load_game` do Omicron devolve `false` sem o
+/// `<sistema>/omicron/omicron.jar` ou sem achar a JVM: ela vem do `JAVA_HOME`
+/// ou, sem ele, da pasta do `/usr/bin/java` (`locateJavaDLL` em `ejava.c`).
+/// O core só registra o motivo no log; a conferência dá a mensagem antes.
+/// Não verificado em execução: o core só existe para Linux x64.
+fn validate_omicron_setup(
+    system_dir: &Path,
+    java_home: Option<std::ffi::OsString>,
+) -> Result<(), CoreLoadError> {
+    if !system_dir.join("omicron").join("omicron.jar").is_file() {
+        return Err(CoreLoadError::LoadFailed(
+            "O Omicron precisa do omicron.jar em system/omicron (gerado com mvn clean package no código do Omicron)."
+                .into(),
+        ));
+    }
+    let java = java_home.is_some_and(|home| !home.is_empty())
+        || (cfg!(unix) && Path::new("/usr/bin/java").exists());
+    if !java {
+        return Err(CoreLoadError::LoadFailed(
+            "O Omicron precisa de um Java instalado (JAVA_HOME ou /usr/bin/java).".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Os 4 primeiros bytes de um WAD do Doom: `IWAD` (jogo base) ou `PWAD` (mod).
 fn wad_kind(path: &Path) -> Option<[u8; 4]> {
     use std::io::Read;
@@ -1561,6 +1589,29 @@ mod openlara_tests {
         assert!(validate_openlara_level(&level("LIXO.PHD", b"nao e uma fase")).is_err());
         assert!(validate_openlara_level(&level("CURTO.PHD", &[0x20, 0, 0])).is_err());
         assert!(validate_openlara_level(&level("JOGO.zip", b"PK\x03\x04")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod omicron_tests {
+    use super::validate_omicron_setup;
+
+    #[test]
+    fn needs_the_player_jar_and_a_java_runtime() {
+        let dir = std::env::temp_dir().join(format!("reemu-omicron-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("omicron")).unwrap();
+        let java = || Some(std::ffi::OsString::from("/opt/jdk"));
+        let err = validate_omicron_setup(&dir, java())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("omicron.jar"), "{err}");
+        std::fs::write(dir.join("omicron").join("omicron.jar"), b"PK").unwrap();
+        assert!(validate_omicron_setup(&dir, java()).is_ok());
+        if !std::path::Path::new("/usr/bin/java").exists() {
+            let err = validate_omicron_setup(&dir, None).unwrap_err().to_string();
+            assert!(err.contains("Java"), "{err}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

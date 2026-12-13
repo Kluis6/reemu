@@ -34,6 +34,8 @@ pub fn list_core_catalog(state: State<'_, AppState>) -> Vec<CatalogCoreDto> {
             .collect();
     core_catalog::CATALOG
         .iter()
+        // core só de Linux (omicron) não aparece no Windows
+        .filter(|e| e.available_here())
         .map(|e| CatalogCoreDto {
             core_id: e.id.to_string(),
             name: e.name.to_string(),

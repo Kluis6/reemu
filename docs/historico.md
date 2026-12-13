@@ -6442,3 +6442,13 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Controle:** pelo código do port, o analógico esquerdo move o cursor, L2 desenha, R2 apaga, Y é o botão do meio e L/R mudam o pincel. O jogo é feito para mouse e teclado; o ReEmu ainda não repassa mouse nem pointer aos cores (`input_state_cb` responde 0), e o teclado depende do `SET_KEYBOARD_CALLBACK` da PR #131, que entra no rebase.
 - **Não verificado:** saves reais da comunidade, mouse, teclado, abertura sem conteúdo e Linux x64.
 - **Fontes:** <https://github.com/libretro/libretro-core-info/blob/master/thepowdertoy_libretro.info> e <https://github.com/libretro/ThePowderToy> (`src/PowderToyLibRetro.cpp` e `src/client/GameSave.cpp`, revisão `bb2d9f6`); `libretro.h` de <https://github.com/libretro/libretro-common> para os dispositivos de entrada.
+
+## 2026-12-12 — Cores: Omicron integrado sem execução
+
+- **Decisão:** o dono do projeto escolheu integrar o `omicron_libretro` sem testar. Só existe pacote para Linux x64 (no Windows o buildbot dá 404), o core é experimental, precisa de Java, e não havia Linux nem WSL na máquina de desenvolvimento.
+- **Core só de Linux no catálogo:** `LINUX_ONLY` e `CatalogEntry::available_here()` em `core-catalog`. Fora do Linux o core some da lista de cores (`list_core_catalog`), o `download` recusa com mensagem e a fumaça o pula. É o primeiro caso; os outros cores seguem iguais.
+- **Plataforma:** `omicron` nova na tabela, com `.omicron` (cartuchos do omicron-player) como extensão própria.
+- **Requisitos, pelo código do port:** o `retro_load_game` devolve `false` sem `<sistema>/omicron/omicron.jar` e sem a JVM, que o `locateJavaDLL` procura pelo `JAVA_HOME` ou, sem ele, pela pasta real do `/usr/bin/java` (`libjvm.so` em `lib/server/` e outras). O Core Info diz `firmware_count = 0`, mas o jar é obrigatório; ele não vem no pacote nem nas releases e é gerado com `mvn clean package` no omicron-player (`libretro/README.md`). O loader confere o jar e o Java antes, com mensagem, e o jar entrou na tabela de BIOS (`system/omicron/`).
+- **GPU (não verificado em execução):** o port pede `RETRO_HW_CONTEXT_OPENGL` sem versão, com `debug_context = true`, `depth` e `stencil` falsos e `bottom_left_origin`. Nada mudou no caminho de GPU do ReEmu.
+- **Não verificado:** tudo o que depende de rodar o core: contexto GL no Linux, a JVM dentro do core-host, imagem, áudio, controles e encerramento.
+- **Fontes:** <https://github.com/libretro/libretro-core-info/blob/master/omicron_libretro.info>, <https://github.com/msx80/Omicron> (`libretro/README.md`, `libretro/LibretroOmicronCore/omicron_libretro.c` e `ejava.c`, revisão `49e4e05`) e os índices do buildbot de Windows e Linux x64.

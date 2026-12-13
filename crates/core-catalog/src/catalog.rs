@@ -29,7 +29,17 @@ pub enum CoreHw {
     Vulkan,
 }
 
+/// Cores que o buildbot só publica para Linux x64 (`.index-extended` de
+/// `nightly/linux/x86_64`; no de Windows o pacote dá 404). Ficam fora da lista
+/// e do download nos outros sistemas.
+const LINUX_ONLY: &[&str] = &["omicron_libretro"];
+
 impl CatalogEntry {
+    /// O buildbot tem pacote deste core para o sistema em que o app roda.
+    pub fn available_here(&self) -> bool {
+        cfg!(target_os = "linux") || !LINUX_ONLY.contains(&self.id)
+    }
+
     /// Renderizadores de GPU (`opengl`, `vulkan`, `directx`), na ordem dos
     /// selos da lista de cores. Vazio para core só por software.
     pub fn renderers(&self) -> &'static [&'static str] {
@@ -550,6 +560,15 @@ pub const CATALOG: &[CatalogEntry] = &[
         "The Powder Toy (simulação de física)",
         "GPLv3",
     ),
+    // Engine de jogos em Java (experimental, só Linux x64 — `LINUX_ONLY`):
+    // sobe uma JVM por JNI e precisa do `omicron.jar` do omicron-player na
+    // pasta de sistema.
+    gl(
+        "omicron_libretro",
+        "Omicron",
+        "Omicron (engine de jogos em Java)",
+        "Apache-2.0",
+    ),
     // --- gerados por scripts/gen_core_catalog.py (libretro-core-info) ---
     sw("crocods_libretro", "CrocoDS", "Amstrad CPC", "MIT"),
     sw("dice_libretro", "DICE", "Arcade", "GPLv3"),
@@ -1015,6 +1034,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(word("vircon32"), "vircon32");
     add(has("cave story"), "cavestory");
     add(has("powder toy"), "powdertoy");
+    add(word("omicron"), "omicron");
     add(word("tic-80"), "tic80");
     add(has("amiga"), "amiga");
     add(word("x68000"), "x68000");
@@ -1064,8 +1084,12 @@ fn download_url(core_id: &str) -> String {
 /// Baixa o `<core_id>` do buildbot e extrai o dylib pra `cores_dir`.
 /// Devolve o caminho instalado.
 pub async fn download(cores_dir: &Path, core_id: &str) -> Result<PathBuf, CatalogError> {
-    if find(core_id).is_none() {
-        return Err(format!("`{core_id}` não está no catálogo").into());
+    match find(core_id) {
+        None => return Err(format!("`{core_id}` não está no catálogo").into()),
+        Some(entry) if !entry.available_here() => {
+            return Err(format!("`{core_id}` só tem pacote para Linux x64").into())
+        }
+        Some(_) => {}
     }
     let url = download_url(core_id);
     log::info!("baixando core: {url}");
@@ -1234,6 +1258,17 @@ mod tests {
         let u = download_url("fceumm_libretro");
         assert!(u.starts_with("https://buildbot.libretro.com/nightly/"));
         assert!(u.ends_with("/fceumm_libretro.so.zip") || u.ends_with("/fceumm_libretro.dll.zip"));
+    }
+
+    #[test]
+    fn linux_only_cores_stay_out_of_other_systems() {
+        let omicron = find("omicron_libretro").unwrap();
+        assert_eq!(omicron.available_here(), cfg!(target_os = "linux"));
+        assert!(find("fceumm_libretro").unwrap().available_here());
+        assert!(
+            LINUX_ONLY.iter().all(|id| find(id).is_some()),
+            "{LINUX_ONLY:?}"
+        );
     }
 
     #[test]
@@ -1408,6 +1443,7 @@ mod tests {
         assert_eq!(system_ids("vircon32_libretro"), vec!["vircon32"]);
         assert_eq!(system_ids("doukutsu_rs_libretro"), vec!["cavestory"]);
         assert_eq!(system_ids("thepowdertoy_libretro"), vec!["powdertoy"]);
+        assert_eq!(system_ids("omicron_libretro"), vec!["omicron"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4543,6 +4579,7 @@ mod tests {
             if only
                 .as_ref()
                 .is_some_and(|o| !o.iter().any(|id| id == c.id))
+                || !c.available_here()
             {
                 continue;
             }

@@ -1458,6 +1458,7 @@ const ptBR = {
       nuon_bios_cof: 'BIOS principal do Nuance, distribuída com o código do emulador',
       nuon_minibios_cof: 'Minibios dos MPEs 0 a 2, distribuída com o código do Nuance',
       nuon_minibiosX_cof: 'Minibios estendida, distribuída com o código do Nuance',
+      omicron_omicron_jar: 'Omicron player, gerado com mvn clean package no código do Omicron',
       bbk_a4980_8_BIN: 'ROM de fontes obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4980_E_BIN: 'ROM do sistema obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fontes obrigatória para o modelo A4988 do BBKEmu',

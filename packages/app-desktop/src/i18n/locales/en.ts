@@ -1456,6 +1456,7 @@ const en: Messages = {
       nuon_bios_cof: 'Nuance main BIOS, shipped with the emulator\'s source code',
       nuon_minibios_cof: 'Minibios for MPEs 0 to 2, shipped with Nuance\'s source code',
       nuon_minibiosX_cof: 'Extended minibios, shipped with Nuance\'s source code',
+      omicron_omicron_jar: 'Omicron player, built with mvn clean package from the Omicron source code',
       bbk_a4980_8_BIN: 'Font ROM required for the BBKEmu A4980 model',
       bbk_a4980_E_BIN: 'System ROM required for the BBKEmu A4980 model',
       bbk_a4988_8_BIN: 'Font ROM required for the BBKEmu A4988 model',
