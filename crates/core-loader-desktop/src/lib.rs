@@ -15,6 +15,7 @@
 
 mod archive;
 mod core;
+mod core_home;
 mod coreopts;
 #[cfg(windows)]
 mod d3d11_context;
@@ -50,6 +51,7 @@ mod vk_sys;
 mod vk_v2;
 
 pub use crate::core::DesktopCore;
+pub use crate::core_home::{core_home_dir, core_home_env};
 pub use crate::coreopts::{
     core_option_values, core_options, set_core_option, set_pending_core_option_values,
     take_core_set_options,

@@ -1796,11 +1796,12 @@ struct ChildProc {
 }
 
 impl ChildProc {
-    /// `env`: variável extra pro filho — hoje só o `GLIBC_TUNABLES` de
-    /// pilha executável, quando o core pede (ver
-    /// `core_loader_desktop::exec_stack_env`).
+    /// `env`: variáveis extras pro filho — o `GLIBC_TUNABLES` de pilha
+    /// executável, quando o core pede (`core_loader_desktop::exec_stack_env`),
+    /// e a pasta pessoal própria do core que grava nela
+    /// (`core_loader_desktop::core_home_env`).
     fn spawn(
-        env: Option<(&'static str, String)>,
+        env: Vec<(&'static str, std::ffi::OsString)>,
     ) -> Result<(Self, Receiver<InboundEvent>), String> {
         let exe = core_host_path().ok_or_else(|| {
             "binário reemu-core-host não encontrado ao lado do executável".to_string()
@@ -1814,9 +1815,7 @@ impl ChildProc {
         let fd_num = child_ch.as_raw_fd();
         let mut cmd = std::process::Command::new(exe);
         cmd.arg("--fd").arg(fd_num.to_string());
-        if let Some((k, v)) = env {
-            cmd.env(k, v);
-        }
+        cmd.envs(env);
         // O `reemu-core-host` é programa de console; aberto pelo app instalado
         // (subsistema "windows", sem console), o Windows criava uma janela de
         // terminal pra ele a cada jogo. `CREATE_NO_WINDOW` (0x08000000, "Process
@@ -2957,13 +2956,28 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                 // Core que pede pilha executável (melonDS no buildbot): a
                 // glibc ≥ 2.41 recusa o dlopen, a não ser que o processo
                 // parta com `glibc.rtld.execstack=2` — só o filho deste core.
-                let child_env = core_loader_desktop::core_file(&cores_dir, &id.0)
-                    .and_then(|p| core_loader_desktop::exec_stack_env(&p));
-                if child_env.is_some() {
+                let mut child_env: Vec<(&'static str, std::ffi::OsString)> = Vec::new();
+                if let Some((k, v)) = core_loader_desktop::core_file(&cores_dir, &id.0)
+                    .and_then(|p| core_loader_desktop::exec_stack_env(&p))
+                {
                     log::info!(
                         "core {}: pede pilha executável — filho com glibc.rtld.execstack=2",
                         id.0
                     );
+                    child_env.push((k, v.into()));
+                }
+                // Core que grava config e saves na pasta do usuário (Play!): o
+                // filho parte com uma pasta pessoal dentro dos saves do ReEmu.
+                if let Some((k, v)) = core_loader_desktop::core_home_env(&save_dir, &id.0) {
+                    if let Err(e) = std::fs::create_dir_all(&v) {
+                        log::warn!("core {}: pasta pessoal própria: {e}", id.0);
+                    }
+                    log::info!(
+                        "core {}: pasta pessoal própria em {}",
+                        id.0,
+                        v.to_string_lossy()
+                    );
+                    child_env.push((k, v));
                 }
                 match ChildProc::spawn(child_env) {
                     Ok((mut p, erx)) => {

@@ -1007,9 +1007,17 @@ no `emu-session`, ver `docs/historico.md`).
         como o Dolphin. As quatro APIs e o renderizador por compute
         (`reicast_rendering_method`, Vulkan e D3D12) passaram pelo anel do
         app com o MSR; falta exercitar cenas 3D de jogo.
+      - Play! integrado (2026-12-13), primeiro piloto da etapa 6:
+        alternativa ao LRPS2 no PS2, em OpenGL core 3.2 e sem BIOS. Ele
+        grava config e memory cards na pasta pessoal do usuário, ignorando
+        os diretórios do libretro; o filho deste core parte com uma pasta
+        pessoal própria em `<saves>/play_libretro` (decisão do dono do
+        projeto). Limite no Windows: Documentos movido para caminho fixo
+        (OneDrive) volta a receber os saves. Pendentes jogo além da
+        abertura, memory card num jogo e Linux.
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `play` e `pcee2` (PS2), `cemu`, `rpcs3`, `vita3k`,
-        `xemu` e `xenia_edge`.
+        (etapa 6): `pcee2` (PS2), `cemu`, `rpcs3`, `vita3k`, `xemu` e
+        `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

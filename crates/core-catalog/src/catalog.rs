@@ -361,6 +361,10 @@ pub const CATALOG: &[CatalogEntry] = &[
         "GPLv3",
     ),
     gl("pcsx2_libretro", "LRPS2", "PlayStation 2", "GPLv3"),
+    // Play!: OpenGL core 3.2, BIOS emulada (HLE). Grava config e memory cards
+    // na pasta do usuário; o ReEmu dá a ele uma pasta pessoal dentro dos saves
+    // (`core_loader_desktop::core_home_env`).
+    gl("play_libretro", "Play!", "PlayStation 2", "BSD-2-Clause"),
     gl("ppsspp_libretro", "PPSSPP", "PSP", "GPLv2"),
     // --- SNK / Arcade ---
     sw(
@@ -1487,6 +1491,7 @@ mod tests {
         assert_eq!(system_ids("citra_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("citra2018_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("panda3ds_libretro"), vec!["n3ds"]);
+        assert_eq!(system_ids("play_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -1605,6 +1610,14 @@ mod tests {
         // mesmo tratamento do app pra core que pede pilha executável
         if let Some((k, v)) = core_loader_desktop::exec_stack_env(core) {
             cmd.env(k, v);
+        }
+        // e pra core que grava na pasta do usuário (Play!): pasta pessoal
+        // própria ao lado do arquivo de saída, nunca a do usuário
+        if let Some(dir) = out_path.parent() {
+            if let Some((k, v)) = core_loader_desktop::core_home_env(dir, &core.to_string_lossy()) {
+                let _ = std::fs::create_dir_all(&v);
+                cmd.env(k, v);
+            }
         }
         // stdout num ARQUIVO, não pipe: core que imprime muito enchia o pipe
         // (lido só no fim) e travava o processo
@@ -4168,6 +4181,67 @@ mod tests {
     /// (HLE, "Did not load bios, using reios"). Com `REEMU_DC_GAME` (um disco
     /// de Dreamcast em CUE, GDI, CHD ou CDI), roda o jogo no OpenGL e exige
     /// imagem com cor, som e o `SET_HW_RENDER` aceito.
+    /// Play! com um jogo de PS2 (`REEMU_PS2_GAME`), sem BIOS. Confere também
+    /// que a pasta do Play! (`Play Data Files`) nasceu na pasta pessoal própria
+    /// do core, e não na do usuário.
+    fn play_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let Some(game) = std::env::var_os("REEMU_PS2_GAME").map(PathBuf::from) else {
+            return "jogo pendente (REEMU_PS2_GAME)".into();
+        };
+        let system = cores_dir.join("play-system");
+        let saves = cores_dir.join("play-saves");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "play_libretro".as_ref(),
+                game.as_os_str(),
+                "1800".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[
+                ("REEMU_HW_TRACE", "1".as_ref()),
+                ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+            ],
+        );
+        let colored = output.lines().any(|line| {
+            line.strip_prefix("REEMU_RUN_OK\t").is_some_and(|rest| {
+                rest.split('\t')
+                    .nth(1)
+                    .and_then(|f| f.parse::<u64>().ok())
+                    .is_some_and(|n| n > 0)
+            })
+        });
+        let hw = output.lines().any(|line| {
+            line.starts_with("REEMU_HW\tset_hw_render\t") && line.ends_with("\taceito")
+        });
+        if !status.is_some_and(|status| status.success())
+            || !colored
+            || !hw
+            || !output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+        {
+            return format!("FALHA: Play! com o jogo: {output}{detail}");
+        }
+        let home = core_loader_desktop::core_home_dir(&system, "play_libretro").unwrap();
+        let data = if cfg!(windows) {
+            home.join("Documents").join("Play Data Files")
+        } else {
+            home.join("Play Data Files")
+        };
+        if !data.join("config.xml").is_file() {
+            return format!(
+                "FALHA: Play! não gravou na pasta pessoal própria ({})",
+                data.display()
+            );
+        }
+        "OpenGL aceito; jogo rodando sem BIOS (HLE), com imagem e som; config e memory cards na pasta própria".into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5046,6 +5120,7 @@ mod tests {
                     ("não é um jogo de 3DS", "criptografada"),
                 ),
                 ("parallel_dc_libretro", "ok") => parallel_dc_smoke(&host, &path, &cores_dir),
+                ("play_libretro", "ok") => play_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,
