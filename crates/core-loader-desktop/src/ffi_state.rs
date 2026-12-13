@@ -164,6 +164,10 @@ pub(crate) struct FrontendState {
     /// `CString` viva por chave, pro ponteiro que devolvemos em `GET_VARIABLE`
     /// continuar válido até o valor mudar.
     option_value_cache: HashMap<String, CString>,
+    /// Estado de vibração por porta (`0..4`): `(strong, weak)` do `RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE`.
+    pub rumble_ports: [(u16, u16); 4],
+    /// Marca portas cuja vibração mudou desde o último `take_rumble_updates`.
+    pub rumble_dirty: [bool; 4],
 }
 
 impl FrontendState {
@@ -217,6 +221,8 @@ impl FrontendState {
             content_overrides: Vec::new(),
             memory_descriptors: Vec::new(),
             option_value_cache: HashMap::new(),
+            rumble_ports: [(0, 0); 4],
+            rumble_dirty: [false; 4],
         }
     }
 
@@ -451,6 +457,28 @@ pub(crate) fn acquire(
 // Callbacks extern "C"
 // ---------------------------------------------------------------------------
 
+unsafe extern "C" fn set_rumble_state_cb(port: c_uint, effect: c_uint, strength: u16) -> bool {
+    let idx = port as usize;
+    if idx >= 4 {
+        return false;
+    }
+    let mut guard = lock();
+    let Some(st) = guard.as_mut() else {
+        return false;
+    };
+    let entry = &mut st.rumble_ports[idx];
+    let prev = *entry;
+    match effect {
+        sys::RETRO_RUMBLE_STRONG => entry.0 = strength,
+        sys::RETRO_RUMBLE_WEAK => entry.1 = strength,
+        _ => return false,
+    }
+    if *entry != prev {
+        st.rumble_dirty[idx] = true;
+    }
+    true
+}
+
 pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -> bool {
     let mut guard = lock();
     let Some(st) = guard.as_mut() else {
@@ -486,6 +514,14 @@ pub(crate) unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -
                 // Bit 0 = vídeo, bit 1 = áudio.
                 *(data as *mut c_int) = if st.headless { 0 } else { 3 };
             }
+            true
+        }
+        sys::RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE => {
+            if data.is_null() {
+                return false;
+            }
+            (*(data as *mut sys::retro_rumble_interface)).set_rumble_state =
+                Some(set_rumble_state_cb);
             true
         }
         sys::RETRO_ENVIRONMENT_GET_INPUT_BITMASKS => {

@@ -23,8 +23,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use live_seat::{
-    CloseReason, PadReader, PadSender, PadState, PendingGuest, RelayConfig, SeatError, SeatEvent,
-    SeatGuest, SeatHost, SeatOptions,
+    CloseReason, PadReader, PadSender, PadState, PendingGuest, RelayConfig, RumbleState, SeatError,
+    SeatEvent, SeatGuest, SeatHost, SeatOptions,
 };
 use tokio::net::UdpSocket;
 use tokio::sync::oneshot;
@@ -788,6 +788,52 @@ async fn segurar_o_botao_continua_valendo() {
             assert_eq!(leitor.latest(), Some(COM_A), "no clone, o botão envelheceu");
             sleep(Duration::from_millis(20)).await;
         }
+        fechar_e_soltar(&mut host).await;
+        drop(convidado);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_envia_vibracao_e_convidado_recebe_pelo_relay() {
+    with_fake_turn(HONEST, |servidor| async move {
+        let (mut host, convidado) = conectar_com(
+            servidor,
+            servidor,
+            SeatOptions::default(),
+            SeatOptions::default(),
+        )
+        .await;
+        let rumble_reader = convidado.rumble_reader();
+
+        let forte = RumbleState {
+            strong: 52000,
+            weak: 18000,
+        };
+        host.set_rumble(forte);
+        let prazo = Instant::now() + Duration::from_secs(2);
+        while convidado.latest_rumble() != Some(forte) {
+            assert!(
+                Instant::now() < prazo,
+                "o convidado não recebeu a vibração: {:?}",
+                convidado.latest_rumble()
+            );
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(rumble_reader.latest(), Some(forte));
+
+        let parado = RumbleState::default();
+        host.set_rumble(parado);
+        let prazo_zero = Instant::now() + Duration::from_secs(2);
+        while convidado.latest_rumble() != Some(parado) {
+            assert!(
+                Instant::now() < prazo_zero,
+                "o convidado não recebeu o fim da vibração: {:?}",
+                convidado.latest_rumble()
+            );
+            sleep(Duration::from_millis(10)).await;
+        }
+
         fechar_e_soltar(&mut host).await;
         drop(convidado);
     })

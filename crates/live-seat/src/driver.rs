@@ -39,7 +39,9 @@ use tokio::time;
 
 use crate::error::SeatError;
 use crate::gate::{RateCap, SeqGate};
-use crate::pad::{decode, encode, PadMessage, PadState};
+use crate::pad::{
+    decode, decode_rumble, encode, encode_rumble, PadMessage, PadState, RumbleMessage, RumbleState,
+};
 use crate::relay::{RelayIo, Upkeep};
 use crate::seat::{
     Applied, CloseReason, Command, DriverLink, SeatEvent, SeatOptions, PAD_CHANNEL_LABEL,
@@ -47,6 +49,10 @@ use crate::seat::{
 
 /// Piso do `keepalive` do convidado: com zero, o laço mandaria o estado a cada volta do relógio.
 const PISO_DO_KEEPALIVE: Duration = Duration::from_millis(20);
+/// Intervalo mínimo entre atualizações não-zero de vibração (~30 Hz).
+const RUMBLE_MIN_INTERVAL: Duration = Duration::from_millis(33);
+/// Keepalive de vibração enquanto os motores estiverem ligados (menor que a janela de 350 ms do navegador).
+const RUMBLE_KEEPALIVE: Duration = Duration::from_millis(200);
 
 /// Um `Rtc` com o endereço de relay como único candidato local (`Candidate::relayed`: a base é o
 /// próprio endereço de relay, e todo `Transmit` sai com ele como `source`). `local` é o endereço
@@ -81,13 +87,23 @@ pub(crate) enum Role {
     Guest(GuestSide),
 }
 
-/// O host recebe o controle.
+/// O host recebe o controle e envia comandos de vibração.
 pub(crate) struct HostSide {
     /// O teto de taxa, antes da leitura: o que passa dele nem é lido.
     rate: RateCap,
     gate: SeqGate,
     /// O último estado aceito e a hora em que foi aceito, lidos pelo `PadReader`.
     pad: watch::Sender<Option<Applied>>,
+    /// Estado de vibração desejado pelo emulador para esta porta.
+    current_rumble: RumbleState,
+    /// Último estado de vibração efetivamente escrito no data channel.
+    last_sent_rumble: Option<RumbleState>,
+    /// Sequência monotônica das mensagens de vibração.
+    rumble_seq: u32,
+    /// Momento do último envio de vibração.
+    last_rumble_sent_at: Option<Instant>,
+    /// Próximo envio pendente (throttle ou keepalive enquanto vibrando).
+    next_rumble_at: Option<Instant>,
 }
 
 impl HostSide {
@@ -98,6 +114,11 @@ impl HostSide {
             rate: RateCap::new(max_rate, rajada_do_teto(max_rate), now),
             gate: SeqGate::default(),
             pad,
+            current_rumble: RumbleState::default(),
+            last_sent_rumble: None,
+            rumble_seq: 1,
+            last_rumble_sent_at: None,
+            next_rumble_at: None,
         }
     }
 }
@@ -117,7 +138,7 @@ fn rajada_do_teto(max_rate: u32) -> u32 {
     }
 }
 
-/// O convidado manda o controle.
+/// O convidado manda o controle e pode receber vibração do host.
 pub(crate) struct GuestSide {
     /// O estado mais novo pedido pelo handle (o neutro até o primeiro `send`).
     current: PadState,
@@ -128,17 +149,23 @@ pub(crate) struct GuestSide {
     keepalive: Duration,
     /// Quando o estado atual sai de novo se nada mudar; `None` antes da conexão.
     next_keepalive: Option<Instant>,
+    /// Porta de sequência para mensagens de vibração recebidas do host.
+    rumble_gate: SeqGate,
+    /// Último estado de vibração aceito do host.
+    rumble: watch::Sender<Option<RumbleState>>,
 }
 
 impl GuestSide {
     /// `keepalive` abaixo de [`PISO_DO_KEEPALIVE`] vale o piso.
-    pub(crate) fn new(keepalive: Duration) -> Self {
+    pub(crate) fn new(keepalive: Duration, rumble: watch::Sender<Option<RumbleState>>) -> Self {
         Self {
             current: PadState::default(),
             last_sent: None,
             next_seq: 1,
             keepalive: keepalive.max(PISO_DO_KEEPALIVE),
             next_keepalive: None,
+            rumble_gate: SeqGate::default(),
+            rumble,
         }
     }
 }
@@ -297,11 +324,11 @@ impl Driver {
     /// A hora em que a task acorda sem nada chegar: o `Timeout` do `Rtc`, o próximo keepalive do
     /// convidado ou o prazo mais próximo do assento, o que vier antes.
     fn next_deadline(&self) -> Instant {
-        let keepalive = match &self.role {
+        let periodic = match &self.role {
             Role::Guest(convidado) => convidado.next_keepalive,
-            Role::Host(_) => None,
+            Role::Host(host) => host.next_rumble_at,
         };
-        [keepalive, self.deadlines.next()]
+        [periodic, self.deadlines.next()]
             .into_iter()
             .flatten()
             .fold(self.wake_at, Instant::min)
@@ -316,6 +343,29 @@ impl Driver {
                 convidado.current = pad;
                 if self.pad_channel.is_some() && convidado.last_sent != Some(pad) {
                     self.send_pad(Instant::now());
+                }
+            }
+            Some(Command::Rumble(rumble)) => {
+                let Role::Host(host) = &mut self.role else {
+                    return;
+                };
+                host.current_rumble = rumble;
+                if self.pad_channel.is_none() {
+                    return;
+                }
+                let agora = Instant::now();
+                let changed = host.last_sent_rumble != Some(rumble);
+                if !changed {
+                    return;
+                }
+                let can_send_now = rumble.is_zero()
+                    || host.last_rumble_sent_at.is_none_or(|prev| {
+                        agora.saturating_duration_since(prev) >= RUMBLE_MIN_INTERVAL
+                    });
+                if can_send_now {
+                    self.send_rumble(agora);
+                } else if let Some(prev) = host.last_rumble_sent_at {
+                    host.next_rumble_at = prev.checked_add(RUMBLE_MIN_INTERVAL);
                 }
             }
             // `Close` vem de `close()` e do `drop` do handle (um `PadSender` vivo segura o canal
@@ -356,6 +406,55 @@ impl Driver {
         if vencido {
             self.send_pad(agora);
         }
+        let rumble_due = matches!(
+            &self.role,
+            Role::Host(HostSide { next_rumble_at: Some(quando), .. }) if *quando <= agora
+        );
+        if rumble_due {
+            self.send_rumble(agora);
+        }
+    }
+
+    /// Manda o estado atual de vibração do host no canal `pad` e esgota a saída.
+    fn send_rumble(&mut self, agora: Instant) {
+        if self.end.is_some() {
+            return;
+        }
+        let (Role::Host(host), Some(canal)) = (&mut self.role, self.pad_channel) else {
+            return;
+        };
+        let rumble = host.current_rumble;
+        let mensagem = RumbleMessage {
+            seq: host.rumble_seq,
+            rumble,
+        };
+        let escrito = match self.rtc.channel(canal) {
+            Some(mut escrita) => escrita.write(true, &encode_rumble(&mensagem)),
+            None => Ok(false),
+        };
+        match escrito {
+            Ok(true) => {
+                host.rumble_seq = host.rumble_seq.wrapping_add(1);
+                if host.rumble_seq == 0 {
+                    host.rumble_seq = 1;
+                }
+                host.last_sent_rumble = Some(rumble);
+                host.last_rumble_sent_at = Some(agora);
+                host.next_rumble_at = if rumble.is_zero() {
+                    None
+                } else {
+                    agora.checked_add(RUMBLE_KEEPALIVE)
+                };
+            }
+            Ok(false) => {
+                host.next_rumble_at = agora.checked_add(RUMBLE_MIN_INTERVAL);
+            }
+            Err(_) => {
+                host.next_rumble_at = None;
+                log::debug!("live-seat: canal recusou envio de vibração");
+            }
+        }
+        self.drain();
     }
 
     /// Manda o estado atual do convidado no canal do controle e esgota a saída.
@@ -430,9 +529,16 @@ impl Driver {
                 let escuta = matches!(self.role, Role::Host(_));
                 self.deadlines.connected(agora, escuta);
                 let _ = self.link.events.send(SeatEvent::Connected);
-                if let Role::Guest(convidado) = &mut self.role {
-                    // O estado atual sai já na primeira volta do relógio, fora deste esgotamento.
-                    convidado.next_keepalive = Some(agora);
+                match &mut self.role {
+                    Role::Guest(convidado) => {
+                        // O estado atual sai já na primeira volta do relógio, fora deste esgotamento.
+                        convidado.next_keepalive = Some(agora);
+                    }
+                    Role::Host(host) => {
+                        if !host.current_rumble.is_zero() {
+                            host.next_rumble_at = Some(agora);
+                        }
+                    }
                 }
             }
             Event::ChannelData(dados) => self.on_channel_data(dados),
@@ -458,6 +564,17 @@ impl Driver {
     fn on_channel_data(&mut self, dados: ChannelData) {
         if Some(dados.id) != self.pad_channel {
             return;
+        }
+        match &mut self.role {
+            Role::Guest(convidado) => {
+                if let Ok(msg) = decode_rumble(&dados.data) {
+                    if convidado.rumble_gate.accept(msg.seq) {
+                        convidado.rumble.send_replace(Some(msg.rumble));
+                    }
+                }
+                return;
+            }
+            Role::Host(_) => {}
         }
         let Role::Host(host) = &mut self.role else {
             return;
@@ -530,14 +647,31 @@ impl Driver {
             self.io.indications()
         );
         if self.rtc.is_alive() {
+            // Se o host encerrou enquanto os motores estavam ligados, manda um zero rápido antes de fechar.
+            if let (Role::Host(host), Some(canal)) = (&mut self.role, self.pad_channel) {
+                if host.last_sent_rumble.is_some_and(|r| !r.is_zero()) {
+                    let msg = RumbleMessage {
+                        seq: host.rumble_seq,
+                        rumble: RumbleState::default(),
+                    };
+                    if let Some(mut escrita) = self.rtc.channel(canal) {
+                        let _ = escrita.write(true, &encode_rumble(&msg));
+                    }
+                }
+            }
             if !self.dtls_up || self.rtc.close().is_err() {
                 self.rtc.disconnect();
             }
             // Leva o close_notify, se houver; os eventos daqui em diante são ignorados.
             self.drain();
         }
-        if let Role::Host(host) = &self.role {
-            host.pad.send_replace(None);
+        match &self.role {
+            Role::Host(host) => {
+                host.pad.send_replace(None);
+            }
+            Role::Guest(convidado) => {
+                convidado.rumble.send_replace(None);
+            }
         }
         let _ = self.link.events.send(SeatEvent::Closed(motivo));
     }
@@ -560,7 +694,8 @@ mod tests {
 
     #[test]
     fn keepalive_zero_vira_o_piso() {
-        let convidado = GuestSide::new(Duration::ZERO);
+        let (tx, _rx) = watch::channel(None);
+        let convidado = GuestSide::new(Duration::ZERO, tx);
 
         assert_eq!(convidado.keepalive, Duration::from_millis(20));
     }

@@ -20,7 +20,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
-use crate::pad::PadState;
+use crate::pad::{PadState, RumbleState};
 
 /// Rótulo do data channel do controle. Um canal com outro rótulo é ignorado.
 pub const PAD_CHANNEL_LABEL: &str = "pad";
@@ -127,6 +127,8 @@ pub struct SeatStats {
 pub(crate) enum Command {
     /// Estado novo do controle (só o convidado manda).
     Pad(PadState),
+    /// Estado novo de vibração (só o host manda).
+    Rumble(RumbleState),
     /// Fechar o assento.
     Close,
 }
@@ -209,14 +211,9 @@ impl SeatLink {
         let _ = self.commands.send(Command::Close);
     }
 
-    /// Um remetente de comandos e a marca de fim, para um [`crate::PadSender`].
+    /// Um remetente de comandos e a marca de fim, para [`crate::PadSender`] e [`crate::RumbleSender`].
     pub(crate) fn sender_parts(&self) -> (mpsc::UnboundedSender<Command>, EndMark) {
         (self.commands.clone(), self.ended.clone())
-    }
-
-    /// A marca de fim, para um [`crate::PadReader`].
-    pub(crate) fn end_mark(&self) -> EndMark {
-        self.ended.clone()
     }
 }
 

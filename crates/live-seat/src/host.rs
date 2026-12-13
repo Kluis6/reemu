@@ -11,25 +11,44 @@
 
 use std::time::{Duration, Instant};
 
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::time;
 
 use str0m::change::SdpOffer;
 
 use crate::driver::{relay_rtc, Deadlines, Driver, HostSide, Role};
 use crate::error::SeatError;
-use crate::pad::PadState;
+use crate::pad::{PadState, RumbleState};
 use crate::relay::{RelayConfig, RelayPath};
 use crate::sdp::relay_only;
-use crate::seat::{self, Applied, EndMark, SeatEvent, SeatLink, SeatOptions, SeatStats};
+use crate::seat::{self, Applied, Command, EndMark, SeatEvent, SeatLink, SeatOptions, SeatStats};
 
-/// Um assento do lado do host: recebe o estado do controle de quem entrou.
+/// Um assento do lado do host: recebe o estado do controle de quem entrou e pode enviar vibração.
 ///
 /// Largar o `SeatHost` fecha o assento como [`SeatHost::close`], e os [`PadReader`] clonados
 /// soltam o controle na hora. Sem `Debug`: nada aqui deve ir para um log.
 pub struct SeatHost {
     link: SeatLink,
     reader: PadReader,
+    rumble: RumbleSender,
+}
+
+/// Remetente de vibração (host → convidado), clonável e seguro de qualquer thread.
+/// Não segura o assento vivo: largar o [`SeatHost`] fecha o assento e torna `send` um no-op.
+#[derive(Clone)]
+pub struct RumbleSender {
+    commands: mpsc::UnboundedSender<Command>,
+    ended: EndMark,
+}
+
+impl RumbleSender {
+    /// Envia o estado atual de vibração ao convidado; no-op após o encerramento do assento.
+    pub fn send(&self, rumble: RumbleState) {
+        if self.ended.is_set() {
+            return;
+        }
+        let _ = self.commands.send(Command::Rumble(rumble));
+    }
 }
 
 /// O leitor do controle de um assento do host, para quem aplica o controle no emulador (o laço
@@ -106,15 +125,24 @@ impl SeatHost {
         let relay_io = caminho.start(options.rebind_every);
         let (controle, pad) = watch::channel(None);
         let (link, ponta) = seat::link();
+        let (commands, ended) = link.sender_parts();
         let reader = PadReader {
             pad,
-            ended: link.end_mark(),
+            ended: ended.clone(),
             stale_after: options.stale_after,
         };
+        let rumble = RumbleSender { commands, ended };
         let papel = Role::Host(HostSide::new(controle, options.max_rate, Instant::now()));
         let prazos = Deadlines::new(&options, inicio);
         Driver::new(rtc, relay_io, relayed, papel, ponta, prazos).spawn();
-        Ok((SeatHost { link, reader }, resposta.to_sdp_string()))
+        Ok((
+            SeatHost {
+                link,
+                reader,
+                rumble,
+            },
+            resposta.to_sdp_string(),
+        ))
     }
 
     /// O próximo evento do assento: [`SeatEvent::Connected`] quando o canal do controle abre,
@@ -134,6 +162,16 @@ impl SeatHost {
     /// neste handle. Ver [`PadReader`].
     pub fn pad_reader(&self) -> PadReader {
         self.reader.clone()
+    }
+
+    /// Envia um comando de vibração para o convidado.
+    pub fn set_rumble(&self, rumble: RumbleState) {
+        self.rumble.send(rumble);
+    }
+
+    /// Remetente de vibração clonável para o laço de emulação. Ver [`RumbleSender`].
+    pub fn rumble_sender(&self) -> RumbleSender {
+        self.rumble.clone()
     }
 
     /// Os contadores do assento agora.

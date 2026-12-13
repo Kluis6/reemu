@@ -29,9 +29,12 @@ mod seat;
 mod fake_turn;
 
 pub use error::SeatError;
-pub use guest::{PadSender, PendingGuest, SeatGuest};
-pub use host::{PadReader, SeatHost};
-pub use pad::{decode, encode, PadError, PadMessage, PadState, PAD_MESSAGE_LEN, PAD_WIRE_VERSION};
+pub use guest::{PadSender, PendingGuest, RumbleReader, SeatGuest};
+pub use host::{PadReader, RumbleSender, SeatHost};
+pub use pad::{
+    decode, decode_rumble, encode, encode_rumble, PadError, PadMessage, PadState, RumbleMessage,
+    RumbleState, PAD_MESSAGE_LEN, PAD_WIRE_VERSION, RUMBLE_MESSAGE_LEN, RUMBLE_WIRE_TAG,
+};
 pub use relay::RelayConfig;
 pub use seat::{CloseReason, SeatEvent, SeatOptions, SeatStats, PAD_CHANNEL_LABEL};
 
