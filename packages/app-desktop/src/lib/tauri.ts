@@ -2860,6 +2860,7 @@ export type ExternalScreenshotSource =
 
 export interface ExternalGamesPrefs {
   enabled: boolean
+  showInLibrary: boolean
   autoCheckin: boolean
   minStableSecs: number
   watchScreenshots: boolean
@@ -2905,6 +2906,7 @@ export interface ExternalInstalledGameDto {
   ignored: boolean
   autoMatched: boolean
   running: boolean
+  launchable: boolean
 }
 
 export interface ExternalGamesStateDto {
@@ -2929,12 +2931,17 @@ export const externalGamesSetPrefs = (
   enabled: boolean,
   autoCheckin: boolean,
   minStableSecs: number,
+  showInLibrary?: boolean,
 ) =>
   invoke<ExternalGamesStateDto>('external_games_set_prefs', {
     enabled,
     autoCheckin,
     minStableSecs,
+    showInLibrary: showInLibrary ?? null,
   })
+
+export const externalGamesLaunch = (key: string) =>
+  invoke<void>('external_games_launch', { key })
 
 export const externalGamesRescan = () => invoke<ExternalGamesStateDto>('external_games_rescan')
 

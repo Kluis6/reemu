@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   partyList: vi.fn(),
   listInstalledCores: vi.fn(),
   listSystemCores: vi.fn(),
+  externalGamesState: vi.fn(),
+  onExternalGamesChanged: vi.fn(() => () => {}),
 }))
 vi.mock('../lib/tauri', async (orig) => ({ ...(await orig<typeof import('../lib/tauri')>()), ...api }))
 // As faixas do Alvanista têm o próprio teste; aqui só atrapalham.
@@ -68,6 +70,22 @@ beforeEach(() => {
   api.alvanistaHomeHighlights.mockRejectedValue(new Error('offline'))
   api.listInstalledCores.mockResolvedValue([])
   api.listSystemCores.mockResolvedValue({})
+  api.externalGamesState.mockResolvedValue({
+    prefs: {
+      enabled: true,
+      autoCheckin: true,
+      minStableSecs: 30,
+      showInLibrary: true,
+      watchScreenshots: true,
+      autoUploadScreenshots: true,
+      extraScreenshotDirs: [],
+      extraGameDirs: [],
+    },
+    running: null,
+    pendingTitle: null,
+    games: [],
+    recentScreenshots: [],
+  })
   useRealtimeStore.setState({ selfId: 'alva_me' })
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -148,5 +166,45 @@ describe('Home next party', () => {
     const slide = host.querySelector<HTMLButtonElement>('button[data-slide-kind="party"]')!
     await act(async () => slide.click())
     await vi.waitFor(() => expect(lastPath).toBe('/rede?aba=partidas'))
+  })
+
+  it('shows_discovered_pc_games_shelf_even_when_rom_library_is_empty', async () => {
+    api.listRoms.mockResolvedValueOnce([])
+    api.externalGamesState.mockResolvedValueOnce({
+      prefs: {
+        enabled: true,
+        autoCheckin: true,
+        minStableSecs: 30,
+        showInLibrary: true,
+        watchScreenshots: true,
+        autoUploadScreenshots: true,
+        extraScreenshotDirs: [],
+        extraGameDirs: [],
+      },
+      running: null,
+      pendingTitle: null,
+      games: [
+        {
+          key: 'xbox:9NC7NRD0CM11',
+          store: 'xbox',
+          storeId: '9NC7NRD0CM11',
+          title: 'Heretic + Hexen',
+          installDir: 'D:\\games\\Heretic + Hexen',
+          isCustom: false,
+          gameId: 'fcee163d-89e1-4c78-b122-3f806166159f',
+          alvanistaTitle: 'Heretic + Hexen',
+          cover: 'https://cdn.gamekave.net/igdb-assets/covers/coa91h.jpg',
+          ignored: false,
+          autoMatched: true,
+          running: false,
+          launchable: true,
+        },
+      ],
+      recentScreenshots: [],
+    })
+
+    await mount(emptyList())
+    await vi.waitFor(() => expect(text()).toContain(i18n.t('pcGames.homeShelfTitle')))
+    expect(text()).toContain('Heretic + Hexen')
   })
 })

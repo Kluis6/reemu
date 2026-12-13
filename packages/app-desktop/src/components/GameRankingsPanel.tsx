@@ -261,7 +261,7 @@ export function GameRankingsPanel({
     queryFn: () => raGameAchievements(romId),
     staleTime: 60_000,
     retry: false,
-    enabled: canShowGameRankings,
+    enabled: Boolean(romId) && canShowGameRankings,
   })
   const raLeaderboards = useMemo(
     () => raGameQuery.data?.leaderboards ?? [],

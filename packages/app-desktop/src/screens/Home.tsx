@@ -1,5 +1,11 @@
 import { Button, mergeClasses } from "@fluentui/react-components";
-import { AddRegular, GridRegular, LibraryRegular, OpenRegular } from "@fluentui/react-icons";
+import {
+  AddRegular,
+  GridRegular,
+  LibraryRegular,
+  OpenRegular,
+  PlayRegular,
+} from "@fluentui/react-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
@@ -19,12 +25,15 @@ import {
 import { Shelf } from "../components/Shelf";
 import { useAlvanistaHome } from "../hooks/useAlvanistaHome";
 import { ALVANISTA_CACHED_KEY } from "../hooks/useEffectiveProfile";
+import { pcGameDisplayTitle, useLibraryPcGames } from "../hooks/useExternalGames";
 import { useParties, usePartiesEnabled } from "../hooks/useParties";
 import {
   alvanistaCachedStatus,
   alvanistaOpenHomeItem,
+  externalGamesLaunch,
   listRoms,
   scanLibrary,
+  type ExternalInstalledGameDto,
   type PartyDto,
   type ScanProgress,
 } from "../lib/tauri";
@@ -33,7 +42,7 @@ import { effectiveStatus, selectNextParty, usePartiesStore } from "../stores/use
 import { useRealtimeStore } from "../stores/useRealtimeStore";
 import { useToastStore } from "../stores/useToastStore";
 import { useBrowseStyles, useMotionStyles } from "../styles/xbox";
-import { errorPatch } from "../lib/toast";
+import { errorPatch, errorToast, sysToast } from "../lib/toast";
 import { useTranslation } from "react-i18next";
 import { useAutoMetadataScan } from "../lib/useAutoMetadataScan";
 import { otherMember, partyStartsLabel } from "./parties/partyTime";
@@ -41,7 +50,7 @@ import { useNow } from "./parties/useNow";
 import { usePartyPlay } from "./parties/usePartyPlay";
 
 /** Uma faixa curada da Início (cabeçalho + prateleira). */
-function Row({
+function Row<T>({
   title,
   subtitle,
   items,
@@ -52,9 +61,9 @@ function Row({
 }: {
   title: string;
   subtitle?: string;
-  items: readonly GroupedRomEntry[];
+  items: readonly T[];
   onMore?: () => void;
-  render: (r: GroupedRomEntry) => ReactNode;
+  render: (r: T) => ReactNode;
   index?: number;
   variant?: "added" | "played";
 }) {
@@ -89,6 +98,7 @@ export function Home() {
     queryFn: listRoms,
     retry: false,
   });
+  const { pcGames } = useLibraryPcGames();
   const uiLang = i18n.resolvedLanguage ?? i18n.language;
   const alvaCached = useQuery({
     queryKey: ALVANISTA_CACHED_KEY,
@@ -254,9 +264,58 @@ export function Home() {
     />
   );
 
+  const sortedPcGames = useMemo(
+    () =>
+      [...pcGames]
+        .sort((a, b) => pcGameDisplayTitle(a).localeCompare(pcGameDisplayTitle(b)))
+        .slice(0, 30),
+    [pcGames],
+  );
+
+  const pcCard = (g: ExternalInstalledGameDto) => {
+    const title = pcGameDisplayTitle(g);
+    return (
+      <GameCard
+        key={g.key}
+        title={title}
+        badge={platformLabel("pc")}
+        regionSummary={t(`pcGames.store.${g.store}`)}
+        boxart={g.cover}
+        onClick={() => navigate(`/pc-game/${encodeURIComponent(g.key)}`)}
+        menu={[
+          {
+            label: t("library.open"),
+            icon: <OpenRegular />,
+            onClick: () => navigate(`/pc-game/${encodeURIComponent(g.key)}`),
+          },
+          ...(g.launchable && !g.running
+            ? [
+                {
+                  label: t("pcGames.launchAction"),
+                  icon: <PlayRegular />,
+                  onClick: () => {
+                    void externalGamesLaunch(g.key)
+                      .then(() => {
+                        push(sysToast(t("pcGames.launchingToast", { title })));
+                      })
+                      .catch((e) => push(errorToast(e, "saveChanges")));
+                  },
+                },
+              ]
+            : []),
+          {
+            label: t("home.seeLibrary"),
+            icon: <LibraryRegular />,
+            onClick: () => navigate("/library/pc"),
+          },
+        ]}
+      />
+    );
+  };
+
   if (roms.isLoading) return <LoadingState />;
 
-  if (!roms.isError && all.length === 0) {
+  if (!roms.isError && all.length === 0 && pcGames.length === 0) {
     return (
       <>
         <NoGamesState onAdd={() => setAddOpen(true)} />
@@ -295,7 +354,7 @@ export function Home() {
           icon={<GridRegular />}
           onClick={() => navigate("/library")}
         >
-          {t("home.allGames", { count: all.length })}
+          {t("home.allGames", { count: all.length + pcGames.length })}
         </Button>
         <Button
           appearance="secondary"
@@ -315,6 +374,14 @@ export function Home() {
         render={card}
         index={0}
       />
+      <Row
+        title={t("pcGames.homeShelfTitle")}
+        subtitle={t("pcGames.homeShelfSub")}
+        items={sortedPcGames}
+        onMore={() => navigate("/library/pc")}
+        render={pcCard}
+        index={1}
+      />
       <HomeHighlights />
       <Row
         title={t("home.continue")}
@@ -322,7 +389,7 @@ export function Home() {
         items={recent}
         onMore={() => navigate("/library")}
         render={card}
-        index={1}
+        index={2}
         variant="played"
       />
 

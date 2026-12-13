@@ -18,9 +18,11 @@ import {
   AddRegular,
   ArrowSortRegular,
   DeleteRegular,
+  EyeOffRegular,
   FilterRegular,
   MoreHorizontalRegular,
   OpenRegular,
+  PlayRegular,
   WarningRegular,
 } from "@fluentui/react-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,6 +38,11 @@ import { SectionHeader } from "../components/SectionHeader";
 import { PlatformTile } from "../components/PlatformTile";
 import { Shelf } from "../components/Shelf";
 import { ManageLibraryDialog } from "../components/ManageLibraryDialog";
+import {
+  EXTERNAL_GAMES_QUERY_KEY,
+  pcGameDisplayTitle,
+  useLibraryPcGames,
+} from "../hooks/useExternalGames";
 import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
   formatCardGroupBadge,
@@ -46,8 +53,11 @@ import {
 import { errorToast, sysToast } from "../lib/toast";
 import { useLibraryScan } from "../lib/useLibraryScan";
 import {
+  externalGamesLaunch,
+  externalGamesSetIgnored,
   listRoms,
   removeRom,
+  type ExternalInstalledGameDto,
 } from "../lib/tauri";
 import { useSearchStore } from "../stores/useSearchStore";
 import { useToastStore } from "../stores/useToastStore";
@@ -163,14 +173,15 @@ export function Library() {
   const [manageOpen, setManageOpen] = useState(false);
 
   const roms = useQuery({ queryKey: ["roms"], queryFn: listRoms, retry: false });
+  const { pcGames } = useLibraryPcGames();
 
   // Ao abrir a página, o foco vai pro 1º card da 1ª prateleira (controle e
-  // teclado já começam nele). Só uma vez por visita — trocar de aba, filtrar
+  // teclado já começam nele). Só uma vez por visita - trocar de aba, filtrar
   // ou um refetch não roubam o foco de onde o usuário estiver.
   const rootRef = useRef<HTMLDivElement>(null);
   const focusedOnLoad = useRef(false);
   useEffect(() => {
-    if (focusedOnLoad.current || !roms.data?.length) return;
+    if (focusedOnLoad.current || (!roms.data?.length && !pcGames.length)) return;
     const first = rootRef.current
       ?.querySelector("[data-art]")
       ?.closest<HTMLElement>("[tabindex]");
@@ -178,7 +189,7 @@ export function Library() {
       first.focus({ preventScroll: true });
       focusedOnLoad.current = true;
     }
-  }, [roms.data]);
+  }, [roms.data, pcGames.length]);
 
   // adicionar uma pasta (o "Atualizar biblioteca" fica em Gerenciar
   // biblioteca, ver `ManageLibraryFields`)
@@ -212,11 +223,29 @@ export function Library() {
     return [...counts].sort(([a], [b]) => platformLabel(a).localeCompare(platformLabel(b)));
   }, [all]);
 
-  const platforms = useMemo(
-    () => [...new Set(all.map(libraryPlatform))].sort((a, b) =>
-      platformLabel(a).localeCompare(platformLabel(b))),
-    [all],
-  );
+  const platforms = useMemo(() => {
+    const set = new Set(all.map(libraryPlatform));
+    if (pcGames.length > 0) set.add("pc");
+    return [...set].sort((a, b) =>
+      platformLabel(a).localeCompare(platformLabel(b)),
+    );
+  }, [all, pcGames.length]);
+
+  const filteredPcGames = useMemo(() => {
+    if (tab !== "mine" || (platform !== "all" && platform !== "pc")) return [];
+    let list = pcGames;
+    if (query) {
+      list = list.filter(
+        (g) =>
+          pcGameDisplayTitle(g).toLowerCase().includes(query) ||
+          g.title.toLowerCase().includes(query) ||
+          g.store.toLowerCase().includes(query),
+      );
+    }
+    return [...list].sort((a, b) =>
+      pcGameDisplayTitle(a).localeCompare(pcGameDisplayTitle(b)),
+    );
+  }, [pcGames, tab, platform, query]);
 
   // aplica busca + filtro de plataforma
   const filtered = useMemo(() => {
@@ -297,6 +326,59 @@ export function Library() {
     <VirtualGrid className={mergeClasses(s.grid, m.fadeIn)} items={list} render={card} />
   );
 
+  const launchPcGame = async (g: ExternalInstalledGameDto) => {
+    try {
+      await externalGamesLaunch(g.key);
+      push(sysToast(t("pcGames.launchingToast", { title: pcGameDisplayTitle(g) })));
+    } catch (e) {
+      push(errorToast(e, "saveChanges"));
+    }
+  };
+
+  const ignorePcGame = async (g: ExternalInstalledGameDto) => {
+    try {
+      const next = await externalGamesSetIgnored(g.key, true);
+      qc.setQueryData(EXTERNAL_GAMES_QUERY_KEY, next);
+    } catch (e) {
+      push(errorToast(e, "saveChanges"));
+    }
+  };
+
+  const pcCard = (g: ExternalInstalledGameDto) => {
+    const title = pcGameDisplayTitle(g);
+    return (
+      <GameCard
+        key={g.key}
+        title={title}
+        badge={platformLabel("pc")}
+        regionSummary={t(`pcGames.store.${g.store}`)}
+        boxart={g.cover}
+        onClick={() => navigate(`/pc-game/${encodeURIComponent(g.key)}`)}
+        menu={[
+          {
+            label: t("library.open"),
+            icon: <OpenRegular />,
+            onClick: () => navigate(`/pc-game/${encodeURIComponent(g.key)}`),
+          },
+          ...(g.launchable && !g.running
+            ? [
+                {
+                  label: t("pcGames.launchAction"),
+                  icon: <PlayRegular />,
+                  onClick: () => void launchPcGame(g),
+                },
+              ]
+            : []),
+          {
+            label: t("pcGames.ignoreAction"),
+            icon: <EyeOffRegular />,
+            onClick: () => void ignorePcGame(g),
+          },
+        ]}
+      />
+    );
+  };
+
   const body = () => {
     if (roms.isLoading) return <CardGridSkeleton />;
     if (roms.isError)
@@ -305,7 +387,7 @@ export function Library() {
           {t("library.unavailableHint")}
         </EmptyState>
       );
-    if (all.length === 0)
+    if (all.length === 0 && pcGames.length === 0)
       return (
         // a mesma tela da Início sem jogos (pedido do usuário), descontando o
         // cabeçalho da página (título + abas, 108 px medidos) pra não rolar
@@ -313,7 +395,7 @@ export function Library() {
           <NoGamesState onAdd={() => setAddOpen(true)} />
         </div>
       );
-    if (view.length === 0) {
+    if (view.length === 0 && filteredPcGames.length === 0) {
       if (tab === "fav")
         return (
           <EmptyState art={<StarArt />} title={t("library.noFavorites")}>
@@ -328,20 +410,76 @@ export function Library() {
     }
     // favoritos: grade única
     if (tab !== "mine") return grid(view);
-    // meus jogos: prateleira por plataforma. A Shelf mede a largura e mostra só
-    // o que enche a linha; se sobrar jogo, o card 2×2 "ver todos" fecha a linha.
-    return byPlatform.map(([sys, plist], i) => {
-      const goAll = () => navigate(`/library/${sys}`);
-      // teto generoso — a Shelf corta no que couber; não renderiza milhares.
+
+    type ShelfEntry =
+      | { kind: "rom"; sys: string; items: GroupedRomEntry[] }
+      | { kind: "pc"; sys: "pc"; items: ExternalInstalledGameDto[] };
+
+    const shelves: ShelfEntry[] = byPlatform.map(([sys, plist]) => ({
+      kind: "rom",
+      sys,
+      items: plist,
+    }));
+    if (filteredPcGames.length > 0) {
+      shelves.push({ kind: "pc", sys: "pc", items: filteredPcGames });
+      shelves.sort((a, b) =>
+        platformLabel(a.sys).localeCompare(platformLabel(b.sys)),
+      );
+    }
+
+    return shelves.map((shelf, i) => {
+      const goAll = () => navigate(`/library/${shelf.sys}`);
+      if (shelf.kind === "pc") {
+        const capped = shelf.items.slice(0, 40);
+        const sample = shelf.items.slice(-8).map((g) => ({
+          id: g.key,
+          title: pcGameDisplayTitle(g),
+          boxart: g.cover,
+        }));
+        return (
+          <section
+            className={mergeClasses(s.section, i === 0 && l.firstShelf, m.riseIn)}
+            style={{ animationDelay: `${Math.min(i, 6) * 32}ms` }}
+            key="pc"
+          >
+            <SectionHeader
+              title={platformLabel("pc")}
+              onSeeAll={goAll}
+              right={
+                <span className={s.shelfCount}>
+                  {t("library.games", { count: shelf.items.length })}
+                </span>
+              }
+            />
+            <Shelf
+              more={
+                <PlatformTile
+                  key="more"
+                  ariaLabel={t("library.seeAll", {
+                    count: shelf.items.length,
+                    platform: platformLabel("pc"),
+                  })}
+                  sample={sample}
+                  onClick={goAll}
+                />
+              }
+            >
+              {capped.map(pcCard)}
+            </Shelf>
+          </section>
+        );
+      }
+
+      const plist = shelf.items;
       const capped = plist.slice(0, 40);
       return (
         <section
           className={mergeClasses(s.section, i === 0 && l.firstShelf, m.riseIn)}
           style={{ animationDelay: `${Math.min(i, 6) * 32}ms` }}
-          key={sys}
+          key={shelf.sys}
         >
           <SectionHeader
-            title={platformLabel(sys)}
+            title={platformLabel(shelf.sys)}
             onSeeAll={goAll}
             right={
               <span className={s.shelfCount}>
@@ -353,7 +491,7 @@ export function Library() {
             more={
               <PlatformTile
                 key="more"
-                ariaLabel={t("library.seeAll", { count: plist.length, platform: platformLabel(sys) })}
+                ariaLabel={t("library.seeAll", { count: plist.length, platform: platformLabel(shelf.sys) })}
                 sample={plist.slice(-8)}
                 onClick={goAll}
               />
@@ -380,7 +518,7 @@ export function Library() {
 
         <div className={mergeClasses(l.barRight, "reemu-on-wallpaper")}>
           <Text className={s.shelfCount}>
-            {t("library.games", { count: all.length })}
+            {t("library.games", { count: all.length + pcGames.length })}
           </Text>
           <Tooltip positioning={TOOLTIP_POSITION} content={t("library.addRom")} relationship="label">
             <Button

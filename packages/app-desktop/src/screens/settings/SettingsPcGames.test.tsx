@@ -12,7 +12,15 @@ import { SettingsPcGames } from './SettingsPcGames'
 const mocks = vi.hoisted(() => ({
   externalGamesState: vi.fn<() => Promise<ExternalGamesStateDto>>(),
   externalGamesSetPrefs:
-    vi.fn<(enabled: boolean, autoCheckin: boolean, minStableSecs: number) => Promise<ExternalGamesStateDto>>(),
+    vi.fn<
+      (
+        enabled: boolean,
+        autoCheckin: boolean,
+        minStableSecs: number,
+        showInLibrary?: boolean,
+      ) => Promise<ExternalGamesStateDto>
+    >(),
+  externalGamesLaunch: vi.fn<(key: string) => Promise<void>>(),
   externalGamesRescan: vi.fn<() => Promise<ExternalGamesStateDto>>(),
   externalGamesAddGameDir: vi.fn<(dirPath: string) => Promise<ExternalGamesStateDto>>(),
   externalGamesRemoveGameDir: vi.fn<(dirPath: string) => Promise<ExternalGamesStateDto>>(),
@@ -47,6 +55,7 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
     ...actual,
     externalGamesState: mocks.externalGamesState,
     externalGamesSetPrefs: mocks.externalGamesSetPrefs,
+    externalGamesLaunch: mocks.externalGamesLaunch,
     externalGamesRescan: mocks.externalGamesRescan,
     externalGamesAddGameDir: mocks.externalGamesAddGameDir,
     externalGamesRemoveGameDir: mocks.externalGamesRemoveGameDir,
@@ -71,6 +80,7 @@ const sampleState: ExternalGamesStateDto = {
     enabled: true,
     autoCheckin: true,
     minStableSecs: 30,
+    showInLibrary: true,
     watchScreenshots: true,
     autoUploadScreenshots: true,
     extraScreenshotDirs: [],
@@ -102,6 +112,7 @@ const sampleState: ExternalGamesStateDto = {
       ignored: false,
       autoMatched: false,
       running: true,
+      launchable: true,
     },
   ],
   recentScreenshots: [
@@ -296,6 +307,7 @@ describe('SettingsPcGames', () => {
           ignored: false,
           autoMatched: false,
           running: false,
+          launchable: true,
         },
         {
           key: 'local:c:/game/factorynightshift',
@@ -310,6 +322,7 @@ describe('SettingsPcGames', () => {
           ignored: false,
           autoMatched: false,
           running: false,
+          launchable: true,
         },
       ],
     }

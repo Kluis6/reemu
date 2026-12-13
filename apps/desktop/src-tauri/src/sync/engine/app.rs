@@ -52,6 +52,7 @@ pub fn install(app: &AppHandle, sync: Arc<SyncService>, db: db::Db, dirs: Dirs) 
             };
             let _lease = acquire_sync_lease(&app);
             log_pass("passada ao ligar", engine.pass(&alva, PassScope::All).await);
+            crate::sync::sync_installed_games(&app).await;
         });
     }));
     // Depois de copiar ou desfazer configurações: o que o app guarda em
@@ -158,6 +159,7 @@ pub(super) async fn scheduled_pass(app: &AppHandle) {
     }
     let _lease = acquire_sync_lease(app);
     log_pass("passada", engine.pass(&alva, PassScope::All).await);
+    crate::sync::sync_installed_games(app).await;
 }
 
 /// Antes de abrir um jogo: espera a nuvem só daquele jogo (no máximo 5 s). Um
@@ -270,6 +272,15 @@ pub fn after_credentials_changed(app: &AppHandle) {
                 log::info!("sync: envio imediato de credenciais terminou em {e}");
             }
         }
+    });
+}
+
+/// Depois de descobrir/vincular jogos de PC ou concluir varredura da
+/// biblioteca: atualiza o inventário de jogos desta máquina no `/sync`.
+pub fn after_installed_games_changed(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::sync::sync_installed_games(&app).await;
     });
 }
 

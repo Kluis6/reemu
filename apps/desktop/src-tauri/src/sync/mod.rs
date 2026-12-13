@@ -32,7 +32,9 @@ use crate::alvanista::{Alvanista, AlvanistaStatus};
 use api::{ApiError, RemoteDevice, SavesApi};
 use db::SyncRepo;
 use device::{
-    hardware_fingerprint, hardware_payload, Device, DeviceStore, HardwarePayload, LABEL_MAX_CHARS,
+    clean_game_title, hardware_fingerprint, hardware_payload, installed_games_fingerprint, Device,
+    DeviceStore, HardwarePayload, InstalledDeviceGameItem, InstalledDeviceGamesPayload,
+    LABEL_MAX_CHARS, MAX_DEVICE_INSTALLED_GAMES,
 };
 use engine::{
     CopyReport, Engine, Keep, RemoteStates, SaveLineStatus, SettingsPreview, SettingsSent,
@@ -391,6 +393,61 @@ impl SyncService {
             .await
             .map_err(failed)?;
         self.devices.set_hw_sent_at(now).await.map_err(failed)
+    }
+
+    /// Envia o inventário de jogos instalados na máquina quando mudou ou após
+    /// 24 h. Se o servidor ainda não expõe `PUT /api/v1/saves/device/games`
+    /// (`404`), ignora silenciosamente sem gravar o fingerprint, para tentar de
+    /// novo na próxima passada após o deploy.
+    pub(crate) async fn refresh_installed_games_with(
+        &self,
+        alva: &Alvanista,
+        payload: InstalledDeviceGamesPayload,
+    ) -> Result<(), SyncError> {
+        if !alva.has_session().await {
+            return Err(SyncError::NoAccount);
+        }
+        if self.devices.device().await.map_err(failed)?.is_none() {
+            return Ok(());
+        }
+        if !self.devices.enabled().await.map_err(failed)?
+            || self.devices.paused().await.map_err(failed)?
+        {
+            return Ok(());
+        }
+        let fingerprint = installed_games_fingerprint(&payload);
+        let now = crate::alvanista::store::now_secs();
+        let unchanged = self
+            .devices
+            .games_fingerprint()
+            .await
+            .map_err(failed)?
+            .as_deref()
+            == Some(&fingerprint);
+        let fresh = self
+            .devices
+            .games_sent_at()
+            .await
+            .map_err(failed)?
+            .is_some_and(|at| now - at < HW_RESEND_SECS);
+        if unchanged && fresh {
+            return Ok(());
+        }
+        let token = self
+            .devices
+            .token()
+            .map_err(|_| SyncError::Keyring)?
+            .ok_or(SyncError::Revoked)?;
+        match self.api.put_own_device_games(&token, &payload).await {
+            Ok(()) => {}
+            Err(ApiError::NotFound) => return Ok(()),
+            Err(e) => return Err(SyncError::from(e)),
+        }
+        self.devices
+            .set_games_fingerprint(&fingerprint)
+            .await
+            .map_err(failed)?;
+        self.devices.set_games_sent_at(now).await.map_err(failed)
     }
 
     /// GPU desconhecida agora (o wgpu não abriu): em vez de mandar campos
@@ -1285,8 +1342,149 @@ pub async fn sync_now(app: AppHandle) -> Result<SyncStatus, String> {
         })
         .await
         .map_err(|e| e.to_string());
+    if status.is_ok() {
+        sync_installed_games(&app).await;
+    }
     emit_status(&app);
     status
+}
+
+fn is_valid_slug_token(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 32
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+}
+
+fn is_canonical_uuid(raw: &str) -> bool {
+    if raw.len() != 36 {
+        return false;
+    }
+    for (idx, b) in raw.bytes().enumerate() {
+        let hyphen = matches!(idx, 8 | 13 | 18 | 23);
+        if hyphen {
+            if b != b'-' {
+                return false;
+            }
+        } else if !(b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return false;
+        }
+    }
+    true
+}
+
+pub(crate) async fn collect_installed_games_payload(
+    app: &AppHandle,
+) -> InstalledDeviceGamesPayload {
+    use domain::library::RomRepository;
+
+    let mut all_items: Vec<InstalledDeviceGameItem> =
+        crate::external_games::installed_pc_games_for_sync(app);
+
+    if let Some(pool) = app
+        .try_state::<crate::commands::AppState>()
+        .and_then(|s| s.db.clone())
+    {
+        let roms = db::RomsRepo::new(pool.clone())
+            .list()
+            .await
+            .unwrap_or_default();
+        let summaries = db::MetadataRepo::new(pool)
+            .library_summaries()
+            .await
+            .unwrap_or_default();
+
+        let mut seen_rom_groups = std::collections::HashSet::new();
+        for r in roms {
+            let plat = r.system_id.trim().to_ascii_lowercase();
+            if !is_valid_slug_token(&plat) {
+                continue;
+            }
+            let meta = summaries.get(&r.id);
+            let raw_title = r
+                .user_title
+                .clone()
+                .or_else(|| {
+                    meta.map(|m| m.title.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                })
+                .unwrap_or_else(|| {
+                    let fallback = crate::commands::rom_title(&r);
+                    let cleaned = scraping::rom_name::clean_rom_title(&fallback);
+                    if cleaned.is_empty() {
+                        fallback
+                    } else {
+                        cleaned
+                    }
+                });
+            let title = clean_game_title(&raw_title);
+            if title.is_empty() {
+                continue;
+            }
+            let game_id = meta
+                .and_then(|m| m.game_uuid.as_deref())
+                .map(|id| id.trim().to_ascii_lowercase())
+                .filter(|id| is_canonical_uuid(id));
+            let group_key = if let Some(ref gid) = game_id {
+                format!("{plat}:uuid:{gid}")
+            } else {
+                let canon = scraping::rom_name::canonical_key(&title);
+                if canon.is_empty() {
+                    format!("{plat}:rom:{}", r.id)
+                } else {
+                    format!("{plat}:title:{canon}")
+                }
+            };
+            if !seen_rom_groups.insert(group_key) {
+                continue;
+            }
+            all_items.push(InstalledDeviceGameItem {
+                title,
+                platform: plat,
+                source: Some("rom".to_owned()),
+                store_id: None,
+                game_id,
+                cover_url: None,
+            });
+        }
+    }
+
+    all_items.sort_by(|a, b| {
+        let a_pc = a.platform == "pc";
+        let b_pc = b.platform == "pc";
+        b_pc.cmp(&a_pc)
+            .then_with(|| a.platform.cmp(&b.platform))
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+
+    let mut platform_counts = std::collections::BTreeMap::new();
+    for item in &all_items {
+        *platform_counts.entry(item.platform.clone()).or_insert(0) += 1;
+    }
+    let total_count = all_items.len();
+    all_items.truncate(MAX_DEVICE_INSTALLED_GAMES);
+
+    InstalledDeviceGamesPayload {
+        total_count,
+        platform_counts,
+        games: all_items,
+    }
+}
+
+pub(crate) async fn sync_installed_games(app: &AppHandle) {
+    let Ok((sync, alva)) = services(app) else {
+        return;
+    };
+    let payload = collect_installed_games_payload(app).await;
+    if let Err(e) = sync.refresh_installed_games_with(&alva, payload).await {
+        if !matches!(
+            e,
+            SyncError::NoAccount | SyncError::NotEnabled | SyncError::Paused
+        ) {
+            log::debug!("sync: envio de jogos instalados da maquina terminou em {e}");
+        }
+    }
 }
 
 /// Por que cada state de uma ROM fica só nesta máquina (sem rede).

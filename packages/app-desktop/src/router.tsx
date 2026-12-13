@@ -48,6 +48,7 @@ export const router = createHashRouter([
               { path: 'library', element: <Library /> },
               { path: 'library/:platform', element: <PlatformLibrary /> },
               { path: 'rom/:romId', lazy: page(() => import('./screens/RomDetail'), (m) => m.RomDetail) },
+              { path: 'pc-game/:gameKey', lazy: page(() => import('./screens/PcGameDetail'), (m) => m.PcGameDetail) },
               { path: 'conquistas', lazy: page(() => import('./screens/Achievements'), (m) => m.Achievements) },
               { path: 'rankings', lazy: page(() => import('./screens/Rankings'), (m) => m.Rankings) },
               { path: 'rede', lazy: page(() => import('./screens/Network'), (m) => m.Network) },

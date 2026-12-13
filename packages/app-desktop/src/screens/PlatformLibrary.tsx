@@ -1,4 +1,9 @@
-import { DeleteRegular, OpenRegular } from "@fluentui/react-icons";
+import {
+  DeleteRegular,
+  EyeOffRegular,
+  OpenRegular,
+  PlayRegular,
+} from "@fluentui/react-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { useMemo, useRef } from "react";
@@ -10,6 +15,11 @@ import { GameCard } from "../components/GameCard";
 import { SearchChip } from "../components/SearchChip";
 import { SectionHeader } from "../components/SectionHeader";
 import { VirtualGrid, type VirtualGridHandle } from "../components/VirtualGrid";
+import {
+  EXTERNAL_GAMES_QUERY_KEY,
+  pcGameDisplayTitle,
+  useLibraryPcGames,
+} from "../hooks/useExternalGames";
 import { libraryPlatform, platformLabel } from "../lib/platform";
 import {
   formatCardGroupBadge,
@@ -19,7 +29,13 @@ import {
 } from "../lib/romGrouping";
 import { letterIndex } from "../lib/virtualGrid";
 import { errorToast, sysToast } from "../lib/toast";
-import { listRoms, removeRom } from "../lib/tauri";
+import {
+  externalGamesLaunch,
+  externalGamesSetIgnored,
+  listRoms,
+  removeRom,
+  type ExternalInstalledGameDto,
+} from "../lib/tauri";
 import { useSearchStore } from "../stores/useSearchStore";
 import { useToastStore } from "../stores/useToastStore";
 import { useBrowseStyles } from "../styles/xbox";
@@ -60,10 +76,18 @@ export function PlatformLibrary() {
   const { platform = "" } = useParams();
   const query = useSearchStore((q) => q.query).trim().toLowerCase();
 
-  const roms = useQuery({ queryKey: ["roms"], queryFn: listRoms, retry: false });
+  const isPc = platform === "pc";
+  const roms = useQuery({
+    queryKey: ["roms"],
+    queryFn: listRoms,
+    retry: false,
+    enabled: !isPc,
+  });
+  const pcQuery = useLibraryPcGames();
   const uiLang = i18n.resolvedLanguage ?? i18n.language;
 
   const list = useMemo(() => {
+    if (isPc) return [];
     let items = groupRoms(
       (roms.data ?? []).filter((r) => libraryPlatform(r) === platform),
       uiLang,
@@ -76,7 +100,23 @@ export function PlatformLibrary() {
       );
     }
     return items.sort((a, b) => a.title.localeCompare(b.title));
-  }, [roms.data, platform, query, uiLang]);
+  }, [isPc, roms.data, platform, query, uiLang]);
+
+  const pcList = useMemo(() => {
+    if (!isPc) return [];
+    let items = pcQuery.pcGames;
+    if (query) {
+      items = items.filter(
+        (g) =>
+          pcGameDisplayTitle(g).toLowerCase().includes(query) ||
+          g.title.toLowerCase().includes(query) ||
+          g.store.toLowerCase().includes(query),
+      );
+    }
+    return [...items].sort((a, b) =>
+      pcGameDisplayTitle(a).localeCompare(pcGameDisplayTitle(b)),
+    );
+  }, [isPc, pcQuery.pcGames, query]);
 
   const del = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -89,10 +129,65 @@ export function PlatformLibrary() {
     onError: (e) => push(errorToast(e, "removeGame")),
   });
 
-  const letters = useMemo(
-    () => (list.length >= LETTERS_MIN_ITEMS ? letterIndex(list.map((r) => r.title)) : []),
-    [list],
-  );
+  const letters = useMemo(() => {
+    const titles = isPc
+      ? pcList.map((g) => pcGameDisplayTitle(g))
+      : list.map((r) => r.title);
+    return titles.length >= LETTERS_MIN_ITEMS ? letterIndex(titles) : [];
+  }, [isPc, pcList, list]);
+
+  const launchPcGame = async (g: ExternalInstalledGameDto) => {
+    try {
+      await externalGamesLaunch(g.key);
+      push(sysToast(t("pcGames.launchingToast", { title: pcGameDisplayTitle(g) })));
+    } catch (e) {
+      push(errorToast(e, "saveChanges"));
+    }
+  };
+
+  const ignorePcGame = async (g: ExternalInstalledGameDto) => {
+    try {
+      const next = await externalGamesSetIgnored(g.key, true);
+      qc.setQueryData(EXTERNAL_GAMES_QUERY_KEY, next);
+    } catch (e) {
+      push(errorToast(e, "saveChanges"));
+    }
+  };
+
+  const pcCard = (g: ExternalInstalledGameDto) => {
+    const title = pcGameDisplayTitle(g);
+    return (
+      <GameCard
+        key={g.key}
+        title={title}
+        badge={platformLabel("pc")}
+        regionSummary={t(`pcGames.store.${g.store}`)}
+        boxart={g.cover}
+        onClick={() => navigate(`/pc-game/${encodeURIComponent(g.key)}`)}
+        menu={[
+          {
+            label: t("library.open"),
+            icon: <OpenRegular />,
+            onClick: () => navigate(`/pc-game/${encodeURIComponent(g.key)}`),
+          },
+          ...(g.launchable && !g.running
+            ? [
+                {
+                  label: t("pcGames.launchAction"),
+                  icon: <PlayRegular />,
+                  onClick: () => void launchPcGame(g),
+                },
+              ]
+            : []),
+          {
+            label: t("pcGames.ignoreAction"),
+            icon: <EyeOffRegular />,
+            onClick: () => void ignorePcGame(g),
+          },
+        ]}
+      />
+    );
+  };
 
   const card = (r: GroupedRomEntry) => (
     <GameCard
@@ -134,7 +229,7 @@ export function PlatformLibrary() {
         title={platformLabel(platform)}
         right={
           <span className={s.shelfCount}>
-            {t("library.games", { count: list.length })}
+            {t("library.games", { count: isPc ? pcList.length : list.length })}
           </span>
         }
       />
@@ -155,12 +250,14 @@ export function PlatformLibrary() {
           ))}
       </div>
 
-      {roms.isLoading ? (
+      {(isPc ? pcQuery.isLoading : roms.isLoading) ? (
         <CardGridSkeleton />
-      ) : list.length === 0 ? (
+      ) : (isPc ? pcList.length === 0 : list.length === 0) ? (
         <EmptyState art={<SearchArt />} title={t("home.emptyPlatform")}>
           {t("home.emptyPlatformHint")}
         </EmptyState>
+      ) : isPc ? (
+        <VirtualGrid className={s.grid} items={pcList} render={pcCard} handle={grid} />
       ) : (
         <VirtualGrid className={s.grid} items={list} render={card} handle={grid} />
       )}

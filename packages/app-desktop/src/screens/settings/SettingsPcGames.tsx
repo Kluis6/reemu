@@ -22,6 +22,7 @@ import {
   FolderAddRegular,
   LinkDismissRegular,
   LinkRegular,
+  PlayRegular,
   SearchRegular,
 } from '@fluentui/react-icons'
 import { useEffect, useMemo, useState } from 'react'
@@ -35,6 +36,7 @@ import {
   externalGamesAddCustom,
   externalGamesAddGameDir,
   externalGamesAddScreenshotDir,
+  externalGamesLaunch,
   externalGamesRemoveCustom,
   externalGamesRemoveGameDir,
   externalGamesRemoveScreenshotDir,
@@ -276,6 +278,7 @@ export function SettingsPcGames() {
     enabled?: boolean
     autoCheckin?: boolean
     minStableSecs?: number
+    showInLibrary?: boolean
   }) => {
     setBusyPrefs(true)
     try {
@@ -283,12 +286,22 @@ export function SettingsPcGames() {
         next.enabled ?? prefs.enabled,
         next.autoCheckin ?? prefs.autoCheckin,
         next.minStableSecs ?? prefs.minStableSecs,
+        next.showInLibrary ?? prefs.showInLibrary,
       )
       setState(dto)
     } catch (err) {
       push(errorToast(err, 'saveChanges'))
     } finally {
       setBusyPrefs(false)
+    }
+  }
+
+  const handleLaunch = async (game: ExternalInstalledGameDto) => {
+    try {
+      await externalGamesLaunch(game.key)
+      push(sysToast(t('pcGames.launchingToast', { title: game.alvanistaTitle ?? game.title })))
+    } catch (err) {
+      push(errorToast(err, 'saveChanges'))
     }
   }
 
@@ -454,6 +467,14 @@ export function SettingsPcGames() {
           checked={prefs.enabled}
           busy={busyPrefs}
           onChange={(enabled) => updatePrefs({ enabled })}
+        />
+        <ToggleBlock
+          label={t('pcGames.showInLibraryLabel')}
+          description={t('pcGames.showInLibraryDesc')}
+          checked={prefs.showInLibrary ?? true}
+          disabled={!prefs.enabled}
+          busy={busyPrefs}
+          onChange={(showInLibrary) => updatePrefs({ showInLibrary })}
         />
         <ToggleBlock
           label={t('pcGames.autoCheckinLabel')}
@@ -670,6 +691,16 @@ export function SettingsPcGames() {
                     </div>
 
                     <div className={s.actions}>
+                      {game.launchable && !game.running && (
+                        <Button
+                          size="small"
+                          appearance="primary"
+                          icon={<PlayRegular />}
+                          onClick={() => void handleLaunch(game)}
+                        >
+                          {t('pcGames.launchAction')}
+                        </Button>
+                      )}
                       <Button
                         size="small"
                         icon={<LinkRegular />}

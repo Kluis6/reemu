@@ -68,6 +68,8 @@ pub struct ExternalGamesPrefs {
     #[serde(default = "default_true")]
     pub enabled: bool,
     #[serde(default = "default_true")]
+    pub show_in_library: bool,
+    #[serde(default = "default_true")]
     pub auto_checkin: bool,
     #[serde(default = "default_min_stable_secs")]
     pub min_stable_secs: u64,
@@ -85,6 +87,7 @@ impl Default for ExternalGamesPrefs {
     fn default() -> Self {
         Self {
             enabled: true,
+            show_in_library: true,
             auto_checkin: true,
             min_stable_secs: DEFAULT_MIN_STABLE_SECS,
             watch_screenshots: true,
@@ -108,6 +111,8 @@ pub struct ExternalGameLink {
     pub ignored: bool,
     #[serde(default)]
     pub auto_matched: bool,
+    #[serde(default)]
+    pub auto_checked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -189,6 +194,7 @@ pub struct ExternalInstalledGameDto {
     pub ignored: bool,
     pub auto_matched: bool,
     pub running: bool,
+    pub launchable: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -306,6 +312,7 @@ impl ExternalGamesState {
             .map(|g| {
                 let link = data.store.links.get(&g.key);
                 let is_running = active_key == Some(g.key.as_str());
+                let launchable = is_game_launchable(&g);
                 ExternalInstalledGameDto {
                     is_custom: g.store == Store::Custom,
                     install_dir: g.install_dir.to_string_lossy().into_owned(),
@@ -319,6 +326,7 @@ impl ExternalGamesState {
                     ignored: link.is_some_and(|l| l.ignored),
                     auto_matched: link.is_some_and(|l| l.auto_matched),
                     running: is_running,
+                    launchable,
                 }
             })
             .collect();
@@ -356,6 +364,240 @@ impl ExternalGamesState {
 
     fn persist_locked(&self, data: &RuntimeData) -> Result<(), String> {
         write_store_file(&self.data_dir, &data.store)
+    }
+}
+
+enum LaunchTarget {
+    Exe(PathBuf),
+    Uri(String),
+}
+
+fn is_safe_epic_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 120
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn resolve_game_launch_target(g: &InstalledGame) -> Option<LaunchTarget> {
+    match g.store {
+        Store::Steam => {
+            let id = g.store_id.trim();
+            if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+                return Some(LaunchTarget::Uri(format!("steam://rungameid/{id}")));
+            }
+            g.launch_exes
+                .iter()
+                .find(|p| p.is_file())
+                .cloned()
+                .map(LaunchTarget::Exe)
+        }
+        Store::Xbox => {
+            let helper_content = g.install_dir.join("Content").join("gamelaunchhelper.exe");
+            if helper_content.is_file() {
+                return Some(LaunchTarget::Exe(helper_content));
+            }
+            let helper_root = g.install_dir.join("gamelaunchhelper.exe");
+            if helper_root.is_file() {
+                return Some(LaunchTarget::Exe(helper_root));
+            }
+            g.launch_exes
+                .iter()
+                .find(|p| p.is_file())
+                .cloned()
+                .map(LaunchTarget::Exe)
+        }
+        Store::Epic => {
+            if let Some(exe) = g.launch_exes.iter().find(|p| p.is_file()) {
+                return Some(LaunchTarget::Exe(exe.clone()));
+            }
+            let id = g.store_id.trim();
+            if is_safe_epic_id(id) {
+                return Some(LaunchTarget::Uri(format!(
+                    "com.epicgames.launcher://apps/{id}?action=launch&silent=true"
+                )));
+            }
+            None
+        }
+        _ => g
+            .launch_exes
+            .iter()
+            .find(|p| p.is_file())
+            .cloned()
+            .map(LaunchTarget::Exe),
+    }
+}
+
+fn is_game_launchable(g: &InstalledGame) -> bool {
+    resolve_game_launch_target(g).is_some()
+}
+
+fn spawn_launch_target(g: &InstalledGame, target: LaunchTarget) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+
+    match target {
+        LaunchTarget::Exe(exe) => {
+            let cwd = exe
+                .parent()
+                .filter(|p| p.is_dir())
+                .unwrap_or(&g.install_dir);
+            let mut cmd = Command::new(&exe);
+            if cwd.is_dir() {
+                cmd.current_dir(cwd);
+            }
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("falha ao abrir executável: {e}"))
+        }
+        LaunchTarget::Uri(uri) => {
+            #[cfg(target_os = "windows")]
+            let mut cmd = {
+                let mut c = Command::new("explorer.exe");
+                c.arg(&uri);
+                c
+            };
+            #[cfg(target_os = "macos")]
+            let mut cmd = {
+                let mut c = Command::new("open");
+                c.arg(&uri);
+                c
+            };
+            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+            let mut cmd = {
+                let mut c = Command::new("xdg-open");
+                c.arg(&uri);
+                c
+            };
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("falha ao abrir protocolo da loja: {e}"))
+        }
+    }
+}
+
+pub(crate) fn installed_pc_games_for_sync(
+    app: &AppHandle,
+) -> Vec<crate::sync::device::InstalledDeviceGameItem> {
+    let Some(st) = app.try_state::<Arc<ExternalGamesState>>() else {
+        return Vec::new();
+    };
+    let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+    ExternalGamesState::all_games_locked(&data)
+        .into_iter()
+        .filter_map(|g| {
+            let link = data.store.links.get(&g.key);
+            if link.is_some_and(|l| l.ignored) {
+                return None;
+            }
+            let title = link
+                .and_then(|l| l.game_title.clone())
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or(g.title);
+            let clean_title = crate::sync::device::clean_game_title(&title);
+            if clean_title.is_empty() {
+                return None;
+            }
+            let store_id = if matches!(g.store, Store::Local | Store::Custom) {
+                None
+            } else {
+                let cleaned = crate::sync::device::clean_text(&g.store_id);
+                (!cleaned.is_empty()).then_some(cleaned)
+            };
+            let game_id = link
+                .and_then(|l| l.game_id.clone())
+                .filter(|id| is_valid_uuid(id))
+                .map(|id| id.to_ascii_lowercase());
+            let cover_url = link
+                .and_then(|l| l.cover.as_deref())
+                .and_then(net::http::https_url);
+            Some(crate::sync::device::InstalledDeviceGameItem {
+                title: clean_title,
+                platform: "pc".to_owned(),
+                source: Some(g.store.as_str().to_owned()),
+                store_id,
+                game_id,
+                cover_url,
+            })
+        })
+        .collect()
+}
+
+/// Tenta vincular automaticamente em segundo plano os jogos de PC instalados
+/// que ainda não foram verificados no catálogo do Alvanista, para que capas e
+/// metadados já apareçam na Biblioteca e no `/sync` antes da primeira partida.
+async fn auto_link_unlinked_games(app: &AppHandle, st: &Arc<ExternalGamesState>) {
+    let Some(alva) = app.try_state::<Alvanista>() else {
+        return;
+    };
+    if !alva.has_session().await {
+        return;
+    }
+    let candidates: Vec<InstalledGame> = {
+        let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+        ExternalGamesState::all_games_locked(&data)
+            .into_iter()
+            .filter(|g| {
+                let link = data.store.links.get(&g.key);
+                !link.is_some_and(|l| l.ignored || l.game_id.is_some() || l.auto_checked)
+            })
+            .take(40)
+            .collect()
+    };
+    if candidates.is_empty() {
+        return;
+    }
+
+    let mut changed = false;
+    for g in candidates {
+        {
+            let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+            if data.shutting_down {
+                return;
+            }
+        }
+        if let Some(hit) = resolve_partner_by_store(&alva, g.store, &g.store_id).await {
+            let gid = hit.game_id.to_ascii_lowercase();
+            let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let entry = data.store.links.entry(g.key.clone()).or_default();
+            if entry.game_id.is_none() && !entry.ignored {
+                entry.game_id = Some(gid);
+                entry.game_title = Some(hit.title);
+                entry.cover = hit.cover.as_deref().and_then(net::http::https_url);
+                entry.auto_matched = true;
+                entry.auto_checked = true;
+                changed = true;
+            }
+        } else if let Ok(hits) = search_partner_catalog(&alva, &g.title, 5).await {
+            let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let entry = data.store.links.entry(g.key.clone()).or_default();
+            if entry.game_id.is_none() && !entry.ignored {
+                entry.auto_checked = true;
+                if let Some(hit) = pick_exact_catalog_match(&g.title, &hits) {
+                    entry.game_id = Some(hit.game_id.to_ascii_lowercase());
+                    entry.game_title = Some(hit.title.clone());
+                    entry.cover = hit.cover.clone();
+                    entry.auto_matched = true;
+                }
+                changed = true;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+
+    if changed {
+        {
+            let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let _ = st.persist_locked(&data);
+        }
+        emit_changed(app);
+        crate::sync::engine::after_installed_games_changed(app);
     }
 }
 
@@ -736,6 +978,14 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
     tauri::async_runtime::spawn(async move {
         refresh_installed_list(&st).await;
         emit_changed(&handle);
+        crate::sync::engine::after_installed_games_changed(&handle);
+        {
+            let bg_handle = handle.clone();
+            let bg_st = st.clone();
+            tauri::async_runtime::spawn(async move {
+                auto_link_unlinked_games(&bg_handle, &bg_st).await;
+            });
+        }
 
         let mut last_rescan = Instant::now();
         let initial_min_stable = {
@@ -808,6 +1058,11 @@ pub fn init(app: &AppHandle, data_dir: PathBuf) {
             if last_rescan.elapsed() >= RESCAN_INTERVAL {
                 refresh_installed_list(&st).await;
                 last_rescan = Instant::now();
+                let bg_handle = handle.clone();
+                let bg_st = st.clone();
+                tauri::async_runtime::spawn(async move {
+                    auto_link_unlinked_games(&bg_handle, &bg_st).await;
+                });
             }
 
             let probe_bg = probe.clone();
@@ -908,6 +1163,7 @@ pub fn external_games_set_prefs(
     enabled: bool,
     auto_checkin: bool,
     min_stable_secs: u64,
+    show_in_library: Option<bool>,
 ) -> Result<ExternalGamesStateDto, AppError> {
     let st = app
         .try_state::<Arc<ExternalGamesState>>()
@@ -915,6 +1171,9 @@ pub fn external_games_set_prefs(
     {
         let mut d = st.inner.lock().unwrap_or_else(|p| p.into_inner());
         d.store.prefs.enabled = enabled;
+        if let Some(show) = show_in_library {
+            d.store.prefs.show_in_library = show;
+        }
         d.store.prefs.auto_checkin = auto_checkin;
         d.store.prefs.min_stable_secs = clamp_min_stable(min_stable_secs);
         st.persist_locked(&d).map_err(AppError::from)?;
@@ -923,6 +1182,23 @@ pub fn external_games_set_prefs(
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
     Ok(dto)
+}
+
+#[tauri::command]
+pub fn external_games_launch(app: AppHandle, key: String) -> Result<(), AppError> {
+    let st = app
+        .try_state::<Arc<ExternalGamesState>>()
+        .ok_or_else(|| AppError::from("detector de jogos de PC indisponível"))?;
+    let game = {
+        let d = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+        ExternalGamesState::all_games_locked(&d)
+            .into_iter()
+            .find(|g| g.key == key)
+    }
+    .ok_or_else(|| AppError::from("jogo de PC não encontrado"))?;
+    let target = resolve_game_launch_target(&game)
+        .ok_or_else(|| AppError::from("executável ou atalho da loja não encontrado"))?;
+    spawn_launch_target(&game, target).map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -936,6 +1212,12 @@ pub async fn external_games_rescan(app: AppHandle) -> Result<ExternalGamesStateD
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
+    let bg_app = app.clone();
+    let bg_st = st.clone();
+    tauri::async_runtime::spawn(async move {
+        auto_link_unlinked_games(&bg_app, &bg_st).await;
+    });
     Ok(dto)
 }
 
@@ -970,6 +1252,12 @@ pub async fn external_games_add_game_dir(
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
+    let bg_app = app.clone();
+    let bg_st = st.clone();
+    tauri::async_runtime::spawn(async move {
+        auto_link_unlinked_games(&bg_app, &bg_st).await;
+    });
     Ok(dto)
 }
 
@@ -995,6 +1283,7 @@ pub async fn external_games_remove_game_dir(
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
     Ok(dto)
 }
 
@@ -1033,6 +1322,12 @@ pub fn external_games_add_custom(
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
+    let bg_app = app.clone();
+    let bg_st = st.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        auto_link_unlinked_games(&bg_app, &bg_st).await;
+    });
     Ok(dto)
 }
 
@@ -1053,6 +1348,7 @@ pub fn external_games_remove_custom(
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
     Ok(dto)
 }
 
@@ -1113,6 +1409,7 @@ pub fn external_games_set_link(
 
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
     Ok(dto)
 }
 
@@ -1147,6 +1444,7 @@ pub async fn external_games_set_ignored(
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
     let _ = app.emit(EXTERNAL_GAMES_EVENT, &dto);
+    crate::sync::engine::after_installed_games_changed(&app);
     Ok(dto)
 }
 

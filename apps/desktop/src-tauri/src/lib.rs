@@ -782,6 +782,7 @@ pub fn run() {
             voice::voice_set_devices,
             external_games::external_games_state,
             external_games::external_games_set_prefs,
+            external_games::external_games_launch,
             external_games::external_games_rescan,
             external_games::external_games_add_game_dir,
             external_games::external_games_remove_game_dir,

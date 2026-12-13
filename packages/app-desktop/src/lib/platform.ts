@@ -116,6 +116,7 @@ const LABELS: Record<string, string> = {
   amstradcpc: "Amstrad CPC",
   dos: "DOS",
   scummvm: "ScummVM",
+  pc: "PC",
   arcade: "Arcade",
   disc: "Disco",
 };
