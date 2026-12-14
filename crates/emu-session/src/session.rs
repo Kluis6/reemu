@@ -1560,9 +1560,17 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 ///   core pede `RETRO_HW_CONTEXT_VULKAN` 1.1 com a negociação v2
 ///   (`retro_load_game` em `src/libretro/CemuLibretro.cpp`). `OpenGL` fica
 ///   fora: pede OpenGL core 4.5 com contexto compartilhado.
+/// - RPCS3: `rpcs3_renderer` declara `vulkan` como padrão
+///   (`rpcs3-libretro/libretro_core_options.h`, `3705f6d`), e o core pede
+///   `RETRO_HW_CONTEXT_VULKAN` 1.2 com a negociação v1: o renderizador usa a
+///   cadeia de troca libretro montada no `create_device` dele
+///   (`libretro_core.cpp`). Fora dessa rota o `create_device` não é chamado e
+///   ele tenta uma superfície de janela própria (`VK_ERROR_SURFACE_LOST` no
+///   boot, 2026-12-13). `opengl` e `null` ficam fora.
 const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[
     ("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"]),
     ("cemu", "cemu_gpu_api", &["Vulkan"]),
+    ("rpcs3", "rpcs3_renderer", &["vulkan"]),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -3924,6 +3932,15 @@ mod vk_route_tests {
         assert!(vk_capable("cemu_libretro", &HashMap::new()));
         assert!(vk_capable("cemu_libretro", &with("Vulkan")));
         assert!(!vk_capable("cemu_libretro", &with("OpenGL")));
+    }
+
+    #[test]
+    fn rpcs3_is_vulkan_unless_another_renderer_is_chosen() {
+        let with = |v: &str| HashMap::from([("rpcs3_renderer".to_string(), v.to_string())]);
+        assert!(vk_capable("rpcs3_libretro", &HashMap::new()));
+        assert!(vk_capable("rpcs3_libretro", &with("vulkan")));
+        assert!(!vk_capable("rpcs3_libretro", &with("opengl")));
+        assert!(!vk_capable("rpcs3_libretro", &with("null")));
     }
 
     #[test]

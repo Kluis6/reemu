@@ -356,6 +356,9 @@ o card atual fica.
         - Cemu: Vulkan pela rota in-process do Linux, OpenGL por GLX e
           EGL (no Wayland o core só dá imagem em Vulkan), `keys.txt` e
           `mlc01`.
+        - RPCS3: Vulkan pela rota in-process do Linux (a pilha das threads
+          do core segue o `ulimit -s`, não o `/STACK` do Windows), OpenGL
+          por GLX e EGL, firmware e `dev_hdd0`.
         - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
           sobre a subsurface do Wayland, que ainda não existe no Linux.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
@@ -1069,8 +1072,20 @@ no `emu-session`, ver `docs/historico.md`).
         (`RETRO_DEVICE_MOUSE`, The Powder Toy e cores de PC) e a curvatura
         de shaders CRT (o toque segue o retângulo sem curvatura); Linux no
         [backlog](#testes-em-linux-x64).
+      - RPCS3 integrado (2026-12-13): PlayStation 3, em Vulkan por padrão
+        pela rota do filho (`VK_BY_DEFAULT_CORES`, aprovado pelo dono do
+        projeto) e em OpenGL pela opção `rpcs3_renderer`. O firmware
+        (`rpcs3/PS3UPDAT.PUP`) entrou como arquivo de sistema obrigatório
+        do PS3 em Configurações › BIOS; o core o instala em
+        `rpcs3/dev_flash` no primeiro jogo. O `reemu-core-host` passou a
+        reservar 8 MiB de pilha no Windows (`build.rs`, aprovado pelo dono
+        do projeto): com 1 MiB uma thread do RPCS3 estourava no boot em
+        Vulkan. HD do console e saves em `<system>/rpcs3/dev_hdd0`. Sem
+        save state. Pendentes: jogo além da abertura e saves num jogo pelo
+        app, jogos em pasta (`PS3_GAME`/`EBOOT.BIN`), PKG e instalação em
+        `dev_hdd0/game`; Linux no [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `rpcs3`, `vita3k`, `xemu` e `xenia_edge`.
+        (etapa 6): `vita3k`, `xemu` e `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

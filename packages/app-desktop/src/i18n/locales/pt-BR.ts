@@ -1464,6 +1464,7 @@ const ptBR = {
       nuon_minibiosX_cof: 'Minibios estendida, distribuída com o código do Nuance',
       omicron_omicron_jar: 'Omicron player, gerado com mvn clean package no código do Omicron',
       wiiu_keys_txt: 'Chaves de disco do Wii U; o Cemu precisa delas para abrir .wud e .wux',
+      ps3_PS3UPDAT_PUP: 'Firmware do PS3, da página de atualização de sistema da Sony',
       bbk_a4980_8_BIN: 'ROM de fontes obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4980_E_BIN: 'ROM do sistema obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fontes obrigatória para o modelo A4988 do BBKEmu',

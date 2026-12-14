@@ -1301,6 +1301,21 @@ const WIIU: &[BiosFile] = &[BiosFile {
     any_of: &[],
 }];
 
+// RPCS3 (PlayStation 3): o firmware do console, `PS3UPDAT.PUP`, da página de
+// atualização de sistema da Sony; obrigatório (`firmware0_opt = "false"` no
+// `rpcs3_libretro.info`). O core o procura em `system/rpcs3/`, na raiz do
+// `system` e em `system/rpcs3/firmware/` (`find_firmware_pup` em
+// `rpcs3/libretro/libretro_core.cpp`) e o instala em `rpcs3/dev_flash` no 1º
+// jogo. Sem MD5: cada versão do firmware tem o seu.
+const PS3: &[BiosFile] = &[BiosFile {
+    filename: "PS3UPDAT.PUP",
+    subfolder: Some("rpcs3"),
+    md5: &[],
+    required: true,
+    note: "Firmware do PS3, da página de atualização de sistema da Sony",
+    any_of: &[],
+}];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1384,6 +1399,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "nuon" => NUON,
         "omicron" => OMICRON,
         "wiiu" => WIIU,
+        "ps3" => PS3,
         _ => &[],
     }
 }
@@ -1431,6 +1447,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "gamecube",
     "triforce",
     "wiiu",
+    "ps3",
 ];
 
 #[cfg(test)]
@@ -1511,6 +1528,16 @@ mod tests {
         assert!(!wiiu[0].required);
         assert!(known_systems().contains(&"wiiu"));
         assert!(!bios_required_for_core("wiiu", "keys.txt", "cemu_libretro"));
+    }
+
+    #[test]
+    fn ps3_firmware_is_required_in_the_rpcs3_folder() {
+        let ps3 = bios_files_for_system("ps3");
+        assert_eq!(ps3.len(), 1);
+        assert_eq!(ps3[0].filename, "PS3UPDAT.PUP");
+        assert_eq!(ps3[0].subfolder, Some("rpcs3"));
+        assert!(ps3[0].required);
+        assert!(known_systems().contains(&"ps3"));
     }
 
     #[test]

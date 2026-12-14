@@ -79,6 +79,8 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     ("dolphin_libretro", &["opengl", "vulkan", "directx"]),
     // `cemu_gpu_api`: `Vulkan` (o padrão declarado) ou `OpenGL`.
     ("cemu_libretro", &["vulkan", "opengl"]),
+    // `rpcs3_renderer`: `vulkan` (o padrão declarado) ou `opengl`.
+    ("rpcs3_libretro", &["vulkan", "opengl"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
@@ -410,6 +412,13 @@ pub const CATALOG: &[CatalogEntry] = &[
     // na pasta do usuário; o ReEmu dá a ele uma pasta pessoal dentro dos saves
     // (`core_loader_desktop::core_home_env`).
     gl("play_libretro", "Play!", "PlayStation 2", "BSD-2-Clause"),
+    // --- Sony PlayStation 3 ---
+    // RPCS3 (WizzardSK/rpcs3-libretro): Vulkan 1.2 com a negociação de
+    // contexto v1 por padrão (`rpcs3_renderer` declara `vulkan`), quadro
+    // entregue por `set_image`; ou OpenGL core 4.6 a 3.3. Exige o firmware
+    // `PS3UPDAT.PUP` (instalado no 1º jogo, em `rpcs3/dev_flash`). O HD do
+    // console e os saves ficam em `<system>/rpcs3/dev_hdd0`. Sem save state.
+    vk("rpcs3_libretro", "RPCS3", "PlayStation 3", "GPLv2"),
     gl("ppsspp_libretro", "PPSSPP", "PSP", "GPLv2"),
     // --- SNK / Arcade ---
     sw(
@@ -1026,7 +1035,11 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("supergrafx"), "supergrafx");
     add(has("pc-fx"), "pcfx");
     add(has("playstation 2"), "ps2");
-    add(has("playstation") && !has("playstation 2"), "psx");
+    add(has("playstation 3"), "ps3");
+    add(
+        has("playstation") && !has("playstation 2") && !has("playstation 3"),
+        "psx",
+    );
     add(word("psp"), "psp");
     add(has("neo geo cd"), "neogeocd");
     add(
@@ -1526,6 +1539,7 @@ mod tests {
         assert_eq!(ids("Atari 2600"), vec!["atari2600"]);
         assert_eq!(ids("PlayStation"), vec!["psx"]);
         assert_eq!(ids("PlayStation 2"), vec!["ps2"]);
+        assert_eq!(ids("PlayStation 3"), vec!["ps3"]);
         assert_eq!(
             ids("Dreamcast / NAOMI / Atomiswave"),
             vec!["dreamcast", "naomi", "atomiswave"]
@@ -1570,6 +1584,7 @@ mod tests {
         assert_eq!(system_ids("play_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("pcee2_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("cemu_libretro"), vec!["wiiu"]);
+        assert_eq!(system_ids("rpcs3_libretro"), vec!["ps3"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4453,6 +4468,62 @@ mod tests {
             .into()
     }
 
+    /// RPCS3: o `retro_run` volta na hora enquanto o jogo inicia (o boot
+    /// segue nas threads dele) e o `--run` não espera pelo ritmo, então aqui
+    /// não se contam quadros: confere o firmware instalado e o OpenGL
+    /// aceito. O Vulkan fica de fora: o `--run` cria o device ele mesmo, sem
+    /// o `create_device` da negociação que o RPCS3 precisa (sem ele o core
+    /// cai em `VK_ERROR_SURFACE_LOST`). A imagem, nos dois, é conferida pelo
+    /// teste do anel (`d3d11_zero_copy_frames_flow_through_the_ring`).
+    fn rpcs3_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let (Some(game), Some(firmware)) = (
+            std::env::var_os("REEMU_PS3_GAME").map(PathBuf::from),
+            std::env::var_os("REEMU_PS3_FIRMWARE").map(PathBuf::from),
+        ) else {
+            return "jogo e firmware pendentes (REEMU_PS3_GAME, REEMU_PS3_FIRMWARE)".into();
+        };
+        let system = cores_dir.join("rpcs3-system");
+        let saves = cores_dir.join("rpcs3-saves");
+        std::fs::create_dir_all(system.join("rpcs3")).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::copy(&firmware, system.join("rpcs3").join("PS3UPDAT.PUP")).unwrap();
+        let run = |renderer: &str| {
+            let options = format!("rpcs3_renderer={renderer}");
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "rpcs3_libretro".as_ref(),
+                    game.as_os_str(),
+                    "600".as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join(format!("run-{renderer}.txt")),
+                &[
+                    ("REEMU_HW_TRACE", "1".as_ref()),
+                    ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                    ("REEMU_RUN_OPTIONS", options.as_ref()),
+                ],
+            )
+        };
+        let accepted = |output: &str, context: &str| {
+            output.lines().any(|line| {
+                line.starts_with(&format!("REEMU_HW\tset_hw_render\t{context}\t"))
+                    && line.ends_with("\taceito")
+            })
+        };
+        let (status, output, detail) = run("opengl");
+        if !status.is_some_and(|status| status.success()) || !accepted(&output, "3") {
+            return format!("FALHA: RPCS3 em OpenGL: {output}{detail}");
+        }
+        if !system.join("rpcs3").join("dev_flash").is_dir() {
+            return "FALHA: o RPCS3 não instalou o firmware em rpcs3/dev_flash".into();
+        }
+        "firmware instalado em rpcs3/dev_flash; OpenGL aceito".into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5334,6 +5405,7 @@ mod tests {
                 ("play_libretro", "ok") => play_smoke(&host, &path, &cores_dir),
                 ("pcee2_libretro", "ok") => pcee2_smoke(&host, &path, &cores_dir),
                 ("cemu_libretro", "ok") => cemu_smoke(&host, &path, &cores_dir),
+                ("rpcs3_libretro", "ok") => rpcs3_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,
