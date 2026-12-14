@@ -492,13 +492,18 @@ mod tests {
         intake.attach(tx_b);
         send(intake.video_port(), b"b1");
         send(intake.audio_port(), b"b2");
-        assert_eq!(
+        // Cada porta tem a sua leitora: vídeo e áudio chegam em qualquer ordem.
+        let mut got = [
             rx_b.recv_timeout(CEILING).unwrap(),
-            Msg::Rtp(Track::Video, b"b1".to_vec(), 0)
-        );
-        assert_eq!(
             rx_b.recv_timeout(CEILING).unwrap(),
-            Msg::Rtp(Track::Audio, b"b2".to_vec(), 0)
+        ];
+        got.sort_by_key(|m| matches!(m, Msg::Rtp(Track::Audio, ..)));
+        assert_eq!(
+            got,
+            [
+                Msg::Rtp(Track::Video, b"b1".to_vec(), 0),
+                Msg::Rtp(Track::Audio, b"b2".to_vec(), 0),
+            ]
         );
         assert!(rx_a.recv_timeout(Duration::from_millis(200)).is_err());
     }
