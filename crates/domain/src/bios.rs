@@ -1316,6 +1316,42 @@ const PS3: &[BiosFile] = &[BiosFile {
     any_of: &[],
 }];
 
+/// PS Vita (Vita3K): o core separa os três `.pup` pelo nome, porque a Sony
+/// publica todos como `PSP2UPDAT.PUP`: "preinst" no nome é o pacote
+/// preinst, "font" o de fontes, qualquer outro o firmware do sistema
+/// (`pup_kind` em `vita3k/libretro/libretro_installer.cpp`, `9e0f0fd`).
+/// O Core Info exige firmware e preinst; as fontes são opcionais. MD5 das
+/// versões 3.74, conferidos com o código que as URLs oficiais da Sony
+/// trazem (`rel_…`, `pre_…`, `sd_…`).
+const PSVITA: &[BiosFile] = &[
+    BiosFile {
+        filename: "PSVUPDAT.PUP",
+        subfolder: Some("vita3k"),
+        md5: &["f2c7b12fe85496ec88a0391b514d6e3b"],
+        required: true,
+        note: "Firmware do sistema do PS Vita, da página de atualização de sistema da Sony",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "preinst.pup",
+        subfolder: Some("vita3k"),
+        md5: &["efd1ef6c1cc2fe92e72e9e783e421237"],
+        required: true,
+        note:
+            "Pacote preinst do firmware do PS Vita; a Sony o publica como PSP2UPDAT.PUP, renomeie",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "font.pup",
+        subfolder: Some("vita3k"),
+        md5: &["59dcf059d3328fb67be7e51f8aa33418"],
+        required: false,
+        note:
+            "Pacote de fontes do firmware do PS Vita; a Sony o publica como PSP2UPDAT.PUP, renomeie",
+        any_of: &[],
+    },
+];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1400,6 +1436,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "omicron" => OMICRON,
         "wiiu" => WIIU,
         "ps3" => PS3,
+        "psvita" => PSVITA,
         _ => &[],
     }
 }
@@ -1448,6 +1485,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "triforce",
     "wiiu",
     "ps3",
+    "psvita",
 ];
 
 #[cfg(test)]
@@ -1538,6 +1576,22 @@ mod tests {
         assert_eq!(ps3[0].subfolder, Some("rpcs3"));
         assert!(ps3[0].required);
         assert!(known_systems().contains(&"ps3"));
+    }
+
+    #[test]
+    fn ps_vita_firmware_and_preinst_are_required_in_the_vita3k_folder() {
+        let vita = bios_files_for_system("psvita");
+        let names: Vec<_> = vita.iter().map(|f| (f.filename, f.required)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("PSVUPDAT.PUP", true),
+                ("preinst.pup", true),
+                ("font.pup", false)
+            ]
+        );
+        assert!(vita.iter().all(|f| f.subfolder == Some("vita3k")));
+        assert!(known_systems().contains(&"psvita"));
     }
 
     #[test]

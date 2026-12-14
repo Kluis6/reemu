@@ -81,6 +81,9 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     ("cemu_libretro", &["vulkan", "opengl"]),
     // `rpcs3_renderer`: `vulkan` (o padrão declarado) ou `opengl`.
     ("rpcs3_libretro", &["vulkan", "opengl"]),
+    // `vita3k_backend_renderer`: `auto` (o padrão declarado, segue o que o
+    // app responde em `GET_PREFERRED_HW_RENDER`), `Vulkan` ou `OpenGL`.
+    ("vita3k_libretro", &["vulkan", "opengl"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
@@ -420,6 +423,14 @@ pub const CATALOG: &[CatalogEntry] = &[
     // console e os saves ficam em `<system>/rpcs3/dev_hdd0`. Sem save state.
     vk("rpcs3_libretro", "RPCS3", "PlayStation 3", "GPLv2"),
     gl("ppsspp_libretro", "PPSSPP", "PSP", "GPLv2"),
+    // --- Sony PlayStation Vita ---
+    // Vita3K (WizzardSK/vita3k-libretro): `vita3k_backend_renderer=auto`
+    // segue o `GET_PREFERRED_HW_RENDER`; em Vulkan 1.1 cria o device no
+    // `create_device` da negociação v1, em OpenGL pede core 4.4. Exige o
+    // firmware do sistema e o pacote preinst (fontes opcionais) em
+    // `<system>/vita3k`, instalados no 1º jogo. O cartão de memória emulado
+    // (`ux0`, com os saves) fica em `<system>/vita3k/ux0`. Sem save state.
+    vk("vita3k_libretro", "Vita3K", "PlayStation Vita", "GPLv2+"),
     // --- SNK / Arcade ---
     sw(
         "fbneo_libretro",
@@ -1036,8 +1047,12 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("pc-fx"), "pcfx");
     add(has("playstation 2"), "ps2");
     add(has("playstation 3"), "ps3");
+    add(has("playstation vita"), "psvita");
     add(
-        has("playstation") && !has("playstation 2") && !has("playstation 3"),
+        has("playstation")
+            && !has("playstation 2")
+            && !has("playstation 3")
+            && !has("playstation vita"),
         "psx",
     );
     add(word("psp"), "psp");
@@ -1540,6 +1555,7 @@ mod tests {
         assert_eq!(ids("PlayStation"), vec!["psx"]);
         assert_eq!(ids("PlayStation 2"), vec!["ps2"]);
         assert_eq!(ids("PlayStation 3"), vec!["ps3"]);
+        assert_eq!(ids("PlayStation Vita"), vec!["psvita"]);
         assert_eq!(
             ids("Dreamcast / NAOMI / Atomiswave"),
             vec!["dreamcast", "naomi", "atomiswave"]
@@ -1585,6 +1601,7 @@ mod tests {
         assert_eq!(system_ids("pcee2_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("cemu_libretro"), vec!["wiiu"]);
         assert_eq!(system_ids("rpcs3_libretro"), vec!["ps3"]);
+        assert_eq!(system_ids("vita3k_libretro"), vec!["psvita"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4524,6 +4541,49 @@ mod tests {
         "firmware instalado em rpcs3/dev_flash; OpenGL aceito".into()
     }
 
+    /// Vita3K: o jogo e o firmware são preparados em segundo plano enquanto
+    /// o `retro_run` roda, e o `--run` não espera pelo ritmo, então aqui só
+    /// se confere o contexto OpenGL aceito (o `--run` responde OpenGL ao
+    /// `GET_PREFERRED_HW_RENDER`, que o padrão `auto` segue) e os dados
+    /// embutidos desempacotados em `vita3k/`. Firmware, imagem e Vulkan são
+    /// conferidos pelo teste do anel (`d3d11_zero_copy_frames_flow_through_the_ring`).
+    fn vita3k_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let Some(game) = std::env::var_os("REEMU_PSVITA_GAME").map(PathBuf::from) else {
+            return "jogo pendente (REEMU_PSVITA_GAME)".into();
+        };
+        let system = cores_dir.join("vita3k-system");
+        let saves = cores_dir.join("vita3k-saves");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "vita3k_libretro".as_ref(),
+                game.as_os_str(),
+                "600".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[
+                ("REEMU_HW_TRACE", "1".as_ref()),
+                ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+            ],
+        );
+        let opengl = output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_hw_render\t3\t4.4\taceito");
+        if !status.is_some_and(|status| status.success()) || !opengl {
+            return format!("FALHA: Vita3K em OpenGL: {output}{detail}");
+        }
+        if !system.join("vita3k").join("data").is_dir() {
+            return "FALHA: o Vita3K não desempacotou os dados em vita3k/data".into();
+        }
+        "OpenGL 4.4 aceito; dados do core em vita3k/".into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5406,6 +5466,7 @@ mod tests {
                 ("pcee2_libretro", "ok") => pcee2_smoke(&host, &path, &cores_dir),
                 ("cemu_libretro", "ok") => cemu_smoke(&host, &path, &cores_dir),
                 ("rpcs3_libretro", "ok") => rpcs3_smoke(&host, &path, &cores_dir),
+                ("vita3k_libretro", "ok") => vita3k_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

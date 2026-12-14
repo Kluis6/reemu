@@ -1567,10 +1567,19 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 ///   (`libretro_core.cpp`). Fora dessa rota o `create_device` não é chamado e
 ///   ele tenta uma superfície de janela própria (`VK_ERROR_SURFACE_LOST` no
 ///   boot, 2026-12-13). `opengl` e `null` ficam fora.
+/// - Vita3K: `vita3k_backend_renderer` declara `auto`, que segue o
+///   `GET_PREFERRED_HW_RENDER` (`libretro_init_hw_render` em
+///   `vita3k/libretro/libretro_vita3k.cpp`, `9e0f0fd`): na rota Vulkan o
+///   ReEmu responde Vulkan, na OpenGL responde OpenGL. Em Vulkan pede
+///   `RETRO_HW_CONTEXT_VULKAN` 1.1 com a negociação v1 e cria o device no
+///   `create_device` dela, com as extensões que o memory mapping usa
+///   (`VK_KHR_buffer_device_address`); um device do frontend não as tem.
+///   `OpenGL` fica fora: pede OpenGL core 4.4.
 const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[
     ("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"]),
     ("cemu", "cemu_gpu_api", &["Vulkan"]),
     ("rpcs3", "rpcs3_renderer", &["vulkan"]),
+    ("vita3k", "vita3k_backend_renderer", &["auto", "Vulkan"]),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -3941,6 +3950,16 @@ mod vk_route_tests {
         assert!(vk_capable("rpcs3_libretro", &with("vulkan")));
         assert!(!vk_capable("rpcs3_libretro", &with("opengl")));
         assert!(!vk_capable("rpcs3_libretro", &with("null")));
+    }
+
+    #[test]
+    fn vita3k_is_vulkan_unless_opengl_is_chosen() {
+        let with =
+            |v: &str| HashMap::from([("vita3k_backend_renderer".to_string(), v.to_string())]);
+        assert!(vk_capable("vita3k_libretro", &HashMap::new()));
+        assert!(vk_capable("vita3k_libretro", &with("auto")));
+        assert!(vk_capable("vita3k_libretro", &with("Vulkan")));
+        assert!(!vk_capable("vita3k_libretro", &with("OpenGL")));
     }
 
     #[test]

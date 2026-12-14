@@ -125,8 +125,9 @@ acompanham a fila de integração.
    Vulkan por padrão e com BIOS obrigatória. `cemu` entrou para Wii U, em
    Vulkan por padrão e com as chaves de disco como arquivo de sistema
    opcional. `rpcs3` entrou para PS3, em Vulkan por padrão e com o firmware
-   como arquivo de sistema obrigatório. Seguem `vita3k` para PS Vita, `xemu`
-   para Xbox e `xenia_edge` para Xbox 360.
+   como arquivo de sistema obrigatório. `vita3k` entrou para PS Vita, em
+   Vulkan por padrão e com os três pacotes do firmware como arquivos de
+   sistema. Seguem `xemu` para Xbox e `xenia_edge` para Xbox 360.
 5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
    depois dos pilotos de outros consoles.
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,

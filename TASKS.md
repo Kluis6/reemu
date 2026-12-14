@@ -359,6 +359,9 @@ o card atual fica.
         - RPCS3: Vulkan pela rota in-process do Linux (a pilha das threads
           do core segue o `ulimit -s`, não o `/STACK` do Windows), OpenGL
           por GLX e EGL, firmware e `dev_hdd0`.
+        - Vita3K: Vulkan pela rota in-process do Linux (o `create_device`
+          do core com `VK_KHR_buffer_device_address`), OpenGL 4.4 por GLX
+          e EGL, os três `.pup` e o `ux0`.
         - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
           sobre a subsurface do Wayland, que ainda não existe no Linux.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
@@ -1084,8 +1087,23 @@ no `emu-session`, ver `docs/historico.md`).
         save state. Pendentes: jogo além da abertura e saves num jogo pelo
         app, jogos em pasta (`PS3_GAME`/`EBOOT.BIN`), PKG e instalação em
         `dev_hdd0/game`; Linux no [backlog](#testes-em-linux-x64).
+      - Vita3K integrado (2026-12-14): PS Vita, em Vulkan por padrão pela
+        rota do filho (`VK_BY_DEFAULT_CORES` com `auto` e `Vulkan`,
+        aprovado pelo dono do projeto) e em OpenGL 4.4 pela opção
+        `vita3k_backend_renderer`. O firmware entrou em Configurações ›
+        BIOS como três arquivos em `vita3k/`: `PSVUPDAT.PUP` e
+        `preinst.pup` obrigatórios, `font.pup` opcional, com os MD5 da
+        3.74 conferidos nas URLs da Sony; o core os instala no primeiro
+        jogo. Cartão de memória (`ux0`, com os saves) em
+        `<system>/vita3k/ux0`. Sem save state. Testado com o homebrew
+        vitaSnake (GPL-3.0). Pendentes: um jogo comercial, PKG com licença
+        (`.zrif`/`.rif`/`work.bin`), modo Install, atualizações e DLC,
+        jogos em pasta (`eboot.bin`) e o toque num jogo (o core lê o
+        `RETRO_DEVICE_POINTER` da porta 0 como toque frontal, e com L2
+        segurado como o traseiro: `libretro_input.cpp`); Linux no
+        [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `vita3k`, `xemu` e `xenia_edge`.
+        (etapa 6): `xemu` e `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam
