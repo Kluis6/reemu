@@ -21,12 +21,18 @@ const useStyles = makeStyles({
     display: "grid",
     gridTemplateColumns: "auto minmax(0, 1fr)",
     alignContent: "start",
-    alignItems: "center",
+    // Com o caminho em duas linhas (janela estreita), o Voltar fica na
+    // primeira, na altura dos controles da barra.
+    alignItems: "start",
     flexShrink: 0,
     gap: tokens.spacingHorizontalM,
     // O cabeçalho começa na altura da barra global. Somado ao espaço do
     // painel, ele deixa os primeiros cards na altura do destaque da Início.
     minHeight: `calc(${PAGE_TOP - TOPBAR_TOP}px - ${tokens.spacingVerticalXL} - var(--reemuInsetY, 0px))`,
+    // A barra do topo fica por cima, à direita (tela cheia, controle, rede e
+    // relógio: 134 px medidos sem controle conectado, ~170 com ele): o
+    // caminho quebra a linha antes de chegar nela.
+    paddingRight: "200px",
   },
   back: { display: "flex" },
   crumbs: {

@@ -39,7 +39,7 @@ import { NotificationBell } from "../components/NotificationBell";
 import { PowerMenuDialog } from "../components/PowerMenuDialog";
 import { ProfileDrawer } from "../components/ProfileDrawer";
 import { ProfileAvatar } from "../components/ProfileAvatar";
-import { RouteTransition } from "../components/RouteTransition";
+import { RouteTransition, useRouteFadeStyles } from "../components/RouteTransition";
 import { useCustomCaption } from "../components/WindowCaption";
 import { LoadingState } from "../components/EmptyState";
 import { UpdateDialog } from "../components/UpdateDialog";
@@ -68,7 +68,7 @@ import { RailIconBadge } from "../components/RailIconBadge";
 import { useSettingsBadges } from "../hooks/useSettingsBadges";
 import { SETTINGS_SECTIONS } from "./settingsSections";
 import { useSearchStore } from "../stores/useSearchStore";
-import { RAIL_ICON, TOPBAR_TOP } from "../styles/metrics";
+import { RAIL_ICON, TARGET_MIN, TOPBAR_TOP } from "../styles/metrics";
 import { useShellStyles } from "../styles/xbox";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 
@@ -79,7 +79,31 @@ const useLocalStyles = makeStyles({
   settingsSurface: {
     backgroundColor: "var(--reemuPage)",
     "--reemuPageTop": `calc(${TOPBAR_TOP}px + var(--reemuInsetY, 0px))`,
-    "& [data-nav-topbar]": { display: "none" },
+    // A barra fica (tela cheia, controle, rede e relógio), sem Voltar nem
+    // busca: o cabeçalho de Configurações (Voltar e caminho) passa por baixo
+    // dela, então só os controles recebem o clique.
+    "& [data-nav-topbar]": { pointerEvents: "none" },
+    "& [data-nav-topbar] :is(button, .reemu-topbar-status)": { pointerEvents: "auto" },
+  },
+  // Título da página no lugar da busca (Minha rede, Radar de Criadores,
+  // Mensagens): a mesma letra e a mesma linha de 32 px do título de
+  // Configurações (`SettingsLayout`, `crumbButton`).
+  topbarTitle: {
+    margin: 0,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    paddingBlock: "1px",
+    // O texto do título de Configurações fica 21 px depois do Voltar: os 12
+    // do espaço da barra mais 1 de borda e 8 de padding do `BreadcrumbButton`.
+    paddingInline: `calc(1px + ${tokens.spacingHorizontalS})`,
+    color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
+    textShadow: "var(--reemuWallpaperTextShadow, none)",
+    fontFamily: "var(--reemuFontDisplay)",
+    fontSize: tokens.fontSizeHero700,
+    lineHeight: `${TARGET_MIN - 2}px`,
+    fontWeight: tokens.fontWeightBold,
   },
   settingsLoading: {
     position: "absolute",
@@ -112,13 +136,18 @@ const useLocalStyles = makeStyles({
 const SHOW_AVATAR_BADGE = false;
 const SHOW_AVATAR_RING = false;
 const SETTINGS_PATH = /^\/settings(?:\/|$)/;
+/** Telas com o título no lugar da busca da barra do topo, e a chave dele. */
+const TOPBAR_TITLES: { path: RegExp; title: "nav.network" | "creatorRadar.title" | "chat.title" }[] = [
+  { path: /^\/rede\/?$/, title: "nav.network" },
+  { path: /^\/radar\/?$/, title: "creatorRadar.title" },
+  { path: /^\/mensagens\/?$/, title: "chat.title" },
+];
 
 export type AppShellOutletContext = {
   scrollRef: RefObject<HTMLDivElement | null>;
   topbarRef: RefObject<HTMLDivElement | null>;
   topbarControlsRef: RefObject<HTMLDivElement | null>;
   backButton: ReactNode;
-  messageHints: ReactNode;
 };
 
 // Ícone Regular normalmente, Filled quando a rota está ativa — mesma
@@ -178,6 +207,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const s = useShellStyles();
   const l = useLocalStyles();
+  const fade = useRouteFadeStyles();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const pendingPath = useNavigation().location?.pathname;
@@ -243,8 +273,11 @@ export function AppShell() {
   }, [pathname]);
   useFocusMemory(scrollRef);
 
-  const hints = useNavHints(scrollRef, !settingsSurface);
+  const topbarTitle = TOPBAR_TITLES.find(({ path }) => path.test(pathname))?.title;
   const onMessages = /^\/mensagens\/?$/.test(pathname);
+  // (Y) Buscar: sem a busca do topo, só onde a página tem busca própria
+  // (`data-local-search` em Minha rede e no Radar).
+  const hints = useNavHints(scrollRef, !settingsSurface && !onMessages);
   const buttonHints = (
     <ButtonHints
       hints={search.keyboard ? [] : hints}
@@ -363,6 +396,21 @@ export function AppShell() {
         <div className={s.topbar} ref={topbarRef} data-nav-topbar data-tauri-drag-region={dragRegion}>
           <div className={l.topbarControls} ref={topbarControlsRef}>
             {!settingsSurface && !atRoot && backButton}
+            {settingsSurface ? null : topbarTitle ? (
+              <>
+                {/* Sem a busca de jogos aqui: o título da página no lugar
+                    dela, e em Mensagens as dicas do controle ao lado. */}
+                {/* `key`: o título entra com o mesmo fade da página (`RouteTransition`). */}
+                <h1
+                  key={pathname}
+                  className={mergeClasses(l.topbarTitle, fade.layer, "reemu-on-wallpaper")}
+                  data-tauri-drag-region={dragRegion}
+                >
+                  {t(topbarTitle)}
+                </h1>
+                {onMessages && buttonHints}
+              </>
+            ) : (
             <SearchBox
               ref={searchRef}
               className={s.search}
@@ -383,6 +431,7 @@ export function AppShell() {
                 }
               }}
             />
+            )}
             <div className={s.topbarSpacer} data-tauri-drag-region={dragRegion} />
             <Tooltip positioning={TOOLTIP_POSITION}
               content={
@@ -429,7 +478,6 @@ export function AppShell() {
               topbarRef,
               topbarControlsRef,
               backButton,
-              messageHints: onMessages ? buttonHints : null,
             } satisfies AppShellOutletContext} />
           </RouteTransition>
         </div>

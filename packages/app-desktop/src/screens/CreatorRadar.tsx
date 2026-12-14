@@ -405,7 +405,6 @@ function CommunityEpisodesDialog({
 }
 
 export function CreatorRadar() {
-  const { t } = useTranslation()
   const panel = usePagePanelStyles()
   const l = useLocalStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
@@ -413,7 +412,6 @@ export function CreatorRadar() {
   return (
     <div className={panel.root}>
       <div className={panel.page}>
-        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('creatorRadar.title')}</h1>
         <div className={mergeClasses(panel.card, l.panel)}>
           <RadarContent pane={mergeClasses(panel.pane, l.pane, hasPlayer && panel.paneWithPlayer)} />
         </div>

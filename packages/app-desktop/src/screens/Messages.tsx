@@ -34,7 +34,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
 import {
   messagesRouteFor,
@@ -44,7 +44,6 @@ import {
 } from '../hooks/useAlvanistaRealtime'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { useAlvanistaFriends } from '../hooks/useSocial'
-import type { AppShellOutletContext } from '../layouts/AppShell'
 import {
   composeMessageBody,
   fileNameOf,
@@ -124,13 +123,6 @@ function bytesToBase64(bytes: Uint8Array): string {
 type ViewedImage = { url: string; alt: string }
 
 const useStyles = makeStyles({
-  pageHeader: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    flexShrink: 0,
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalM,
-  },
   columns: {
     display: 'grid',
     gridTemplateColumns: 'minmax(260px, 32%) minmax(0, 1fr)',
@@ -1382,7 +1374,6 @@ export function Messages() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
   const access = useRealtimeAccess()
-  const shell = useOutletContext<AppShellOutletContext | null>()
   const panel = usePagePanelStyles()
   const s = useStyles()
   const other = params.get('c')
@@ -1391,10 +1382,6 @@ export function Messages() {
   return (
     <div className={panel.root}>
       <div className={panel.page}>
-        <header className={s.pageHeader}>
-          <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('chat.title')}</h1>
-          {shell?.messageHints}
-        </header>
         {!access.ready || !access.chat ? (
           <div className={panel.card}>
             {access.ready ? <AccessGate connected={access.connected} /> : <LoadingState />}

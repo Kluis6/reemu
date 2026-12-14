@@ -1,7 +1,7 @@
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import type { ReactNode } from "react";
 
-const useStyles = makeStyles({
+export const useRouteFadeStyles = makeStyles({
   // Fluent 2 › Motion › Top level: "For navigating between major
   // destinations, use a quick fade. Avoid sliding large elements" — a tela
   // inteira só faz fade (antes subia 14 px, ou vinha da esquerda no
@@ -38,7 +38,7 @@ export function RouteTransition({
   className?: string;
   children: ReactNode;
 }) {
-  const s = useStyles();
+  const s = useRouteFadeStyles();
   return (
     <div key={routeKey} className={mergeClasses(s.layer, className)}>
       {children}

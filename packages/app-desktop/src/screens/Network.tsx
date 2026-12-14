@@ -310,7 +310,6 @@ export function Network() {
   return (
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
-        <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.network')}</h1>
         <div className={mergeClasses(panel.card, s.panel)}>
           <header className={s.tabsHeader}>
             <TabList
