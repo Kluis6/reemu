@@ -211,182 +211,248 @@ o card atual fica.
 
 ### Testes em Linux x64
 
-- [ ] `backlog` — **Executar as validações pendentes do ReEmu em Linux x64**
-      (2026-11-23). Usar um runner Linux para a fumaça automatizada e uma
-      sessão desktop Linux para os testes de interface, controle e vídeo.
-      - **Menu de energia.** Validar desligamento e reinício numa sessão
-        desktop Linux com systemd e conferir o aviso quando o sistema recusar.
-      - **Contexto OpenGL core no EGL.** No Windows, o contexto core passou
-        a subir da versão pedida até 4.6 (2026-12-12, por causa do Citra).
-        Conferir com o Citra se o EGL do Mesa e o da NVIDIA já entregam a
-        versão mais alta ou se precisam da mesma escada.
-      - **Cores Libretro.** Rodar a fumaça do catálogo com `bsnes-jg`,
-        `Mesen-S`, `Mesen2` e `DoubleCherryGB`. Repetir os testes de cartucho,
-        vídeo, áudio, RetroPad, save states e persistência da SRAM. Cobrir Famicom Disk
-        System e PC Engine CD no Mesen2 com firmware e mídia sintéticos e
-        originais, Super Game Boy nos dois Mesen e os modos pendentes de
-        Satellaview e Sufami Turbo nos cores que os oferecem. Incluir as
-        demais variantes Linux conforme entrarem no catálogo. Em Hatari e Hatari 2014,
-        validar a importação de `tos.img`, o boot de `.st` e ZIP com
-        `REEMU_HATARI_TOS` e a abertura pela biblioteca em Atari ST. No
-        hatariB, repetir a abertura com EmuTOS embutido, incluindo ZIP e
-        `.m3u8`, e verificar as opções de modelo e save states. No PX68k,
-        validar importação de `iplrom.dat` e `cgrom.dat`, boot em XDF, DIM,
+Tudo o que foi validado só no Windows e ainda precisa rodar em Linux x64
+(decisão do dono do projeto, 2026-12-13: todo teste de Linux fica aqui).
+Levantamento revisado em 2026-12-14 no `TASKS.md`, no `docs/historico.md`,
+no [inventário Libretro](docs/ai-context/inventario-libretro.md) e nos
+planos de `docs/ai-context/`. Seguir na ordem abaixo: cada tarefa usa o que
+as anteriores deixaram funcionando. Usar um runner Linux para a fumaça
+automatizada e uma sessão desktop Linux (Wayland e X11) para interface,
+controle e vídeo. Em cada cenário, registrar versão do core, distribuição,
+arquitetura, renderizador quando aplicável e o resultado no inventário.
+[Fumaça do catálogo](.github/workflows/catalog-smoke.yml) ·
+[Inventário Libretro](docs/ai-context/inventario-libretro.md).
+
+- [ ] `backlog` — **1. CI e ambiente de teste.** Validar os checks no
+      runner Ubuntu 26 quando a migração de CI estiver disponível (ver
+      [CI no Ubuntu 26](#infra--qualidade)) e rodar a fumaça do catálogo no
+      runner Linux. Montar a sessão desktop Linux usada pelas tarefas
+      seguintes.
+- [ ] `backlog` — **2. Instalação, atualização e janela.**
+      - Testar a atualização do AppImage pelo modal entre duas releases e
+        conferir o fluxo do `.deb` com `pkexec`.
+      - Conferir o piso de glibc do instalador Linux depois que o app passou
+        a depender de `voice-chat` (`webrtc-sys`, clang 21).
+      - Abertura em tela cheia sem faixa no topo e a troca pelo F11, em
+        Wayland e X11 (no Windows a janela criada já em tela cheia abria com
+        uma faixa, 2026-12-14).
+      - Menu de energia: desligamento e reinício numa sessão com systemd e o
+        aviso quando o sistema recusar.
+- [ ] `backlog` — **3. Bandeja, notificações e instância única.**
+      - Modo segundo plano na bandeja (iniciar na bandeja, fechar para a
+        bandeja e voltar em tela cheia).
+      - Notificações do sistema (`tauri-plugin-notification`, D-Bus): no
+        Linux a função nunca rodou
+        ([transmissão ao vivo](docs/ai-context/33-transmissao-ao-vivo-alvanista.md)).
+      - Instância única por pasta de dados e a porta `reemu://` (no Windows
+        o esquema fica em `HKCU\Software\Classes\reemu`; conferir o registro
+        pelo `.desktop` e o encaminhamento para a instância aberta).
+- [ ] `backlog` — **4. Vídeo e ritmo.**
+      - Contexto OpenGL core no EGL: no Windows o contexto core sobe da
+        versão pedida até 4.6 (2026-12-12, por causa do Citra). Conferir com
+        o Citra se o EGL do Mesa e o da NVIDIA já entregam a versão mais
+        alta ou se precisam da mesma escada.
+      - Interop GL pelo `dma_buf`: o `bind_write_slot` liga
+        `GL_FRAMEBUFFER` como fazia o Windows antes da correção do FBO do
+        core (Dolphin em OpenGL com tela preta nas telas 2D, 2026-12-06).
+        Conferir com o Dolphin; no GLES 2 só existe `GL_FRAMEBUFFER_BINDING`.
+      - Wayland: sincronização do ritmo do core com o monitor, latência 1
+        do swapchain e quadros perdidos medidos.
+      - Shaders nativos: a linha de base e a matriz de qualidade e
+        desempenho em Vulkan, incluindo Wayland, escala fracionária, troca
+        de preset e GPU integrada.
+        [Plano](docs/ai-context/29-shaders-nativos.md).
+      - Papéis de parede animados: avaliar a animação no WebKitGTK e
+        GStreamer (AMD/Intel Mesa, NVIDIA proprietário e composição
+        desligada); até lá, o pôster segue no Linux.
+        [Plano](docs/ai-context/27-papeis-de-parede-animados.md).
+- [ ] `backlog` — **5. Gerenciamento de BIOS.** Testar na interface a
+      escolha de pasta, a busca em subpastas, o reconhecimento por MD5, a
+      importação no destino por core, a revisão manual e a repetição sem
+      duplicatas.
+- [ ] `backlog` — **6. Cores de consoles e portáteis clássicos.**
+      - `bsnes-jg`, `Mesen-S`, `Mesen2` e `DoubleCherryGB`: fumaça do
+        catálogo e os testes de cartucho, vídeo, áudio, RetroPad, save
+        states e persistência da SRAM. Cobrir Famicom Disk System e PC
+        Engine CD no Mesen2 com firmware e mídia sintéticos e originais,
+        Super Game Boy nos dois Mesen e os modos pendentes de Satellaview e
+        Sufami Turbo nos cores que os oferecem. Incluir as demais variantes
+        Linux conforme entrarem no catálogo.
+      - JAXE: `REEMU_SMOKE_ONLY=jaxe_libretro`; instalação, varredura
+        CHIP-8, abertura de ROM compactada, RetroPad, save state e
+        persistência dos flags pela save RAM.
+      - Ardens: `REEMU_SMOKE_ONLY=ardens_libretro`; importação de `.hex` e
+        `.arduboy`, RetroPad, restauração do save state e persistência de
+        EEPROM e de dados de flash FX.
+      - Arduous: `REEMU_SMOKE_ONLY=arduous_libretro`; RetroPad, EEPROM, save
+        state e seleção de core para `.hex` e `.arduboy` com os dois cores
+        instalados.
+      - Uzem: `REEMU_SMOKE_ONLY=uzem_libretro` com `REEMU_UZEM_ROM`
+        apontando para um cartucho `.uze` com áudio. Instalação, abertura de
+        `.uze` avulso, ZIP e 7z, RetroPad, EEPROM, restauração do save state
+        pela biblioteca e montagem do cartão SD em `system/uzem`.
+      - VaporSpec: `REEMU_SMOKE_ONLY=vaporspec_libretro`; instalação,
+        abertura de `.vaporbin` avulso, ZIP e 7z, RetroPad e restauração do
+        save state pela biblioteca.
+      - GameTank: `REEMU_SMOKE_ONLY=gametank_libretro` com
+        `REEMU_GAMETANK_ROM` apontando para `05_audio.gtr` do projeto
+        oficial. Abertura de `.gtr` avulso, ZIP e 7z, RetroPad, save states,
+        flash `.xor` e SRAM `.srm`.
+        [ROMs de teste](https://github.com/clydeshaffer/GameTankEmulator/tree/7fcfbcda5af56490663dba0bc228897e199bb36d/asm/Tutorial)
+      - SameDuck: `REEMU_SMOKE_ONLY=sameduck_libretro`; instalação, abertura
+        de `.duck` e `.bin` avulsos ou compactados em ZIP e 7z, RetroPad e
+        restauração do save state pela biblioteca.
+      - GW: `REEMU_SMOKE_ONLY=gw_libretro` com `REEMU_GW_ROM` apontando para
+        um simulador `.mgw` do Buildbot. Instalação, abertura de `.mgw`
+        avulso, ZIP e 7z, mapa de controles via Start e gravação e
+        restauração da SRAM.
+        [Amostras oficiais](https://buildbot.libretro.com/assets/cores/Handheld%20Electronic%20Game/)
+      - AmiArcadia: `REEMU_SMOKE_ONLY=amiarcadia_libretro`; cartuchos Arcadia
+        e Interton em `.bin` e programas Elektor em `.tvc`, avulsos, ZIP e
+        7z, RetroPad e save states.
+      - BBKEmu: `REEMU_SMOKE_ONLY=bbkemu_libretro`; abertura de GAM, ZIP e
+        7z. Com firmware próprio do A4980 ou A4988, controle, áudio,
+        gravação e restauração de saves em jogos reais.
+      - GAM4980: `REEMU_SMOKE_ONLY=gam4980_libretro`; abertura de GAM, ZIP e
+        7z com firmware real em `system/gam4980/`.
+      - CoolbarEmu: `REEMU_SMOKE_ONLY=coolbaremu_libretro`; CBE avulso, ZIP
+        e 7z, orientação, RetroPad e toque com títulos reais.
+      - freechaf, emuscv, pd777, hyperscanemu, playdiaemu e flashem:
+        `REEMU_SMOKE_ONLY` com os seis IDs (`REEMU_SCV_BIOS` para o boot do
+        EmuSCV; `REEMU_CHANNELF_BIOS_DIR` para a BIOS real do Channel F) e
+        mídias reais.
+      - retro8, numero, mu, pokket, tamalibretro, dingooemu, piece,
+        spmp8000emu, native32emu, squirreljme e mojozork: `REEMU_SMOKE_ONLY`
+        com os onze IDs (`REEMU_PALM_ROM_DIR` para o boot do Mu) e jogos e
+        firmware reais.
+      - Vircon32: controles e netplay.
+      - Nuance (NUON): imagem, áudio, controle, saves (`.nuonsave` e
+        `.hiscores`) e imagens de disco com um jogo de verdade.
+- [ ] `backlog` — **7. Cores de computadores.**
+      - Hatari e Hatari 2014: importação de `tos.img`, boot de `.st` e ZIP
+        com `REEMU_HATARI_TOS` e abertura pela biblioteca em Atari ST.
+      - hatariB: abertura com EmuTOS embutido, incluindo ZIP e `.m3u8`, e
+        as opções de modelo e save states.
+      - PX68k: importação de `iplrom.dat` e `cgrom.dat`, boot em XDF, DIM,
         ZIP multidisco e M3U com `REEMU_PX68K_BIOS_DIR`, o menu por RetroPad
         L2 e a restauração de save states pela biblioteca.
-        No DirkSimple, validar o download de `system/DirkSimple`, a abertura
-        de `.ogv` e `.dirksimple`, a fumaça com `REEMU_DIRKSIMPLE_OGV`,
-        áudio, RetroPad, pausa e restauração após reabrir o jogo.
-        No HypseusHW, repetir a fumaça com `REEMU_HYPSEUS_MEDIA_DIR`,
-        abrir o framefile pela biblioteca, verificar a ROM e mídias associadas,
-        diagnóstico de arquivos ausentes e criação do cache. Validar OpenGL
-        e CPU Fallback e registrar a rota Vulkan separadamente.
-        No openMSX, repetir a fumaça de cartucho avulso e em ZIP Deflate,
-        validar a instalação e a restauração de save states pela biblioteca
-        e testar boot de disquetes e listas M3U com uma máquina com drive e
-        as ROMs de sistema do modelo. Conferir RetroPad e teclado físico.
-        No JAXE, repetir a fumaça `REEMU_SMOKE_ONLY=jaxe_libretro` e validar
-        instalação, varredura CHIP-8, abertura de ROM compactada, RetroPad,
-        save state e persistência dos flags pela save RAM.
-        No Ardens, repetir a fumaça `REEMU_SMOKE_ONLY=ardens_libretro`, validar
-        a importação de `.hex` e `.arduboy`, o RetroPad, a restauração do save
-        state e a persistência de EEPROM e de dados de flash FX.
-        No Arduous, executar `REEMU_SMOKE_ONLY=arduous_libretro` e verificar
-        RetroPad, EEPROM, save state e seleção de core para `.hex` e `.arduboy`
-        com os dois cores instalados.
-        No Uzem, executar `REEMU_SMOKE_ONLY=uzem_libretro` com `REEMU_UZEM_ROM`
-        apontando para um cartucho `.uze` com áudio. Validar instalação,
-        abertura de `.uze` avulso, ZIP e 7z, RetroPad, EEPROM, restauração
-        do save state pela biblioteca e montagem do cartão SD em `system/uzem`.
-        No VaporSpec, executar `REEMU_SMOKE_ONLY=vaporspec_libretro` e validar
-        instalação, abertura de `.vaporbin` avulso, ZIP e 7z, RetroPad e
-        restauração do save state pela biblioteca.
-        No GameTank, executar `REEMU_SMOKE_ONLY=gametank_libretro` com
-        `REEMU_GAMETANK_ROM` apontando para `05_audio.gtr` do projeto oficial.
-        Validar abertura de `.gtr` avulso, ZIP e 7z, RetroPad, save states,
-        flash `.xor` e SRAM `.srm`. [ROMs de teste](https://github.com/clydeshaffer/GameTankEmulator/tree/7fcfbcda5af56490663dba0bc228897e199bb36d/asm/Tutorial)
-        No SameDuck, executar `REEMU_SMOKE_ONLY=sameduck_libretro` e validar
-        instalação, abertura de `.duck` e `.bin` avulsos ou compactados em
-        ZIP e 7z, RetroPad e restauração do save state pela biblioteca.
-        No GW, executar `REEMU_SMOKE_ONLY=gw_libretro` com `REEMU_GW_ROM`
-        apontando para um simulador `.mgw` do Buildbot. Validar instalação,
-        abertura de `.mgw` avulso, ZIP e 7z, mapa de controles via Start e
-        gravação e restauração da SRAM. [Amostras oficiais](https://buildbot.libretro.com/assets/cores/Handheld%20Electronic%20Game/)
-        No EightyOne, executar `REEMU_SMOKE_ONLY=81_libretro`, abrir `.p`
-        avulso e compactado, testar fitas `.tzx` e `.t81` pela biblioteca e
-        verificar teclado virtual, teclado físico e restauração do save state.
-        No AmiArcadia, executar `REEMU_SMOKE_ONLY=amiarcadia_libretro`.
-        Validar cartuchos Arcadia e Interton em `.bin` e programas Elektor
-        em `.tvc`, avulsos, ZIP e 7z. Conferir RetroPad e save states.
-        No FB Alpha 2012 CPS-1, executar `REEMU_SMOKE_ONLY=fbalpha2012_cps1_libretro`
-        para conferir instalação e probe. Abrir um ZIP do conjunto FB Alpha
-        0.2.97.28 pela biblioteca Arcade com seleção manual do core. Conferir
-        vídeo, áudio, RetroPad e restauração de save state.
-        No FB Alpha 2012 CPS-2, executar `REEMU_SMOKE_ONLY=fbalpha2012_cps2_libretro`
-        com `REEMU_CPS2_ROM` apontando para um ZIP compatível com FB Alpha
-        0.2.97.28. Conferir instalação, seleção manual em Arcade, RetroPad,
-        vídeo, áudio e restauração de save state.
-        No FB Alpha 2012 CPS-3, executar `REEMU_SMOKE_ONLY=fbalpha2012_cps3_libretro`
-        com `REEMU_CPS3_ROM` apontando para um ZIP compatível com FB Alpha
-        0.2.97.29. Conferir instalação, seleção manual em Arcade, RetroPad,
-        vídeo, áudio e restauração de save state.
-        No FB Alpha 2012 Neo Geo, executar `REEMU_SMOKE_ONLY=fbalpha2012_neogeo_libretro`
-        com `REEMU_FBA_NEOGEO_ROM` apontando para um ZIP do conjunto 0.2.97.29
-        e `neogeo.zip` ao lado do jogo, se a BIOS vier separada. Conferir
-        instalação, seleção manual em Arcade, RetroPad, vídeo, áudio e
-        restauração de save state em mais de um jogo.
-        Para o Geolith, executar `REEMU_SMOKE_ONLY=geolith_libretro` com
-        `REEMU_GEOLITH_BIOS_DIR` e `REEMU_GEOLITH_CART` ou `REEMU_GEOLITH_CD`.
-        Conferir Neo Geo AES/MVS e Neo Geo CD em CUE ou CHD, incluindo seleção
-        do core, controle, vídeo, áudio e save state. O FS-UAE continua na
-        fila do Amiga exclusivamente em Linux x64.
-        No Rust-DOS, executar `REEMU_SMOKE_ONLY=rust_dos_libretro` para validar
-        COM, ZIP e DOSZ. Conferir também teclado, montagem de discos e
-        persistência após reabrir.
-        No AppleWin, executar `REEMU_SMOKE_ONLY=applewin_libretro` e testar
-        instalação pelo catálogo, abertura de disquete 7z pela biblioteca,
-        controle, teclado, save states e troca de disco.
-        No b2, executar `REEMU_SMOKE_ONLY=b2_libretro` e verificar a abertura
-        de SSD, DSD, ZIP e 7z, incluindo o boot por nome em colchetes.
-        Conferir controles e troca de disco no BBC Micro e no BBC Master.
-        No BBKEmu, executar `REEMU_SMOKE_ONLY=bbkemu_libretro` e repetir
-        a abertura de GAM, ZIP e 7z. Com firmware próprio do A4980 ou A4988,
-        validar controle, áudio, gravação e restauração de saves em jogos reais.
-        No GAM4980, executar `REEMU_SMOKE_ONLY=gam4980_libretro` e validar a
-        abertura de GAM, ZIP e 7z com firmware real em `system/gam4980/`.
-        No Elektronika BK, executar `REEMU_SMOKE_ONLY=bk_libretro` e validar
-        teclado, RetroPad, áudio e boot de disquete em um modelo com FDD
-        usando seu firmware em `system/bk/`.
-        No CoolbarEmu, executar `REEMU_SMOKE_ONLY=coolbaremu_libretro` e
-        validar CBE avulso, ZIP e 7z, orientação, RetroPad e toque com
-        títulos reais.
-        Nos VICE xvic, xplus4, xpet, xcbm2 e xcbm5x0, executar
-        `REEMU_SMOKE_ONLY` com os cinco IDs e validar disquetes D64 e fitas
-        TAP reais, cartuchos, teclado físico, joystick, troca de disco e a
+      - openMSX: fumaça de cartucho avulso e em ZIP Deflate, instalação e
+        restauração de save states pela biblioteca, boot de disquetes e
+        listas M3U com uma máquina com drive e as ROMs de sistema do modelo,
+        RetroPad e teclado físico.
+      - EightyOne: `REEMU_SMOKE_ONLY=81_libretro`; `.p` avulso e
+        compactado, fitas `.tzx` e `.t81` pela biblioteca, teclado virtual,
+        teclado físico e restauração do save state.
+      - AppleWin: `REEMU_SMOKE_ONLY=applewin_libretro`; instalação pelo
+        catálogo, abertura de disquete 7z pela biblioteca, controle,
+        teclado, save states e troca de disco.
+      - b2: `REEMU_SMOKE_ONLY=b2_libretro`; SSD, DSD, ZIP e 7z, incluindo o
+        boot por nome em colchetes, controles e troca de disco no BBC Micro e
+        no BBC Master.
+      - Elektronika BK: `REEMU_SMOKE_ONLY=bk_libretro`; teclado, RetroPad,
+        áudio e boot de disquete num modelo com FDD usando seu firmware em
+        `system/bk/`.
+      - VICE xvic, xplus4, xpet, xcbm2 e xcbm5x0: `REEMU_SMOKE_ONLY` com os
+        cinco IDs; disquetes D64 e fitas TAP reais, cartuchos, teclado
+        físico, joystick, troca de disco, abertura sem conteúdo e a
         restauração de save states pela biblioteca.
-        Nos np2kai, nekop2, quasi88, x1 e geartowns, executar
-        `REEMU_SMOKE_ONLY` com os cinco IDs e validar discos reais (D88, HDI,
-        CD do FM Towns) com firmware real, teclado, mouse, áudio e troca de
-        disco.
-        Nos minivmac, theodore, virtualxt, x16emu, galaksija e m2000,
-        executar `REEMU_SMOKE_ONLY` com os seis IDs (o Mini vMac precisa de
-        `REEMU_MACII_ROM`) e validar mídias reais.
-        Nos freechaf, emuscv, pd777, hyperscanemu, playdiaemu e flashem,
-        executar `REEMU_SMOKE_ONLY` com os seis IDs (`REEMU_SCV_BIOS` para o
-        boot do EmuSCV; `REEMU_CHANNELF_BIOS_DIR` para a BIOS real do
-        Channel F) e validar mídias reais.
-        Nos retro8, numero, mu, pokket, tamalibretro, dingooemu, piece,
-        spmp8000emu, native32emu, squirreljme e mojozork, executar
-        `REEMU_SMOKE_ONLY` com os onze IDs (`REEMU_PALM_ROM_DIR` para o boot
-        do Mu) e validar jogos e firmware reais.
-        Nos cores com rota gráfica e nos pilotos da etapa 6 integrados no
-        Windows em dezembro de 2026 (decisão do dono do projeto, 2026-12-13:
-        todo teste de Linux fica neste backlog):
-        - Omicron (só tem pacote Linux x64): contexto GL, JVM no core-host,
-          imagem, áudio, controles e encerramento.
-        - Azahar, Citra, Citra 2018 e Panda3DS: contexto OpenGL core no EGL
-          (mesma escada de versões do Windows), duas telas e toque.
-        - ParaLLEl DC: OpenGL, Vulkan in-process e o renderizador por
-          compute.
-        - Play!: a pasta pessoal própria por `XDG_CONFIG_HOME`
-          (`core_home_env`), jogo e memory card.
-        - PCEE2: Vulkan e paraLLEl-GS pela rota in-process do Linux, o
-          OpenGL por contexto EGL compartilhado (no Windows o WGL recusa) e
-          os memory cards em `<system>/pcsx2/memcards`.
-        - Cemu: Vulkan pela rota in-process do Linux, OpenGL por GLX e
-          EGL (no Wayland o core só dá imagem em Vulkan), `keys.txt` e
-          `mlc01`.
-        - RPCS3: Vulkan pela rota in-process do Linux (a pilha das threads
-          do core segue o `ulimit -s`, não o `/STACK` do Windows), OpenGL
-          por GLX e EGL, firmware e `dev_hdd0`.
-        - Vita3K: Vulkan pela rota in-process do Linux (o `create_device`
-          do core com `VK_KHR_buffer_device_address`), OpenGL 4.4 por GLX
-          e EGL, os três `.pup` e o `ux0`.
-        - xemu: Vulkan 1.3 pela rota in-process do Linux, OpenGL 4.0 com
-          contexto compartilhado por GLX e EGL, BIOS e `xbox_hdd.qcow2`.
-        - Xenia Edge: Vulkan pela rota in-process do Linux, com o
-          `create_device` do core, e `Xenia-Edge/content`.
-        - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
-          sobre a subsurface do Wayland, que ainda não existe no Linux.
-      - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
-        a busca em subpastas, o reconhecimento por MD5, a importação no
-        destino por core, a revisão manual e a repetição sem duplicatas.
-      - **Multiplayer e recursos extras.** Repetir a matriz validada no Windows
-        para redes de PSP e DS, Link, netplay, Netpacket, conquistas, troca de
-        disco, latência e periféricos. Conferir também sessões Windows–Linux
-        nas combinações elegíveis. [Plano](docs/ai-context/28-recursos-extras-libretro.md#ordem-de-entrega-e-validação).
-      - **Shaders nativos.** Repetir a linha de base e a matriz de qualidade e
-        desempenho em Vulkan, incluindo Wayland, escala fracionária, troca de
-        preset e GPU integrada. [Plano](docs/ai-context/29-shaders-nativos.md).
-      - **Desktop e distribuição.** Validar em Wayland a sincronização do
-        ritmo do core com o monitor e medir os quadros perdidos. Testar
-        a atualização do AppImage pelo modal entre duas releases e conferir
-        o fluxo do `.deb` com `pkexec`. Validar os checks no runner Ubuntu 26
-        quando a migração de CI estiver disponível.
-      - Registrar versão do core, distribuição, arquitetura, renderizador
-        quando aplicável e resultado de cada cenário no inventário.
-        [Fumaça do catálogo](.github/workflows/catalog-smoke.yml) ·
-        [Inventário Libretro](docs/ai-context/inventario-libretro.md).
+      - np2kai, nekop2, quasi88, x1 e geartowns: `REEMU_SMOKE_ONLY` com os
+        cinco IDs; discos reais (D88, HDI, CD do FM Towns) com firmware real,
+        teclado, mouse, áudio e troca de disco.
+      - minivmac, theodore, virtualxt, x16emu, galaksija e m2000:
+        `REEMU_SMOKE_ONLY` com os seis IDs (o Mini vMac precisa de
+        `REEMU_MACII_ROM`) e mídias reais.
+      - Rust-DOS: `REEMU_SMOKE_ONLY=rust_dos_libretro` com COM, ZIP e DOSZ;
+        teclado, montagem de discos e persistência após reabrir.
+      - FS-UAE (Amiga, só tem pacote Linux x64): continua na fila do Amiga.
+- [ ] `backlog` — **8. Arcade e LaserDisc.**
+      - FB Alpha 2012 CPS-1: `REEMU_SMOKE_ONLY=fbalpha2012_cps1_libretro`
+        (instalação e probe) e um ZIP do conjunto FB Alpha 0.2.97.28 pela
+        biblioteca Arcade com seleção manual do core; vídeo, áudio, RetroPad
+        e restauração de save state.
+      - FB Alpha 2012 CPS-2: `REEMU_SMOKE_ONLY=fbalpha2012_cps2_libretro`
+        com `REEMU_CPS2_ROM` (ZIP compatível com FB Alpha 0.2.97.28);
+        instalação, seleção manual em Arcade, RetroPad, vídeo, áudio e
+        restauração de save state.
+      - FB Alpha 2012 CPS-3: `REEMU_SMOKE_ONLY=fbalpha2012_cps3_libretro`
+        com `REEMU_CPS3_ROM` (ZIP compatível com FB Alpha 0.2.97.29); os
+        mesmos itens do CPS-2.
+      - FB Alpha 2012 Neo Geo: `REEMU_SMOKE_ONLY=fbalpha2012_neogeo_libretro`
+        com `REEMU_FBA_NEOGEO_ROM` (ZIP do conjunto 0.2.97.29) e
+        `neogeo.zip` ao lado do jogo, se a BIOS vier separada; instalação,
+        seleção manual em Arcade, RetroPad, vídeo, áudio e restauração de
+        save state em mais de um jogo.
+      - Geolith: `REEMU_SMOKE_ONLY=geolith_libretro` com
+        `REEMU_GEOLITH_BIOS_DIR` e `REEMU_GEOLITH_CART` ou
+        `REEMU_GEOLITH_CD`; Neo Geo AES/MVS e Neo Geo CD em CUE ou CHD,
+        seleção do core, controle, vídeo, áudio e save state.
+      - Supermodel (Sega Model 3): imagem, áudio, save state, NVRAM
+        (`.srm`), pistola e volante com um jogo de verdade, e o Legacy3D
+        (contexto de compatibilidade).
+      - DirkSimple: download de `system/DirkSimple`, abertura de `.ogv` e
+        `.dirksimple`, fumaça com `REEMU_DIRKSIMPLE_OGV`, áudio, RetroPad,
+        pausa e restauração após reabrir o jogo.
+      - HypseusHW: fumaça com `REEMU_HYPSEUS_MEDIA_DIR`, abrir o framefile
+        pela biblioteca, conferir a ROM e mídias associadas, o diagnóstico
+        de arquivos ausentes e a criação do cache. OpenGL e CPU Fallback;
+        registrar a rota Vulkan separadamente.
+- [ ] `backlog` — **9. Engines, ports e jogos.**
+      - Omicron (só tem pacote Linux x64): contexto GL, JVM no core-host,
+        imagem, áudio, controles e encerramento.
+      - OpenLara: contexto de GPU, imagem, áudio (OGG em `audio/1/`), saves
+        em `saves/openlara/` e controles com uma fase de verdade.
+      - Boom 3: imagem, áudio, saves em `savegames/` da pasta do jogo,
+        controles, o renderizador Vulkan (`doom_renderer`) e o ARB2.
+      - EDuke32: dados do jogo (DUKE3D.GRP), controles, saves e mods.
+      - UZDoom: Heretic, Hexen e Strife na pasta do Doom, PK3/PK7 como
+        conteúdo, controles, saves e Vulkan.
+      - 3D Engine: controle, JPG e um modelo com material e textura.
+      - doukutsu-rs: outros ports do Cave Story, abertura sem conteúdo,
+        controles e saves.
+      - The Powder Toy: saves reais da comunidade, mouse, teclado e
+        abertura sem conteúdo.
+- [ ] `backlog` — **10. Cores com rota gráfica.**
+      - Dolphin (GameCube e Wii): OpenGL e Vulkan, saves e a integração do
+        Wii. [Plano do Dolphin](docs/ai-context/25-dolphin-libretro.md).
+      - Azahar, Citra, Citra 2018 e Panda3DS: contexto OpenGL core no EGL
+        (mesma escada de versões do Windows), duas telas e toque.
+      - ParaLLEl DC: OpenGL, Vulkan in-process e o renderizador por
+        compute.
+- [ ] `backlog` — **11. Pilotos de outros consoles (etapa 6).**
+      - Play!: a pasta pessoal própria por `XDG_CONFIG_HOME`
+        (`core_home_env`), jogo e memory card.
+      - PCEE2: Vulkan e paraLLEl-GS pela rota in-process do Linux, o OpenGL
+        por contexto EGL compartilhado (no Windows o WGL recusa) e os memory
+        cards em `<system>/pcsx2/memcards`.
+      - Cemu: Vulkan pela rota in-process do Linux, OpenGL por GLX e EGL (no
+        Wayland o core só dá imagem em Vulkan), `keys.txt` e `mlc01`.
+      - RPCS3: Vulkan pela rota in-process do Linux (a pilha das threads do
+        core segue o `ulimit -s`, não o `/STACK` do Windows), OpenGL por GLX
+        e EGL, firmware e `dev_hdd0`.
+      - Vita3K: Vulkan pela rota in-process do Linux (o `create_device` do
+        core com `VK_KHR_buffer_device_address`), OpenGL 4.4 por GLX e EGL,
+        os três `.pup` e o `ux0`.
+      - xemu: Vulkan 1.3 pela rota in-process do Linux, OpenGL 4.0 com
+        contexto compartilhado por GLX e EGL, BIOS e `xbox_hdd.qcow2`.
+      - Xenia Edge: Vulkan pela rota in-process do Linux, com o
+        `create_device` do core, e `Xenia-Edge/content`.
+      - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse sobre
+        a subsurface do Wayland, que ainda não existe no Linux.
+- [ ] `backlog` — **12. Multiplayer e recursos extras.** Repetir a matriz
+      validada no Windows para redes de PSP e DS, Link, netplay, Netpacket,
+      conquistas, troca de disco, latência e periféricos. Conferir também
+      sessões Windows–Linux nas combinações elegíveis.
+      [Plano](docs/ai-context/28-recursos-extras-libretro.md#ordem-de-entrega-e-validação).
+- [ ] `backlog` — **13. Serviços online do Alvanista.**
+      - Transmissão ao vivo: a execução ponta a ponta foi só no Windows.
+        Conferir se o `str0m` tenta primeiro um candidato remoto morto de
+        prioridade maior e o provedor de criptografia de fora do Windows
+        (`rust-crypto`) contra um servidor de mídia real.
+        [Plano](docs/ai-context/33-transmissao-ao-vivo-alvanista.md).
+      - Jogar junto pela live: host e convidado, abrindo pelo `reemu://`.
+      - Voz (ligação 1:1 pelo LiveKit): captura e reprodução pelo áudio do
+        Linux, o cancelamento de eco com o som do jogo e o atalho F7 do
+        microfone.
 
 ### Vídeo / GPU
 
