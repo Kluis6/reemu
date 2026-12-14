@@ -3168,6 +3168,12 @@ const en: Messages = {
     showInLibraryLabel: 'Show in Library and Home',
     showInLibraryDesc:
       'Displays discovered PC games alongside your ROMs in My games and on the Home screen.',
+    sharePresenceLabel: 'Show PC games in Alvanista presence',
+    sharePresenceDesc:
+      'Publishes to your online presence whenever a PC game is running. Off by default.',
+    autoLinkCatalogLabel: 'Automatically link to the Alvanista catalog',
+    autoLinkCatalogDesc:
+      'Queries the Alvanista catalog to automatically match covers and metadata for installed PC games. Off by default.',
     launchAction: 'Play',
     launchingToast: 'Launching {{title}}…',
     openSettingsAction: 'PC settings',

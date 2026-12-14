@@ -343,6 +343,13 @@ fn segment_matches(t: &str, p: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn push_regex_class_char(out: &mut String, ch: char) {
+    if matches!(ch, '\\' | '[' | ']' | '&' | '~' | '^' | '-') {
+        out.push('\\');
+    }
+    out.push(ch);
+}
+
 /// Compila um glob de segmento unico (`*`, `?`, `[...]`, `[!...]`) para regex
 /// sem atravessar separadores de caminho (`/` ou `\`).
 pub(crate) fn compile_segment_glob(pattern: &str, case_insensitive: bool) -> Option<regex::Regex> {
@@ -359,39 +366,60 @@ pub(crate) fn compile_segment_glob(pattern: &str, case_insensitive: bool) -> Opt
             }
             '?' => re.push_str(r"[^/\\]"),
             '[' => {
-                let mut class = String::new();
                 let negated = matches!(chars.peek(), Some('!' | '^'));
                 if negated {
                     chars.next();
                 }
+                let mut items = Vec::new();
                 let mut closed = false;
-                let mut first = true;
                 while let Some(ch) = chars.next() {
-                    if ch == ']' && !first {
+                    if ch == ']' && !items.is_empty() {
                         closed = true;
                         break;
                     }
-                    first = false;
                     if ch == '\\' {
                         if let Some(esc) = chars.next() {
-                            class.push('\\');
-                            class.push(esc);
+                            items.push(esc);
                         } else {
-                            class.push_str(r"\\");
+                            items.push('\\');
                         }
                     } else {
-                        class.push(ch);
+                        items.push(ch);
                     }
                 }
                 if !closed {
                     return None;
                 }
-                re.push('[');
+                let mut class = String::with_capacity(items.len() * 2);
+                let mut idx = 0;
+                while idx < items.len() {
+                    if idx + 2 < items.len() && items[idx + 1] == '-' {
+                        if items[idx] != '-' && items[idx + 2] == '-' {
+                            // `a--b` dentro de `[...]` no glob sao hifens literais,
+                            // nao o operador de subtracao de conjunto do `regex`.
+                            push_regex_class_char(&mut class, items[idx]);
+                            push_regex_class_char(&mut class, '-');
+                            push_regex_class_char(&mut class, '-');
+                            idx += 3;
+                        } else if items[idx] <= items[idx + 2] {
+                            push_regex_class_char(&mut class, items[idx]);
+                            class.push('-');
+                            push_regex_class_char(&mut class, items[idx + 2]);
+                            idx += 3;
+                        } else {
+                            return None;
+                        }
+                    } else {
+                        push_regex_class_char(&mut class, items[idx]);
+                        idx += 1;
+                    }
+                }
+                re.push_str("[[");
                 if negated {
                     re.push('^');
                 }
                 re.push_str(&class);
-                re.push(']');
+                re.push_str(r"]&&[^/\\]]");
             }
             '\\' => {
                 if let Some(esc) = chars.next() {
@@ -795,6 +823,46 @@ mod tests {
             "<winDocuments>/My Games/<storeUserId>_backup",
             "<winDocuments>/My Games/42_backup/s.sav"
         ));
+    }
+
+    #[test]
+    fn compile_segment_glob_escapes_nested_regex_class_operators() {
+        let open_bracket = compile_segment_glob("slot[[]1", false).expect("[[] must compile");
+        assert!(open_bracket.is_match("slot[1"));
+        assert!(!open_bracket.is_match("slota1"));
+
+        let close_bracket = compile_segment_glob("slot[]a]1", false).expect("[]a] must compile");
+        assert!(close_bracket.is_match("slot]1"));
+        assert!(close_bracket.is_match("slota1"));
+
+        let double_amp = compile_segment_glob("a[x&&y]b", false).expect("[x&&y] must compile");
+        assert!(double_amp.is_match("axb"));
+        assert!(double_amp.is_match("a&b"));
+        assert!(double_amp.is_match("ayb"));
+
+        let double_dash = compile_segment_glob("a[x--y]b", false).expect("[x--y] must compile");
+        assert!(double_dash.is_match("axb"));
+        assert!(double_dash.is_match("a-b"));
+        assert!(double_dash.is_match("ayb"));
+        assert!(!double_dash.is_match("a0b"));
+
+        let double_tilde = compile_segment_glob("a[x~~y]b", false).expect("[x~~y] must compile");
+        assert!(double_tilde.is_match("axb"));
+        assert!(double_tilde.is_match("a~b"));
+        assert!(double_tilde.is_match("ayb"));
+
+        let ascii_span = compile_segment_glob("[--0]", false).expect("[--0] must compile");
+        assert!(ascii_span.is_match("-"));
+        assert!(ascii_span.is_match("0"));
+        assert!(!ascii_span.is_match("/"), "never crosses path separator");
+
+        let negated = compile_segment_glob("[![a]", false).expect("[![a] must compile");
+        assert!(negated.is_match("b"));
+        assert!(!negated.is_match("["));
+        assert!(!negated.is_match("a"));
+        assert!(!negated.is_match("/"));
+
+        assert!(compile_segment_glob("unclosed[abc", false).is_none());
     }
 
     #[test]

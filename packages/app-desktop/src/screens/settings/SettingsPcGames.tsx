@@ -279,6 +279,8 @@ export function SettingsPcGames() {
     autoCheckin?: boolean
     minStableSecs?: number
     showInLibrary?: boolean
+    sharePresence?: boolean
+    autoLinkCatalog?: boolean
   }) => {
     setBusyPrefs(true)
     try {
@@ -287,6 +289,8 @@ export function SettingsPcGames() {
         next.autoCheckin ?? prefs.autoCheckin,
         next.minStableSecs ?? prefs.minStableSecs,
         next.showInLibrary ?? prefs.showInLibrary,
+        next.sharePresence ?? prefs.sharePresence,
+        next.autoLinkCatalog ?? prefs.autoLinkCatalog,
       )
       setState(dto)
     } catch (err) {
@@ -475,6 +479,22 @@ export function SettingsPcGames() {
           disabled={!prefs.enabled}
           busy={busyPrefs}
           onChange={(showInLibrary) => updatePrefs({ showInLibrary })}
+        />
+        <ToggleBlock
+          label={t('pcGames.sharePresenceLabel')}
+          description={t('pcGames.sharePresenceDesc')}
+          checked={prefs.sharePresence}
+          disabled={!prefs.enabled}
+          busy={busyPrefs}
+          onChange={(sharePresence) => updatePrefs({ sharePresence })}
+        />
+        <ToggleBlock
+          label={t('pcGames.autoLinkCatalogLabel')}
+          description={t('pcGames.autoLinkCatalogDesc')}
+          checked={prefs.autoLinkCatalog}
+          disabled={!prefs.enabled}
+          busy={busyPrefs}
+          onChange={(autoLinkCatalog) => updatePrefs({ autoLinkCatalog })}
         />
         <ToggleBlock
           label={t('pcGames.autoCheckinLabel')}

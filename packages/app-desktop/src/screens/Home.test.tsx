@@ -73,11 +73,13 @@ beforeEach(() => {
   api.externalGamesState.mockResolvedValue({
     prefs: {
       enabled: true,
-      autoCheckin: true,
+      sharePresence: false,
+      autoLinkCatalog: false,
+      autoCheckin: false,
       minStableSecs: 30,
       showInLibrary: true,
       watchScreenshots: true,
-      autoUploadScreenshots: true,
+      autoUploadScreenshots: false,
       extraScreenshotDirs: [],
       extraGameDirs: [],
     },

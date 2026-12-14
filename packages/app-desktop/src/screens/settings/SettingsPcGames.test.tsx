@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
         autoCheckin: boolean,
         minStableSecs: number,
         showInLibrary?: boolean,
+        sharePresence?: boolean,
+        autoLinkCatalog?: boolean,
       ) => Promise<ExternalGamesStateDto>
     >(),
   externalGamesLaunch: vi.fn<(key: string) => Promise<void>>(),
@@ -78,11 +80,13 @@ vi.mock('../../lib/tauri', async (importOriginal) => {
 const sampleState: ExternalGamesStateDto = {
   prefs: {
     enabled: true,
-    autoCheckin: true,
+    sharePresence: false,
+    autoLinkCatalog: false,
+    autoCheckin: false,
     minStableSecs: 30,
     showInLibrary: true,
     watchScreenshots: true,
-    autoUploadScreenshots: true,
+    autoUploadScreenshots: false,
     extraScreenshotDirs: [],
     extraGameDirs: [],
   },
@@ -349,5 +353,43 @@ describe('SettingsPcGames', () => {
 
     expect(mocks.externalGamesAddGameDir).toHaveBeenCalledWith('E:\\MeusJogos')
     expect(host.textContent).toContain('E:\\MeusJogos')
+  })
+
+  it('exibe interruptores de presença e vínculo automático desligados por padrão e permite ativá-los', async () => {
+    mocks.externalGamesSetPrefs.mockImplementation(
+      async (enabled, autoCheckin, minStableSecs, showInLibrary, sharePresence, autoLinkCatalog) => ({
+        ...sampleState,
+        prefs: {
+          ...sampleState.prefs,
+          enabled,
+          autoCheckin,
+          minStableSecs,
+          showInLibrary: showInLibrary ?? sampleState.prefs.showInLibrary,
+          sharePresence: sharePresence ?? sampleState.prefs.sharePresence,
+          autoLinkCatalog: autoLinkCatalog ?? sampleState.prefs.autoLinkCatalog,
+        },
+      }),
+    )
+
+    await mountScreen()
+    expect(host.textContent).toContain('Mostrar jogos de PC na presença do Alvanista')
+    expect(host.textContent).toContain('Vincular automaticamente ao catálogo do Alvanista')
+
+    const switches = Array.from(host.querySelectorAll<HTMLInputElement>('input[role="switch"]'))
+    // Ordem em Detecção de jogos do PC: enabled (0), showInLibrary (1), sharePresence (2), autoLinkCatalog (3), autoCheckin (4)
+    expect(switches[2]?.checked).toBe(false)
+    expect(switches[3]?.checked).toBe(false)
+
+    await act(async () => {
+      switches[2]!.click()
+      await new Promise((r) => setTimeout(r, 25))
+    })
+    expect(mocks.externalGamesSetPrefs).toHaveBeenCalledWith(true, false, 30, true, true, false)
+
+    await act(async () => {
+      switches[3]!.click()
+      await new Promise((r) => setTimeout(r, 25))
+    })
+    expect(mocks.externalGamesSetPrefs).toHaveBeenCalledWith(true, false, 30, true, true, true)
   })
 })

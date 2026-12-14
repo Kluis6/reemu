@@ -2865,6 +2865,8 @@ export type ExternalScreenshotSource =
 export interface ExternalGamesPrefs {
   enabled: boolean
   showInLibrary: boolean
+  sharePresence: boolean
+  autoLinkCatalog: boolean
   autoCheckin: boolean
   minStableSecs: number
   watchScreenshots: boolean
@@ -2936,12 +2938,16 @@ export const externalGamesSetPrefs = (
   autoCheckin: boolean,
   minStableSecs: number,
   showInLibrary?: boolean,
+  sharePresence?: boolean,
+  autoLinkCatalog?: boolean,
 ) =>
   invoke<ExternalGamesStateDto>('external_games_set_prefs', {
     enabled,
     autoCheckin,
     minStableSecs,
     showInLibrary: showInLibrary ?? null,
+    sharePresence: sharePresence ?? null,
+    autoLinkCatalog: autoLinkCatalog ?? null,
   })
 
 export const externalGamesLaunch = (key: string) =>

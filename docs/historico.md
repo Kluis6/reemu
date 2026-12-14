@@ -587,15 +587,17 @@ Infra:
     `SysinfoProcessProbe` (`Process::run_time()` para retrodatar processos já em execução,
     `StabilityTracker` preservando `first_seen`/`last_seen_at`, heartbeats de `120 s` com
     `playtime_min` e `platform_store`, barreira `sync_lock` no encerramento e refresh automático
-    de conquistas). Por privacidade, `auto_checkin` e `auto_upload_screenshots` vêm
-    **desligados por padrão** em `ExternalGamesPrefs::default`, e o envio do inventário de jogos
-    instalados da máquina (`PUT /api/v1/saves/device/games`) tem interruptor próprio separado
-    (`sync.games_inventory_enabled`, **desligado por padrão**) em **Configurações › Sincronização**,
-    registrando `log::warn!` caso o endpoint responda `404`.
+    de conquistas). Por privacidade, `share_presence`, `auto_link_catalog`, `auto_checkin` e
+    `auto_upload_screenshots` vêm **desligados por padrão** em `ExternalGamesPrefs::default`, e o
+    envio do inventário de jogos instalados da máquina (`PUT /api/v1/saves/device/games`) tem
+    interruptor próprio separado (`sync.games_inventory_enabled`, **desligado por padrão**) em
+    **Configurações › Sincronização**, registrando `log::warn!` caso o endpoint responda `404`.
   - **Cloud Save de PC (`crates/pc-saves`, `pc_saves.rs`) e WebDAV do RetroArch (`retroarch.rs`)**:
     motor baseado no manifesto Ludusavi com restauração atômica presa à raiz do placeholder,
-    expansão de globs por segmento via `regex` e polling leve de `(tamanho, mtime)` nas pastas
-    vigiadas. No RetroArch, o pareamento em 1 clique emite um token `asv_...` próprio e
+    expansão de globs por segmento via `regex` (escapando operadores de classe aninhada) e polling
+    leve de `(tamanho, mtime)` a `debounce / 4` (`15 s` para o debounce de `60 s` do app),
+    preservando a foto anterior entre ciclos para não perder gravações feitas durante um upload. No
+    RetroArch, o pareamento em 1 clique emite um token `asv_...` próprio e
     exclusivo (`client_kind: "retroarch"` em `POST /api/partner/v1/save-devices`) sem jamais
     gravar o token do chaveiro do ReEmu em `retroarch.cfg`, preservando intacto o backup
     original `retroarch.cfg.alvanista.bak` e criando backups datados nas reconfigurações seguintes.

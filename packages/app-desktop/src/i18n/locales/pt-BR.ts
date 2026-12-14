@@ -3173,6 +3173,12 @@ const ptBR = {
     showInLibraryLabel: 'Mostrar na Biblioteca e no Início',
     showInLibraryDesc:
       'Exibe os jogos de PC encontrados ao lado das ROMs em Meus jogos e na tela inicial.',
+    sharePresenceLabel: 'Mostrar jogos de PC na presença do Alvanista',
+    sharePresenceDesc:
+      'Publica na sua presença online quando um jogo de PC está aberto. Vem desligado por padrão.',
+    autoLinkCatalogLabel: 'Vincular automaticamente ao catálogo do Alvanista',
+    autoLinkCatalogDesc:
+      'Consulta o catálogo do Alvanista para associar automaticamente capas e metadados aos jogos instalados no PC. Vem desligado por padrão.',
     launchAction: 'Jogar',
     launchingToast: 'Abrindo {{title}}…',
     openSettingsAction: 'Configurações de PC',

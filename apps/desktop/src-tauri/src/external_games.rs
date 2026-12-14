@@ -70,6 +70,10 @@ pub struct ExternalGamesPrefs {
     #[serde(default = "default_true")]
     pub show_in_library: bool,
     #[serde(default)]
+    pub share_presence: bool,
+    #[serde(default)]
+    pub auto_link_catalog: bool,
+    #[serde(default)]
     pub auto_checkin: bool,
     #[serde(default = "default_min_stable_secs")]
     pub min_stable_secs: u64,
@@ -88,6 +92,8 @@ impl Default for ExternalGamesPrefs {
         Self {
             enabled: true,
             show_in_library: true,
+            share_presence: false,
+            auto_link_catalog: false,
             auto_checkin: false,
             min_stable_secs: DEFAULT_MIN_STABLE_SECS,
             watch_screenshots: true,
@@ -533,6 +539,13 @@ pub(crate) fn installed_pc_games_for_sync(
 /// que ainda não foram verificados no catálogo do Alvanista, para que capas e
 /// metadados já apareçam na Biblioteca e no `/sync` antes da primeira partida.
 async fn auto_link_unlinked_games(app: &AppHandle, st: &Arc<ExternalGamesState>) {
+    let (enabled, auto_link) = {
+        let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+        (data.store.prefs.enabled, data.store.prefs.auto_link_catalog)
+    };
+    if !enabled || !auto_link {
+        return;
+    }
     let Some(alva) = app.try_state::<Alvanista>() else {
         return;
     };
@@ -541,6 +554,9 @@ async fn auto_link_unlinked_games(app: &AppHandle, st: &Arc<ExternalGamesState>)
     }
     let candidates: Vec<InstalledGame> = {
         let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if !data.store.prefs.enabled || !data.store.prefs.auto_link_catalog {
+            return;
+        }
         ExternalGamesState::all_games_locked(&data)
             .into_iter()
             .filter(|g| {
@@ -558,7 +574,10 @@ async fn auto_link_unlinked_games(app: &AppHandle, st: &Arc<ExternalGamesState>)
     for g in candidates {
         {
             let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
-            if data.shutting_down {
+            if data.shutting_down
+                || !data.store.prefs.enabled
+                || !data.store.prefs.auto_link_catalog
+            {
                 return;
             }
         }
@@ -769,15 +788,21 @@ async fn resolve_link_for_running(
     st: &Arc<ExternalGamesState>,
     game: &RunningGame,
 ) -> (Option<String>, String) {
-    let existing = {
+    let (existing, auto_link) = {
         let data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
-        data.store.links.get(&game.key).cloned()
+        (
+            data.store.links.get(&game.key).cloned(),
+            data.store.prefs.auto_link_catalog,
+        )
     };
     if let Some(link) = existing {
         if let Some(gid) = link.game_id.filter(|id| is_valid_uuid(id)) {
             let title = link.game_title.unwrap_or_else(|| game.title.clone());
             return (Some(gid.to_ascii_lowercase()), title);
         }
+    }
+    if !auto_link {
+        return (None, game.title.clone());
     }
 
     // Sem vínculo salvo:
@@ -843,11 +868,14 @@ async fn handle_game_started(
 ) {
     let store_slug = game.store.as_str();
     let (game_id, title) = resolve_link_for_running(app, st, &game).await;
-    let auto_checkin = {
+    let (auto_checkin, share_presence) = {
         let mut data = st.inner.lock().unwrap_or_else(|p| p.into_inner());
         data.active = Some(game.clone());
         data.pending_title = None;
-        data.store.prefs.auto_checkin
+        (
+            data.store.prefs.auto_checkin,
+            data.store.prefs.share_presence,
+        )
     };
 
     log::info!(
@@ -858,15 +886,19 @@ async fn handle_game_started(
         game_id
     );
 
-    crate::presence::on_external_game_changed(
-        app,
-        Some(PresenceGame {
-            rom_id: None,
-            game_id: game_id.clone(),
-            game_title: Some(title.clone()),
-            platform: Some("PC".to_owned()),
-        }),
-    );
+    if share_presence {
+        crate::presence::on_external_game_changed(
+            app,
+            Some(PresenceGame {
+                rom_id: None,
+                game_id: game_id.clone(),
+                game_title: Some(title.clone()),
+                platform: Some("PC".to_owned()),
+            }),
+        );
+    } else {
+        crate::presence::on_external_game_changed(app, None);
+    }
     crate::gamelog::on_external_game_started(
         app,
         &game.key,
@@ -1183,19 +1215,71 @@ pub fn external_games_set_prefs(
     auto_checkin: bool,
     min_stable_secs: u64,
     show_in_library: Option<bool>,
+    share_presence: Option<bool>,
+    auto_link_catalog: Option<bool>,
 ) -> Result<ExternalGamesStateDto, AppError> {
     let st = app
         .try_state::<Arc<ExternalGamesState>>()
-        .ok_or_else(|| AppError::from("detector de jogos de PC indisponível"))?;
-    {
+        .ok_or_else(|| AppError::from("detector de jogos de PC indisponível"))?
+        .inner()
+        .clone();
+    let (was_share_presence, now_share_presence, active_presence, trigger_auto_link) = {
         let mut d = st.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let prev_share = d.store.prefs.enabled && d.store.prefs.share_presence;
+        let prev_auto_link = d.store.prefs.enabled && d.store.prefs.auto_link_catalog;
         d.store.prefs.enabled = enabled;
         if let Some(show) = show_in_library {
             d.store.prefs.show_in_library = show;
         }
+        if let Some(share) = share_presence {
+            d.store.prefs.share_presence = share;
+        }
+        if let Some(auto_link) = auto_link_catalog {
+            d.store.prefs.auto_link_catalog = auto_link;
+        }
         d.store.prefs.auto_checkin = auto_checkin;
         d.store.prefs.min_stable_secs = clamp_min_stable(min_stable_secs);
         st.persist_locked(&d).map_err(AppError::from)?;
+
+        let next_share = d.store.prefs.enabled && d.store.prefs.share_presence;
+        let next_auto_link = d.store.prefs.enabled && d.store.prefs.auto_link_catalog;
+        let pg = d.active.as_ref().map(|r| {
+            let link = d.store.links.get(&r.key);
+            let gid = link
+                .and_then(|l| l.game_id.clone())
+                .filter(|id| is_valid_uuid(id))
+                .map(|id| id.to_ascii_lowercase());
+            let title = link
+                .and_then(|l| l.game_title.clone())
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| r.title.clone());
+            PresenceGame {
+                rom_id: None,
+                game_id: gid,
+                game_title: Some(title),
+                platform: Some("PC".to_owned()),
+            }
+        });
+        (
+            prev_share,
+            next_share,
+            pg,
+            next_auto_link && !prev_auto_link,
+        )
+    };
+    if !now_share_presence && was_share_presence {
+        crate::presence::on_external_game_changed(&app, None);
+    } else if now_share_presence && !was_share_presence {
+        if let Some(pg) = active_presence {
+            crate::presence::on_external_game_changed(&app, Some(pg));
+        }
+    }
+    if trigger_auto_link {
+        let bg_app = app.clone();
+        let bg_st = st.clone();
+        tauri::async_runtime::spawn(async move {
+            auto_link_unlinked_games(&bg_app, &bg_st).await;
+        });
     }
     st.wake.notify_waiters();
     let dto = st.snapshot_dto();
@@ -1404,6 +1488,7 @@ pub fn external_games_set_link(
         entry.auto_matched = false;
         let resolved_title = entry.game_title.clone();
         let auto_checkin = d.store.prefs.auto_checkin;
+        let share_presence = d.store.prefs.enabled && d.store.prefs.share_presence;
         st.persist_locked(&d).map_err(AppError::from)?;
 
         d.active.as_ref().filter(|a| a.key == key).map(|a| {
@@ -1411,22 +1496,27 @@ pub fn external_games_set_link(
                 a.title.clone(),
                 resolved_title,
                 auto_checkin,
+                share_presence,
                 a.store.as_str(),
             )
         })
     };
 
-    if let Some((local_title, resolved_title, auto_checkin, store_slug)) = active_match {
+    if let Some((local_title, resolved_title, auto_checkin, share_presence, store_slug)) =
+        active_match
+    {
         let title = resolved_title.unwrap_or(local_title);
-        crate::presence::on_external_game_changed(
-            &app,
-            Some(PresenceGame {
-                rom_id: None,
-                game_id: clean_id.clone(),
-                game_title: Some(title.clone()),
-                platform: Some("PC".to_owned()),
-            }),
-        );
+        if share_presence {
+            crate::presence::on_external_game_changed(
+                &app,
+                Some(PresenceGame {
+                    rom_id: None,
+                    game_id: clean_id.clone(),
+                    game_title: Some(title.clone()),
+                    platform: Some("PC".to_owned()),
+                }),
+            );
+        }
         crate::gamelog::on_external_game_started(
             &app,
             &key,
@@ -1710,6 +1800,8 @@ mod tests {
 
         let loaded = read_store_file(dir.path());
         assert_eq!(loaded.prefs.min_stable_secs, MIN_STABLE_FLOOR_SECS);
+        assert!(!loaded.prefs.share_presence);
+        assert!(!loaded.prefs.auto_link_catalog);
         assert!(!loaded.prefs.auto_checkin);
         assert!(!loaded.prefs.auto_upload_screenshots);
         assert_eq!(loaded.custom_games.len(), 1);
@@ -1717,11 +1809,15 @@ mod tests {
     }
 
     #[test]
-    fn default_prefs_keep_auto_checkin_and_auto_upload_disabled_until_user_opts_in() {
+    fn default_prefs_keep_all_network_exports_disabled_until_user_opts_in() {
         let p = ExternalGamesPrefs::default();
+        assert!(!p.share_presence);
+        assert!(!p.auto_link_catalog);
         assert!(!p.auto_checkin);
         assert!(!p.auto_upload_screenshots);
         let from_empty: ExternalGamesPrefs = serde_json::from_str("{}").unwrap();
+        assert!(!from_empty.share_presence);
+        assert!(!from_empty.auto_link_catalog);
         assert!(!from_empty.auto_checkin);
         assert!(!from_empty.auto_upload_screenshots);
     }

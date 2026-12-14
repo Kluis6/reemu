@@ -1794,7 +1794,7 @@ pub fn on_external_game_started(
             };
         }
     }
-    if is_new_session {
+    if is_new_session && auto_checkin {
         crate::gas::on_game_launched(app, None, clean_id.clone(), Some("pc".to_owned()), false);
     }
     emit_state(app);
@@ -1855,6 +1855,9 @@ pub async fn on_external_game_ended(
     let Some(gid) = prev.game_id.clone() else {
         return;
     };
+    if prev.session_id.is_none() && prev.checkin_id.is_none() && prev.post_id.is_none() {
+        return;
+    }
     let Some(alva) = app.try_state::<Alvanista>() else {
         return;
     };

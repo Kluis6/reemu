@@ -2216,6 +2216,36 @@ impl Engine {
             snap
         }
 
+        async fn merge_watched_roots(
+            watched: &mut BTreeMap<PathBuf, bool>,
+            prev_snap: &mut WatchedSnapshot,
+            next_watched: BTreeMap<PathBuf, bool>,
+        ) {
+            prev_snap.retain(|p, _| {
+                next_watched
+                    .iter()
+                    .any(|(root, &recursive)| watch_covers(root, recursive, p))
+            });
+            let added: BTreeMap<PathBuf, bool> = next_watched
+                .iter()
+                .filter(|(root, &recursive)| match watched.get(*root) {
+                    None => true,
+                    Some(&old_rec) => recursive && !old_rec,
+                })
+                .map(|(root, &recursive)| (root.clone(), recursive))
+                .collect();
+            *watched = next_watched;
+            if !added.is_empty() {
+                let added_snap =
+                    tokio::task::spawn_blocking(move || snapshot_watched_files(&added))
+                        .await
+                        .unwrap_or_default();
+                for (p, sig) in added_snap {
+                    prev_snap.entry(p).or_insert(sig);
+                }
+            }
+        }
+
         // Game key to the moment it is next looked at.
         let mut due: HashMap<String, Instant> = HashMap::new();
         let recheck_every = self.waiting_recheck.max(self.cfg.debounce);
@@ -2228,8 +2258,14 @@ impl Engine {
             }
         };
 
+        let first_scan = async {
+            self.retry_pause().await;
+            if let Err(e) = self.rescan().await {
+                self.emit_error(None, &e);
+            }
+        };
         tokio::select! {
-            _ = self.pulse() => {}
+            _ = first_scan => {}
             _ = stopped(&mut shutdown) => return,
         }
         let mut watched = self.collect_watched_roots().await;
@@ -2239,11 +2275,15 @@ impl Engine {
                 .await
                 .unwrap_or_default()
         };
+        tokio::select! {
+            _ = self.reconcile_all() => {}
+            _ = stopped(&mut shutdown) => return,
+        }
+        let next_watched = self.collect_watched_roots().await;
+        merge_watched_roots(&mut watched, &mut prev_snap, next_watched).await;
         queue_rechecks(&mut due);
 
-        let poll_every = (self.cfg.debounce / 4)
-            .max(Duration::from_millis(25))
-            .min(Duration::from_secs(2));
+        let poll_every = (self.cfg.debounce / 4).max(Duration::from_millis(25));
         let mut fs_poll = tokio::time::interval_at(Instant::now() + poll_every, poll_every);
         fs_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -2301,11 +2341,8 @@ impl Engine {
                         _ = work => {}
                         _ = stopped(&mut shutdown) => return,
                     }
-                    watched = self.collect_watched_roots().await;
-                    let w = watched.clone();
-                    prev_snap = tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
-                        .await
-                        .unwrap_or_default();
+                    let next_watched = self.collect_watched_roots().await;
+                    merge_watched_roots(&mut watched, &mut prev_snap, next_watched).await;
                     queue_rechecks(&mut due);
                 }
                 _ = pulse.tick() => {
@@ -2313,11 +2350,8 @@ impl Engine {
                         _ = self.pulse() => {}
                         _ = stopped(&mut shutdown) => return,
                     }
-                    watched = self.collect_watched_roots().await;
-                    let w = watched.clone();
-                    prev_snap = tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
-                        .await
-                        .unwrap_or_default();
+                    let next_watched = self.collect_watched_roots().await;
+                    merge_watched_roots(&mut watched, &mut prev_snap, next_watched).await;
                     queue_rechecks(&mut due);
                 }
             }
@@ -2372,6 +2406,9 @@ mod tests {
         probe_network: bool,
         /// Every `download_version` call, in order.
         downloads: Vec<(String, String)>,
+        /// Optional hook fired once while `upload_batch` is executing, to
+        /// simulate a game writing to disk mid-cycle.
+        during_upload_once: Option<Box<dyn FnOnce() + Send>>,
         next_version: u32,
     }
 
@@ -2486,6 +2523,10 @@ mod tests {
             parts: Vec<BatchPart>,
             base_version_id: Option<&str>,
         ) -> Result<BatchOutcome, Error> {
+            let hook = self.0.lock().unwrap().during_upload_once.take();
+            if let Some(f) = hook {
+                f();
+            }
             let mut c = self.0.lock().unwrap();
             c.bases.push(base_version_id.map(str::to_string));
             let doc: SnapshotDoc = serde_json::from_slice(snapshot_json).unwrap();
@@ -3257,6 +3298,43 @@ mod tests {
             let c = r.api.0.lock().unwrap();
             assert_eq!(c.batches.len(), 2, "one upload for the whole burst");
             assert_eq!(c.batches[1].0.files[0].hash, sha(b"burst-4"));
+        }
+        stop_tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("run returns on shutdown")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn run_catches_a_write_made_while_an_upload_is_in_flight() {
+        let r = rig_opts(
+            Duration::from_millis(10),
+            Duration::from_millis(120),
+            WAITING_RECHECK,
+        );
+        let save_file = r.save_dir.join("slot1.sav");
+        std::fs::write(&save_file, b"initial").unwrap();
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(r.engine.clone().run(stop_rx));
+        wait_for(|| r.api.0.lock().unwrap().batches.len() == 1).await;
+
+        let mid_cycle_file = save_file.clone();
+        r.api.0.lock().unwrap().during_upload_once = Some(Box::new(move || {
+            std::fs::write(&mid_cycle_file, b"written-mid-cycle-longer").unwrap();
+        }));
+        std::fs::write(&save_file, b"first-edit").unwrap();
+
+        // Sem depender do pulse de 10 min, o proximo tick de fs_poll enxerga a
+        // gravacao ocorrida durante o ciclo de upload e envia o terceiro snapshot.
+        wait_for(|| r.api.0.lock().unwrap().batches.len() == 3).await;
+        {
+            let c = r.api.0.lock().unwrap();
+            assert_eq!(c.batches[1].0.files[0].hash, sha(b"first-edit"));
+            assert_eq!(
+                c.batches[2].0.files[0].hash,
+                sha(b"written-mid-cycle-longer")
+            );
         }
         stop_tx.send(true).unwrap();
         tokio::time::timeout(Duration::from_secs(5), task)

@@ -3171,6 +3171,12 @@ const es: Messages = {
     showInLibraryLabel: 'Mostrar en Biblioteca e Inicio',
     showInLibraryDesc:
       'Muestra los juegos de PC encontrados junto con tus ROMs en Mis juegos y en la pantalla de Inicio.',
+    sharePresenceLabel: 'Mostrar juegos de PC en la presencia de Alvanista',
+    sharePresenceDesc:
+      'Publica en tu presencia en línea cuando hay un juego de PC abierto. Desactivado de forma predeterminada.',
+    autoLinkCatalogLabel: 'Vincular automáticamente al catálogo de Alvanista',
+    autoLinkCatalogDesc:
+      'Consulta el catálogo de Alvanista para asociar automáticamente portadas y metadatos a los juegos instalados en PC. Desactivado de forma predeterminada.',
     launchAction: 'Jugar',
     launchingToast: 'Abriendo {{title}}…',
     openSettingsAction: 'Ajustes de PC',
