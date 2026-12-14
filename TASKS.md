@@ -364,6 +364,8 @@ o card atual fica.
           e EGL, os três `.pup` e o `ux0`.
         - xemu: Vulkan 1.3 pela rota in-process do Linux, OpenGL 4.0 com
           contexto compartilhado por GLX e EGL, BIOS e `xbox_hdd.qcow2`.
+        - Xenia Edge: Vulkan pela rota in-process do Linux, com o
+          `create_device` do core, e `Xenia-Edge/content`.
         - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
           sobre a subsurface do Wayland, que ainda não existe no Linux.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
@@ -1117,8 +1119,23 @@ no `emu-session`, ver `docs/historico.md`).
         ao contrário do que diz a documentação), `.iso` de redump (precisa
         virar XISO), `.chd` e os jogos de Chihiro; Linux no
         [backlog](#testes-em-linux-x64).
-      - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `xenia_edge`.
+      - Xenia Edge integrado sem teste com imagem (2026-12-14): Xbox 360,
+        em Vulkan pela rota do filho (`VK_BY_DEFAULT_CORES`, aprovado pelo
+        dono do projeto), com o `create_device` da negociação v1 do core.
+        Sem BIOS; saves, TUs, DLC e caches em `<system>/Xenia-Edge`. O
+        catálogo passou a mapear "Xbox 360" para `xbox360`. Não havia jogo
+        de Xbox 360 para testar (a pasta da biblioteca está vazia, e não se
+        achou homebrew de distribuição livre que rode no Xenia — não
+        verificado): conferidos só o device criado pelo core no filho e o
+        lançamento, com um XEX falso que o core recusa. Pendentes: imagem
+        num jogo, controles, saves em `content/`, `.m3u` multidisco, TUs e
+        DLC, e o Direct3D 12 (`xenia_graphics_api=d3d12`, que hoje o loader
+        recusa e o core encerra o load) pelo
+        [roteiro de GPU](docs/ai-context/24-direct3d-por-core.md); Linux
+        no [backlog](#testes-em-linux-x64).
+      - **Próximo, pela ordem aprovada:** os pilotos de outros consoles
+        (etapa 6) terminaram; segue o grupo de engines, aplicativos e
+        utilitários (etapa 4).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

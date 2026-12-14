@@ -35,6 +35,7 @@ identificadores `RETRO_HW_CONTEXT_D3D*` e `RETRO_HW_RENDER_INTERFACE_D3D*`).
 | **ParaLLEl PS2** · `pcsx2_libretro` (o catálogo ainda o chama de LRPS2) | PS2 | D3D11 e D3D12 | Opção `pcsx2_renderer` e `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
 | **Dolphin** · `dolphin_libretro` | GameCube e Wii | D3D11 e D3D12 | `GET_PREFERRED_HW_RENDER` | v1 | OpenGL |
 | **ParaLLEl DC** · `parallel_dc_libretro` | Dreamcast, NAOMI e Atomiswave | D3D11 e D3D12 (e D3D9, sem interface no ReEmu) | `GET_PREFERRED_HW_RENDER` | Negocia v2 nos dois | OpenGL; Vulkan, D3D11 e D3D12 pela opção do app (2026-12-12) |
+| **Xenia Edge** · `xenia_edge_libretro` | Xbox 360 | D3D12 (só no Windows) | Opção `xenia_graphics_api=d3d12` | v1 (`set_texture`, `R8G8B8A8_UNORM`) | Vulkan (2026-12-14); `d3d12` recusado, sem teste |
 
 Arquivos consultados:
 
@@ -44,7 +45,8 @@ Arquivos consultados:
 - [`main.c` do `libretro/ps2`](https://github.com/libretro/ps2/blob/master/libretro/main.c), hoje o ParaLLEl PS2;
 - [Dolphin `Video.cpp`](https://github.com/libretro/dolphin/blob/master/Source/Core/DolphinLibretro/Video.cpp);
 - [ParaLLEl PS2 `main.c`](https://github.com/libretro/parallel-ps2/blob/master/libretro/main.c);
-- [ParaLLEl DC `libretro.c` e `lr_contexts.c`](https://github.com/libretro/parallel-dc/tree/master/core/libretro) (revisão `c8a2ec8`: `set_dx11_hw_render`, `set_dx12_hw_render`, `lr_vk_negotiation_interface`).
+- [ParaLLEl DC `libretro.c` e `lr_contexts.c`](https://github.com/libretro/parallel-dc/tree/master/core/libretro) (revisão `c8a2ec8`: `set_dx11_hw_render`, `set_dx12_hw_render`, `lr_vk_negotiation_interface`);
+- [Xenia Edge `libretro.cpp`](https://github.com/WizzardSK/xenia-libretro/blob/7835b9e/libretro/libretro.cpp) (revisão `7835b9e`: `retro_load_game`, `d3d12_context_reset`).
 
 Mupen64Plus-Next, ParaLLEl N64, Beetle PSX HW, Kronos, YabaSanshiro,
 melonDS DS e Citra não implementam Direct3D e continuam nas rotas
@@ -643,6 +645,12 @@ Ordem: **Dolphin → `pcsx2_libretro`**. O Flycast nunca recebe D3D12 (Fase 0).
       Vulkan.
 - [ ] `pcsx2_libretro`: `pcsx2_renderer=D3D12` numa lista
       `D3D12_BY_OPTION`, com a mesma matriz.
+- [ ] Xenia Edge: `xenia_graphics_api=d3d12` no `D3D12_BY_OPTION`, com a
+      mesma matriz. Antes, conferir no código: em D3D12 o
+      `retro_load_game` lança o jogo na hora, antes do `context_reset` (em
+      Vulkan espera por ele), e ainda não se sabe em que device o Xenia
+      renderiza (não verificado). Depende de um jogo de Xbox 360 para
+      testar.
 - **Teste:** critérios de liberação contra a referência da Fase 0 e
   contra a rota D3D11 do mesmo core.
 - **Feito em 2026-12-04 (aguarda o teste no app):**

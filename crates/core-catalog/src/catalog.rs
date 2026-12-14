@@ -440,6 +440,13 @@ pub const CATALOG: &[CatalogEntry] = &[
     // flash em `<system>/xemu`; o HD (`xbox_hdd.qcow2`, com os saves) e a
     // EEPROM são criados lá quando faltam. Jogos em XISO.
     vk("xemu_libretro", "xemu", "Xbox", "GPLv2"),
+    // --- Microsoft Xbox 360 ---
+    // Xenia Edge (WizzardSK/xenia-libretro): Vulkan com a negociação v1 —
+    // o jogo só começa no `context_reset`, no device que o `create_device`
+    // do core cria. Direct3D 12 (`xenia_graphics_api=d3d12`) fica com o
+    // roteiro de GPU (`docs/ai-context/24-direct3d-por-core.md`). Sem BIOS;
+    // saves, TUs, DLC e caches em `<system>/Xenia-Edge`. Sem save state.
+    vk("xenia_edge_libretro", "Xenia Edge", "Xbox 360", "BSD"),
     // --- SNK / Arcade ---
     sw(
         "fbneo_libretro",
@@ -1066,6 +1073,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     );
     add(word("psp"), "psp");
     add(word("xbox") && !has("xbox 360"), "xbox");
+    add(has("xbox 360"), "xbox360");
     add(has("neo geo cd"), "neogeocd");
     add(
         !word("arcade") && (has("neo geo aes") || has("neo geo mvs")),
@@ -1567,7 +1575,7 @@ mod tests {
         assert_eq!(ids("PlayStation 3"), vec!["ps3"]);
         assert_eq!(ids("PlayStation Vita"), vec!["psvita"]);
         assert_eq!(ids("Xbox"), vec!["xbox"]);
-        assert!(ids("Xbox 360").is_empty());
+        assert_eq!(ids("Xbox 360"), vec!["xbox360"]);
         assert_eq!(
             ids("Dreamcast / NAOMI / Atomiswave"),
             vec!["dreamcast", "naomi", "atomiswave"]
@@ -1615,6 +1623,7 @@ mod tests {
         assert_eq!(system_ids("rpcs3_libretro"), vec!["ps3"]);
         assert_eq!(system_ids("vita3k_libretro"), vec!["psvita"]);
         assert_eq!(system_ids("xemu_libretro"), vec!["xbox"]);
+        assert_eq!(system_ids("xenia_edge_libretro"), vec!["xbox360"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4652,6 +4661,58 @@ mod tests {
         "OpenGL 4.0 com imagem; HD criado em xemu/xbox_hdd.qcow2".into()
     }
 
+    /// Xenia Edge em Vulkan pelo `--run`: o `SET_HW_RENDER` Vulkan aceito, a
+    /// negociação v1 registrada e a pasta `Xenia-Edge/content` criada. O
+    /// `--run` usa o device dele, sem o `create_device` do core (o core
+    /// aceita: renderiza no device do frontend); o device do core é o da
+    /// rota do app, conferida pelo teste do anel. Quadros com cor só são
+    /// relatados: não houve jogo de Xbox 360 para conferir a imagem.
+    fn xenia_edge_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let Some(game) = std::env::var_os("REEMU_XBOX360_GAME").map(PathBuf::from) else {
+            return "jogo pendente (REEMU_XBOX360_GAME)".into();
+        };
+        let system = cores_dir.join("xenia-system");
+        let saves = cores_dir.join("xenia-saves");
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "xenia_edge_libretro".as_ref(),
+                game.as_os_str(),
+                "600".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[
+                ("REEMU_HW_TRACE", "1".as_ref()),
+                ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+            ],
+        );
+        let vulkan = output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_hw_render\t6\t0.0\taceito");
+        let negotiation = output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_negotiation_interface\t0\t1");
+        if !status.is_some_and(|status| status.success()) || !vulkan || !negotiation {
+            return format!("FALHA: Xenia Edge em Vulkan: {output}{detail}");
+        }
+        if !system.join("Xenia-Edge").join("content").is_dir() {
+            return "FALHA: o Xenia Edge não criou Xenia-Edge/content".into();
+        }
+        let colored = output
+            .lines()
+            .find_map(|line| line.strip_prefix("REEMU_RUN_OK\t"))
+            .and_then(|rest| rest.split('\t').nth(1))
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0);
+        format!("Vulkan aceito com a negociação v1; Xenia-Edge/ criada; {colored} quadros com cor")
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5536,6 +5597,7 @@ mod tests {
                 ("rpcs3_libretro", "ok") => rpcs3_smoke(&host, &path, &cores_dir),
                 ("vita3k_libretro", "ok") => vita3k_smoke(&host, &path, &cores_dir),
                 ("xemu_libretro", "ok") => xemu_smoke(&host, &path, &cores_dir),
+                ("xenia_edge_libretro", "ok") => xenia_edge_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

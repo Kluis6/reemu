@@ -1582,12 +1582,21 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 ///   negociação v1, com as extensões e features do renderizador dele
 ///   (`xemu_vk_create_device` em `ui/libretro.c`). `opengl` fica fora: pede
 ///   OpenGL core 4.0 com `SET_HW_SHARED_CONTEXT`.
+/// - Xenia Edge: `xenia_graphics_api` declara `vulkan` como padrão
+///   (`libretro/libretro_core_options.h` de `xenia-libretro`, `7835b9e`); a
+///   opção decide, não o `GET_PREFERRED_HW_RENDER`. Em Vulkan pede
+///   `RETRO_HW_CONTEXT_VULKAN` com a negociação v1, cria o device no
+///   `create_device` dela (`xenia_vk_create_device`) e só começa o jogo no
+///   `context_reset` (`retro_load_game` em `libretro/libretro.cpp`). `d3d12`
+///   fica fora: pede `RETRO_HW_CONTEXT_D3D12`, que o loader recusa fora do
+///   `D3D12_BY_OPTION`, e o core encerra o load (roteiro do plano 24).
 const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[
     ("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"]),
     ("cemu", "cemu_gpu_api", &["Vulkan"]),
     ("rpcs3", "rpcs3_renderer", &["vulkan"]),
     ("vita3k", "vita3k_backend_renderer", &["auto", "Vulkan"]),
     ("xemu", "xemu_renderer", &["vulkan"]),
+    ("xenia_edge", "xenia_graphics_api", &["vulkan"]),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -3976,6 +3985,14 @@ mod vk_route_tests {
         assert!(vk_capable("xemu_libretro", &HashMap::new()));
         assert!(vk_capable("xemu_libretro", &with("vulkan")));
         assert!(!vk_capable("xemu_libretro", &with("opengl")));
+    }
+
+    #[test]
+    fn xenia_edge_is_vulkan_unless_d3d12_is_chosen() {
+        let with = |v: &str| HashMap::from([("xenia_graphics_api".to_string(), v.to_string())]);
+        assert!(vk_capable("xenia_edge_libretro", &HashMap::new()));
+        assert!(vk_capable("xenia_edge_libretro", &with("vulkan")));
+        assert!(!vk_capable("xenia_edge_libretro", &with("d3d12")));
     }
 
     #[test]

@@ -128,8 +128,9 @@ acompanham a fila de integração.
    como arquivo de sistema obrigatório. `vita3k` entrou para PS Vita, em
    Vulkan por padrão e com os três pacotes do firmware como arquivos de
    sistema. `xemu` entrou para Xbox, em Vulkan por padrão e com o boot ROM
-   e a BIOS flash como arquivos de sistema. Segue `xenia_edge` para Xbox
-   360.
+   e a BIOS flash como arquivos de sistema. `xenia_edge` entrou para Xbox
+   360, em Vulkan por padrão e sem BIOS, ainda sem teste com imagem (não
+   havia jogo).
 5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
    depois dos pilotos de outros consoles.
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,
