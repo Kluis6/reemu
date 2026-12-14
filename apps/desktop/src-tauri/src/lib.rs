@@ -33,6 +33,7 @@ mod netplay_dev;
 mod parties;
 mod perf;
 mod play_clock;
+mod pointer;
 pub mod presence;
 mod profile;
 mod psp_save_backup;
@@ -896,6 +897,9 @@ fn spawn_video_pump(app: tauri::AppHandle) {
             // isto, sair pelo menu e abrir outro jogo pulava a limpeza e o
             // quadro do anterior podia aparecer (2026-12-04).
             let mut surface_dirty = false;
+            // Toque na tela pelo mouse (`pointer.rs`): o último estado mandado.
+            #[cfg(windows)]
+            let mut pointer_pump = pointer::PointerPump::default();
             let mut diag = perf::enabled()
                 .then(|| perf::PumpDiag::new(app.state::<AppState>().session.frame_seq()));
             // Último envio do período do monitor ao core-host (tarefa A4).
@@ -1248,6 +1252,26 @@ fn spawn_video_pump(app: tauri::AppHandle) {
                     Closing(n) => {
                         *state.video_menu.lock().unwrap_or_else(|p| p.into_inner()) =
                             Closing(n - 1);
+                    }
+                }
+
+                // Toque na tela (`RETRO_DEVICE_POINTER`): só com o jogo à
+                // mostra; no menu, no load ou sem foco, solta o toque.
+                #[cfg(windows)]
+                {
+                    let target = (matches!(vm, Playing) && !hidden && !idle && !loading)
+                        .then(|| {
+                            state
+                                .gpu
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .as_ref()
+                                .and_then(|fp| fp.pointer_target())
+                        })
+                        .flatten();
+                    let sample = target.and_then(|(hwnd, area)| pointer::sample(hwnd, area));
+                    if let Some((x, y, pressed)) = pointer_pump.update(sample) {
+                        state.session.send_pointer(x, y, pressed);
                     }
                 }
 

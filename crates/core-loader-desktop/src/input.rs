@@ -243,6 +243,58 @@ pub fn analog() -> &'static AnalogState {
     &ANALOG
 }
 
+/// Um toque na tela (`RETRO_DEVICE_POINTER`, `libretro.h`): `x` e `y` em
+/// `[-0x7fff, 0x7fff]` sobre a imagem do jogo como aparece na tela, e se há
+/// toque. Um só ponto (o índice 0 da API): o mouse do desktop.
+pub struct PointerState {
+    x: AtomicI32,
+    y: AtomicI32,
+    pressed: AtomicBool,
+}
+
+impl PointerState {
+    /// `pub` pelo mesmo motivo do [`RetroPadState::new`].
+    pub const fn new() -> Self {
+        Self {
+            x: AtomicI32::new(0),
+            y: AtomicI32::new(0),
+            pressed: AtomicBool::new(false),
+        }
+    }
+
+    pub fn set(&self, x: i16, y: i16, pressed: bool) {
+        self.x.store(i32::from(x), Ordering::Relaxed);
+        self.y.store(i32::from(y), Ordering::Relaxed);
+        self.pressed.store(pressed, Ordering::Relaxed);
+    }
+
+    /// `(x, y, pressionado)`.
+    pub fn get(&self) -> (i16, i16, bool) {
+        (
+            self.x.load(Ordering::Relaxed) as i16,
+            self.y.load(Ordering::Relaxed) as i16,
+            self.pressed.load(Ordering::Relaxed),
+        )
+    }
+
+    pub fn clear(&self) {
+        self.set(0, 0, false);
+    }
+}
+
+impl Default for PointerState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+static POINTER: PointerState = PointerState::new();
+
+/// Estado global do toque na tela, lido pelo `input_state` do core.
+pub fn pointer() -> &'static PointerState {
+    &POINTER
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

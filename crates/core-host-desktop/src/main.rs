@@ -1041,6 +1041,9 @@ fn run(channel: Channel, rx: Receiver<ToChild>) {
             ToChild::Input { ports } => {
                 apply_input(&ports);
             }
+            ToChild::Pointer { x, y, pressed } => {
+                core_loader_desktop::pointer().set(x, y, pressed);
+            }
             ToChild::KeyboardEvent {
                 down,
                 keycode,

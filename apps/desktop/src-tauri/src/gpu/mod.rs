@@ -491,6 +491,10 @@ pub struct FrameProcessor {
     /// `(w, h, com_moldura)` da última chamada de `render_to_surface` — pra
     /// `capture_surface_frame` ler de volta a textura certa sem rodar a chain.
     last_surface_out: Option<(u32, u32, bool)>,
+    /// Onde a imagem do jogo ficou na surface no último `render_to_surface`,
+    /// em frações `[esquerda, topo, direita, base]` (`pointer::game_area`):
+    /// o toque na tela (`RETRO_DEVICE_POINTER`) é medido sobre ela.
+    pointer_area: Option<[f32; 4]>,
     /// A última apresentação na surface falhou (Outdated/Timeout…): o pump
     /// reapresenta mesmo sem quadro novo (`redraw_surface_if_pending`).
     surface_redraw_pending: bool,
@@ -839,6 +843,7 @@ impl FrameProcessor {
             rgba_scratch: Vec::new(),
             frame_count: 0,
             last_surface_out: None,
+            pointer_area: None,
             surface_redraw_pending: false,
             surface_fail_streak: 0,
             surface_presented: false,

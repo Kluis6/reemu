@@ -109,6 +109,11 @@ enum Command {
         character: u32,
         key_modifiers: u16,
     },
+    Pointer {
+        x: i16,
+        y: i16,
+        pressed: bool,
+    },
     /// Troca o `AudioSink` em runtime (mudou o device / sample rate nas configs).
     ReloadAudio(AudioSinkFactory, Sender<()>),
     GetCoreOptions(Sender<(Vec<CoreOptionDefinition>, HashMap<String, String>)>),
@@ -591,6 +596,12 @@ impl EmuSession {
             character,
             key_modifiers,
         });
+    }
+
+    /// Toque na tela (`RETRO_DEVICE_POINTER`) para o core ativo: `x` e `y` em
+    /// `[-0x7fff, 0x7fff]` sobre a imagem do jogo (`libretro.h`).
+    pub fn send_pointer(&self, x: i16, y: i16, pressed: bool) {
+        let _ = self.tx.send(Command::Pointer { x, y, pressed });
     }
 
     /// Caminho temporário extraído pelo core quando a partida atual abriu um `.zip`/`.7z`.
@@ -3381,6 +3392,15 @@ fn core_loop(mut cfg: SessionConfig, rx: Receiver<Command>, shared: Arc<Shared>)
                         character,
                         key_modifiers,
                     );
+                }
+            }
+            Command::Pointer { x, y, pressed } => {
+                if let Some(p) = proc.as_ref() {
+                    let _ = p.channel.send(&ToChild::Pointer { x, y, pressed }, &[]);
+                } else if shared.vk_local_active.load(Ordering::Acquire) {
+                    // Core Vulkan in-process: o `input_state` lê este
+                    // processo.
+                    core_loader_desktop::pointer().set(x, y, pressed);
                 }
             }
             Command::ReloadAudio(make, reply) => {

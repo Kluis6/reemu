@@ -133,6 +133,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_LibraryLoader",
     # OpenProcess/DuplicateHandle: handles do interop GL → Vulkan (gpu/win_interop.rs)
     "Win32_System_Threading",
+    # GetAsyncKeyState: botão do mouse para o toque na tela (pointer.rs)
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

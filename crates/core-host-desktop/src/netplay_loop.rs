@@ -611,6 +611,9 @@ pub(super) fn handle_during_match(
         | ToChild::SetSaveRam(_)
         | ToChild::InitAchievements(_) => ToParent::Warn(MATCH_LOCK.into()),
         ToChild::DisplayPeriod { .. } => return true,
+        // O toque não vai no input da partida: aplicado de um lado só,
+        // dessincronizaria os dois jogos.
+        ToChild::Pointer { .. } => return true,
         _ => return false,
     };
     let _ = channel.send(&reply, &[]);

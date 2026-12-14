@@ -84,6 +84,14 @@ pub enum ToChild {
     Input {
         ports: [PortInput; 4],
     },
+    /// Toque na tela (`RETRO_DEVICE_POINTER`, `libretro.h`): o mouse sobre a
+    /// imagem do jogo, `x` e `y` em `[-0x7fff, 0x7fff]`. Mandado só quando
+    /// muda; fica de fora do netplay.
+    Pointer {
+        x: i16,
+        y: i16,
+        pressed: bool,
+    },
     /// Evento de teclado físico (`RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK`,
     /// `libretro.h` comando 12) encaminhado a cores que registram o callback.
     KeyboardEvent {

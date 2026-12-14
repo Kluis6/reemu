@@ -146,7 +146,9 @@ pub use crate::gl_context::{render_rect_rgba_to_dmabuf, render_solid_rgba_to_dma
 #[cfg(all(windows, feature = "test-fixtures"))]
 pub use crate::gl_context::{render_solid_into_interop_offer, InteropGlProbe};
 pub use crate::gl_context::{InteropOffer, OfferedImage};
-pub use crate::input::{analog, libretro_joypad_id, retropad, AnalogState, RetroPadState};
+pub use crate::input::{
+    analog, libretro_joypad_id, pointer, retropad, AnalogState, PointerState, RetroPadState,
+};
 pub use crate::loader::{CoreProbe, DesktopCoreLoader};
 pub use crate::pacing::{PaceStats, Pacer, RateMatch};
 #[cfg(all(windows, feature = "test-fixtures"))]

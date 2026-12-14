@@ -164,6 +164,14 @@ pub const RETRO_DEVICE_NONE: c_uint = 0;
 pub const RETRO_DEVICE_JOYPAD: c_uint = 1;
 pub const RETRO_DEVICE_KEYBOARD: c_uint = 3;
 pub const RETRO_DEVICE_ANALOG: c_uint = 5;
+pub const RETRO_DEVICE_POINTER: c_uint = 6;
+
+// `retro_input_state_t(port, RETRO_DEVICE_POINTER, index, id)` (libretro.h):
+// X e Y em [-0x7fff, 0x7fff] sobre a imagem do jogo; PRESSED 1 ou 0.
+pub const RETRO_DEVICE_ID_POINTER_X: c_uint = 0;
+pub const RETRO_DEVICE_ID_POINTER_Y: c_uint = 1;
+pub const RETRO_DEVICE_ID_POINTER_PRESSED: c_uint = 2;
+pub const RETRO_DEVICE_ID_POINTER_COUNT: c_uint = 3;
 
 // `retro_input_state_t(port, RETRO_DEVICE_ANALOG, index, id)`:
 //   index = LEFT (0) / RIGHT (1) → id X (0) / Y (1), retorno em [-0x8000, 0x7fff]

@@ -393,9 +393,21 @@ impl FrameProcessor {
         };
         self.queue
             .write_buffer(&s.blit_rect, 0, f32s_bytes(&[0.0, 0.0, hw, hh]));
+        self.pointer_area = Some(crate::pointer::game_area(
+            [hw, hh],
+            use_comp.then_some(self.game_rect),
+        ));
 
         let presented = self.blit_last(enc, use_comp);
         self.surface_redraw_pending = !presented;
+    }
+
+    /// Janela do jogo e onde a imagem ficou nela, para o toque na tela
+    /// (`pointer::sample`). `None` sem surface nativa ou antes do 1º quadro.
+    #[cfg(windows)]
+    pub fn pointer_target(&self) -> Option<(isize, [f32; 4])> {
+        let hwnd = self.surface.as_ref()?.hwnd?;
+        Some((hwnd, self.pointer_area?))
     }
 
     /// Período do monitor pro casamento de ritmo (tarefa A4). No Windows,

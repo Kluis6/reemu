@@ -356,6 +356,8 @@ o card atual fica.
         - Cemu: Vulkan pela rota in-process do Linux, OpenGL por GLX e
           EGL (no Wayland o core só dá imagem em Vulkan), `keys.txt` e
           `mlc01`.
+        - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
+          sobre a subsurface do Wayland, que ainda não existe no Linux.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
@@ -1053,8 +1055,19 @@ no `emu-session`, ver `docs/historico.md`).
         disco (`Cemu/keys.txt`) entraram como arquivo de sistema opcional
         do Wii U em Configurações › BIOS; só `.wud`/`.wux` precisam delas.
         `mlc01` em `<saves>/Cemu/mlc01`. Sem save state. Pendentes: jogo
-        além da abertura e saves num jogo pelo app, toque do GamePad
-        (mouse e pointer), `.wua`/`.rpx`, atualizações e DLC; Linux no
+        além da abertura e saves num jogo pelo app, toque do GamePad num
+        jogo (o pointer entrou no item abaixo), `.wua`/`.rpx`, atualizações
+        e DLC; Linux no [backlog](#testes-em-linux-x64).
+      - Toque na tela pelo mouse (2026-12-13, aprovado pelo dono do
+        projeto): o ReEmu responde `RETRO_DEVICE_POINTER` (porta 0, um
+        toque) com o mouse sobre a imagem do jogo, no Windows com o vídeo
+        nativo; o pump amostra cursor e botão, o compositor diz onde
+        desenhou a imagem, e o toque vai ao filho por `ToChild::Pointer`
+        (fora do netplay). Serve ao GamePad do Cemu e ao toque dos cores de
+        3DS e DS que leem pointer. Pendentes: testar num jogo (Cemu,
+        Panda3DS, Azahar, melonDS), o modo `<canvas>`, o mouse relativo
+        (`RETRO_DEVICE_MOUSE`, The Powder Toy e cores de PC) e a curvatura
+        de shaders CRT (o toque segue o retângulo sem curvatura); Linux no
         [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
         (etapa 6): `rpcs3`, `vita3k`, `xemu` e `xenia_edge`.

@@ -436,6 +436,7 @@ impl Drop for CoreGuard {
         // vaza pro próximo core carregado.
         crate::input::retropad().clear();
         crate::input::analog().clear();
+        crate::input::pointer().clear();
     }
 }
 
@@ -454,6 +455,7 @@ pub(crate) fn acquire(
     MEMORY_MAP_GEN.store(0, std::sync::atomic::Ordering::Release);
     crate::input::retropad().clear();
     crate::input::analog().clear();
+    crate::input::pointer().clear();
     Ok(CoreGuard { _private: () })
 }
 
@@ -1335,7 +1337,11 @@ pub(crate) unsafe extern "C" fn input_state_cb(
                 _ => 0,
             }
         }
-        // Mouse / teclado / lightgun / pointer: etapa 05+.
+        // Toque na tela (`libretro.h`, RETRO_DEVICE_POINTER): o mouse sobre a
+        // imagem do jogo, na porta 0 e com um só toque (índice 0). Um índice
+        // além dos toques ativos responde PRESSED 0, como pede a API.
+        sys::RETRO_DEVICE_POINTER => pointer_query(crate::input::pointer().get(), port, index, id),
+        // Mouse / teclado / lightgun: etapa 05+.
         _ => 0,
     }
 }
@@ -1459,6 +1465,25 @@ pub fn dispatch_keyboard_event(down: bool, keycode: u32, character: u32, key_mod
     }
 }
 
+/// Resposta do `RETRO_DEVICE_POINTER` para o estado `(x, y, pressionado)`:
+/// só a porta 0 e o índice 0 (um toque). `COUNT` (o número de toques) não
+/// está no bloco do pointer do `libretro.h`, só no do touchpad; responde 0
+/// ou 1 do mesmo jeito (não verificado para o pointer).
+fn pointer_query(state: (i16, i16, bool), port: usize, index: c_uint, id: c_uint) -> i16 {
+    let (x, y, pressed) = state;
+    if port != 0 || index != 0 {
+        return 0;
+    }
+    match id {
+        sys::RETRO_DEVICE_ID_POINTER_X => x,
+        sys::RETRO_DEVICE_ID_POINTER_Y => y,
+        sys::RETRO_DEVICE_ID_POINTER_PRESSED | sys::RETRO_DEVICE_ID_POINTER_COUNT => {
+            i16::from(pressed)
+        }
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod input_state_tests {
     use super::*;
@@ -1484,6 +1509,20 @@ mod input_state_tests {
         assert_eq!(q(sys::RETRO_DEVICE_ID_JOYPAD_R2), 0x7fff);
         crate::input::retropad().set(3, RetroPadButton::R2, false);
         assert_eq!(q(sys::RETRO_DEVICE_ID_JOYPAD_R2), 0);
+    }
+    #[test]
+    fn pointer_answers_one_touch_on_port_zero() {
+        let state = (-1200, 3400, true);
+        let q = |port, index, id| pointer_query(state, port, index, id);
+        assert_eq!(q(0, 0, sys::RETRO_DEVICE_ID_POINTER_X), -1200);
+        assert_eq!(q(0, 0, sys::RETRO_DEVICE_ID_POINTER_Y), 3400);
+        assert_eq!(q(0, 0, sys::RETRO_DEVICE_ID_POINTER_PRESSED), 1);
+        assert_eq!(q(0, 0, sys::RETRO_DEVICE_ID_POINTER_COUNT), 1);
+        // um 2º toque não existe; outras portas não têm pointer
+        assert_eq!(q(0, 1, sys::RETRO_DEVICE_ID_POINTER_PRESSED), 0);
+        assert_eq!(q(1, 0, sys::RETRO_DEVICE_ID_POINTER_X), 0);
+        let up = pointer_query((5, 6, false), 0, 0, sys::RETRO_DEVICE_ID_POINTER_PRESSED);
+        assert_eq!(up, 0);
     }
 }
 
