@@ -7,6 +7,6 @@ interface FullscreenState {
 }
 
 export const useFullscreenStore = create<FullscreenState>((set) => ({
-  on: true, // o app abre em tela cheia (tauri.conf.json)
+  on: true, // o app abre em tela cheia (tauri.conf.json; no Windows, pelo `setup`)
   setOn: (on) => set({ on }),
 }))

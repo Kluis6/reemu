@@ -179,15 +179,24 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, data_dir: &Path) -> SystemPrefs {
 pub fn apply_startup_window_mode(app: &AppHandle, prefs: &SystemPrefs) {
     if prefs.start_in_tray {
         if let Some(sys) = app.try_state::<SystemState>() {
+            // No Windows a janela abria em tela cheia pelo config; agora entra
+            // nela ao sair da bandeja (ver abaixo).
             sys.restore_fullscreen
-                .store(prefs.start_fullscreen, Ordering::Relaxed);
+                .store(prefs.start_fullscreen || cfg!(windows), Ordering::Relaxed);
         }
         if hide_main_window_to_tray(app, false).is_ok() {
             log::info!("iniciado em segundo plano no System Tray");
             return;
         }
     }
-    if prefs.start_fullscreen {
+    // No Windows a janela é criada fora da tela cheia
+    // (`tauri.windows.conf.json`) e entra nela aqui, como no F11. Criada já em
+    // tela cheia e sem decoração, ela abria com uma faixa de ~6 px da área de
+    // trabalho no topo, que só sumia ao sair e voltar da tela cheia
+    // (2026-12-14). As janelas do config, com a webview, já existem quando o
+    // `setup` roda (`tauri::app::setup`, 2.13). A causa da faixa no tao não
+    // foi isolada: não verificado.
+    if prefs.start_fullscreen || cfg!(windows) {
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.set_fullscreen(true);
         }
