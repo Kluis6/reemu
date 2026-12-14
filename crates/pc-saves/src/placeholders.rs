@@ -731,41 +731,65 @@ mod tests {
 
     #[test]
     fn stored_path_keeps_placeholders_literal_and_store_user_id_concrete() {
-        let w = win();
+        let d = deck();
         let s = stored_path(
             "<winAppData>/Game/<storeUserId>/saves",
-            Path::new(r"C:\Users\ed\AppData\Roaming\Game\76561198012345\saves"),
-            Path::new(r"C:\Users\ed\AppData\Roaming\Game\76561198012345\saves\slot2.sav"),
-            &w,
+            Path::new("/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/AppData/Roaming/Game/76561198012345/saves"),
+            Path::new("/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/AppData/Roaming/Game/76561198012345/saves/slot2.sav"),
+            &d,
         )
         .unwrap();
         assert_eq!(s, "<winAppData>/Game/76561198012345/saves/slot2.sav");
         let s = stored_path(
-            "<winDocuments>/CD Projekt Red/Cyberpunk 2077",
-            Path::new(r"C:\Users\ed\Documents\CD Projekt Red\Cyberpunk 2077"),
-            Path::new(r"C:\Users\ed\Documents\CD Projekt Red\Cyberpunk 2077\ManualSave-0\sav.dat"),
-            &w,
-        )
-        .unwrap();
-        assert_eq!(
-            s,
-            "<winDocuments>/CD Projekt Red/Cyberpunk 2077/ManualSave-0/sav.dat"
-        );
-        // A wildcard directory is stored by its concrete match.
-        let s = stored_path(
             "<base>/profiles/*/saves",
-            Path::new(r"D:\Steam\steamapps\common\Cyberpunk 2077\profiles\default\saves"),
-            Path::new(r"D:\Steam\steamapps\common\Cyberpunk 2077\profiles\default\saves\a.sav"),
-            &w,
+            Path::new("/home/deck/.local/share/Steam/steamapps/common/Cyberpunk 2077/profiles/default/saves"),
+            Path::new("/home/deck/.local/share/Steam/steamapps/common/Cyberpunk 2077/profiles/default/saves/a.sav"),
+            &d,
         )
         .unwrap();
         assert_eq!(s, "<base>/profiles/default/saves/a.sav");
+
+        #[cfg(windows)]
+        {
+            let w = win();
+            let s = stored_path(
+                "<winAppData>/Game/<storeUserId>/saves",
+                Path::new(r"C:\Users\ed\AppData\Roaming\Game\76561198012345\saves"),
+                Path::new(r"C:\Users\ed\AppData\Roaming\Game\76561198012345\saves\slot2.sav"),
+                &w,
+            )
+            .unwrap();
+            assert_eq!(s, "<winAppData>/Game/76561198012345/saves/slot2.sav");
+            let s = stored_path(
+                "<winDocuments>/CD Projekt Red/Cyberpunk 2077",
+                Path::new(r"C:\Users\ed\Documents\CD Projekt Red\Cyberpunk 2077"),
+                Path::new(
+                    r"C:\Users\ed\Documents\CD Projekt Red\Cyberpunk 2077\ManualSave-0\sav.dat",
+                ),
+                &w,
+            )
+            .unwrap();
+            assert_eq!(
+                s,
+                "<winDocuments>/CD Projekt Red/Cyberpunk 2077/ManualSave-0/sav.dat"
+            );
+            // A wildcard directory is stored by its concrete match.
+            let s = stored_path(
+                "<base>/profiles/*/saves",
+                Path::new(r"D:\Steam\steamapps\common\Cyberpunk 2077\profiles\default\saves"),
+                Path::new(r"D:\Steam\steamapps\common\Cyberpunk 2077\profiles\default\saves\a.sav"),
+                &w,
+            )
+            .unwrap();
+            assert_eq!(s, "<base>/profiles/default/saves/a.sav");
+        }
     }
 
     #[test]
     fn round_trips_a_windows_path_into_a_proton_prefix() {
         let stored = "<winDocuments>/CD Projekt Red/Cyberpunk 2077/ManualSave-0/sav.dat";
         assert_eq!(local_path(stored, &deck()).unwrap(), PathBuf::from("/home/deck/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Documents/CD Projekt Red/Cyberpunk 2077/ManualSave-0/sav.dat"));
+        #[cfg(windows)]
         assert_eq!(
             local_path(stored, &win()).unwrap(),
             PathBuf::from(
