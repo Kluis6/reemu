@@ -18,6 +18,7 @@ import {
   syncSetPaused,
   syncSetSavesEnabled,
   syncSetStatesEnabled,
+  syncSetGamesInventoryEnabled,
   syncStatus,
   syncUploadOldStates,
   syncVersions,
@@ -102,7 +103,7 @@ export function useSync() {
     retry: false,
   })
 
-  const [busy, setBusy] = useState<'enable' | 'label' | 'pause' | 'now' | 'saves' | 'states' | 'oldStates' | null>(null)
+  const [busy, setBusy] = useState<'enable' | 'label' | 'pause' | 'now' | 'saves' | 'states' | 'gamesInventory' | 'oldStates' | null>(null)
   const [error, setError] = useState<SyncErrorCode | null>(null)
   const busyRef = useRef(false)
   const busyKind = useRef<typeof busy>(null)
@@ -142,7 +143,14 @@ export function useSync() {
         await qc.cancelQueries({ queryKey: SYNC_STATUS_KEY })
         qc.setQueryData(SYNC_STATUS_KEY, next)
         // A lista de aparelhos muda ao ligar, desligar e renomear.
-        if (kind !== 'pause' && kind !== 'now' && kind !== 'saves' && kind !== 'states' && kind !== 'oldStates') {
+        if (
+          kind !== 'pause' &&
+          kind !== 'now' &&
+          kind !== 'saves' &&
+          kind !== 'states' &&
+          kind !== 'gamesInventory' &&
+          kind !== 'oldStates'
+        ) {
           void qc.invalidateQueries({ queryKey: SYNC_MACHINES_KEY })
         }
       } catch (err) {
@@ -199,6 +207,10 @@ export function useSync() {
         : run('states', () => syncSetStatesEnabled(on)),
     [run, statesBeside],
   )
+  const setGamesInventory = useCallback(
+    (on: boolean) => run('gamesInventory', () => syncSetGamesInventoryEnabled(on)),
+    [run],
+  )
   /** "Enviar de novo": os states que um "apagar tudo" no site deixou só aqui. */
   const uploadOldStates = useCallback(() => run('oldStates', () => syncUploadOldStates()), [run])
   /** Cancela a espera do consentimento no navegador (o cancelar do Alvanista). */
@@ -206,7 +218,7 @@ export function useSync() {
     void alvanistaCancel().catch(() => {})
   }, [])
 
-  return { status, machines, busy, error, setEnabled, setLabel, setPaused, setSaves, setStates, uploadOldStates, now, cancel }
+  return { status, machines, busy, error, setEnabled, setLabel, setPaused, setSaves, setStates, setGamesInventory, uploadOldStates, now, cancel }
 }
 
 /** A linha de save de um jogo. Só disco e SQLite: sem sync ligado, revogado ou

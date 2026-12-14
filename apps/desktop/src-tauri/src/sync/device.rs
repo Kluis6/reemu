@@ -22,6 +22,11 @@ const SAVES_ENABLED_KEY: &str = "sync.saves_enabled";
 const STATES_ENABLED_KEY: &str = "sync.states_enabled";
 const HW_FINGERPRINT_KEY: &str = "sync.hw_fingerprint";
 const HW_SENT_AT_KEY: &str = "sync.hw_sent_at";
+/// Interruptor separado do inventário de jogos instalados (`PUT /api/v1/saves/device/games`):
+/// ausente vale desligado (só `"1"` liga).
+const GAMES_INVENTORY_ENABLED_KEY: &str = "sync.games_inventory_enabled";
+const GAMES_FINGERPRINT_KEY: &str = "sync.games_fingerprint";
+const GAMES_SENT_AT_KEY: &str = "sync.games_sent_at";
 /// Os últimos GPU, backend e driver enviados (JSON), para não apagá-los
 /// quando a GPU não abre.
 const HW_GPU_KEY: &str = "sync.hw_gpu";
@@ -47,8 +52,71 @@ pub(super) const LAST_UNDO_BACKUP_KEY: &str = "sync.last_undo_backup";
 
 /// O limite do Alvanista para cada texto do hardware.
 const TEXT_MAX_CHARS: usize = 120;
+/// O limite do Alvanista para o título de cada jogo instalado.
+const GAME_TITLE_MAX_CHARS: usize = 160;
+/// Máximo de jogos listados nominalmente por máquina em `PUT /api/v1/saves/device/games`.
+pub const MAX_DEVICE_INSTALLED_GAMES: usize = 500;
 /// O limite do Alvanista para o rótulo do aparelho (acima disso, 400).
 pub const LABEL_MAX_CHARS: usize = 80;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledDeviceGameItem {
+    pub title: String,
+    pub platform: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstalledDeviceGamesPayload {
+    pub total_count: usize,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub platform_counts: std::collections::BTreeMap<String, usize>,
+    pub games: Vec<InstalledDeviceGameItem>,
+}
+
+pub fn clean_game_title(s: &str) -> String {
+    let kept: String = s
+        .chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .collect();
+    let clipped: String = kept.trim().chars().take(GAME_TITLE_MAX_CHARS).collect();
+    clipped.trim_end().to_owned()
+}
+
+pub fn installed_games_fingerprint(inv: &InstalledDeviceGamesPayload) -> String {
+    let mut h = Sha256::new();
+    h.update(inv.total_count.to_string().as_bytes());
+    h.update([0u8]);
+    for (plat, n) in &inv.platform_counts {
+        h.update(plat.as_bytes());
+        h.update([0u8]);
+        h.update(n.to_string().as_bytes());
+        h.update([0u8]);
+    }
+    h.update([1u8]);
+    for g in &inv.games {
+        for part in [
+            g.title.as_str(),
+            g.platform.as_str(),
+            g.source.as_deref().unwrap_or(""),
+            g.store_id.as_deref().unwrap_or(""),
+            g.game_id.as_deref().unwrap_or(""),
+            g.cover_url.as_deref().unwrap_or(""),
+        ] {
+            h.update(part.as_bytes());
+            h.update([0u8]);
+        }
+        h.update([2u8]);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
 
 /// O corpo `hardware` das rotas de aparelho. Campo ausente na resposta vira
 /// vazio: o servidor omite o que não tem.
@@ -255,6 +323,9 @@ impl DeviceStore {
             STATES_ENABLED_KEY,
             HW_FINGERPRINT_KEY,
             HW_SENT_AT_KEY,
+            GAMES_INVENTORY_ENABLED_KEY,
+            GAMES_FINGERPRINT_KEY,
+            GAMES_SENT_AT_KEY,
             HW_GPU_KEY,
             SITE_PAUSED_KEY,
             REVOKED_KEY,
@@ -374,6 +445,40 @@ impl DeviceStore {
 
     pub async fn set_hw_sent_at(&self, secs: i64) -> Result<(), String> {
         self.set(HW_SENT_AT_KEY, &secs.to_string()).await
+    }
+
+    /// O inventário de jogos instalados desta máquina pode ser enviado ao
+    /// servidor? Ausente vale não (opt-in explícito separado do Cloud Save).
+    pub async fn games_inventory_enabled(&self) -> Result<bool, String> {
+        Ok(self.get(GAMES_INVENTORY_ENABLED_KEY).await?.as_deref() == Some("1"))
+    }
+
+    pub async fn set_games_inventory_enabled(&self, on: bool) -> Result<(), String> {
+        self.set_flag(GAMES_INVENTORY_ENABLED_KEY, on).await?;
+        if !on {
+            let _ = self.repo.state_delete(GAMES_FINGERPRINT_KEY).await;
+            let _ = self.repo.state_delete(GAMES_SENT_AT_KEY).await;
+        }
+        Ok(())
+    }
+
+    pub async fn games_fingerprint(&self) -> Result<Option<String>, String> {
+        self.get(GAMES_FINGERPRINT_KEY).await
+    }
+
+    pub async fn set_games_fingerprint(&self, fp: &str) -> Result<(), String> {
+        self.set(GAMES_FINGERPRINT_KEY, fp).await
+    }
+
+    pub async fn games_sent_at(&self) -> Result<Option<i64>, String> {
+        Ok(self
+            .get(GAMES_SENT_AT_KEY)
+            .await?
+            .and_then(|v| v.parse().ok()))
+    }
+
+    pub async fn set_games_sent_at(&self, secs: i64) -> Result<(), String> {
+        self.set(GAMES_SENT_AT_KEY, &secs.to_string()).await
     }
 
     /// O último envio das configurações: quando, e o hash de cada grupo que

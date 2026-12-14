@@ -33,6 +33,12 @@ Desktop (01–10) fechado. Detalhe de cada etapa: `docs/historico.md` ›
 
 ## Em aberto
 
+### Jogos Externos de PC e Consolidação do Companion no ReEmu
+
+Arquitetura, auditoria do que já existia no ReEmu vs. Alvanista Companion e plano completo em [`docs/design/external-games-integration.md`](docs/design/external-games-integration.md) (Fases 1 a 5 concluídas em 2026-12-14; registro completo e fontes em `docs/historico.md` › "Notas de progresso").
+
+- [ ] `todo` - **Streaming opcional de jogos de PC (WebRTC + ViGEmBus)** - captura de janela/monitor para jogos externos de PC e injeção de controle virtual via driver ViGEmBus no Windows (mantido separado por depender de instalação de driver externo).
+
 ### TV e Transmissão (Google Chromecast / Google TV, Apple TV via Moonlight e Gamepad Híbrido)
 
 Arquitetura, protocolos e plano completo em [`docs/ai-context/30-streaming-cast-appletv.md`](docs/ai-context/30-streaming-cast-appletv.md).

@@ -51,8 +51,8 @@ pub use settings::{CopyReport, SettingsPreview, SettingsSent, SettingsUndoInfo, 
 mod app;
 mod states;
 pub use app::{
-    after_credentials_changed, after_state_saved, after_unload, before_launch, install,
-    run_on_start, spawn_state_pass,
+    after_credentials_changed, after_installed_games_changed, after_state_saved, after_unload,
+    before_launch, install, run_on_start, spawn_state_pass,
 };
 mod backups;
 mod requests;

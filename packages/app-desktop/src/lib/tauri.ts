@@ -1234,6 +1234,10 @@ export const syncSetSavesEnabled = (enabled: boolean) =>
  *  arquivos ficam como estão). */
 export const syncSetStatesEnabled = (enabled: boolean) =>
   invoke<SyncStatus>('sync_set_states_enabled', { enabled })
+/** O interruptor separado do inventário de jogos instalados desta máquina
+ *  (`PUT /api/v1/saves/device/games`, desligado por padrão). */
+export const syncSetGamesInventoryEnabled = (enabled: boolean) =>
+  invoke<SyncStatus>('sync_set_games_inventory_enabled', { enabled })
 /** "Enviar os states antigos também": os states que um "apagar tudo" no site
  *  deixou só nesta máquina sobem de novo. */
 export const syncUploadOldStates = () => invoke<SyncStatus>('sync_upload_old_states')
@@ -2827,4 +2831,313 @@ export const voiceSetDevices = (input: string | null, output: string | null) =>
 
 export function onVoiceStatus(cb: (st: VoiceStatusDto) => void): () => void {
   return listenAppEvent<VoiceStatusDto>('voice-status', cb)
+}
+
+// --- jogos externos de PC (Steam, Epic, GOG, Heroic e executáveis manuais) ---
+
+export type ExternalStore =
+  | 'steam'
+  | 'epic'
+  | 'gog'
+  | 'xbox'
+  | 'ea'
+  | 'ubisoft'
+  | 'battlenet'
+  | 'amazon'
+  | 'riot'
+  | 'local'
+  | 'custom'
+
+export type ExternalDetectionSource =
+  | 'steam_registry'
+  | 'process_path'
+  | 'process_name_fallback'
+  | 'custom_executable'
+
+export type ExternalScreenshotSource =
+  | 'steam'
+  | 'windows_captures'
+  | 'nvidia'
+  | 'amd'
+  | 'system_screenshots'
+  | 'custom_folder'
+
+export interface ExternalGamesPrefs {
+  enabled: boolean
+  showInLibrary: boolean
+  sharePresence: boolean
+  autoLinkCatalog: boolean
+  autoCheckin: boolean
+  minStableSecs: number
+  watchScreenshots: boolean
+  autoUploadScreenshots: boolean
+  extraScreenshotDirs: string[]
+  extraGameDirs: string[]
+}
+
+export interface ExternalScreenshotDto {
+  path: string
+  fileName: string
+  gameKey: string
+  gameTitle: string
+  source: ExternalScreenshotSource
+  capturedAtMs: number
+  status: 'detected' | 'uploaded' | 'unlinked' | 'error' | string
+  itemId: string | null
+  error: string | null
+}
+
+export interface ExternalRunningGameDto {
+  key: string
+  store: ExternalStore
+  storeId: string
+  title: string
+  source: ExternalDetectionSource
+  matchedProcess: string | null
+  gameId: string | null
+  alvanistaTitle: string | null
+  cover: string | null
+}
+
+export interface ExternalInstalledGameDto {
+  key: string
+  store: ExternalStore
+  storeId: string
+  title: string
+  installDir: string
+  isCustom: boolean
+  gameId: string | null
+  alvanistaTitle: string | null
+  cover: string | null
+  ignored: boolean
+  autoMatched: boolean
+  running: boolean
+  launchable: boolean
+}
+
+export interface ExternalGamesStateDto {
+  prefs: ExternalGamesPrefs
+  running: ExternalRunningGameDto | null
+  pendingTitle: string | null
+  games: ExternalInstalledGameDto[]
+  recentScreenshots: ExternalScreenshotDto[]
+}
+
+export interface ExternalCatalogHitDto {
+  gameId: string
+  title: string
+  platforms: string[]
+  releaseDate: string | null
+  cover: string | null
+}
+
+export const externalGamesState = () => invoke<ExternalGamesStateDto>('external_games_state')
+
+export const externalGamesSetPrefs = (
+  enabled: boolean,
+  autoCheckin: boolean,
+  minStableSecs: number,
+  showInLibrary?: boolean,
+  sharePresence?: boolean,
+  autoLinkCatalog?: boolean,
+) =>
+  invoke<ExternalGamesStateDto>('external_games_set_prefs', {
+    enabled,
+    autoCheckin,
+    minStableSecs,
+    showInLibrary: showInLibrary ?? null,
+    sharePresence: sharePresence ?? null,
+    autoLinkCatalog: autoLinkCatalog ?? null,
+  })
+
+export const externalGamesLaunch = (key: string) =>
+  invoke<void>('external_games_launch', { key })
+
+export const externalGamesRescan = () => invoke<ExternalGamesStateDto>('external_games_rescan')
+
+export const externalGamesAddGameDir = (dirPath: string) =>
+  invoke<ExternalGamesStateDto>('external_games_add_game_dir', { dirPath })
+
+export const externalGamesRemoveGameDir = (dirPath: string) =>
+  invoke<ExternalGamesStateDto>('external_games_remove_game_dir', { dirPath })
+
+export const externalGamesAddCustom = (exePath: string, title?: string | null) =>
+  invoke<ExternalGamesStateDto>('external_games_add_custom', {
+    exePath,
+    title: title ?? null,
+  })
+
+export const externalGamesRemoveCustom = (key: string) =>
+  invoke<ExternalGamesStateDto>('external_games_remove_custom', { key })
+
+export const externalGamesSetLink = (
+  key: string,
+  gameId: string | null,
+  gameTitle: string | null,
+  cover: string | null,
+) =>
+  invoke<ExternalGamesStateDto>('external_games_set_link', {
+    key,
+    gameId,
+    gameTitle,
+    cover,
+  })
+
+export const externalGamesSetIgnored = (key: string, ignored: boolean) =>
+  invoke<ExternalGamesStateDto>('external_games_set_ignored', { key, ignored })
+
+export const externalGamesSetScreenshotPrefs = (
+  watchScreenshots: boolean,
+  autoUploadScreenshots: boolean,
+) =>
+  invoke<ExternalGamesStateDto>('external_games_set_screenshot_prefs', {
+    watchScreenshots,
+    autoUploadScreenshots,
+  })
+
+export const externalGamesAddScreenshotDir = (dirPath: string) =>
+  invoke<ExternalGamesStateDto>('external_games_add_screenshot_dir', { dirPath })
+
+export const externalGamesRemoveScreenshotDir = (dirPath: string) =>
+  invoke<ExternalGamesStateDto>('external_games_remove_screenshot_dir', { dirPath })
+
+export const externalGamesUploadScreenshot = (path: string) =>
+  invoke<ExternalGamesStateDto>('external_games_upload_screenshot', { path })
+
+export const externalGamesSearchCatalog = (query: string) =>
+  invoke<ExternalCatalogHitDto[]>('external_games_search_catalog', { query })
+
+export function pickPcExecutable(title = i18n.t('pcGames.pickExeTitle')): Promise<string | null> {
+  return pickPath({
+    title,
+    extensions: ['exe', 'AppImage', 'sh'],
+    filterName: i18n.t('pcGames.pickExeFilter'),
+  })
+}
+
+export function onExternalGamesChanged(cb: (st: ExternalGamesStateDto) => void): () => void {
+  return listenAppEvent<ExternalGamesStateDto>('external-games-changed', cb)
+}
+
+export function onAlvanistaAchievementsRefresh(
+  cb: (ev: { gameId?: string | null }) => void,
+): () => void {
+  return listenAppEvent<{ gameId?: string | null }>('alvanista-achievements-refresh', cb)
+}
+
+// --- Cloud Save de jogos de PC (crates/pc-saves) ---
+
+export interface PcSavesStatusDto {
+  running: boolean
+  optedIn: boolean
+  paused: string | null
+  hasSyncToken: boolean
+  companionRunning: boolean
+}
+
+export type PcSaveStatus =
+  | { kind: 'up_to_date' }
+  | { kind: 'uploading' }
+  | { kind: 'downloading' }
+  | { kind: 'conflict' }
+  | { kind: 'no_match' }
+  | { kind: 'unsupported'; reason: string }
+  | { kind: 'too_large' }
+  | { kind: 'excluded' }
+  | { kind: 'waiting' }
+  | { kind: 'behind'; error: string }
+  | { kind: 'never_synced' }
+
+export interface PcSaveGameView {
+  key: string
+  title: string
+  store: string
+  store_id: string
+  install_dir: string
+  status: PcSaveStatus
+  enabled: boolean
+  include_config: boolean
+  total_bytes: number
+  snapshot_count: number
+  last_saved_at: string | null
+  last_device: string | null
+  manifest_name: string | null
+  conflict: {
+    cloud_version: string
+    cloud_at: string | null
+    local_at: string | null
+  } | null
+}
+
+export interface PcSaveSnapshotRow {
+  versionId: string
+  uploadedAt: string
+  sizeBytes: number
+  deviceLabel: string | null
+}
+
+export type PcSavesEvent =
+  | { type: 'games'; games: PcSaveGameView[] }
+  | { type: 'progress'; key: string; done: number; total: number }
+  | { type: 'conflict'; key: string; title: string }
+  | { type: 'error'; key: string | null; code: string | null; message: string }
+  | { type: 'quota'; used_bytes: number; limit_bytes: number }
+
+export const pcSavesStatus = () => invoke<PcSavesStatusDto>('pc_saves_status')
+export const pcSavesStart = () => invoke<PcSavesStatusDto>('pc_saves_start')
+export const pcSavesStop = () => invoke<PcSavesStatusDto>('pc_saves_stop')
+export const pcSavesList = () => invoke<PcSaveGameView[]>('pc_saves_list')
+export const pcSavesRescan = () => invoke<PcSaveGameView[]>('pc_saves_rescan')
+export const pcSavesSyncNow = () => invoke<void>('pc_saves_sync_now')
+export const pcSavesSetEnabled = (key: string, on: boolean) =>
+  invoke<void>('pc_saves_set_enabled', { key, on })
+export const pcSavesSetIncludeConfig = (key: string, on: boolean) =>
+  invoke<void>('pc_saves_set_include_config', { key, on })
+export const pcSavesResolveConflict = (key: string, keepCloud: boolean) =>
+  invoke<void>('pc_saves_resolve_conflict', { key, keepCloud })
+export const pcSavesRestore = (key: string, versionId: string) =>
+  invoke<void>('pc_saves_restore', { key, versionId })
+export const pcSavesSearchManifest = (query: string) =>
+  invoke<string[]>('pc_saves_search_manifest', { query })
+export const pcSavesPickManifest = (store: string, storeId: string, manifestName: string) =>
+  invoke<void>('pc_saves_pick_manifest', { store, storeId, manifestName })
+export const pcSavesSnapshots = (key: string) =>
+  invoke<PcSaveSnapshotRow[]>('pc_saves_snapshots', { key })
+
+export function onPcSavesEvent(cb: (ev: PcSavesEvent) => void): () => void {
+  return listenAppEvent<PcSavesEvent>('pc-saves', cb)
+}
+
+// --- Pareamento WebDAV do RetroArch ---
+
+export interface RetroArchStatusDto {
+  installed: boolean
+  running: boolean
+  connected: boolean
+  hasSyncToken: boolean
+  configs: string[]
+}
+
+export interface RetroArchAppliedDto {
+  path: string
+  backup: string
+  label: string
+}
+
+export const retroarchStatus = () => invoke<RetroArchStatusDto>('retroarch_status')
+export const retroarchPickConfig = (configPath: string) =>
+  invoke<RetroArchStatusDto>('retroarch_pick_config', { configPath })
+export const retroarchApplyReemuToken = (configPath: string) =>
+  invoke<RetroArchAppliedDto>('retroarch_apply_reemu_token', { configPath })
+export const retroarchPairWithCode = (code: string, configPath: string) =>
+  invoke<RetroArchAppliedDto>('retroarch_pair_with_code', { code, configPath })
+
+export function pickRetroArchCfg(
+  title = i18n.t('pcGames.retroarch.pickCfgTitle'),
+): Promise<string | null> {
+  return pickPath({
+    title,
+    extensions: ['cfg'],
+    filterName: 'retroarch.cfg',
+  })
 }

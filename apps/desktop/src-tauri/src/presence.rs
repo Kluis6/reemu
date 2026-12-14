@@ -127,6 +127,7 @@ struct ActivityState {
     session_reset: bool,
     shutting_down: bool,
     game: Option<PresenceGame>,
+    external_game: Option<PresenceGame>,
     probe: Option<PlayingUnpausedProbe>,
 }
 
@@ -142,6 +143,7 @@ impl Default for ActivityState {
             session_reset: false,
             shutting_down: false,
             game: None,
+            external_game: None,
             probe: None,
         }
     }
@@ -159,8 +161,17 @@ impl ActivityState {
         }
     }
 
+    fn effective_game(&self) -> Option<PresenceGame> {
+        self.game.clone().or_else(|| self.external_game.clone())
+    }
+
     fn is_active(&self) -> bool {
-        self.is_foreground() || self.is_playing_unpaused()
+        self.is_foreground()
+            || self.is_playing_unpaused()
+            || self
+                .external_game
+                .as_ref()
+                .is_some_and(PresenceGame::has_identity)
     }
 }
 
@@ -220,7 +231,7 @@ impl ActivityCoordinator {
 
     pub fn current_game(&self) -> Option<PresenceGame> {
         let s = self.inner.state.lock().unwrap_or_else(|p| p.into_inner());
-        s.game.clone()
+        s.effective_game()
     }
 
     pub fn snapshot(&self) -> ActivitySnapshot {
@@ -229,7 +240,7 @@ impl ActivityCoordinator {
             is_active: s.is_active(),
             background_step: s.background_step,
             returned_from_background: s.returned_from_background,
-            game: s.game.clone(),
+            game: s.effective_game(),
         }
     }
 
@@ -308,6 +319,22 @@ impl ActivityCoordinator {
         self.apply_mutation(|s| {
             let changed = s.game != cleaned;
             s.game = cleaned;
+            changed
+        });
+    }
+
+    /// Registra ou limpa um jogo externo de PC detectado fora do emulador.
+    /// Um jogo emulado no ReEmu sempre tem precedência sobre o jogo externo.
+    pub fn set_external_game(&self, game: Option<PresenceGame>) {
+        let cleaned = game.map(|g| PresenceGame {
+            rom_id: None,
+            game_id: clean_game_uuid(g.game_id.as_deref()),
+            game_title: clean_game_title(g.game_title.as_deref()),
+            platform: clean_system_id(g.platform.as_deref()),
+        });
+        self.apply_mutation(|s| {
+            let changed = s.external_game != cleaned;
+            s.external_game = cleaned;
             changed
         });
     }
@@ -939,6 +966,12 @@ pub fn on_game_unloaded(app: &AppHandle) {
     }
 }
 
+pub fn on_external_game_changed(app: &AppHandle, game: Option<PresenceGame>) {
+    if let Some(coord) = app.try_state::<ActivityCoordinator>() {
+        coord.set_external_game(game);
+    }
+}
+
 pub async fn on_app_exit(app: &AppHandle) {
     if let Some(coord) = app.try_state::<ActivityCoordinator>() {
         coord.mark_shutting_down();
@@ -1450,5 +1483,47 @@ mod tests {
         let (exp_step, exp_waited) = exp_handle.await.unwrap();
         assert_eq!(exp_step, 2);
         assert_eq!(exp_waited, Duration::from_secs(240));
+    }
+
+    #[test]
+    fn external_game_keeps_presence_active_and_yields_to_emulated_game() {
+        let coord = ActivityCoordinator::new();
+        coord.set_window_state(false, false);
+        assert!(!coord.is_active());
+
+        coord.set_external_game(Some(PresenceGame {
+            rom_id: None,
+            game_id: Some(VALID_GAME.into()),
+            game_title: Some("Cyberpunk 2077".into()),
+            platform: Some("pc".into()),
+        }));
+        assert!(coord.is_active());
+        assert_eq!(
+            coord.current_game().and_then(|g| g.game_title),
+            Some("Cyberpunk 2077".into())
+        );
+
+        // Jogo emulado no ReEmu assume precedência.
+        coord.set_game(Some(PresenceGame {
+            rom_id: Some("rom-1".into()),
+            game_id: None,
+            game_title: Some("Super Metroid".into()),
+            platform: Some("snes".into()),
+        }));
+        assert_eq!(
+            coord.current_game().and_then(|g| g.game_title),
+            Some("Super Metroid".into())
+        );
+
+        // Ao descarregar o jogo emulado, volta ao jogo externo ainda aberto.
+        coord.set_game(None);
+        assert_eq!(
+            coord.current_game().and_then(|g| g.game_title),
+            Some("Cyberpunk 2077".into())
+        );
+
+        coord.set_external_game(None);
+        assert!(!coord.is_active());
+        assert!(coord.current_game().is_none());
     }
 }

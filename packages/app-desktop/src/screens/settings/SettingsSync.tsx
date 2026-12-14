@@ -128,7 +128,7 @@ export function SettingsSync() {
   const { t, i18n } = useTranslation()
   const s = useStyles()
   const qc = useQueryClient()
-  const { status: query, machines, busy, error, setEnabled, setLabel, setPaused, setSaves, setStates, uploadOldStates, now, cancel } = useSync()
+  const { status: query, machines, busy, error, setEnabled, setLabel, setPaused, setSaves, setStates, setGamesInventory, uploadOldStates, now, cancel } = useSync()
   // Quem conecta por aqui quer sincronizar: os dois escopos num consentimento só.
   const { connect, cancel: cancelConnect, connecting, outcome } = useAlvanistaConnect({ saves: true })
   const st = query.data
@@ -429,6 +429,16 @@ export function SettingsSync() {
             )}
           </FieldBlock>
         )}
+        <ToggleBlock
+          label={t('sync.gamesInventory')}
+          description={t('sync.gamesInventoryHint')}
+          checked={st.gamesInventoryEnabled}
+          disabled={!st.enabled}
+          busy={working}
+          onChange={(on) => {
+            if (!working) void setGamesInventory(on)
+          }}
+        />
         <SettingsSyncRow enabled={st.enabled} blocked={st.pausedLocal || pausedSite || st.revoked} />
       </BlockGroup>
 

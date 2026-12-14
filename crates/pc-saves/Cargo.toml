@@ -1,0 +1,30 @@
+[package]
+name = "pc-saves"
+version.workspace = true
+edition.workspace = true
+description = "Motor de Cloud Save de jogos de PC (manifesto Ludusavi, detecção, varredura, reconciliação e restauração)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+regex = "1"
+walkdir = "2"
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+dirs = "6"
+tracing = "0.1"
+unicode-normalization = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"

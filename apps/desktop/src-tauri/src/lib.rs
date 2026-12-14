@@ -12,6 +12,7 @@ mod covers;
 mod credentials;
 mod decoration;
 mod deep_link;
+mod external_games;
 mod gamelog;
 mod gas;
 mod gpu;
@@ -31,6 +32,7 @@ mod live_seats;
 mod netplay;
 mod netplay_dev;
 mod parties;
+mod pc_saves;
 mod perf;
 mod play_clock;
 mod pointer;
@@ -41,6 +43,7 @@ mod ra;
 mod radar;
 mod realtime;
 mod remote_play;
+mod retroarch;
 mod shader_failure;
 mod shader_pack;
 mod social;
@@ -243,6 +246,9 @@ pub fn run() {
             parties::init(app.handle());
             live_seats::init(app.handle(), base.clone());
             voice::init(app.handle(), base.clone());
+            external_games::init(app.handle(), base.clone());
+            pc_saves::init(app.handle(), base.clone());
+            retroarch::init(app.handle(), base.clone());
             app.state::<deep_link::DeepLinkState>()
                 .attach_app(app.handle().clone());
 
@@ -479,6 +485,7 @@ pub fn run() {
             sync::sync_set_paused,
             sync::sync_set_saves_enabled,
             sync::sync_set_states_enabled,
+            sync::sync_set_games_inventory_enabled,
             sync::sync_upload_old_states,
             sync::sync_machines,
             sync::sync_now,
@@ -774,6 +781,38 @@ pub fn run() {
             voice::voice_report,
             voice::voice_devices,
             voice::voice_set_devices,
+            external_games::external_games_state,
+            external_games::external_games_set_prefs,
+            external_games::external_games_launch,
+            external_games::external_games_rescan,
+            external_games::external_games_add_game_dir,
+            external_games::external_games_remove_game_dir,
+            external_games::external_games_add_custom,
+            external_games::external_games_remove_custom,
+            external_games::external_games_set_link,
+            external_games::external_games_set_ignored,
+            external_games::external_games_set_screenshot_prefs,
+            external_games::external_games_add_screenshot_dir,
+            external_games::external_games_remove_screenshot_dir,
+            external_games::external_games_upload_screenshot,
+            external_games::external_games_search_catalog,
+            pc_saves::pc_saves_status,
+            pc_saves::pc_saves_start,
+            pc_saves::pc_saves_stop,
+            pc_saves::pc_saves_list,
+            pc_saves::pc_saves_rescan,
+            pc_saves::pc_saves_sync_now,
+            pc_saves::pc_saves_set_enabled,
+            pc_saves::pc_saves_set_include_config,
+            pc_saves::pc_saves_resolve_conflict,
+            pc_saves::pc_saves_restore,
+            pc_saves::pc_saves_search_manifest,
+            pc_saves::pc_saves_pick_manifest,
+            pc_saves::pc_saves_snapshots,
+            retroarch::retroarch_status,
+            retroarch::retroarch_pick_config,
+            retroarch::retroarch_apply_reemu_token,
+            retroarch::retroarch_pair_with_code,
         ])
         .build(tauri::generate_context!())
         .expect("erro ao construir o app Tauri");
@@ -840,6 +879,8 @@ pub fn run() {
                 {
                     log::warn!(target: "live", "o encerramento da transmissão passou de 2 s ao fechar o app");
                 }
+                pc_saves::on_app_exit(app_handle).await;
+                external_games::on_app_exit(app_handle).await;
                 gamelog::on_game_unloaded(app_handle).await;
                 presence::on_app_exit(app_handle).await;
             });

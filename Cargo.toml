@@ -24,6 +24,8 @@ members = [
     "crates/live-feed",
     "crates/live-seat",
     "crates/voice-chat",
+    "crates/external-games",
+    "crates/pc-saves",
     "apps/desktop/src-tauri",
     # adapters de plataforma são adicionados aqui conforme forem criados:
     # "crates/core-loader-mobile",

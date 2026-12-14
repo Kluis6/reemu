@@ -9,7 +9,7 @@
 //! solto) e os handlers `{"error":{"code":"..."}}` (objeto); os dois formatos
 //! são lidos aqui. Nenhum token entra em log nem em mensagem de erro.
 
-use super::device::HardwarePayload;
+use super::device::{HardwarePayload, InstalledDeviceGamesPayload};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -278,15 +278,32 @@ impl SavesApi {
         label: &str,
         hw: &HardwarePayload,
     ) -> Result<MintedDevice, ApiError> {
+        self.partner_mint_device_for_kind(partner_access, label, "reemu", Some(hw))
+            .await
+    }
+
+    pub async fn partner_mint_device_for_kind(
+        &self,
+        partner_access: &str,
+        label: &str,
+        client_kind: &str,
+        hw: Option<&HardwarePayload>,
+    ) -> Result<MintedDevice, ApiError> {
+        let mut body = serde_json::json!({
+            "label": label,
+            "client_kind": client_kind,
+        });
+        if let (Some(obj), Some(hw_val)) = (body.as_object_mut(), hw) {
+            obj.insert(
+                "hardware".into(),
+                serde_json::to_value(hw_val).map_err(|e| ApiError::Rejected(e.to_string()))?,
+            );
+        }
         let req = self
             .http
             .post(format!("{}/api/partner/v1/save-devices", self.api))
             .bearer_auth(partner_access)
-            .json(&serde_json::json!({
-                "label": label,
-                "client_kind": "reemu",
-                "hardware": hw,
-            }));
+            .json(&body);
         read_json(req).await
     }
 
@@ -323,6 +340,19 @@ impl SavesApi {
             .bearer_auth(device_token)
             .json(&body);
         read_json(req).await
+    }
+
+    pub async fn put_own_device_games(
+        &self,
+        device_token: &str,
+        payload: &InstalledDeviceGamesPayload,
+    ) -> Result<(), ApiError> {
+        let req = self
+            .http
+            .put(format!("{}/api/v1/saves/device/games", self.api))
+            .bearer_auth(device_token)
+            .json(payload);
+        send(req).await.map(|_| ())
     }
 
     pub async fn revoke_own_device(&self, device_token: &str) -> Result<(), ApiError> {
