@@ -31,7 +31,9 @@ pub fn game_area(blit: [f32; 2], comp: Option<[f32; 4]>) -> [f32; 4] {
 
 /// Ponto `(px, py)` da área cliente `cw` × `ch` (pixels) nas coordenadas do
 /// `RETRO_DEVICE_POINTER` sobre `area` ([`game_area`]): `(x, y, dentro)`.
-/// Fora da imagem, a borda.
+/// Fora da imagem, a borda. Fora do Windows só os testes usam (a amostragem
+/// é só do Windows por enquanto).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn to_libretro(px: f64, py: f64, cw: f64, ch: f64, area: [f32; 4]) -> (i16, i16, bool) {
     let [l, t, r, b] = area.map(f64::from);
     if cw <= 0.0 || ch <= 0.0 || r <= l || b <= t {
@@ -48,10 +50,12 @@ pub fn to_libretro(px: f64, py: f64, cw: f64, ch: f64, area: [f32; 4]) -> (i16, 
 /// aberto, janela fora de foco, jogo escondido), solta um toque que estava
 /// pressionado.
 #[derive(Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct PointerPump {
     last: Option<(i16, i16, bool)>,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 impl PointerPump {
     pub fn update(&mut self, sample: Option<(i16, i16, bool)>) -> Option<(i16, i16, bool)> {
         let next = match (sample, self.last) {

@@ -267,10 +267,13 @@ fn handle_incoming_handoff(
     if wire.token != expected_token {
         return;
     }
-    let _ = stream.write_all(b"OK");
+    // A acao entra no `inbox` antes do "OK": quem encaminhou sai logo depois
+    // do OK, e o `inbox` ja precisa ter a acao (o teste de instancia unica
+    // falhou no CI do Linux com a ordem inversa, 2026-12-13).
     if let Some(ref act) = wire.action {
         *inbox.lock().unwrap_or_else(|p| p.into_inner()) = Some(act.clone());
     }
+    let _ = stream.write_all(b"OK");
     if let Some(cb) = on_handoff
         .lock()
         .unwrap_or_else(|p| p.into_inner())
