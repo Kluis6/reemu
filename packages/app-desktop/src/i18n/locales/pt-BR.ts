@@ -1468,6 +1468,8 @@ const ptBR = {
       psvita_PSVUPDAT_PUP: 'Firmware do sistema do PS Vita, da página de atualização de sistema da Sony',
       psvita_preinst_pup: 'Pacote preinst do firmware do PS Vita; a Sony o publica como PSP2UPDAT.PUP, renomeie',
       psvita_font_pup: 'Pacote de fontes do firmware do PS Vita; a Sony o publica como PSP2UPDAT.PUP, renomeie',
+      xbox_mcpx_1_0_bin: 'Boot ROM (MCPX) do Xbox, extraída do seu console',
+      xbox_Complex_4627v1_03_bin: 'BIOS flash do Xbox, extraída do seu console; também vale com o nome Complex_4627.bin',
       bbk_a4980_8_BIN: 'ROM de fontes obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4980_E_BIN: 'ROM do sistema obrigatória para o modelo A4980 do BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fontes obrigatória para o modelo A4988 do BBKEmu',

@@ -84,6 +84,8 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     // `vita3k_backend_renderer`: `auto` (o padrão declarado, segue o que o
     // app responde em `GET_PREFERRED_HW_RENDER`), `Vulkan` ou `OpenGL`.
     ("vita3k_libretro", &["vulkan", "opengl"]),
+    // `xemu_renderer`: `vulkan` (o padrão declarado) ou `opengl`.
+    ("xemu_libretro", &["vulkan", "opengl"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
@@ -431,6 +433,13 @@ pub const CATALOG: &[CatalogEntry] = &[
     // `<system>/vita3k`, instalados no 1º jogo. O cartão de memória emulado
     // (`ux0`, com os saves) fica em `<system>/vita3k/ux0`. Sem save state.
     vk("vita3k_libretro", "Vita3K", "PlayStation Vita", "GPLv2+"),
+    // --- Microsoft Xbox ---
+    // xemu (WizzardSK/xemu-libretro): Vulkan 1.3 com a negociação v1 por
+    // padrão (`xemu_renderer` declara `vulkan`); ou OpenGL core 4.0 com
+    // `SET_HW_SHARED_CONTEXT`. Exige o boot ROM `mcpx_1.0.bin` e a BIOS
+    // flash em `<system>/xemu`; o HD (`xbox_hdd.qcow2`, com os saves) e a
+    // EEPROM são criados lá quando faltam. Jogos em XISO.
+    vk("xemu_libretro", "xemu", "Xbox", "GPLv2"),
     // --- SNK / Arcade ---
     sw(
         "fbneo_libretro",
@@ -1056,6 +1065,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
         "psx",
     );
     add(word("psp"), "psp");
+    add(word("xbox") && !has("xbox 360"), "xbox");
     add(has("neo geo cd"), "neogeocd");
     add(
         !word("arcade") && (has("neo geo aes") || has("neo geo mvs")),
@@ -1556,6 +1566,8 @@ mod tests {
         assert_eq!(ids("PlayStation 2"), vec!["ps2"]);
         assert_eq!(ids("PlayStation 3"), vec!["ps3"]);
         assert_eq!(ids("PlayStation Vita"), vec!["psvita"]);
+        assert_eq!(ids("Xbox"), vec!["xbox"]);
+        assert!(ids("Xbox 360").is_empty());
         assert_eq!(
             ids("Dreamcast / NAOMI / Atomiswave"),
             vec!["dreamcast", "naomi", "atomiswave"]
@@ -1602,6 +1614,7 @@ mod tests {
         assert_eq!(system_ids("cemu_libretro"), vec!["wiiu"]);
         assert_eq!(system_ids("rpcs3_libretro"), vec!["ps3"]);
         assert_eq!(system_ids("vita3k_libretro"), vec!["psvita"]);
+        assert_eq!(system_ids("xemu_libretro"), vec!["xbox"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4584,6 +4597,61 @@ mod tests {
         "OpenGL 4.4 aceito; dados do core em vita3k/".into()
     }
 
+    /// xemu em OpenGL pelo `--run`: imagem e o HD criado em `xemu/`. O Vulkan
+    /// fica de fora: o `--run` cria o device ele mesmo, sem o
+    /// `create_device` da negociação que o xemu usa; ele é conferido pelo
+    /// teste do anel (`d3d11_zero_copy_frames_flow_through_the_ring`).
+    fn xemu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let (Some(game), Some(mcpx), Some(bios)) = (
+            std::env::var_os("REEMU_XBOX_GAME").map(PathBuf::from),
+            std::env::var_os("REEMU_XBOX_MCPX").map(PathBuf::from),
+            std::env::var_os("REEMU_XBOX_BIOS").map(PathBuf::from),
+        ) else {
+            return "jogo e BIOS pendentes (REEMU_XBOX_GAME, REEMU_XBOX_MCPX, REEMU_XBOX_BIOS)"
+                .into();
+        };
+        let system = cores_dir.join("xemu-system");
+        let saves = cores_dir.join("xemu-saves");
+        std::fs::create_dir_all(system.join("xemu")).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::copy(&mcpx, system.join("xemu").join("mcpx_1.0.bin")).unwrap();
+        std::fs::copy(&bios, system.join("xemu").join("Complex_4627v1.03.bin")).unwrap();
+        let (status, output, detail) = run_host_env(
+            host,
+            core,
+            &[
+                "--run".as_ref(),
+                cores_dir.as_os_str(),
+                "xemu_libretro".as_ref(),
+                game.as_os_str(),
+                "1200".as_ref(),
+                system.as_os_str(),
+            ],
+            &system.join("run.txt"),
+            &[
+                ("REEMU_HW_TRACE", "1".as_ref()),
+                ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                ("REEMU_RUN_OPTIONS", "xemu_renderer=opengl".as_ref()),
+            ],
+        );
+        let colored = output
+            .lines()
+            .find_map(|line| line.strip_prefix("REEMU_RUN_OK\t"))
+            .and_then(|rest| rest.split('\t').nth(1))
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0);
+        let opengl = output
+            .lines()
+            .any(|line| line == "REEMU_HW\tset_hw_render\t3\t4.0\taceito");
+        if !status.is_some_and(|status| status.success()) || !opengl || colored == 0 {
+            return format!("FALHA: xemu em OpenGL: {output}{detail}");
+        }
+        if !system.join("xemu").join("xbox_hdd.qcow2").is_file() {
+            return "FALHA: o xemu não criou xemu/xbox_hdd.qcow2".into();
+        }
+        "OpenGL 4.0 com imagem; HD criado em xemu/xbox_hdd.qcow2".into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5467,6 +5535,7 @@ mod tests {
                 ("cemu_libretro", "ok") => cemu_smoke(&host, &path, &cores_dir),
                 ("rpcs3_libretro", "ok") => rpcs3_smoke(&host, &path, &cores_dir),
                 ("vita3k_libretro", "ok") => vita3k_smoke(&host, &path, &cores_dir),
+                ("xemu_libretro", "ok") => xemu_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

@@ -1575,11 +1575,19 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 ///   `create_device` dela, com as extensões que o memory mapping usa
 ///   (`VK_KHR_buffer_device_address`); um device do frontend não as tem.
 ///   `OpenGL` fica fora: pede OpenGL core 4.4.
+/// - xemu: `xemu_renderer` declara `vulkan` como padrão
+///   (`ui/libretro_core_options.h` de `xemu-libretro`, `5bf7ad7`); é a opção
+///   que decide, não o `GET_PREFERRED_HW_RENDER`. Em Vulkan pede 1.3 pelo
+///   `get_application_info` e cria o device no `create_device` da
+///   negociação v1, com as extensões e features do renderizador dele
+///   (`xemu_vk_create_device` em `ui/libretro.c`). `opengl` fica fora: pede
+///   OpenGL core 4.0 com `SET_HW_SHARED_CONTEXT`.
 const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[
     ("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"]),
     ("cemu", "cemu_gpu_api", &["Vulkan"]),
     ("rpcs3", "rpcs3_renderer", &["vulkan"]),
     ("vita3k", "vita3k_backend_renderer", &["auto", "Vulkan"]),
+    ("xemu", "xemu_renderer", &["vulkan"]),
 ];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
@@ -3960,6 +3968,14 @@ mod vk_route_tests {
         assert!(vk_capable("vita3k_libretro", &with("auto")));
         assert!(vk_capable("vita3k_libretro", &with("Vulkan")));
         assert!(!vk_capable("vita3k_libretro", &with("OpenGL")));
+    }
+
+    #[test]
+    fn xemu_is_vulkan_unless_opengl_is_chosen() {
+        let with = |v: &str| HashMap::from([("xemu_renderer".to_string(), v.to_string())]);
+        assert!(vk_capable("xemu_libretro", &HashMap::new()));
+        assert!(vk_capable("xemu_libretro", &with("vulkan")));
+        assert!(!vk_capable("xemu_libretro", &with("opengl")));
     }
 
     #[test]

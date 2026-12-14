@@ -362,6 +362,8 @@ o card atual fica.
         - Vita3K: Vulkan pela rota in-process do Linux (o `create_device`
           do core com `VK_KHR_buffer_device_address`), OpenGL 4.4 por GLX
           e EGL, os três `.pup` e o `ux0`.
+        - xemu: Vulkan 1.3 pela rota in-process do Linux, OpenGL 4.0 com
+          contexto compartilhado por GLX e EGL, BIOS e `xbox_hdd.qcow2`.
         - Toque na tela (`RETRO_DEVICE_POINTER`): a amostragem do mouse
           sobre a subsurface do Wayland, que ainda não existe no Linux.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
@@ -1102,8 +1104,21 @@ no `emu-session`, ver `docs/historico.md`).
         `RETRO_DEVICE_POINTER` da porta 0 como toque frontal, e com L2
         segurado como o traseiro: `libretro_input.cpp`); Linux no
         [backlog](#testes-em-linux-x64).
+      - xemu integrado (2026-12-14): Xbox, em Vulkan 1.3 por padrão pela
+        rota do filho (`VK_BY_DEFAULT_CORES`, aprovado pelo dono do
+        projeto) e em OpenGL 4.0 pela opção `xemu_renderer`. O boot ROM
+        (`xemu/mcpx_1.0.bin`) e a BIOS flash
+        (`xemu/Complex_4627v1.03.bin`) entraram como arquivos de sistema
+        obrigatórios do Xbox, com os MD5 do `System.dat`; o HD
+        (`xbox_hdd.qcow2`, com os saves e o xemu-dashboard) e a EEPROM o
+        core cria em `<system>/xemu`. O catálogo passou a mapear "Xbox"
+        para `xbox`. Testado com Burnout (XISO). Pendentes: jogar além da
+        abertura, saves no HD pelo app, o save state (o core implementa,
+        ao contrário do que diz a documentação), `.iso` de redump (precisa
+        virar XISO), `.chd` e os jogos de Chihiro; Linux no
+        [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `xemu` e `xenia_edge`.
+        (etapa 6): `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

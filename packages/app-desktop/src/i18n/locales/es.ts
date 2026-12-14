@@ -1466,6 +1466,8 @@ const es: Messages = {
       psvita_PSVUPDAT_PUP: 'Firmware del sistema de PS Vita, de la página de actualización del sistema de Sony',
       psvita_preinst_pup: 'Paquete preinst del firmware de PS Vita; Sony lo publica como PSP2UPDAT.PUP, cámbiale el nombre',
       psvita_font_pup: 'Paquete de fuentes del firmware de PS Vita; Sony lo publica como PSP2UPDAT.PUP, cámbiale el nombre',
+      xbox_mcpx_1_0_bin: 'Boot ROM (MCPX) de Xbox, extraída de tu consola',
+      xbox_Complex_4627v1_03_bin: 'BIOS flash de Xbox, extraída de tu consola; también sirve con el nombre Complex_4627.bin',
       bbk_a4980_8_BIN: 'ROM de fuentes obligatoria para el modelo A4980 de BBKEmu',
       bbk_a4980_E_BIN: 'ROM del sistema obligatoria para el modelo A4980 de BBKEmu',
       bbk_a4988_8_BIN: 'ROM de fuentes obligatoria para el modelo A4988 de BBKEmu',

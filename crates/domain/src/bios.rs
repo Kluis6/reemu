@@ -1352,6 +1352,31 @@ const PSVITA: &[BiosFile] = &[
     },
 ];
 
+/// Xbox (xemu): boot ROM e BIOS flash em `xemu/`, com os nomes e MD5 do
+/// `System.dat` do libretro-database. O core também acha a BIOS como
+/// `Complex_4627.bin` e as duas na raiz de `system`
+/// (`retro_load_game` em `ui/libretro.c` de `xemu-libretro`, `5bf7ad7`);
+/// o HD (`xbox_hdd.qcow2`) e a EEPROM ele cria quando faltam.
+const XBOX: &[BiosFile] = &[
+    BiosFile {
+        filename: "mcpx_1.0.bin",
+        subfolder: Some("xemu"),
+        md5: &["d49c52a4102f6df7bcf8d0617ac475ed"],
+        required: true,
+        note: "Boot ROM (MCPX) do Xbox, extraída do seu console",
+        any_of: &[],
+    },
+    BiosFile {
+        filename: "Complex_4627v1.03.bin",
+        subfolder: Some("xemu"),
+        md5: &["39cee882148a87f93cb440b99dde3ceb"],
+        required: true,
+        note:
+            "BIOS flash do Xbox, extraída do seu console; também vale com o nome Complex_4627.bin",
+        any_of: &[],
+    },
+];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1437,6 +1462,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "wiiu" => WIIU,
         "ps3" => PS3,
         "psvita" => PSVITA,
+        "xbox" => XBOX,
         _ => &[],
     }
 }
@@ -1486,6 +1512,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "wiiu",
     "ps3",
     "psvita",
+    "xbox",
 ];
 
 #[cfg(test)]
@@ -1592,6 +1619,18 @@ mod tests {
         );
         assert!(vita.iter().all(|f| f.subfolder == Some("vita3k")));
         assert!(known_systems().contains(&"psvita"));
+    }
+
+    #[test]
+    fn xbox_boot_rom_and_bios_are_required_in_the_xemu_folder() {
+        let xbox = bios_files_for_system("xbox");
+        let names: Vec<_> = xbox.iter().map(|f| (f.filename, f.required)).collect();
+        assert_eq!(
+            names,
+            vec![("mcpx_1.0.bin", true), ("Complex_4627v1.03.bin", true)]
+        );
+        assert!(xbox.iter().all(|f| f.subfolder == Some("xemu")));
+        assert!(known_systems().contains(&"xbox"));
     }
 
     #[test]
