@@ -445,9 +445,9 @@ describe('NetplayInviteDialog', () => {
     await settle()
 
     expect(document.body.textContent).toContain(
-      'O core snes9x_libretro não está instalado e será baixado automaticamente ao aceitar.',
+      'O núcleo snes9x_libretro não está instalado e será baixado automaticamente ao aceitar.',
     )
-    const acceptBtn = actionButton('Instalar core e aceitar')
+    const acceptBtn = actionButton('Instalar núcleo e aceitar')
     expect(acceptBtn).toBeTruthy()
     expect(acceptBtn!.disabled).toBe(false)
 
@@ -456,7 +456,7 @@ describe('NetplayInviteDialog', () => {
     })
     expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
     expect(document.body.textContent).toContain(
-      'Instalando o core snes9x_libretro...',
+      'Instalando o núcleo snes9x_libretro...',
     )
 
     await act(async () => {
@@ -479,7 +479,7 @@ describe('NetplayInviteDialog', () => {
     await mountAt('/')
     await settle()
 
-    const acceptBtn = actionButton('Instalar core e aceitar')
+    const acceptBtn = actionButton('Instalar núcleo e aceitar')
     expect(acceptBtn).toBeTruthy()
 
     await act(async () => {
@@ -493,7 +493,7 @@ describe('NetplayInviteDialog', () => {
     expect(
       useToastStore.getState().queue.some((x) => x.variant === 'Error'),
     ).toBe(true)
-    expect(actionButton('Instalar core e aceitar')!.disabled).toBe(false)
+    expect(actionButton('Instalar núcleo e aceitar')!.disabled).toBe(false)
   })
 
   it('cancels invite cleanly if user declines while core is downloading', async () => {
@@ -517,7 +517,7 @@ describe('NetplayInviteDialog', () => {
     await settle()
 
     await act(async () => {
-      actionButton('Instalar core e aceitar')!.click()
+      actionButton('Instalar núcleo e aceitar')!.click()
     })
     expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
 
@@ -637,7 +637,7 @@ describe('NetplayInviteDialog', () => {
     await settle()
 
     expect(document.body.textContent).toContain(
-      'Instale o core snes9x_libretro para aceitar.',
+      'Instale o núcleo snes9x_libretro para aceitar.',
     )
     const acceptBtn = actionButton('Aceitar')
     expect(acceptBtn).toBeTruthy()
@@ -667,9 +667,9 @@ describe('NetplayInviteDialog', () => {
     await settle()
 
     expect(document.body.textContent).toContain(
-      'Este core não foi verificado para jogar online.',
+      'Este núcleo não foi verificado para jogar online.',
     )
-    expect(actionButton('Instalar core e aceitar')).toBeUndefined()
+    expect(actionButton('Instalar núcleo e aceitar')).toBeUndefined()
     const acceptBtn = actionButton('Aceitar')
     expect(acceptBtn).toBeTruthy()
     expect(acceptBtn!.disabled).toBe(true)

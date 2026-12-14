@@ -95,8 +95,8 @@ describe('SettingsLibrary (Gerenciar biblioteca)', () => {
     expect(text).toContain('Super Nintendo')
     expect(text).toContain('2 jogos')
     // seletor no padrão dos blocos: rótulo e valor atual no próprio botão
-    const select = buttons().find((b) => b.getAttribute('aria-label')?.startsWith('Core padrão'))
-    expect(select?.getAttribute('aria-label')).toBe('Core padrão: Automático (por extensão)')
+    const select = buttons().find((b) => b.getAttribute('aria-label')?.startsWith('Núcleo padrão'))
+    expect(select?.getAttribute('aria-label')).toBe('Núcleo padrão: Automático (por extensão)')
     // os textos de explicação saíram (pedido do usuário, 2026-11-10)
     expect(text).not.toContain('core padrão e remoção')
   })
