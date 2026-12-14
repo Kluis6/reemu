@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   syncSetPaused: vi.fn(),
   syncSetSavesEnabled: vi.fn(),
   syncSetStatesEnabled: vi.fn(),
+  syncSetGamesInventoryEnabled: vi.fn(),
   syncUploadOldStates: vi.fn(),
   syncConflicts: vi.fn(),
   syncResolve: vi.fn(),
@@ -87,6 +88,7 @@ const OFF: SyncStatus = {
   lastPassAt: null,
   savesEnabled: true,
   statesEnabled: true,
+  gamesInventoryEnabled: false,
   conflicts: 0,
   statesLocalOnly: 0,
   statesWiped: 0,
@@ -318,6 +320,18 @@ describe('SettingsSync', () => {
   it('the game saves switch is disabled while sync is off', async () => {
     await mount()
     expect([...host.querySelectorAll<HTMLInputElement>('[role="switch"]')][1].disabled).toBe(true)
+  })
+
+  it('keeps the installed games inventory switch off by default and toggles via syncSetGamesInventoryEnabled', async () => {
+    api.syncStatus.mockResolvedValue(ON)
+    api.syncSetGamesInventoryEnabled.mockResolvedValue({ ...ON, gamesInventoryEnabled: true })
+    await mount()
+    const inv = () => [...host.querySelectorAll<HTMLInputElement>('[role="switch"]')][3]
+    expect(inv().checked).toBe(false)
+    await act(async () => inv().click())
+    await settle()
+    expect(api.syncSetGamesInventoryEnabled).toHaveBeenCalledWith(true)
+    expect(inv().checked).toBe(true)
   })
 
   it('hides Conflitos with zero and resolves the conflicts one after another', async () => {

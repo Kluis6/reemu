@@ -2,6 +2,15 @@
 //! Windows and Linux. Every I/O root is a parameter so the parsers can run
 //! against `tests/fixtures/detect/` without a real launcher install.
 //!
+//! Sources:
+//! - Valve KeyValues (`libraryfolders.vdf`, `appmanifest_*.acf`):
+//!   <https://developer.valvesoftware.com/wiki/KeyValues>.
+//! - Heroic Games Launcher config layout (`installed.json`, `GamesConfig`):
+//!   <https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher>.
+//! - Epic `Manifests/*.item` and `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`:
+//!   not officially specified by Epic/GOG (`nao verificado oficialmente`);
+//!   read defensively in read-only mode.
+//!
 //! Global constraint (spec D13, rule 16): detection only reads launcher
 //! metadata; it never writes to the collection.
 
@@ -55,9 +64,7 @@ pub struct Sources {
 impl Sources {
     pub fn discover() -> Sources {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-        let steam_root = steamlocate::SteamDir::locate()
-            .ok()
-            .map(|d| d.path().to_path_buf());
+        let steam_root = locate_steam_root(&home);
         let mut heroic = vec![
             home.join(".config/heroic"),
             home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"),
@@ -76,6 +83,66 @@ impl Sources {
             gog_registry: Box::new(gog_registry_windows),
             home,
         }
+    }
+}
+
+/// Localiza a instalacao principal do Steam sem depender de crates externos:
+/// no Windows le `HKCU\Software\Valve\Steam\SteamPath` /
+/// `HKLM\SOFTWARE\WOW6432Node\Valve\Steam\InstallPath` e faz fallback para
+/// `%ProgramFiles(x86)%\Steam`; no Linux/macOS verifica os caminhos padrao
+/// documentados pela Valve / XDG / Flatpak.
+fn locate_steam_root(home: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        use winreg::RegKey;
+
+        if let Ok(hkcu) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
+            if let Ok(raw) = hkcu.get_value::<String, _>("SteamPath") {
+                let p = PathBuf::from(raw.trim());
+                if p.is_dir() {
+                    return Some(p);
+                }
+            }
+        }
+        for sub in [
+            "SOFTWARE\\WOW6432Node\\Valve\\Steam",
+            "SOFTWARE\\Valve\\Steam",
+        ] {
+            if let Ok(hklm) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(sub) {
+                if let Ok(raw) = hklm.get_value::<String, _>("InstallPath") {
+                    let p = PathBuf::from(raw.trim());
+                    if p.is_dir() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        for env_key in ["ProgramFiles(x86)", "ProgramFiles"] {
+            if let Some(base) = std::env::var_os(env_key) {
+                let p = PathBuf::from(base).join("Steam");
+                if p.is_dir() {
+                    return Some(p);
+                }
+            }
+        }
+        let _ = home;
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        for cand in [
+            home.join(".local/share/Steam"),
+            home.join(".steam/steam"),
+            home.join(".steam/root"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+            home.join("Library/Application Support/Steam"),
+        ] {
+            if cand.is_dir() {
+                return Some(cand);
+            }
+        }
+        None
     }
 }
 

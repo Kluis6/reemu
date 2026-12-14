@@ -2,6 +2,28 @@
 //! `.GamingRoot` e `GamingServices`), manifestos locais `goggame-*.info`,
 //! Riot Games, Registro `Uninstall` (Battle.net / GOG offline) e mapeamento de
 //! pastas locais de jogos e `GameConfigStore` do Windows.
+//!
+//! Fontes oficiais consultadas e itens sem especificação pública formal:
+//! - Esquema XML `MicrosoftGame.config` (`<Identity>`, `<StoreId>`,
+//!   `<ExecutableList>`, `<ShellVisuals>`) e `gamelaunchhelper.exe` no GDK:
+//!   Microsoft Learn, *MicrosoftGame.config overview* e *Element reference*,
+//!   <https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/pc-dev/tutorials/pc-tutorial-mgc>
+//!   e <https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/system/xgame/microsoftgameconfig/microsoftgameconfig-nav>.
+//! - Chaves `Uninstall` do Windows (`DisplayName`, `InstallLocation`,
+//!   `WOW6432Node`): Microsoft Learn,
+//!   <https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key>,
+//!   e `Inno Setup: App Path` na documentação oficial do Inno Setup:
+//!   <https://jrsoftware.org/ishelp/>.
+//! - Cabeçalho binário `<Unidade>:\.GamingRoot` (`RGBX\x01\x00\x00\x00` +
+//!   destino UTF-16LE) e chave `HKLM\SOFTWARE\Microsoft\GamingServices\PackageRepository\Root`:
+//!   **não verificado oficialmente** (a Microsoft não publica especificação
+//!   pública formal desses artefatos internos do Gaming Services; leitura
+//!   defensiva validada pela presença real de `MicrosoftGame.config`).
+//! - Manifestos locais `goggame-<id>.info` (GOG), `%ProgramData%\Riot Games\Metadata\*\*.yaml`
+//!   (Riot Client) e `HKCU\System\GameConfigStore\Children` (Windows Game Bar):
+//!   **não verificado oficialmente** (formatos internos sem especificação
+//!   pública formal dos fabricantes; lidos de forma tolerante e validados por
+//!   assinatura real de executável/engine no disco).
 
 use crate::discover::{external_game_key, InstalledGame, Store};
 use crate::matcher::{is_ignored_process_name, norm_components};
@@ -189,6 +211,7 @@ pub fn parse_gaming_root(bytes: &[u8], drive_root: &Path) -> Option<PathBuf> {
 
 /// Descobre raízes padrões do Xbox App e pastas comuns de jogos locais nos discos.
 pub fn discover_default_game_roots(home: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut xbox_roots = Vec::new();
     let mut local_roots = Vec::new();
 

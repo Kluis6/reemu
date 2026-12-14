@@ -1,3 +1,7 @@
+//! Esquema e índice de busca do manifesto Ludusavi (`schema.yaml` /
+//! `schema.strict.yaml`), conforme especificação oficial upstream:
+//! <https://github.com/mtkennerly/ludusavi-manifest>.
+
 use crate::Error;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;

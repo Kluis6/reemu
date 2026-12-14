@@ -117,13 +117,13 @@ impl std::fmt::Debug for HttpApi {
 
 impl HttpApi {
     pub fn new(base: &str, token: &str) -> HttpApi {
+        let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(600));
+        #[cfg(test)]
+        let builder = builder.no_proxy();
         HttpApi {
             base: base.trim_end_matches('/').to_string(),
             token: token.to_string(),
-            client: reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(600))
-                .build()
-                .expect("reqwest client"),
+            client: builder.build().expect("reqwest client"),
         }
     }
 
@@ -397,19 +397,155 @@ impl TokenStore for FileTokenStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{
-        extract::Multipart,
-        http::HeaderMap,
-        routing::{get, post},
-        Json, Router,
-    };
     use std::sync::{Arc, Mutex};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+    type MultipartPartMeta = (String, Option<String>, usize);
 
     #[derive(Default)]
     struct Seen {
         auth: Vec<String>,
-        parts: Vec<(String, Option<String>, usize)>,
+        parts: Vec<MultipartPartMeta>,
         base_version_id_calls: Vec<Option<String>>,
+    }
+
+    fn extract_quoted_attr(header_line: &str, attr: &str) -> Option<String> {
+        let needle = format!("{attr}=\"");
+        let start = header_line.find(&needle)? + needle.len();
+        let rest = &header_line[start..];
+        let end = rest.find('"')?;
+        Some(rest[..end].to_string())
+    }
+
+    fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        if needle.is_empty() || haystack.len() < needle.len() {
+            return None;
+        }
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+
+    fn parse_multipart_body(
+        content_type: &str,
+        body: &[u8],
+    ) -> (Vec<MultipartPartMeta>, Option<String>) {
+        let boundary = content_type
+            .split(';')
+            .map(str::trim)
+            .find_map(|p| p.strip_prefix("boundary="))
+            .map(|b| b.trim_matches('"'))
+            .unwrap_or("");
+        if boundary.is_empty() {
+            return (Vec::new(), None);
+        }
+        let open = format!("--{boundary}").into_bytes();
+        let next_delim = format!("\r\n--{boundary}").into_bytes();
+        let Some(first) = find_subslice(body, &open) else {
+            return (Vec::new(), None);
+        };
+        let mut pos = first + open.len();
+        let mut parts = Vec::new();
+        let mut base_version_id = None;
+
+        while pos + 2 <= body.len() {
+            if &body[pos..pos + 2] == b"--" {
+                break;
+            }
+            if &body[pos..pos + 2] == b"\r\n" {
+                pos += 2;
+            }
+            let Some(rel_end) = find_subslice(&body[pos..], &next_delim) else {
+                break;
+            };
+            let part = &body[pos..pos + rel_end];
+            if let Some(hdr_end) = find_subslice(part, b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&part[..hdr_end]);
+                let payload = &part[hdr_end + 4..];
+                let mut name = String::new();
+                let mut fname = None;
+                for line in headers.lines() {
+                    if line
+                        .to_ascii_lowercase()
+                        .starts_with("content-disposition:")
+                    {
+                        if let Some(n) = extract_quoted_attr(line, "name") {
+                            name = n;
+                        }
+                        fname = extract_quoted_attr(line, "filename");
+                    }
+                }
+                if name == "base_version_id" {
+                    base_version_id = Some(String::from_utf8_lossy(payload).into_owned());
+                }
+                parts.push((name, fname, payload.len()));
+            }
+            pos += rel_end + next_delim.len();
+        }
+        (parts, base_version_id)
+    }
+
+    struct ListResponder {
+        seen: Arc<Mutex<Seen>>,
+    }
+
+    impl Respond for ListResponder {
+        fn respond(&self, req: &Request) -> ResponseTemplate {
+            if let Some(auth) = req.headers.get("authorization") {
+                if let Ok(s) = auth.to_str() {
+                    self.seen.lock().unwrap().auth.push(s.to_string());
+                }
+            }
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "save_id": "s1",
+                "filename": "snapshot.json",
+                "kind": "file",
+                "platform": "pc",
+                "core": "steam:1",
+                "slug": "Game",
+                "visibility": "private",
+                "version_count": 3,
+                "current": {
+                    "version_id": "v3",
+                    "content_hash": "h",
+                    "size_bytes": 10,
+                    "server_created_at": "2026-09-28T00:00:00Z",
+                    "last_seen_at": "2026-09-28T00:00:00Z",
+                    "source_client": "companion",
+                    "origin_media": "unknown",
+                    "device_token_id": "dev"
+                }
+            }]))
+        }
+    }
+
+    struct BatchResponder {
+        seen: Arc<Mutex<Seen>>,
+        batch_status: u16,
+        error_body: serde_json::Value,
+    }
+
+    impl Respond for BatchResponder {
+        fn respond(&self, req: &Request) -> ResponseTemplate {
+            let ct = req
+                .headers
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let (parts, base_vid) = parse_multipart_body(ct, &req.body);
+            {
+                let mut g = self.seen.lock().unwrap();
+                g.parts.extend(parts);
+                g.base_version_id_calls.push(base_vid);
+            }
+            if (200..300).contains(&self.batch_status) {
+                ResponseTemplate::new(self.batch_status).set_body_json(serde_json::json!({
+                    "snapshot": { "save_id": "s1", "version_id": "v4", "deduplicated": false },
+                    "files": [{ "path": "<base>/a.sav", "save_id": "a", "version_id": "va", "deduplicated": false }]
+                }))
+            } else {
+                ResponseTemplate::new(self.batch_status).set_body_json(self.error_body.clone())
+            }
+        }
     }
 
     async fn serve(
@@ -417,68 +553,36 @@ mod tests {
         batch_status: u16,
         error_body: serde_json::Value,
         content: Vec<u8>,
-    ) -> String {
-        let s1 = seen.clone();
-        let s2 = seen.clone();
-        let app = Router::new()
-            .route(
-                "/api/v1/saves",
-                get(move |h: HeaderMap| {
-                    let s = s1.clone();
-                    async move {
-                        s.lock().unwrap().auth.push(h.get("authorization").unwrap().to_str().unwrap().to_string());
-                        Json(serde_json::json!([{ "save_id": "s1", "filename": "snapshot.json", "kind": "file", "platform": "pc", "core": "steam:1", "slug": "Game", "visibility": "private", "version_count": 3, "current": { "version_id": "v3", "content_hash": "h", "size_bytes": 10, "server_created_at": "2026-09-28T00:00:00Z", "last_seen_at": "2026-09-28T00:00:00Z", "source_client": "companion", "origin_media": "unknown", "device_token_id": "dev" } }]))
-                    }
-                }),
-            )
-            .route(
-                "/api/v1/saves/batch",
-                post(move |mut mp: Multipart| {
-                    let s = s2.clone();
-                    let error_body = error_body.clone();
-                    async move {
-                        let mut base_version_id: Option<String> = None;
-                        while let Some(f) = mp.next_field().await.unwrap() {
-                            let name = f.name().unwrap_or("").to_string();
-                            let fname = f.file_name().map(|x| x.to_string());
-                            let bytes = f.bytes().await.unwrap();
-                            if name == "base_version_id" {
-                                base_version_id = Some(String::from_utf8_lossy(&bytes).into_owned());
-                            }
-                            s.lock().unwrap().parts.push((name, fname, bytes.len()));
-                        }
-                        s.lock().unwrap().base_version_id_calls.push(base_version_id);
-                        let status = axum::http::StatusCode::from_u16(batch_status).unwrap();
-                        if status.is_success() {
-                            (
-                                status,
-                                Json(serde_json::json!({ "snapshot": { "save_id": "s1", "version_id": "v4", "deduplicated": false }, "files": [{ "path": "<base>/a.sav", "save_id": "a", "version_id": "va", "deduplicated": false }] })),
-                            )
-                        } else {
-                            (status, Json(error_body))
-                        }
-                    }
-                }),
-            )
-            .route(
-                "/api/v1/saves/:id/versions/:v/content",
-                get(move || {
-                    let content = content.clone();
-                    async move { content }
-                }),
-            );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
-        format!("http://{addr}")
+    ) -> (MockServer, String) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/saves"))
+            .respond_with(ListResponder { seen: seen.clone() })
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/saves/batch"))
+            .respond_with(BatchResponder {
+                seen,
+                batch_status,
+                error_body,
+            })
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/saves/s1/versions/v3/content"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(content))
+            .mount(&server)
+            .await;
+        let uri = server.uri();
+        (server, uri)
     }
 
     #[tokio::test]
     async fn lists_snapshots_with_the_bearer_and_downloads_bytes() {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(seen.clone(), 201, serde_json::json!({}), b"bytes!".to_vec()).await;
+        let (_srv, base) =
+            serve(seen.clone(), 201, serde_json::json!({}), b"bytes!".to_vec()).await;
         let api = HttpApi::new(&base, "asv_abc");
         let rows = api.list_pc_snapshots().await.unwrap();
         assert_eq!(rows[0].core, "steam:1");
@@ -499,7 +603,7 @@ mod tests {
             .map(|i| (i % 251) as u8)
             .collect();
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(seen, 201, serde_json::json!({}), big.clone()).await;
+        let (_srv, base) = serve(seen, 201, serde_json::json!({}), big.clone()).await;
         let api = HttpApi::new(&base, "asv_abc");
         let downloaded = api.download_version("s1", "v3").await.unwrap();
         assert_eq!(downloaded.len(), big.len());
@@ -509,7 +613,7 @@ mod tests {
     #[tokio::test]
     async fn upload_batch_sends_the_snapshot_and_indexed_file_parts() {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(seen.clone(), 201, serde_json::json!({}), Vec::new()).await;
+        let (_srv, base) = serve(seen.clone(), 201, serde_json::json!({}), Vec::new()).await;
         let api = HttpApi::new(&base, "asv_abc");
         let out = api
             .upload_batch(
@@ -547,7 +651,7 @@ mod tests {
     #[tokio::test]
     async fn api_errors_carry_the_server_code() {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(
+        let (_srv, base) = serve(
             seen,
             409,
             serde_json::json!({ "error": { "code": "reference_stale", "path": "<base>/b.sav" } }),
@@ -566,7 +670,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_moved_error_carries_the_current_version_id() {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(
+        let (_srv, base) = serve(
             seen,
             409,
             serde_json::json!({ "error": { "code": "snapshot_moved", "current_version_id": "v9" } }),
@@ -589,7 +693,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_moved_error_tolerates_a_null_current_version_id() {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let base = serve(
+        let (_srv, base) = serve(
             seen,
             409,
             serde_json::json!({ "error": { "code": "snapshot_moved", "current_version_id": null } }),
@@ -612,42 +716,51 @@ mod tests {
     /// content-type and the body's length, per request.
     type ProbeSeen = Arc<Mutex<Vec<(String, Option<String>, Option<String>, usize)>>>;
 
-    async fn serve_probe(status: u16, body: serde_json::Value) -> (String, ProbeSeen) {
+    struct ProbeResponder {
+        seen: ProbeSeen,
+        status: u16,
+        body: serde_json::Value,
+    }
+
+    impl Respond for ProbeResponder {
+        fn respond(&self, req: &Request) -> ResponseTemplate {
+            let header = |n: &str| {
+                req.headers
+                    .get(n)
+                    .and_then(|v| v.to_str().ok())
+                    .map(String::from)
+            };
+            self.seen.lock().unwrap().push((
+                header("authorization").unwrap_or_default(),
+                header("content-length"),
+                header("content-type"),
+                req.body.len(),
+            ));
+            ResponseTemplate::new(self.status).set_body_json(self.body.clone())
+        }
+    }
+
+    async fn serve_probe(status: u16, body: serde_json::Value) -> (MockServer, String, ProbeSeen) {
         let seen: ProbeSeen = Arc::new(Mutex::new(Vec::new()));
-        let s = seen.clone();
-        let app = Router::new().route(
-            "/api/v1/saves/batch",
-            post(move |h: HeaderMap, bytes: axum::body::Bytes| {
-                let s = s.clone();
-                let body = body.clone();
-                async move {
-                    let header = |n: &str| h.get(n).map(|v| v.to_str().unwrap().to_string());
-                    s.lock().unwrap().push((
-                        header("authorization").unwrap_or_default(),
-                        header("content-length"),
-                        header("content-type"),
-                        bytes.len(),
-                    ));
-                    (
-                        axum::http::StatusCode::from_u16(status).unwrap(),
-                        Json(body),
-                    )
-                }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
-        (format!("http://{addr}"), seen)
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/saves/batch"))
+            .respond_with(ProbeResponder {
+                seen: seen.clone(),
+                status,
+                body,
+            })
+            .mount(&server)
+            .await;
+        let uri = server.uri();
+        (server, uri, seen)
     }
 
     /// Ruling R-C42: the write probe is an empty POST with the device
     /// bearer; 423 is `device_paused`, any other 4xx got past the pause.
     #[tokio::test]
     async fn probe_write_sends_an_empty_post_and_reads_423_as_device_paused() {
-        let (base, seen) = serve_probe(
+        let (_srv, base, seen) = serve_probe(
             423,
             serde_json::json!({ "error": { "code": "device_paused" } }),
         )
@@ -665,7 +778,7 @@ mod tests {
         );
 
         // A 423 whose body names no code is still the pause.
-        let (base, _) = serve_probe(423, serde_json::json!({})).await;
+        let (_srv, base, _) = serve_probe(423, serde_json::json!({})).await;
         let err = HttpApi::new(&base, "asv_abc")
             .probe_write()
             .await
@@ -673,7 +786,7 @@ mod tests {
         assert_eq!(api_error_code(&err), Some("device_paused"));
 
         for status in [400u16, 402, 413] {
-            let (base, _) = serve_probe(
+            let (_srv, base, _) = serve_probe(
                 status,
                 serde_json::json!({ "error": { "code": "validation_failed" } }),
             )
@@ -684,7 +797,7 @@ mod tests {
             );
         }
 
-        let (base, _) = serve_probe(503, serde_json::json!({})).await;
+        let (_srv, base, _) = serve_probe(503, serde_json::json!({})).await;
         let err = HttpApi::new(&base, "asv_abc")
             .probe_write()
             .await

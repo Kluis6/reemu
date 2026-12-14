@@ -22,6 +22,9 @@ const SAVES_ENABLED_KEY: &str = "sync.saves_enabled";
 const STATES_ENABLED_KEY: &str = "sync.states_enabled";
 const HW_FINGERPRINT_KEY: &str = "sync.hw_fingerprint";
 const HW_SENT_AT_KEY: &str = "sync.hw_sent_at";
+/// Interruptor separado do inventário de jogos instalados (`PUT /api/v1/saves/device/games`):
+/// ausente vale desligado (só `"1"` liga).
+const GAMES_INVENTORY_ENABLED_KEY: &str = "sync.games_inventory_enabled";
 const GAMES_FINGERPRINT_KEY: &str = "sync.games_fingerprint";
 const GAMES_SENT_AT_KEY: &str = "sync.games_sent_at";
 /// Os últimos GPU, backend e driver enviados (JSON), para não apagá-los
@@ -320,6 +323,7 @@ impl DeviceStore {
             STATES_ENABLED_KEY,
             HW_FINGERPRINT_KEY,
             HW_SENT_AT_KEY,
+            GAMES_INVENTORY_ENABLED_KEY,
             GAMES_FINGERPRINT_KEY,
             GAMES_SENT_AT_KEY,
             HW_GPU_KEY,
@@ -441,6 +445,21 @@ impl DeviceStore {
 
     pub async fn set_hw_sent_at(&self, secs: i64) -> Result<(), String> {
         self.set(HW_SENT_AT_KEY, &secs.to_string()).await
+    }
+
+    /// O inventário de jogos instalados desta máquina pode ser enviado ao
+    /// servidor? Ausente vale não (opt-in explícito separado do Cloud Save).
+    pub async fn games_inventory_enabled(&self) -> Result<bool, String> {
+        Ok(self.get(GAMES_INVENTORY_ENABLED_KEY).await?.as_deref() == Some("1"))
+    }
+
+    pub async fn set_games_inventory_enabled(&self, on: bool) -> Result<(), String> {
+        self.set_flag(GAMES_INVENTORY_ENABLED_KEY, on).await?;
+        if !on {
+            let _ = self.repo.state_delete(GAMES_FINGERPRINT_KEY).await;
+            let _ = self.repo.state_delete(GAMES_SENT_AT_KEY).await;
+        }
+        Ok(())
     }
 
     pub async fn games_fingerprint(&self) -> Result<Option<String>, String> {

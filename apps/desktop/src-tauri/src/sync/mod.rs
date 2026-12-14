@@ -396,9 +396,9 @@ impl SyncService {
     }
 
     /// Envia o inventário de jogos instalados na máquina quando mudou ou após
-    /// 24 h. Se o servidor ainda não expõe `PUT /api/v1/saves/device/games`
-    /// (`404`), ignora silenciosamente sem gravar o fingerprint, para tentar de
-    /// novo na próxima passada após o deploy.
+    /// 24 h, somente quando o usuário ativou explicitamente a opção separada
+    /// `sync.games_inventory_enabled`. Se o servidor responder `404`, registra
+    /// aviso no log sem gravar o fingerprint.
     pub(crate) async fn refresh_installed_games_with(
         &self,
         alva: &Alvanista,
@@ -412,6 +412,11 @@ impl SyncService {
         }
         if !self.devices.enabled().await.map_err(failed)?
             || self.devices.paused().await.map_err(failed)?
+            || !self
+                .devices
+                .games_inventory_enabled()
+                .await
+                .map_err(failed)?
         {
             return Ok(());
         }
@@ -440,7 +445,12 @@ impl SyncService {
             .ok_or(SyncError::Revoked)?;
         match self.api.put_own_device_games(&token, &payload).await {
             Ok(()) => {}
-            Err(ApiError::NotFound) => return Ok(()),
+            Err(ApiError::NotFound) => {
+                log::warn!(
+                    "sync: PUT /api/v1/saves/device/games respondeu 404; inventario de jogos instalados nao atualizado"
+                );
+                return Ok(());
+            }
             Err(e) => return Err(SyncError::from(e)),
         }
         self.devices
@@ -448,6 +458,26 @@ impl SyncService {
             .await
             .map_err(failed)?;
         self.devices.set_games_sent_at(now).await.map_err(failed)
+    }
+
+    pub(crate) async fn is_games_inventory_enabled(&self) -> bool {
+        self.devices
+            .games_inventory_enabled()
+            .await
+            .unwrap_or(false)
+    }
+
+    async fn clear_remote_installed_games(&self) {
+        let Ok(Some(token)) = self.devices.token() else {
+            return;
+        };
+        if let Err(e) = self
+            .api
+            .put_own_device_games(&token, &InstalledDeviceGamesPayload::default())
+            .await
+        {
+            log::debug!("sync: limpeza do inventario remoto de jogos terminou em {e}");
+        }
     }
 
     /// GPU desconhecida agora (o wgpu não abriu): em vez de mandar campos
@@ -595,6 +625,83 @@ impl SyncService {
             .unwrap_or_else(device::default_label)
     }
 
+    /// Informa se a conta conectada possui o escopo `saves` para emitir um token
+    /// dedicado ao RetroArch sem reutilizar o token do chaveiro do ReEmu.
+    pub(crate) async fn can_mint_retroarch_token(&self, alva: &Alvanista) -> bool {
+        let status = alva.status().await;
+        status.connected && status.scopes.iter().any(|s| s == config_scope_saves())
+    }
+
+    /// Emite um aparelho `client_kind: "retroarch"` dedicado para gravar em
+    /// `retroarch.cfg`, mantendo o token `asv_...` do ReEmu isolado no chaveiro.
+    pub(crate) async fn mint_retroarch_device(
+        &self,
+        alva: &Alvanista,
+    ) -> Result<api::MintedDevice, SyncError> {
+        let status = alva.status().await;
+        if !status.connected {
+            return Err(SyncError::NoAccount);
+        }
+        if !status.scopes.iter().any(|s| s == config_scope_saves()) {
+            return Err(SyncError::NeedsConsent);
+        }
+        let base_label = self.current_device_label().await;
+        let label = {
+            let candidate = device::clean_label(&format!("RetroArch ({base_label})"));
+            if candidate.is_empty() {
+                "RetroArch".to_owned()
+            } else {
+                candidate
+            }
+        };
+
+        let mut tokens = match alva.session_tokens().await {
+            Ok(Some(t)) => t,
+            Ok(None) => return Err(SyncError::NoAccount),
+            Err(e) => {
+                log::warn!("sync: nao leu a sessao para emitir token do RetroArch: {e}");
+                return Err(SyncError::Keyring);
+            }
+        };
+        let mut minted = self
+            .api
+            .partner_mint_device_for_kind(&tokens.access_token, &label, "retroarch", None)
+            .await;
+        if matches!(minted, Err(ApiError::Unauthorized)) {
+            tokens = alva.renew(&tokens).await.map_err(renew_error)?;
+            minted = self
+                .api
+                .partner_mint_device_for_kind(&tokens.access_token, &label, "retroarch", None)
+                .await;
+        }
+        match minted {
+            Ok(m) => Ok(m),
+            Err(ApiError::Unauthorized) => Err(SyncError::NoAccount),
+            Err(ApiError::TierInsufficient { .. }) => {
+                alva.note_no_save_sync().await;
+                Err(SyncError::NoTier)
+            }
+            Err(other) => Err(SyncError::from(other)),
+        }
+    }
+
+    /// Revoga um token externo substituído em `retroarch.cfg`, garantindo nunca
+    /// revogar o próprio token do ReEmu caso estivesse gravado por versão antiga.
+    pub(crate) async fn revoke_external_device_token(&self, token: &str) {
+        let clean = token.trim();
+        if !clean.starts_with("asv_") {
+            return;
+        }
+        if self.current_device_token().ok().flatten().as_deref() == Some(clean) {
+            return;
+        }
+        if let Err(e) = self.api.revoke_own_device(clean).await {
+            if !matches!(e, ApiError::Unauthorized | ApiError::NotFound) {
+                log::debug!("sync: revogacao de token anterior do RetroArch terminou em {e}");
+            }
+        }
+    }
+
     pub async fn forget_device(&self, revoke: bool) -> Result<(), SyncError> {
         let (api, devices) = (self.api.clone(), self.devices.clone());
         let joined = tokio::spawn(async move { forget_now(&api, &devices, revoke).await }).await;
@@ -683,6 +790,11 @@ impl SyncService {
         let paused_local = self.devices.paused().await.map_err(failed)?;
         let saves_enabled = self.devices.saves_enabled().await.map_err(failed)?;
         let states_enabled = self.devices.states_enabled().await.map_err(failed)?;
+        let games_inventory_enabled = self
+            .devices
+            .games_inventory_enabled()
+            .await
+            .map_err(failed)?;
         // Pelo SQLite: vale logo ao abrir o app e com os game saves desligados
         // (resolver segue valendo, R19).
         let conflicts = match self.conflicts.conflicts_all().await {
@@ -701,6 +813,7 @@ impl SyncService {
             paused_site,
             saves_enabled,
             states_enabled,
+            games_inventory_enabled,
             revoked,
             label: device
                 .as_ref()
@@ -892,6 +1005,22 @@ impl SyncService {
         } else {
             // A passada de states em curso não grava mais nada (N3).
             self.runtime().forget_states();
+        }
+        self.status_with(alva, hw).await
+    }
+
+    async fn set_games_inventory_enabled_with(
+        &self,
+        alva: &Alvanista,
+        on: bool,
+        hw: HardwarePayload,
+    ) -> Result<SyncStatus, SyncError> {
+        self.devices
+            .set_games_inventory_enabled(on)
+            .await
+            .map_err(failed)?;
+        if !on {
+            self.clear_remote_installed_games().await;
         }
         self.status_with(alva, hw).await
     }
@@ -1107,6 +1236,9 @@ pub struct SyncStatus {
     pub saves_enabled: bool,
     /// O interruptor dos save states (`sync.states_enabled`).
     pub states_enabled: bool,
+    /// O interruptor separado do inventário de jogos instalados desta máquina
+    /// (`sync.games_inventory_enabled`, desligado por padrão).
+    pub games_inventory_enabled: bool,
     pub revoked: bool,
     pub device_id: Option<String>,
     pub label: String,
@@ -1312,6 +1444,29 @@ pub async fn sync_set_states_enabled(app: AppHandle, enabled: bool) -> Result<Sy
     status
 }
 
+/// Interruptor separado do inventário de jogos instalados (`PUT /api/v1/saves/device/games`),
+/// desligado por padrão. Ao ligar, dispara um envio imediato em background; ao desligar,
+/// limpa a lista remota deste aparelho.
+#[tauri::command]
+pub async fn sync_set_games_inventory_enabled(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<SyncStatus, String> {
+    let (sync, alva) = services(&app)?;
+    let status = sync
+        .set_games_inventory_enabled_with(&alva, enabled, current_hardware(&app))
+        .await
+        .map_err(|e| e.to_string())?;
+    if enabled {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            sync_installed_games(&handle).await;
+        });
+    }
+    emit_status(&app);
+    Ok(status)
+}
+
 /// "Enviar os states antigos também" (D127): os states que um "apagar tudo"
 /// no site deixou só nesta máquina sobem de novo.
 #[tauri::command]
@@ -1476,6 +1631,9 @@ pub(crate) async fn sync_installed_games(app: &AppHandle) {
     let Ok((sync, alva)) = services(app) else {
         return;
     };
+    if !sync.is_games_inventory_enabled().await {
+        return;
+    }
     let payload = collect_installed_games_payload(app).await;
     if let Err(e) = sync.refresh_installed_games_with(&alva, payload).await {
         if !matches!(

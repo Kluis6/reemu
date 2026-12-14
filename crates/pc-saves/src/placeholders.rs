@@ -3,6 +3,9 @@
 //! (`expand`), and turns a matched file into the portable D95 stored path and
 //! back (`stored_path`, `local_path`). Also `rule_applies`, which decides
 //! whether a file rule's `when` constraints match this OS and store.
+//!
+//! Official placeholder and glob evaluation specification:
+//! <https://github.com/mtkennerly/ludusavi-manifest#format-specification>.
 
 use crate::manifest::When;
 use crate::Error;
@@ -335,12 +338,77 @@ fn segment_matches(t: &str, p: &str) -> bool {
     if !pattern.contains(['*', '?', '[']) {
         return pattern.eq_ignore_ascii_case(p);
     }
-    globset::GlobBuilder::new(&pattern)
-        .literal_separator(true)
-        .case_insensitive(true)
-        .build()
-        .map(|g| g.compile_matcher().is_match(p))
+    compile_segment_glob(&pattern, true)
+        .map(|re| re.is_match(p))
         .unwrap_or(false)
+}
+
+/// Compila um glob de segmento unico (`*`, `?`, `[...]`, `[!...]`) para regex
+/// sem atravessar separadores de caminho (`/` ou `\`).
+pub(crate) fn compile_segment_glob(pattern: &str, case_insensitive: bool) -> Option<regex::Regex> {
+    let mut re = String::with_capacity(pattern.len() * 2 + 4);
+    re.push('^');
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' => {
+                while chars.peek() == Some(&'*') {
+                    chars.next();
+                }
+                re.push_str(r"[^/\\]*");
+            }
+            '?' => re.push_str(r"[^/\\]"),
+            '[' => {
+                let mut class = String::new();
+                let negated = matches!(chars.peek(), Some('!' | '^'));
+                if negated {
+                    chars.next();
+                }
+                let mut closed = false;
+                let mut first = true;
+                while let Some(ch) = chars.next() {
+                    if ch == ']' && !first {
+                        closed = true;
+                        break;
+                    }
+                    first = false;
+                    if ch == '\\' {
+                        if let Some(esc) = chars.next() {
+                            class.push('\\');
+                            class.push(esc);
+                        } else {
+                            class.push_str(r"\\");
+                        }
+                    } else {
+                        class.push(ch);
+                    }
+                }
+                if !closed {
+                    return None;
+                }
+                re.push('[');
+                if negated {
+                    re.push('^');
+                }
+                re.push_str(&class);
+                re.push(']');
+            }
+            '\\' => {
+                if let Some(esc) = chars.next() {
+                    re.push_str(&regex::escape(&esc.to_string()));
+                } else {
+                    re.push_str(r"\\");
+                }
+            }
+            other => re.push_str(&regex::escape(&other.to_string())),
+        }
+    }
+    re.push('$');
+    regex::RegexBuilder::new(&re)
+        .case_insensitive(case_insensitive)
+        .dot_matches_new_line(true)
+        .build()
+        .ok()
 }
 
 fn slashes(p: &Path) -> String {

@@ -13,6 +13,7 @@ export const STATUS: SyncStatus = {
   pausedSite: false,
   savesEnabled: true,
   statesEnabled: true,
+  gamesInventoryEnabled: false,
   revoked: false,
   deviceId: 'dev1',
   label: 'PC-ED',

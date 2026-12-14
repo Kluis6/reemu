@@ -1,5 +1,9 @@
 //! Parser minimalista para arquivos Valve KeyValues (`.vdf` e `.acf`),
 //! usado em `libraryfolders.vdf`, `appmanifest_*.acf` e `loginusers.vdf`.
+//!
+//! Referência oficial da sintaxe textual KeyValues (chaves entre aspas,
+//! blocos `{ ... }` e sequências de escape `\"` e `\\`):
+//! <https://developer.valvesoftware.com/wiki/KeyValues>.
 
 /// Achata um documento VDF em pares `(caminho, valor)` onde o caminho usa `/`
 /// (ex.: `"AppState/appid"`). Dentro de strings com aspas, `\"` e `\\` são

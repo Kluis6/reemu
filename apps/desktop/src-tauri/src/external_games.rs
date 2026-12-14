@@ -69,13 +69,13 @@ pub struct ExternalGamesPrefs {
     pub enabled: bool,
     #[serde(default = "default_true")]
     pub show_in_library: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_checkin: bool,
     #[serde(default = "default_min_stable_secs")]
     pub min_stable_secs: u64,
     #[serde(default = "default_true")]
     pub watch_screenshots: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_upload_screenshots: bool,
     #[serde(default)]
     pub extra_screenshot_dirs: Vec<String>,
@@ -88,10 +88,10 @@ impl Default for ExternalGamesPrefs {
         Self {
             enabled: true,
             show_in_library: true,
-            auto_checkin: true,
+            auto_checkin: false,
             min_stable_secs: DEFAULT_MIN_STABLE_SECS,
             watch_screenshots: true,
-            auto_upload_screenshots: true,
+            auto_upload_screenshots: false,
             extra_screenshot_dirs: Vec::new(),
             extra_game_dirs: Vec::new(),
         }
@@ -1710,7 +1710,19 @@ mod tests {
 
         let loaded = read_store_file(dir.path());
         assert_eq!(loaded.prefs.min_stable_secs, MIN_STABLE_FLOOR_SECS);
+        assert!(!loaded.prefs.auto_checkin);
+        assert!(!loaded.prefs.auto_upload_screenshots);
         assert_eq!(loaded.custom_games.len(), 1);
         assert_eq!(loaded.custom_games[0].title, "Celeste");
+    }
+
+    #[test]
+    fn default_prefs_keep_auto_checkin_and_auto_upload_disabled_until_user_opts_in() {
+        let p = ExternalGamesPrefs::default();
+        assert!(!p.auto_checkin);
+        assert!(!p.auto_upload_screenshots);
+        let from_empty: ExternalGamesPrefs = serde_json::from_str("{}").unwrap();
+        assert!(!from_empty.auto_checkin);
+        assert!(!from_empty.auto_upload_screenshots);
     }
 }

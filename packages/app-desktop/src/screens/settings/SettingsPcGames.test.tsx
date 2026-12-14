@@ -280,10 +280,10 @@ describe('SettingsPcGames', () => {
     })
     expect(mocks.pcSavesSyncNow).toHaveBeenCalledTimes(1)
 
-    // Verifica que o pareamento RetroArch aparece e aplica o token do ReEmu.
+    // Verifica que o pareamento RetroArch aparece e emite um token exclusivo.
     expect(host.textContent).toContain('Pareamento WebDAV do RetroArch')
     await act(async () => {
-      findButton(/Configurar com a conta do ReEmu/i).click()
+      findButton(/Emitir token exclusivo para o RetroArch/i).click()
       await new Promise((r) => setTimeout(r, 25))
     })
     expect(mocks.retroarchApplyReemuToken).toHaveBeenCalledWith('C:\\RetroArch\\retroarch.cfg')

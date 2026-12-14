@@ -2,6 +2,19 @@
 //! Store, Epic, GOG, Heroic, EA, Ubisoft, Battle.net, Riot e pastas locais /
 //! `GameConfigStore`) no Windows e no Linux. Todo diretório raiz entra por
 //! `Sources`, para permitir testes determinísticos sem launcher instalado.
+//!
+//! Fontes oficiais consultadas e itens não verificados oficialmente:
+//! - Formato Valve KeyValues (`libraryfolders.vdf`, `appmanifest_*.acf`) e
+//!   protocolo `steam://rungameid/<AppID>` / `steam://run/<AppID>`:
+//!   Valve Developer Community, <https://developer.valvesoftware.com/wiki/KeyValues>
+//!   e <https://developer.valvesoftware.com/wiki/Steam_browser_protocol>.
+//! - Heroic Games Launcher (`installed.json`, `gog_store/installed.json`,
+//!   `GamesConfig/<app>.json`): repositório upstream oficial
+//!   <https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher>.
+//! - Manifestos locais `Epic\EpicGamesLauncher\Data\Manifests\*.item` e chaves
+//!   de Registro de GOG Galaxy (`GOG.com\Games`), EA/Origin e Ubisoft Connect:
+//!   **não verificado oficialmente** (metadados internos dos clientes sem
+//!   especificação pública formal dos fabricantes; leitura defensiva).
 
 use crate::matcher::norm_components;
 use crate::vdf::{parse_vdf_pairs, vdf_get};

@@ -102,12 +102,8 @@ fn glob_dirs(pattern: &str, root: &Path) -> Vec<PathBuf> {
     for seg in rel.split('/').filter(|s| !s.is_empty()) {
         let mut next = Vec::new();
         if seg.contains('*') || seg.contains('?') || seg.contains('[') {
-            let matcher = match globset::GlobBuilder::new(seg)
-                .literal_separator(true)
-                .build()
-            {
-                Ok(g) => g.compile_matcher(),
-                Err(_) => return Vec::new(),
+            let Some(matcher) = crate::placeholders::compile_segment_glob(seg, false) else {
+                return Vec::new();
             };
             for c in &candidates {
                 if let Ok(rd) = std::fs::read_dir(c) {

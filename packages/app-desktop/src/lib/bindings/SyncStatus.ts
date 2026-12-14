@@ -14,7 +14,12 @@ savesEnabled: boolean,
 /**
  * O interruptor dos save states (`sync.states_enabled`).
  */
-statesEnabled: boolean, revoked: boolean, deviceId: string | null, label: string, hardware: HardwarePayload, quota: Quota | null, 
+statesEnabled: boolean, 
+/**
+ * O interruptor separado do inventário de jogos instalados desta máquina
+ * (`sync.games_inventory_enabled`, desligado por padrão).
+ */
+gamesInventoryEnabled: boolean, revoked: boolean, deviceId: string | null, label: string, hardware: HardwarePayload, quota: Quota | null, 
 /**
  * Segundos Unix.
  */

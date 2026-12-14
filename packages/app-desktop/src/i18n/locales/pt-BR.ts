@@ -756,6 +756,9 @@ const ptBR = {
     statesLocalOnly_one: '{{count}} save state fica só nesta máquina.',
     statesLocalOnly_other: '{{count}} save states ficam só nesta máquina.',
     statesResend: 'Enviar os states antigos também',
+    gamesInventory: 'Jogos instalados desta máquina',
+    gamesInventoryHint:
+      'Opcional (desligado por padrão). Mostra em alvanista.com/sync quais jogos de PC e títulos da biblioteca estão instalados nesta máquina.',
     settings: 'Configurações',
     settingsHint: 'Manual. Nada muda sem você pedir.',
     seenAt: 'visto {{when}}',
@@ -3316,13 +3319,13 @@ const ptBR = {
     retroarch: {
       groupTitle: 'Pareamento WebDAV do RetroArch',
       description:
-        'Configura automaticamente o Cloud Sync WebDAV no retroarch.cfg usando o aparelho do ReEmu ou um código de pareamento do site.',
+        'Configura o Cloud Sync WebDAV no retroarch.cfg emitindo um token exclusivo para o RetroArch (sem expor o token do ReEmu) ou usando um código de pareamento do site.',
       connectedBadge: 'Configurado',
       runningWarning: 'Feche o RetroArch antes de aplicar as configurações para não sobrescrever o arquivo.',
       notFound: 'Nenhum retroarch.cfg encontrado automaticamente. Selecione o arquivo manualmente.',
       pickCfgTitle: 'Selecionar retroarch.cfg',
       pickCfgAction: 'Localizar retroarch.cfg',
-      applyTokenAction: 'Configurar com a conta do ReEmu',
+      applyTokenAction: 'Emitir token exclusivo para o RetroArch',
       codePlaceholder: 'Ou cole um código de pareamento…',
       pairCodeAction: 'Aplicar código',
       appliedToast: 'RetroArch configurado com sucesso (backup salvo).',

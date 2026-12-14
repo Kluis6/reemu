@@ -755,6 +755,9 @@ const en: Messages = {
     statesLocalOnly_one: '{{count}} save state stays only on this machine.',
     statesLocalOnly_other: '{{count}} save states stay only on this machine.',
     statesResend: 'Also send the old states',
+    gamesInventory: 'Installed games on this machine',
+    gamesInventoryHint:
+      'Optional (off by default). Shows on alvanista.com/sync which PC games and library titles are installed on this machine.',
     settings: 'Settings',
     settingsHint: 'Manual. Nothing changes unless you ask.',
     seenAt: 'seen {{when}}',
@@ -3311,13 +3314,13 @@ const en: Messages = {
     retroarch: {
       groupTitle: 'RetroArch WebDAV pairing',
       description:
-        'Automatically configures WebDAV Cloud Sync in retroarch.cfg using ReEmu’s device token or a one-time pairing code.',
+        'Configures WebDAV Cloud Sync in retroarch.cfg by issuing a dedicated RetroArch device token (never exposing ReEmu’s own token) or using a one-time pairing code.',
       connectedBadge: 'Configured',
       runningWarning: 'Close RetroArch before applying changes so it does not overwrite the config file on exit.',
       notFound: 'No retroarch.cfg found automatically. Select the file manually.',
       pickCfgTitle: 'Select retroarch.cfg',
       pickCfgAction: 'Locate retroarch.cfg',
-      applyTokenAction: 'Configure with ReEmu account',
+      applyTokenAction: 'Issue dedicated RetroArch token',
       codePlaceholder: 'Or paste a pairing code…',
       pairCodeAction: 'Apply code',
       appliedToast: 'RetroArch configured successfully (backup saved).',

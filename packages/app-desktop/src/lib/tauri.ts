@@ -1234,6 +1234,10 @@ export const syncSetSavesEnabled = (enabled: boolean) =>
  *  arquivos ficam como estão). */
 export const syncSetStatesEnabled = (enabled: boolean) =>
   invoke<SyncStatus>('sync_set_states_enabled', { enabled })
+/** O interruptor separado do inventário de jogos instalados desta máquina
+ *  (`PUT /api/v1/saves/device/games`, desligado por padrão). */
+export const syncSetGamesInventoryEnabled = (enabled: boolean) =>
+  invoke<SyncStatus>('sync_set_games_inventory_enabled', { enabled })
 /** "Enviar os states antigos também": os states que um "apagar tudo" no site
  *  deixou só nesta máquina sobem de novo. */
 export const syncUploadOldStates = () => invoke<SyncStatus>('sync_upload_old_states')

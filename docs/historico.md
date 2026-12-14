@@ -568,6 +568,47 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-14: Integração de jogos externos de PC (`crates/external-games`), Cloud Save de PC (`crates/pc-saves`), pareamento WebDAV do RetroArch, Xbox App / Microsoft Store e mapeamento de pastas locais**.
+  Consolida as funções do Alvanista Companion no ReEmu Desktop sem adicionar nenhuma
+  dependência externa nova ao `Cargo.lock` (reutilizando apenas os crates e versões já
+  presentes no workspace: `sysinfo 0.40`, `windows-sys 0.61`, `winreg 0.56`, `dirs 6`,
+  `regex 1`, `walkdir 2`, `reqwest 0.12`, `sha2 0.10`, `flate2 1` e `wiremock 0.6` nos
+  testes):
+  - **Descoberta multi-loja, pastas locais e lançamento direto (`crates/external-games`, `external_games.rs`, `PcGameDetail.tsx`)**:
+    Steam (`libraryfolders.vdf`, `appmanifest_*.acf`, `HKCU\Software\Valve\Steam\RunningAppID`
+    e `steam://rungameid/<AppID>`), Xbox App / Microsoft Store (`Content\MicrosoftGame.Config`,
+    `<Unidade>:\.GamingRoot`, `<Unidade>:\XboxGames`, `GamingServices\PackageRepository\Root` e
+    `gamelaunchhelper.exe`), Epic Games (`Manifests\*.item`), GOG (`GOG.com\Games`,
+    `goggame-<id>.info` e `Uninstall` Inno Setup), Heroic (`installed.json` / `GamesConfig`),
+    EA/Origin, Ubisoft Connect, Battle.net, Riot Games e pastas locais (`Games`, `PC Games`,
+    `GOG Games`, `XboxGames` + `extraGameDirs` e `GameConfigStore` validado por assinatura de
+    engine), exibidos na **Biblioteca** e no **Início**, com tela dedicada `/pc-game/:gameKey`.
+  - **Sonda de processo, tempo real de sessão, screenshots e privacidade por padrão (`probe.rs`, `gamelog.rs`, `screenshots.rs`)**:
+    `SysinfoProcessProbe` (`Process::run_time()` para retrodatar processos já em execução,
+    `StabilityTracker` preservando `first_seen`/`last_seen_at`, heartbeats de `120 s` com
+    `playtime_min` e `platform_store`, barreira `sync_lock` no encerramento e refresh automático
+    de conquistas). Por privacidade, `auto_checkin` e `auto_upload_screenshots` vêm
+    **desligados por padrão** em `ExternalGamesPrefs::default`, e o envio do inventário de jogos
+    instalados da máquina (`PUT /api/v1/saves/device/games`) tem interruptor próprio separado
+    (`sync.games_inventory_enabled`, **desligado por padrão**) em **Configurações › Sincronização**,
+    registrando `log::warn!` caso o endpoint responda `404`.
+  - **Cloud Save de PC (`crates/pc-saves`, `pc_saves.rs`) e WebDAV do RetroArch (`retroarch.rs`)**:
+    motor baseado no manifesto Ludusavi com restauração atômica presa à raiz do placeholder,
+    expansão de globs por segmento via `regex` e polling leve de `(tamanho, mtime)` nas pastas
+    vigiadas. No RetroArch, o pareamento em 1 clique emite um token `asv_...` próprio e
+    exclusivo (`client_kind: "retroarch"` em `POST /api/partner/v1/save-devices`) sem jamais
+    gravar o token do chaveiro do ReEmu em `retroarch.cfg`, preservando intacto o backup
+    original `retroarch.cfg.alvanista.bak` e criando backups datados nas reconfigurações seguintes.
+  - **Fontes oficiais consultadas e itens marcados como não verificados oficialmente**:
+    - Esquema XML `MicrosoftGame.config` (`<Identity>`, `<StoreId>`, `<ExecutableList>`, `<ShellVisuals>`) e `gamelaunchhelper.exe`: Microsoft Learn (GDK), <https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/pc-dev/tutorials/pc-tutorial-mgc> e <https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/system/xgame/microsoftgameconfig/microsoftgameconfig-nav>.
+    - Registro Win32 `RegGetValueW` e chaves `Uninstall` (`DisplayName`, `InstallLocation`, `WOW6432Node`): Microsoft Learn, <https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-reggetvaluew> e <https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key>; `Inno Setup: App Path`: documentação oficial do Inno Setup, <https://jrsoftware.org/ishelp/>.
+    - Sintaxe textual Valve KeyValues (`.vdf` / `.acf`) e protocolo `steam://`: Valve Developer Community, <https://developer.valvesoftware.com/wiki/KeyValues> e <https://developer.valvesoftware.com/wiki/Steam_browser_protocol>.
+    - Manifesto e placeholders do Ludusavi (`schema.yaml` / `schema.strict.yaml`): especificação upstream <https://github.com/mtkennerly/ludusavi-manifest>.
+    - Heroic Games Launcher (`installed.json`, `GamesConfig`): repositório oficial <https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher>.
+    - Chaves `cloud_sync_*` e `network_cmd_*` do `retroarch.cfg`: `config.def.h` oficial do RetroArch, <https://github.com/libretro/RetroArch/blob/master/config.def.h>.
+    - Sonda de processos `sysinfo` 0.40 (`ProcessRefreshKind`, `Process::run_time`): <https://docs.rs/sysinfo/0.40>.
+    - Artefatos locais sem especificação pública formal dos fabricantes (**não verificados oficialmente**, lidos de modo defensivo e somente-leitura): cabeçalho binário `<Unidade>:\.GamingRoot` (`RGBX\x01\x00\x00\x00` + destino UTF-16LE) e `HKLM\SOFTWARE\Microsoft\GamingServices\PackageRepository\Root` (Gaming Services), `Epic\EpicGamesLauncher\Data\Manifests\*.item`, `goggame-<id>.info` e `GOG.com\Games`, `%ProgramData%\Riot Games\Metadata\*\*.yaml`, chaves de Registro de EA/Origin e Ubisoft Connect e `HKCU\System\GameConfigStore\Children`.
+
 - **2026-12-12: Remoção da transferência temporária de ROM (`rom_offer`) entre jogadores no Netplay**.
   Por segurança jurídica do Alvanista e do ReEmu, remove toda a capacidade de envio e recebimento
   de ROM entre jogadores (`rom_offer`, `Control::RequestRom`, `Control::Rom`, `EphemeralRomDir`,

@@ -2137,25 +2137,21 @@ impl Engine {
         known
             .values()
             .find(|k| {
-                k.last_scan.as_ref().is_some_and(|s| {
-                    s.roots_watched
-                        .iter()
-                        .any(|(root, recursive)| watch_covers(root, *recursive, path))
-                })
+                k.last_scan
+                    .as_ref()
+                    .map(|s| {
+                        s.roots_watched
+                            .iter()
+                            .any(|(root, recursive)| watch_covers(root, *recursive, path))
+                    })
+                    .unwrap_or(false)
             })
             .map(|k| k.game.key.clone())
     }
 
-    /// Brings the watcher in line with the folders the latest scans found,
-    /// each watched recursively only when a directory template named it
-    /// (R-C33); a folder whose mode changed is watched again in its new mode.
-    async fn sync_watches(
-        &self,
-        watcher: &mut Option<notify::RecommendedWatcher>,
-        watched: &mut BTreeMap<PathBuf, bool>,
-    ) {
-        use notify::{RecursiveMode, Watcher};
-        let Some(w) = watcher.as_mut() else { return };
+    /// Collects the watched folders from the latest scans, each recursive only
+    /// when a directory template named it (R-C33).
+    async fn collect_watched_roots(&self) -> BTreeMap<PathBuf, bool> {
         let mut want: BTreeMap<PathBuf, bool> = BTreeMap::new();
         for s in self
             .known
@@ -2168,33 +2164,7 @@ impl Engine {
                 *want.entry(root.clone()).or_insert(false) |= *recursive;
             }
         }
-        let stale: Vec<PathBuf> = watched
-            .iter()
-            .filter(|(p, mode)| want.get(*p) != Some(*mode))
-            .map(|(p, _)| p.clone())
-            .collect();
-        for gone in stale {
-            let _ = w.unwatch(&gone);
-            watched.remove(&gone);
-        }
-        for (new, recursive) in want {
-            if watched.contains_key(&new) {
-                continue;
-            }
-            let mode = if recursive {
-                RecursiveMode::Recursive
-            } else {
-                RecursiveMode::NonRecursive
-            };
-            match w.watch(&new, mode) {
-                Ok(()) => {
-                    watched.insert(new, recursive);
-                }
-                Err(e) => {
-                    tracing::warn!(path = %new.display(), error = %e, "companion.saves.engine.watch_failed")
-                }
-            }
-        }
+        want
     }
 
     async fn pulse(&self) {
@@ -2207,28 +2177,45 @@ impl Engine {
         let _ = self.reconcile_all().await;
     }
 
-    /// Watchers on every scanned folder, a trailing debounce per game, a
-    /// recheck of games left waiting, a pulse timer. Every piece of work
-    /// races `shutdown`, the first pulse included: the loop returns as soon
-    /// as `shutdown` turns true or its sender goes, abandoning a cycle in
-    /// flight (its base only ever advances after the bytes landed).
+    /// Polls watched save folders for `(size, mtime)` changes without kernel
+    /// watcher crates (`notify`), preserving per-game trailing debounce, a
+    /// recheck of games left waiting, and a periodic pulse timer. Every piece
+    /// of work races `shutdown`, the first pulse included.
     pub async fn run(self: Arc<Self>, mut shutdown: tokio::sync::watch::Receiver<bool>) {
         use tokio::time::Instant;
-        let (fs_tx, mut fs_rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
-        let mut watcher =
-            notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
-                if let Ok(ev) = res {
-                    if matches!(ev.kind, notify::EventKind::Access(_)) {
-                        return;
+        type WatchedSnapshot = BTreeMap<PathBuf, (u64, Option<std::time::SystemTime>)>;
+
+        fn snapshot_watched_files(watched: &BTreeMap<PathBuf, bool>) -> WatchedSnapshot {
+            let mut snap = BTreeMap::new();
+            for (root, &recursive) in watched {
+                if !root.exists() {
+                    continue;
+                }
+                let max_depth = if recursive { usize::MAX } else { 1 };
+                let walker = walkdir::WalkDir::new(root)
+                    .follow_links(false)
+                    .max_depth(max_depth)
+                    .into_iter()
+                    .filter_entry(|e| {
+                        e.depth() == 0
+                            || !e.file_name().to_string_lossy().starts_with(".alvanista-")
+                    });
+                for entry in walker.flatten() {
+                    if !entry.file_type().is_file() {
+                        continue;
                     }
-                    for p in ev.paths {
-                        let _ = fs_tx.send(p);
+                    let p = entry.path();
+                    if !watch_covers(root, recursive, p) {
+                        continue;
+                    }
+                    if let Ok(md) = entry.metadata() {
+                        snap.insert(p.to_path_buf(), (md.len(), md.modified().ok()));
                     }
                 }
-            })
-            .map_err(|e| tracing::warn!(error = %e, "companion.saves.engine.watcher_unavailable"))
-            .ok();
-        let mut watched = BTreeMap::new();
+            }
+            snap
+        }
+
         // Game key to the moment it is next looked at.
         let mut due: HashMap<String, Instant> = HashMap::new();
         let recheck_every = self.waiting_recheck.max(self.cfg.debounce);
@@ -2245,8 +2232,21 @@ impl Engine {
             _ = self.pulse() => {}
             _ = stopped(&mut shutdown) => return,
         }
-        self.sync_watches(&mut watcher, &mut watched).await;
+        let mut watched = self.collect_watched_roots().await;
+        let mut prev_snap = {
+            let w = watched.clone();
+            tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
+                .await
+                .unwrap_or_default()
+        };
         queue_rechecks(&mut due);
+
+        let poll_every = (self.cfg.debounce / 4)
+            .max(Duration::from_millis(25))
+            .min(Duration::from_secs(2));
+        let mut fs_poll = tokio::time::interval_at(Instant::now() + poll_every, poll_every);
+        fs_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
         let mut pulse =
             tokio::time::interval_at(Instant::now() + self.cfg.pulse_every, self.cfg.pulse_every);
         pulse.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -2261,10 +2261,28 @@ impl Engine {
             };
             tokio::select! {
                 _ = stopped(&mut shutdown) => return,
-                Some(path) = fs_rx.recv() => {
-                    if let Some(key) = self.key_for_path(&path).await {
-                        // Trailing debounce: every event pushes the deadline back.
-                        due.insert(key, Instant::now() + self.cfg.debounce);
+                _ = fs_poll.tick() => {
+                    let w = watched.clone();
+                    let next_snap = tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
+                        .await
+                        .unwrap_or_default();
+                    let mut changed = Vec::new();
+                    for (p, sig) in &next_snap {
+                        if prev_snap.get(p) != Some(sig) {
+                            changed.push(p.clone());
+                        }
+                    }
+                    for p in prev_snap.keys() {
+                        if !next_snap.contains_key(p) {
+                            changed.push(p.clone());
+                        }
+                    }
+                    prev_snap = next_snap;
+                    for path in changed {
+                        if let Some(key) = self.key_for_path(&path).await {
+                            // Trailing debounce: every detected change pushes the deadline back.
+                            due.insert(key, Instant::now() + self.cfg.debounce);
+                        }
                     }
                 }
                 _ = due_now => {
@@ -2283,6 +2301,11 @@ impl Engine {
                         _ = work => {}
                         _ = stopped(&mut shutdown) => return,
                     }
+                    watched = self.collect_watched_roots().await;
+                    let w = watched.clone();
+                    prev_snap = tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
+                        .await
+                        .unwrap_or_default();
                     queue_rechecks(&mut due);
                 }
                 _ = pulse.tick() => {
@@ -2290,7 +2313,11 @@ impl Engine {
                         _ = self.pulse() => {}
                         _ = stopped(&mut shutdown) => return,
                     }
-                    self.sync_watches(&mut watcher, &mut watched).await;
+                    watched = self.collect_watched_roots().await;
+                    let w = watched.clone();
+                    prev_snap = tokio::task::spawn_blocking(move || snapshot_watched_files(&w))
+                        .await
+                        .unwrap_or_default();
                     queue_rechecks(&mut due);
                 }
             }
