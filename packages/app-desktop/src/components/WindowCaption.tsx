@@ -66,7 +66,10 @@ const useStyles = makeStyles({
     color: "#ffffff",
     filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))",
   },
-  inactive: { opacity: 0.5 },
+  // Janela inativa: só os glifos ficam semitransparentes (Learn, "Title
+  // bar"); o fundo do hover, como o vermelho do Fechar, segue cheio, e o
+  // glifo sob o cursor volta ao normal.
+  inactive: { "& button:not(:hover) > span": { opacity: 0.5 } },
   button: {
     width: `${BUTTON_W}px`,
     height: `${SAFE_Y}px`,
@@ -79,8 +82,10 @@ const useStyles = makeStyles({
     color: "inherit",
     cursor: "default",
     fontFamily: '"Segoe Fluent Icons", "Segoe MDL2 Assets"',
-    // O app Xbox desenha os glifos maiores que a barra padrão (10).
-    fontSize: "15px",
+    // 10 epx, como no app Xbox (medido em capturas dele em 200% e 300%:
+    // glifos de 20 e 30 px físicos). O Microsoft Learn ("Title bar") não
+    // diz o tamanho do glifo: valor não verificado na documentação.
+    fontSize: "10px",
     lineHeight: 1,
     ":hover": { backgroundColor: tokens.colorSubtleBackgroundHover },
     ":active": { backgroundColor: tokens.colorSubtleBackgroundPressed },
@@ -207,12 +212,16 @@ export function WindowCaption() {
             key={b.key}
             type="button"
             tabIndex={-1}
-            className={mergeClasses(s.button, b.key === "close" && s.close)}
+            className={mergeClasses(
+              "reemu-caption",
+              s.button,
+              b.key === "close" && s.close,
+            )}
             aria-label={b.label}
             title={b.label}
             onClick={() => void b.run().catch(() => {})}
           >
-            {b.glyph}
+            <span aria-hidden>{b.glyph}</span>
           </button>
         ))}
       </div>
