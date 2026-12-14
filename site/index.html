@@ -85,6 +85,7 @@
           >
             <div class="flex h-10 items-center gap-0.5 xl:gap-2 [&>a]:rounded-[var(--borderRadiusMedium,4px)] [&>a]:px-2.5 [&>a]:py-1.5 [&>a]:text-[length:var(--nav-font)] [&>a]:whitespace-nowrap [&>a]:text-white/85 [&>a]:no-underline [&>a]:transition-colors [&>a:hover]:bg-white/8 [&>a:hover]:text-white [&>a]:focus-visible:outline-2 [&>a]:focus-visible:outline-offset-2 [&>a]:focus-visible:outline-green xl:[&>a]:px-3">
               <a data-i18n="nav.features" href="#recursos">Recursos</a>
+              <a data-i18n="nav.together" href="#junto">Jogue junto</a>
               <a href="#alvanista">Alvanista</a>
               <a data-i18n="nav.systems" href="#sistemas">Sistemas</a>
               <a data-i18n="nav.support" href="#apoie">Apoie</a>
@@ -280,6 +281,54 @@
         </div>
       </section>
 
+      <!-- ─────────────── Jogue junto: online, partidas marcadas, voz e lives ─────────────── -->
+      <!-- Mesmo desenho da seção do Alvanista (texto fixo à esquerda, cartões
+           à direita). Só o que já saiu (v0.1.22 a v0.1.24): netplay, partidas
+           marcadas, voz 1:1, transmissão ao vivo (jogos 2D) e jogar junto
+           pela live. Texto para quem joga, sem termos técnicos. -->
+      <section id="junto" class="scroll-mt-24 py-28" aria-labelledby="junto-titulo">
+        <div class="grid gap-12 px-[var(--frame)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+          <div class="lg:sticky lg:top-28 lg:self-start">
+            <p class="reveal js:motion-safe:opacity-0"><span data-i18n="co.eyebrow" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Jogue junto</span></p>
+            <h2 id="junto-titulo" data-i18n="co.title" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[18ch] text-[clamp(2rem,4.2vw,3.2rem)] leading-[1.06] font-extrabold tracking-[-0.02em] text-balance">Chame a turma. <span class="grad">Mesmo de longe.</span></h2>
+            <p data-i18n="co.lead" class="reveal js:motion-safe:opacity-0 mt-5 max-w-[52ch] text-[1.1rem] text-muted text-pretty">Lembra das tardes dividindo o controle no sofá? Agora o sofá cabe na internet. Desafie um amigo, marque a revanche, converse enquanto joga e mostre a sua partida ao vivo para quem quiser assistir, ou entrar no jogo com você.</p>
+          </div>
+
+          <ul data-stagger class="grid gap-[var(--frame)] sm:grid-cols-2 js:motion-safe:[&>li]:opacity-0 [&>li]:rounded-[20px] [&>li]:border [&>li]:border-line [&>li]:bg-surface [&>li]:p-7 [&>li]:transition-colors [&>li:hover]:border-green/40 [&_h3]:mt-4 [&_h3]:text-[1.15rem] [&_h3]:font-semibold [&_p]:mt-1.5 [&_p]:text-[0.98rem] [&_p]:text-muted [&_.fi]:text-[1.7rem] [&_.fi]:text-green">
+            <li data-lift>
+              <i class="fi fi-joystick" aria-hidden="true"></i>
+              <h3 data-i18n="co.c1.t">Online como no sofá</h3>
+              <p data-i18n="co.c1.p">Chame um amigo para aquele clássico de luta, de esporte ou de plataforma. Cada um joga no seu PC, e a partida responde como se vocês estivessem lado a lado.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-timer" aria-hidden="true"></i>
+              <h3 data-i18n="co.c2.t">Marque a revanche</h3>
+              <p data-i18n="co.c2.p">Escolha o jogo, o dia e a hora e convide a turma. O ReEmu lembra todo mundo e, na hora marcada, é só entrar.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-chat" aria-hidden="true"></i>
+              <h3 data-i18n="co.c3.t">Fale enquanto joga</h3>
+              <p data-i18n="co.c3.p">Ligue para um amigo e converse durante a partida, sem outro app aberto. O som do jogo não vaza para o microfone de ninguém.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-live" aria-hidden="true"></i>
+              <h3 data-i18n="co.c4.t">Ao vivo com um toque</h3>
+              <p data-i18n="co.c4.p">Mostre a sua jogatina para a sua rede no Alvanista, direto do ReEmu, e veja quem está assistindo. Por enquanto, nos jogos 2D.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-hand-wave" aria-hidden="true"></i>
+              <h3 data-i18n="co.c5.t">Quem assiste também joga</h3>
+              <p data-i18n="co.c5.p">Durante a sua live, quem está assistindo pode pedir para jogar junto, com o próprio controle. Você aceita, escolhe o jogador e a diversão continua.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-puzzle-piece" aria-hidden="true"></i>
+              <h3 data-i18n="co.c6.t">Convite e pronto</h3>
+              <p data-i18n="co.c6.p">Aceitou o convite e faltava o emulador? O ReEmu instala sozinho. Cada um usa o próprio jogo.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <!-- ─────────────── Por dentro: fileira de capturas que rola de lado ─────────────── -->
       <section data-gal-box class="py-24" aria-labelledby="galeria-titulo">
         <div class="flex items-end justify-between gap-6 px-[var(--frame)]">
@@ -356,14 +405,15 @@
       </section>
 
       <!-- ─────────────── Alvanista: texto fixo à esquerda, cartões à direita ─────────────── -->
-      <!-- Só o que já saiu numa versão (v0.1.20): sincronização, catálogo,
-           Minha Rede, Mensagens e notificações, Radar de Criadores e Rankings. -->
+      <!-- Só o que já saiu numa versão (até a v0.1.24): sincronização,
+           catálogo, coleção, conquistas, Minha Rede, Mensagens e voz, Radar de
+           Criadores e Rankings. Partidas, voz e lives também estão em #junto. -->
       <section id="alvanista" class="pb-28" aria-labelledby="alvanista-titulo">
         <div class="grid gap-12 px-[var(--frame)] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
           <div class="lg:sticky lg:top-28 lg:self-start">
             <p class="reveal js:motion-safe:opacity-0"><span data-i18n="alv.eyebrow" class="inline-block rounded-[4px] bg-green px-2 py-0.5 text-[0.75rem] leading-[1.4] font-bold tracking-[0.08em] text-bg uppercase">Com a sua conta</span></p>
             <h2 id="alvanista-titulo" data-i18n="alv.title" class="reveal js:motion-safe:opacity-0 mt-4 max-w-[18ch] text-[clamp(2rem,4.2vw,3.2rem)] leading-[1.06] font-extrabold tracking-[-0.02em] text-balance">O <span class="grad">ReEmu</span> conectado ao Alvanista</h2>
-            <p data-i18n="alv.lead" class="reveal js:motion-safe:opacity-0 mt-5 max-w-[52ch] text-[1.1rem] text-muted text-pretty">Entre com a sua conta do Alvanista, a rede social de games, e o ReEmu ganha nuvem, catálogo e comunidade. É opcional: sem conta, o app funciona do mesmo jeito.</p>
+            <p data-i18n="alv.lead" class="reveal js:motion-safe:opacity-0 mt-5 max-w-[52ch] text-[1.1rem] text-muted text-pretty">Entre com a sua conta do Alvanista, a rede social de games, e o ReEmu ganha nuvem, catálogo, amigos e lives. É opcional: sem conta, o app funciona do mesmo jeito.</p>
             <div class="reveal js:motion-safe:opacity-0 mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-[1.02rem]">
               <a data-cta data-press class="inline-flex items-center gap-1.5 rounded-[6px] bg-green px-5 py-3 text-[0.92rem] font-bold tracking-[0.06em] text-bg uppercase no-underline outline-offset-3 focus-visible:outline-2 focus-visible:outline-white" href="https://www.alvanista.com" target="_blank" rel="noopener"
                 ><span data-i18n="alv.cta">Conhecer o Alvanista</span><i data-nudge class="fi fi-arrow-up-right" aria-hidden="true"></i
@@ -386,12 +436,12 @@
             <li data-lift>
               <i class="fi fi-people" aria-hidden="true"></i>
               <h3 data-i18n="alv.c3.t">Minha Rede</h3>
-              <p data-i18n="alv.c3.p">Veja quem dos seus contatos está online e o que está jogando, e abra o perfil de cada um sem sair do app.</p>
+              <p data-i18n="alv.c3.p">Veja quem dos seus amigos está online e o que está jogando, acompanhe os convites para as próximas partidas e abra o perfil de cada um sem sair do app.</p>
             </li>
             <li data-lift>
               <i class="fi fi-chat" aria-hidden="true"></i>
-              <h3 data-i18n="alv.c4.t">Mensagens e avisos</h3>
-              <p data-i18n="alv.c4.p">Converse com a sua rede, mande imagens e receba as notificações da conta, até durante a partida, se quiser.</p>
+              <h3 data-i18n="alv.c4.t">Mensagens e ligações</h3>
+              <p data-i18n="alv.c4.p">Converse com a sua rede por texto ou por voz, mande imagens e receba os avisos da conta, até no meio da partida, se quiser.</p>
             </li>
             <li data-lift>
               <i class="fi fi-live" aria-hidden="true"></i>
@@ -402,6 +452,16 @@
               <i class="fi fi-trophy" aria-hidden="true"></i>
               <h3 data-i18n="alv.c6.t">Rankings</h3>
               <p data-i18n="alv.c6.p">Rankings globais, da sua rede e de cada jogo. Quem não quer competir pode desligar.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-library" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c7.t">Sua coleção, em dia</h3>
+              <p data-i18n="alv.c7.p">A biblioteca do ReEmu se sincroniza com a sua Coleção do Alvanista, e os seus jogos aparecem nos dois lugares.</p>
+            </li>
+            <li data-lift>
+              <i class="fi fi-star" aria-hidden="true"></i>
+              <h3 data-i18n="alv.c8.t">Troféus em mais jogos</h3>
+              <p data-i18n="alv.c8.p">Conquistas pelo Alvanista também nas plataformas que o RetroAchievements não cobre.</p>
             </li>
           </ul>
         </div>
@@ -464,6 +524,7 @@
             <li>Capcom CPS-1</li>
             <li>Capcom CPS-2</li>
             <li>Capcom CPS-3</li>
+            <li>Cave Story</li>
             <li>CD-i</li>
             <li>ChaiLove</li>
             <li>CHIP-8 / Super CHIP / XO-CHIP</li>
@@ -482,9 +543,11 @@
             <li>Coolbar</li>
             <li>Dingoo A320 / Gemei A330</li>
             <li>Doom (WAD)</li>
+            <li>Doom 3</li>
             <li>DOS</li>
             <li>Dreamcast</li>
             <li>Dreamcast VMU</li>
+            <li>Duke Nukem 3D</li>
             <li>Elektor TV Games Computer</li>
             <li>Elektronika BK</li>
             <li>Emerson Arcadia 2001</li>
@@ -586,8 +649,10 @@
             <li>Tamagotchi P1</li>
             <li>Taylor C713</li>
             <li>Texas Instruments TI-83</li>
+            <li>The Powder Toy</li>
             <li>Thomson MO/TO</li>
             <li>TIC-80</li>
+            <li>Tomb Raider</li>
             <li>Uxn / Varvara</li>
             <li>Uzebox</li>
             <li>VaporSpec</li>
@@ -602,7 +667,6 @@
             <li>WonderSwan</li>
             <li>WonderSwan Color</li>
             <li>Xbox</li>
-            <li>Xbox 360</li>
             <li>Z-Machine</li>
             <li>ZX Spectrum</li>
           </ul>
@@ -709,6 +773,7 @@
             <h2 id="rodape-navegar" data-i18n="foot.col.nav">Navegar</h2>
             <ul>
               <li><a data-i18n="nav.features" href="#recursos">Recursos</a></li>
+              <li><a data-i18n="nav.together" href="#junto">Jogue junto</a></li>
               <li><a href="#alvanista">Alvanista</a></li>
               <li><a data-i18n="nav.systems" href="#sistemas">Sistemas</a></li>
               <li><a data-i18n="nav.versions" href="#versoes">Versões</a></li>

@@ -36,6 +36,7 @@ function CloseButton({ buttonRef }) {
 
 const menuLinks = [
   ["#recursos", "nav.features"],
+  ["#junto", "nav.together"],
   ["#alvanista", null],
   ["#sistemas", "nav.systems"],
   ["#apoie", "nav.support"],
