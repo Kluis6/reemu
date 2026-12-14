@@ -1544,8 +1544,15 @@ const VK_CAPABLE_CORES: &[(&str, Option<(&str, &str)>)] = &[
 ///   `parallel-gs` também é Vulkan e só roda com a v2 (cria instância e
 ///   device pelo `create_instance`/`create_device2`); passou pelo anel do app
 ///   em 2026-12-13. `opengl` e `software` ficam fora.
-const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] =
-    &[("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"])];
+/// - Cemu: `cemu_gpu_api` declara `Vulkan` como padrão
+///   (`cemu-libretro/src/libretro/libretro_core_options.h`, `290dd22`), e o
+///   core pede `RETRO_HW_CONTEXT_VULKAN` 1.1 com a negociação v2
+///   (`retro_load_game` em `src/libretro/CemuLibretro.cpp`). `OpenGL` fica
+///   fora: pede OpenGL core 4.5 com contexto compartilhado.
+const VK_BY_DEFAULT_CORES: &[(&str, &str, &[&str])] = &[
+    ("pcee2", "pcsx2_renderer", &["vulkan", "parallel-gs"]),
+    ("cemu", "cemu_gpu_api", &["Vulkan"]),
+];
 
 /// Cores que, sem a opção que escolhe o renderizador Vulkan, sobem OpenGL
 /// DENTRO do `retro_load_game` e seguem desenhando mesmo com o
@@ -3889,6 +3896,14 @@ mod vk_route_tests {
         assert!(!vk_capable("pcsx2_libretro", &HashMap::new()));
         assert!(!vk_capable("pcsx2_libretro", &with("vulkan")));
         assert!(vk_capable("pcsx2_libretro", &with("Vulkan")));
+    }
+
+    #[test]
+    fn cemu_is_vulkan_unless_opengl_is_chosen() {
+        let with = |v: &str| HashMap::from([("cemu_gpu_api".to_string(), v.to_string())]);
+        assert!(vk_capable("cemu_libretro", &HashMap::new()));
+        assert!(vk_capable("cemu_libretro", &with("Vulkan")));
+        assert!(!vk_capable("cemu_libretro", &with("OpenGL")));
     }
 
     #[test]

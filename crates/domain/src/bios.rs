@@ -1286,6 +1286,21 @@ const OMICRON: &[BiosFile] = &[BiosFile {
     any_of: &[],
 }];
 
+// Cemu (Wii U): as chaves de disco que o usuário tira do próprio console, em
+// `system/Cemu/keys.txt` (docs.libretro.com/library/cemu e as `notes` do
+// `cemu_libretro.info`). Só os discos criptografados (`.wud`, `.wux`) precisam
+// delas; `.wua`, `.rpx` e jogos instalados abrem sem. O Core Info diz
+// `firmware_count = 0`, por isso a entrada fica opcional e sem MD5: cada
+// usuário tem o seu arquivo.
+const WIIU: &[BiosFile] = &[BiosFile {
+    filename: "keys.txt",
+    subfolder: Some("Cemu"),
+    md5: &[],
+    required: false,
+    note: "Chaves de disco do Wii U; o Cemu precisa delas para abrir .wud e .wux",
+    any_of: &[],
+}];
+
 /// Arquivos de sistema conhecidos pra um `system_id`: a tabela à mão (com
 /// as notas conferidas core a core) e, depois, o que só a gerada tem
 /// (`bios_generated.rs`, de `scripts/gen_bios_table.py` — System.dat +
@@ -1368,6 +1383,7 @@ fn handwritten(system_id: &str) -> &'static [BiosFile] {
         "j2me" => J2ME,
         "nuon" => NUON,
         "omicron" => OMICRON,
+        "wiiu" => WIIU,
         _ => &[],
     }
 }
@@ -1414,6 +1430,7 @@ const HANDWRITTEN_SYSTEMS: &[&str] = &[
     "snes",
     "gamecube",
     "triforce",
+    "wiiu",
 ];
 
 #[cfg(test)]
@@ -1483,6 +1500,17 @@ mod tests {
             "tos.img",
             "hatarib_libretro"
         ));
+    }
+
+    #[test]
+    fn wii_u_keys_are_optional_and_live_in_the_cemu_folder() {
+        let wiiu = bios_files_for_system("wiiu");
+        assert_eq!(wiiu.len(), 1);
+        assert_eq!(wiiu[0].filename, "keys.txt");
+        assert_eq!(wiiu[0].subfolder, Some("Cemu"));
+        assert!(!wiiu[0].required);
+        assert!(known_systems().contains(&"wiiu"));
+        assert!(!bios_required_for_core("wiiu", "keys.txt", "cemu_libretro"));
     }
 
     #[test]

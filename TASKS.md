@@ -353,6 +353,9 @@ o card atual fica.
         - PCEE2: Vulkan e paraLLEl-GS pela rota in-process do Linux, o
           OpenGL por contexto EGL compartilhado (no Windows o WGL recusa) e
           os memory cards em `<system>/pcsx2/memcards`.
+        - Cemu: Vulkan pela rota in-process do Linux, OpenGL por GLX e
+          EGL (no Wayland o core só dá imagem em Vulkan), `keys.txt` e
+          `mlc01`.
       - **Gerenciamento de BIOS.** Testar na interface a escolha de pasta,
         a busca em subpastas, o reconhecimento por MD5, a importação no
         destino por core, a revisão manual e a repetição sem duplicatas.
@@ -1044,10 +1047,17 @@ no `emu-session`, ver `docs/historico.md`).
         upstream ainda não aberta, por decisão do dono do projeto).
         Pendente: salvar e carregar num jogo pelo app; Linux no
         [backlog](#testes-em-linux-x64).
+      - Cemu integrado (2026-12-13): Wii U, em Vulkan por padrão pela
+        rota do filho (`VK_BY_DEFAULT_CORES`, aprovado pelo dono do
+        projeto) e em OpenGL 4.5 pela opção `cemu_gpu_api`. As chaves de
+        disco (`Cemu/keys.txt`) entraram como arquivo de sistema opcional
+        do Wii U em Configurações › BIOS; só `.wud`/`.wux` precisam delas.
+        `mlc01` em `<saves>/Cemu/mlc01`. Sem save state. Pendentes: jogo
+        além da abertura e saves num jogo pelo app, toque do GamePad
+        (mouse e pointer), `.wua`/`.rpx`, atualizações e DLC; Linux no
+        [backlog](#testes-em-linux-x64).
       - **Próximo, pela ordem aprovada:** pilotos de outros consoles
-        (etapa 6): `cemu`, `rpcs3`, `vita3k`, `xemu` e `xenia_edge`. O
-        Cemu precisa de `system/Cemu/keys.txt` para `.wud`/`.wux`, e o
-        ReEmu ainda não tem onde o usuário ponha esse arquivo.
+        (etapa 6): `rpcs3`, `vita3k`, `xemu` e `xenia_edge`.
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam

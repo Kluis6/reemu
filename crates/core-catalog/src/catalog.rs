@@ -77,6 +77,8 @@ const MORE_RENDERERS: &[(&str, &[&str])] = &[
     // ParaLLEl DC: Direct3D 11 e 12 pela opção do app.
     ("parallel_dc_libretro", &["opengl", "vulkan", "directx"]),
     ("dolphin_libretro", &["opengl", "vulkan", "directx"]),
+    // `cemu_gpu_api`: `Vulkan` (o padrão declarado) ou `OpenGL`.
+    ("cemu_libretro", &["vulkan", "opengl"]),
     // Vulkan com o plugin de vídeo ParaLLEl-RDP.
     ("mupen64plus_next_libretro", &["opengl", "vulkan"]),
     ("ppsspp_libretro", &["opengl", "vulkan", "directx"]),
@@ -298,6 +300,14 @@ pub const CATALOG: &[CatalogEntry] = &[
     ),
     // --- Nintendo GameCube (GL) ---
     gl("dolphin_libretro", "Dolphin", "Nintendo GameCube / Wii / Triforce", "GPLv2+"),
+    // --- Nintendo Wii U ---
+    // Cemu (WizzardSK/cemu-libretro): Vulkan 1.1 com a negociação de
+    // contexto por padrão (`cemu_gpu_api` declara `Vulkan`), ou OpenGL core
+    // 4.5 com contexto compartilhado. Sem save state: o Cemu não serializa a
+    // máquina (`retro_serialize_size` devolve 0). Discos criptografados
+    // (`.wud`, `.wux`) precisam de `Cemu/keys.txt`; a memória do console
+    // (`mlc01`) fica em `<saves>/Cemu/mlc01`.
+    vk("cemu_libretro", "Cemu", "Nintendo Wii U", "MPL-2.0"),
     // --- Sega ---
     sw(
         "genesis_plus_gx_libretro",
@@ -991,6 +1001,7 @@ fn systems_from_text(text: &str) -> Vec<&'static str> {
     add(has("gamecube") || word("ngc"), "gamecube");
     // "Wii U" é outro sistema.
     add(word("wii") && !has("wii u"), "wii");
+    add(has("wii u"), "wiiu");
     add(word("triforce"), "triforce");
     add(
         has("mega drive") || has("genesis") || word("md"),
@@ -1558,6 +1569,7 @@ mod tests {
         assert_eq!(system_ids("panda3ds_libretro"), vec!["n3ds"]);
         assert_eq!(system_ids("play_libretro"), vec!["ps2"]);
         assert_eq!(system_ids("pcee2_libretro"), vec!["ps2"]);
+        assert_eq!(system_ids("cemu_libretro"), vec!["wiiu"]);
         assert_eq!(system_ids("tic80_libretro"), vec!["tic80"]);
         assert_eq!(system_ids("vice_x128_libretro"), vec!["c128"]);
         assert_eq!(system_ids("vice_xvic_libretro"), vec!["vic20"]);
@@ -4374,6 +4386,73 @@ mod tests {
         "BIOS em pcsx2/bios; jogo aberto por caminho com '/'; imagem e som por software; Vulkan aceito".into()
     }
 
+    /// Cemu com um jogo de Wii U (`REEMU_WIIU_GAME`) e as chaves de disco
+    /// (`REEMU_WIIU_KEYS`, o `keys.txt`), copiadas para `Cemu/keys.txt`.
+    /// Roda em OpenGL, para conferir imagem e som no `--run`, confere que o
+    /// Vulkan, o padrão do core, é aceito, e que a memória do console
+    /// (`mlc01`) foi criada nos saves.
+    fn cemu_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
+        let (Some(game), Some(keys)) = (
+            std::env::var_os("REEMU_WIIU_GAME").map(PathBuf::from),
+            std::env::var_os("REEMU_WIIU_KEYS").map(PathBuf::from),
+        ) else {
+            return "jogo e chaves pendentes (REEMU_WIIU_GAME, REEMU_WIIU_KEYS)".into();
+        };
+        let system = cores_dir.join("cemu-system");
+        let saves = cores_dir.join("cemu-saves");
+        std::fs::create_dir_all(system.join("Cemu")).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::copy(&keys, system.join("Cemu").join("keys.txt")).unwrap();
+        let run = |api: &str, frames: &str| {
+            let options = format!("cemu_gpu_api={api}");
+            run_host_env(
+                host,
+                core,
+                &[
+                    "--run".as_ref(),
+                    cores_dir.as_os_str(),
+                    "cemu_libretro".as_ref(),
+                    game.as_os_str(),
+                    frames.as_ref(),
+                    system.as_os_str(),
+                ],
+                &system.join(format!("run-{api}.txt")),
+                &[
+                    ("REEMU_HW_TRACE", "1".as_ref()),
+                    ("REEMU_RUN_SAVE_DIR", saves.as_os_str()),
+                    ("REEMU_RUN_OPTIONS", options.as_ref()),
+                ],
+            )
+        };
+        let frames_of = |output: &str, field: usize| {
+            output
+                .lines()
+                .find_map(|line| line.strip_prefix("REEMU_RUN_OK\t"))
+                .and_then(|rest| rest.split('\t').nth(field))
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let (status, output, detail) = run("OpenGL", "1200");
+        if !status.is_some_and(|status| status.success())
+            || frames_of(&output, 1) == 0
+            || !output.lines().any(|line| line == "REEMU_RUN_AUDIBLE\ttrue")
+        {
+            return format!("FALHA: Cemu em OpenGL: {output}{detail}");
+        }
+        let (status, output, detail) = run("Vulkan", "600");
+        let vulkan = output.lines().any(|line| {
+            line.starts_with("REEMU_HW\tset_hw_render\t6\t") && line.ends_with("\taceito")
+        });
+        if !status.is_some_and(|status| status.success()) || !vulkan || frames_of(&output, 0) == 0 {
+            return format!("FALHA: Cemu em Vulkan: {output}{detail}");
+        }
+        if !saves.join("Cemu").join("mlc01").is_dir() {
+            return "FALHA: o Cemu não criou Cemu/mlc01 nos saves".into();
+        }
+        "chaves em Cemu/keys.txt; .wux com imagem e som em OpenGL; Vulkan aceito; mlc01 nos saves"
+            .into()
+    }
+
     fn parallel_dc_smoke(host: &Path, core: &Path, cores_dir: &Path) -> String {
         let Some(game) = std::env::var_os("REEMU_DC_GAME").map(PathBuf::from) else {
             return "jogo pendente (REEMU_DC_GAME)".into();
@@ -5254,6 +5333,7 @@ mod tests {
                 ("parallel_dc_libretro", "ok") => parallel_dc_smoke(&host, &path, &cores_dir),
                 ("play_libretro", "ok") => play_smoke(&host, &path, &cores_dir),
                 ("pcee2_libretro", "ok") => pcee2_smoke(&host, &path, &cores_dir),
+                ("cemu_libretro", "ok") => cemu_smoke(&host, &path, &cores_dir),
                 ("panda3ds_libretro", "ok") => n3ds_smoke(
                     &host,
                     &path,

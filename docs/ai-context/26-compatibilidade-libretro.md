@@ -122,8 +122,9 @@ acompanham a fila de integração.
 4. **Pilotos de outros consoles (etapa 6).** `play` entrou como
    alternativa de PS2, com pasta pessoal própria nos saves porque ignora os
    diretórios do libretro. `pcee2` entrou como terceira opção de PS2, em
-   Vulkan por padrão e com BIOS obrigatória. Seguem `cemu` para Wii U,
-   `rpcs3` para PS3, `vita3k` para PS Vita, `xemu` para Xbox e `xenia_edge`
+   Vulkan por padrão e com BIOS obrigatória. `cemu` entrou para Wii U, em
+   Vulkan por padrão e com as chaves de disco como arquivo de sistema
+   opcional. Seguem `rpcs3` para PS3, `vita3k` para PS Vita, `xemu` para Xbox e `xenia_edge`
    para Xbox 360.
 5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
    depois dos pilotos de outros consoles.
