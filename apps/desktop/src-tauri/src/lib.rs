@@ -130,6 +130,7 @@ pub fn run() {
             }
             let base = data_dir(app.handle());
             log::info!("dados: {}", base.display());
+            enter_core_cwd(&base);
             // Configurações › Sistema: lido antes do restante do setup. A janela
             // aplica tela cheia ou bandeja inicial logo após `AppState` nascer,
             // ainda antes da surface nativa de vídeo.
@@ -1360,10 +1361,32 @@ fn data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf 
         .map(std::path::PathBuf::from)
         .or_else(|| app.path().app_data_dir().ok())
         .unwrap_or_else(std::env::temp_dir);
+    // Absoluto antes de `enter_core_cwd` trocar a pasta atual.
+    let dir = deep_link::absolute_from_cwd(dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         log::warn!("criando {dir:?}: {e}");
     }
     dir
+}
+
+/// Pasta atual do processo durante a vida do app: `<dados>/cores-cwd`.
+///
+/// Alguns cores gravam arquivos com caminho relativo, fora das pastas que o
+/// libretro entrega. O Nuance grava `FlashEEPROM.bin` (2 MiB) na pasta atual
+/// ao ser descarregado, pelos destrutores estáticos, mesmo sem `retro_init`
+/// (medido em 2026-12-14). O app espia as DLLs no próprio processo
+/// (`discover_cores`), e o `reemu-core-host` herda a pasta atual do app: sem
+/// isto o arquivo ia parar onde o app foi aberto (no `tauri dev`,
+/// `apps/desktop/src-tauri`, cuja mudança reiniciava o app em ciclo; no app
+/// instalado, a pasta do atalho). `std::env::set_current_dir` vale para o
+/// processo inteiro (doc da std).
+fn enter_core_cwd(base: &std::path::Path) {
+    let dir = base.join("cores-cwd");
+    let entered = std::fs::create_dir_all(&dir).and_then(|()| std::env::set_current_dir(&dir));
+    match entered {
+        Ok(()) => log::info!("pasta atual: {}", dir.display()),
+        Err(e) => log::warn!("pasta atual {}: {e}", dir.display()),
+    }
 }
 
 /// Abre o SQLite em `<base>/reemu.db` (roda as migrations). `None` se falhar

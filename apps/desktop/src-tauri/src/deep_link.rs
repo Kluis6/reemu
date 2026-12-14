@@ -283,12 +283,25 @@ fn handle_incoming_handoff(
     }
 }
 
+/// `path` relativo vira absoluto pela pasta atual (o `std::path::absolute` é
+/// da 1.79, acima do MSRV do crate).
+pub fn absolute_from_cwd(path: PathBuf) -> PathBuf {
+    if path.is_absolute() {
+        return path;
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(&path))
+        .unwrap_or(path)
+}
+
 /// Resolve a pasta de dados antes do Tauri iniciar, seguindo a mesma regra de
 /// `data_dir` (`REEMU_DATA_DIR` tem precedencia; senao `%APPDATA%\com.reemu.desktop`
 /// no Windows ou `$XDG_DATA_HOME/com.reemu.desktop` no Linux).
 pub fn early_data_dir() -> PathBuf {
     if let Some(custom) = std::env::var_os("REEMU_DATA_DIR") {
-        return PathBuf::from(custom);
+        // Absoluto já aqui: o app troca a pasta atual no `setup`
+        // (`crate::enter_core_cwd`), e o guarda guarda caminhos desta pasta.
+        return absolute_from_cwd(PathBuf::from(custom));
     }
     #[cfg(target_os = "windows")]
     if let Some(appdata) = std::env::var_os("APPDATA") {
