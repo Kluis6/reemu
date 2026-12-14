@@ -131,8 +131,9 @@ acompanham a fila de integração.
    e a BIOS flash como arquivos de sistema. `xenia_edge` entrou para Xbox
    360, em Vulkan por padrão e sem BIOS, ainda sem teste com imagem (não
    havia jogo).
-5. **Engines, aplicativos e utilitários (etapa 4).** Este grupo entra
-   depois dos pilotos de outros consoles.
+5. **Engines, aplicativos e utilitários (etapa 4).** Em backlog para outro
+   momento (decisão do dono do projeto, 2026-12-14), depois de concluídos
+   os pilotos de outros consoles.
    - Sem conteúdo: `2048`, `mrboom`, `nxengine`, `cannonball`, `dinothawr`,
      `gong`, `xrick`, `anarch`, `craft`, e os dispositivos `wqxemu`
      (Wenquxing, firmware em `system/WQXEmu/<modelo>/`) e `mcsoftserve`

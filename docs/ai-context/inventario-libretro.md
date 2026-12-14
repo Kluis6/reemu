@@ -24,7 +24,7 @@ do roteiro antes de ser publicada como compatível.
 
 A [ordem de integração](26-compatibilidade-libretro.md#ordem-de-integração)
 prioriza plataformas clássicas, cores com rota gráfica, 3DS e Dreamcast,
-pilotos de outros consoles e, por último, engines, aplicativos e utilitários.
+pilotos de outros consoles e, por último, engines, aplicativos e utilitários, que ficaram em backlog para outro momento (2026-12-14).
 
 ### Alternativas para plataformas identificadas (2)
 

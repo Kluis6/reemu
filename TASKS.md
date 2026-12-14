@@ -1199,9 +1199,11 @@ no `emu-session`, ver `docs/historico.md`).
         recusa e o core encerra o load) pelo
         [roteiro de GPU](docs/ai-context/24-direct3d-por-core.md); Linux
         no [backlog](#testes-em-linux-x64).
-      - **Próximo, pela ordem aprovada:** os pilotos de outros consoles
-        (etapa 6) terminaram; segue o grupo de engines, aplicativos e
-        utilitários (etapa 4).
+      - **Ordem concluída:** os pilotos de outros consoles (etapa 6)
+        terminaram. Engines, aplicativos e utilitários (etapa 4) ficam em
+        backlog para outro momento (decisão do dono do projeto,
+        2026-12-14); a lista está no
+        [plano em etapas](docs/ai-context/26-compatibilidade-libretro.md#ordem-de-integração).
       - **Ordem aprovada em 2026-12-07:** concluir plataformas clássicas,
         depois integrar os cores com rota gráfica, 3DS e Dreamcast, e os
         pilotos de outros consoles. Engines, aplicativos e utilitários ficam
