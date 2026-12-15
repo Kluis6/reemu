@@ -271,6 +271,14 @@ export const useConsoleHubStyles = makeStyles({
     '& strong': { color: tokens.colorNeutralForeground1 },
   },
   statIcon: { display: 'inline-flex', color: 'var(--reemuBrandAccent)', fontSize: '20px' },
+  // Variante com o peso dos textos informativos de Configurações (intro da
+  // página de Núcleos: 14px/20px regular, destaque em semibold) e ícone de
+  // 16px, o par do Fluent para texto de 14px.
+  statCompact: {
+    gap: tokens.spacingHorizontalXS,
+    '& strong': { fontWeight: tokens.fontWeightSemibold },
+  },
+  statIconCompact: { fontSize: '16px' },
   surfacePill: {
     display: 'inline-flex',
     alignItems: 'center',

@@ -2206,9 +2206,9 @@ const es: Messages = {
     statPlatforms: 'Plataformas activas',
     searchPlaceholder: 'Buscar Gamer, juego o plataforma…',
     clearFilters: 'Limpiar filtros',
-    scopeAll: 'Todos ({{count}})',
-    scopeOnline: 'En línea ({{count}})',
-    scopePlaying: 'Jugando ({{count}})',
+    scopeAll: 'Todos',
+    scopeOnline: 'En línea',
+    scopePlaying: 'Jugando',
     sortLabel: 'Ordenar: {{sort}}',
     sort: {
       activity: 'Actividad',

@@ -2209,9 +2209,9 @@ const ptBR = {
     statPlatforms: 'Plataformas ativas',
     searchPlaceholder: 'Buscar Gamer, jogo ou plataforma…',
     clearFilters: 'Limpar filtros',
-    scopeAll: 'Todos ({{count}})',
-    scopeOnline: 'Online ({{count}})',
-    scopePlaying: 'Jogando ({{count}})',
+    scopeAll: 'Todos',
+    scopeOnline: 'Online',
+    scopePlaying: 'Jogando',
     sortLabel: 'Ordenar: {{sort}}',
     sort: {
       activity: 'Atividade',

@@ -48,6 +48,7 @@ import {
   type NetworkScopeFilter,
   type NetworkSortMode,
 } from '../lib/networkCatalog'
+import { platformBrand } from '../lib/platformBrand'
 import { isAlvaId } from '../lib/realtimeChat'
 import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
@@ -176,10 +177,24 @@ const useStyles = makeStyles({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  // Texto "Online" ao lado do nome: verde do anel do avatar, sem selo.
+  onlineText: {
+    color: tokens.colorPaletteGreenForeground1,
+    fontSize: tokens.fontSizeBase200,
+    lineHeight: tokens.lineHeightBase200,
+    fontWeight: tokens.fontWeightSemibold,
+  },
+  activityPill: { lineHeight: '16px' },
+  // `display: block` tira o svg da linha de base do texto: o ícone fica
+  // centrado pela caixa (alignItems do pill), não pela fonte.
   activityPillIcon: {
+    display: 'block',
     color: 'var(--reemuBrandAccent)',
     fontSize: '14px',
     flexShrink: 0,
+  },
+  platformBadgeOutlined: {
+    boxShadow: `inset 0 0 0 1px ${tokens.colorNeutralStroke1}`,
   },
   activityLine: {
     display: 'flex',
@@ -253,11 +268,7 @@ function GamerCard({
         <span className={s.cardBody}>
           <span className={s.nameLine}>
             <span className={s.username}>{friend.username}</span>
-            {visibleOnline && (
-              <Badge size="small" appearance="tint" color="success">
-                {t('network.onlineBadge')}
-              </Badge>
-            )}
+            {visibleOnline && <span className={s.onlineText}>{t('network.onlineBadge')}</span>}
           </span>
 
           <Caption1 className={s.dim}>@{friend.username}</Caption1>
@@ -266,18 +277,14 @@ function GamerCard({
           {activity && (
             <span className={s.activityLine}>
               {activity.title && (
-                <span className={hub.surfacePill}>
+                <span className={mergeClasses(hub.surfacePill, s.activityPill)}>
                   <GamesRegular className={s.activityPillIcon} aria-hidden />
                   <span className={s.activityText}>
                     {t('network.playingNow', { game: activity.title })}
                   </span>
                 </span>
               )}
-              {activity.platform && (
-                <Badge size="small" appearance="tint" color="informative">
-                  {activity.platform}
-                </Badge>
-              )}
+              {activity.platform && <PlatformBadge platform={activity.platform} />}
               {activity.message && (
                 <Caption1 className={mergeClasses(s.dim, s.activityText)}>{activity.message}</Caption1>
               )}
@@ -402,14 +409,39 @@ function NetworkStats() {
   return (
     <div className={hub.statRow} data-testid="network-stats">
       {stats.map((st) => (
-        <span key={st.key} className={hub.stat}>
-          <span className={hub.statIcon} aria-hidden>
+        <span key={st.key} className={mergeClasses(hub.stat, hub.statCompact)}>
+          <span className={mergeClasses(hub.statIcon, hub.statIconCompact)} aria-hidden>
             {st.icon}
           </span>
           {st.label} <strong>{st.value}</strong>
         </span>
       ))}
     </div>
+  )
+}
+
+/** Selo da plataforma na cor da marca (`platformBrand`); sem marca
+ *  conhecida, o selo neutro de antes. */
+function PlatformBadge({ platform }: { platform: string }) {
+  const s = useStyles()
+  const brand = platformBrand(platform)
+  if (!brand) {
+    return (
+      <Badge size="small" appearance="tint" color="informative">
+        {platform}
+      </Badge>
+    )
+  }
+  return (
+    <Badge
+      size="small"
+      appearance="filled"
+      className={brand.outlined ? s.platformBadgeOutlined : undefined}
+      style={{ backgroundColor: brand.background, color: brand.foreground }}
+      data-testid="platform-badge"
+    >
+      {platform}
+    </Badge>
   )
 }
 
@@ -439,8 +471,6 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   const rawList = friends.data
   const effectiveScope: NetworkScopeFilter = scope
-
-  const summary = useMemo(() => computeNetworkSummary(rawList ?? []), [rawList])
 
   const filtered = useMemo(
     () =>
@@ -533,7 +563,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
               aria-pressed={effectiveScope === 'all'}
               onClick={() => setScope('all')}
             >
-              {t('network.scopeAll', { count: summary.total })}
+              {t('network.scopeAll')}
             </Button>
             <Button
               size="medium"
@@ -541,7 +571,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
               aria-pressed={effectiveScope === 'online'}
               onClick={() => setScope('online')}
             >
-              {t('network.scopeOnline', { count: summary.online })}
+              {t('network.scopeOnline')}
             </Button>
             <Button
               size="medium"
@@ -549,7 +579,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
               aria-pressed={effectiveScope === 'playing'}
               onClick={() => setScope('playing')}
             >
-              {t('network.scopePlaying', { count: summary.playing })}
+              {t('network.scopePlaying')}
             </Button>
           </div>
 
