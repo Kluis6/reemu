@@ -15,7 +15,7 @@ it("counts a category once while retaining every item's count, even after readin
   qc.setQueryData(["pending-matches"], Array.from({ length: 12 }));
   const { upsert, markAllRead } = useNotificationStore.getState();
   for (const [id, route, count] of [
-    ["core-updates", "/settings/cores", 7],
+    ["core-updates", "/settings/emuladores/nucleos", 7],
     ["bezel-updates", "/settings/aparencia/decoracoes/molduras", 4],
     ["shader-pack-update", "/settings/aparencia/decoracoes/shaders", 1],
     ["other", "/settings/sincronizacao", 100],
@@ -30,7 +30,7 @@ it("counts a category once while retaining every item's count, even after readin
     return <>{[
       SETTINGS_SECTIONS.filter(({ key }) => countFor("/settings/" + key) > 0).length,
       countFor("/settings/metadata"),
-      countFor("/settings/cores"),
+      countFor("/settings/emuladores"),
       countFor("/settings/aparencia"),
       countFor("/settings/aparencia/decoracoes"),
       countFor("/settings/aparencia/decoracoes/molduras"),

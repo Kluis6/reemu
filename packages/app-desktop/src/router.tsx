@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { createHashRouter, Navigate } from 'react-router-dom'
+import { createHashRouter, Navigate, useParams } from 'react-router-dom'
 import { AppShell } from './layouts/AppShell'
 import { RootLayout } from './layouts/RootLayout'
 import { Home } from './screens/Home'
@@ -85,9 +85,14 @@ export const router = createHashRouter([
                   { path: 'controllers', lazy: page(() => import('./screens/settings/SettingsControllers'), (m) => m.SettingsControllers) },
                   { path: 'tv', lazy: page(() => import('./screens/settings/SettingsRemotePlay'), (m) => m.SettingsRemotePlay) },
                   { path: 'jogo-online', lazy: page(() => import('./screens/settings/SettingsNetplay'), (m) => m.SettingsNetplay) },
-                  { path: 'cores', lazy: page(() => import('./screens/settings/SettingsCores'), (m) => m.SettingsCores) },
-                  { path: 'cores/:coreId', lazy: page(() => import('./screens/settings/SettingsCoreDetail'), (m) => m.SettingsCoreDetail) },
-                  { path: 'bios', lazy: page(() => import('./screens/settings/SettingsBios'), (m) => m.SettingsBios) },
+                  { path: 'emuladores', lazy: page(() => import('./screens/settings/SettingsEmulators'), (m) => m.SettingsEmulators) },
+                  { path: 'emuladores/nucleos', lazy: page(() => import('./screens/settings/SettingsCores'), (m) => m.SettingsCores) },
+                  { path: 'emuladores/nucleos/:coreId', lazy: page(() => import('./screens/settings/SettingsCoreDetail'), (m) => m.SettingsCoreDetail) },
+                  { path: 'emuladores/bios', lazy: page(() => import('./screens/settings/SettingsBios'), (m) => m.SettingsBios) },
+                  // endereços de antes da categoria Emuladores (avisos guardados, atalhos)
+                  { path: 'cores', element: <Navigate to="/settings/emuladores/nucleos" replace /> },
+                  { path: 'cores/:coreId', element: <OldCoreRoute /> },
+                  { path: 'bios', element: <Navigate to="/settings/emuladores/bios" replace /> },
                   { path: 'sistema', lazy: page(() => import('./screens/settings/SettingsSystem'), (m) => m.SettingsSystem) },
                   { path: 'sistema/opcoes', lazy: page(() => import('./screens/settings/SettingsSystem'), (m) => m.SettingsSystem, { section: 'opcoes' as const }) },
                   { path: 'sistema/hardware', lazy: page(() => import('./screens/settings/SettingsSystem'), (m) => m.SettingsSystem, { section: 'hardware' as const }) },
@@ -104,3 +109,9 @@ export const router = createHashRouter([
     ],
   },
 ])
+
+/** `/settings/cores/:coreId` de antes da categoria Emuladores. */
+function OldCoreRoute() {
+  const { coreId = '' } = useParams()
+  return <Navigate to={`/settings/emuladores/nucleos/${encodeURIComponent(coreId)}`} replace />
+}

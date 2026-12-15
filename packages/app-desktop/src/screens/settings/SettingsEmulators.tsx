@@ -1,0 +1,30 @@
+import { DeveloperBoardRegular, PuzzlePieceRegular } from "@fluentui/react-icons";
+import { useTranslation } from "react-i18next";
+import { SettingsHubCards } from "./SettingsHome";
+
+/**
+ * Configurações › Emuladores: entrada com os cards de Núcleos e BIOS (pedido
+ * do usuário, 2026-12-14), como Aparência e Sistema.
+ */
+export function SettingsEmulators() {
+  const { t } = useTranslation();
+  return (
+    <SettingsHubCards
+      label={t("settings.tabs.emulators")}
+      items={[
+        {
+          to: "nucleos",
+          icon: <DeveloperBoardRegular />,
+          title: t("settings.tabs.cores"),
+          description: t("settings.desc.cores"),
+        },
+        {
+          to: "bios",
+          icon: <PuzzlePieceRegular />,
+          title: t("settings.tabs.bios"),
+          description: t("settings.desc.bios"),
+        },
+      ]}
+    />
+  );
+}

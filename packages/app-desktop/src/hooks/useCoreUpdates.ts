@@ -48,7 +48,7 @@ export function useCoreUpdates() {
       kind: "notice",
       title: i18n.t("cores.updatesTitle", { count }),
       summary: i18n.t("cores.updatesSummary"),
-      route: "/settings/cores",
+      route: "/settings/emuladores/nucleos",
       count,
       at: same && prev ? prev.at : Date.now(),
       read: same && prev ? prev.read : false,

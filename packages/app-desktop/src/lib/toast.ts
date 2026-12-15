@@ -21,8 +21,8 @@ export function shaderIssueToast(message: string): ToastItem {
 
 /** Onde fica a solução de cada tipo de erro (rotas do HashRouter). */
 const FIX_ROUTES: Record<ErrorFix, string> = {
-  cores: '#/settings/cores',
-  bios: '#/settings/bios',
+  cores: '#/settings/emuladores/nucleos',
+  bios: '#/settings/emuladores/bios',
   metadata: '#/settings/metadata',
   library: '#/library',
 }

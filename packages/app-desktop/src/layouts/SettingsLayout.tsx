@@ -84,7 +84,7 @@ const useStyles = makeStyles({
 });
 
 /** Categorias que abrem numa grade de cards (subcategorias). */
-const HUB_SECTIONS = new Set(["aparencia", "sistema"]);
+const HUB_SECTIONS = new Set(["aparencia", "sistema", "emuladores"]);
 
 export function SettingsLayout() {
   const { t } = useTranslation();
@@ -96,7 +96,7 @@ export function SettingsLayout() {
   // mesma condição da barra de dicas (`ButtonHints`)
   const [, , catKey, sub, detail] = pathname.split("/");
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
-  const coreList = catKey === "cores" && !sub;
+  const coreList = catKey === "emuladores" && sub === "nucleos" && !detail;
   const decorations = catKey === "aparencia" && sub === "decoracoes";
   const fixedCatalog = coreList || (decorations && detail === "molduras");
   const shadersPage = decorations && detail === "shaders";
@@ -108,7 +108,7 @@ export function SettingsLayout() {
     queryKey: ["core-catalog"],
     queryFn: listCoreCatalog,
     retry: false,
-    enabled: catKey === "cores" && !!sub,
+    enabled: catKey === "emuladores" && sub === "nucleos" && !!detail,
   });
 
   // Caminho do topo: cada nível acima do atual é um link.
@@ -152,11 +152,21 @@ export function SettingsLayout() {
               ? t("system.hardware.title")
               : t("about.tab"),
       });
-    } else if (section.key === "cores" && sub) {
-      crumbs.push({ label, to: "/settings/cores" });
-      crumbs.push({
-        label: catalog.data?.find((c) => c.coreId === sub)?.name ?? sub,
-      });
+    } else if (section.key === "emuladores" && (sub === "nucleos" || sub === "bios")) {
+      crumbs.push({ label, to: "/settings/emuladores" });
+      if (sub === "bios") {
+        crumbs.push({ label: t("settings.tabs.bios") });
+      } else {
+        crumbs.push({
+          label: t("settings.tabs.cores"),
+          to: detail ? "/settings/emuladores/nucleos" : undefined,
+        });
+        if (detail) {
+          crumbs.push({
+            label: catalog.data?.find((c) => c.coreId === detail)?.name ?? detail,
+          });
+        }
+      }
     } else {
       crumbs.push({ label });
     }

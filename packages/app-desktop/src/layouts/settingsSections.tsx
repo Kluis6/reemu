@@ -8,7 +8,6 @@ import {
   LibraryRegular,
   PaintBrushRegular,
   PersonRegular,
-  PuzzlePieceRegular,
   Speaker2Regular,
   TagMultipleRegular,
   TrophyRegular,
@@ -33,8 +32,8 @@ export const SETTINGS_SECTIONS = [
   { key: "controllers", id: "controllers", Icon: XboxControllerRegular },
   { key: "tv", id: "remotePlay", Icon: CastRegular },
   { key: "jogo-online", id: "netplay", Icon: GlobeRegular },
-  { key: "cores", id: "cores", Icon: DeveloperBoardRegular },
-  { key: "bios", id: "bios", Icon: PuzzlePieceRegular },
+  // Núcleos e BIOS ficam dentro (`/settings/emuladores/nucleos` e `/bios`).
+  { key: "emuladores", id: "emulators", Icon: DeveloperBoardRegular },
   { key: "sistema", id: "system", Icon: DesktopRegular },
 ] as const satisfies readonly {
   key: string;

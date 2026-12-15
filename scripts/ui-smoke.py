@@ -53,8 +53,8 @@ ROUTES = [
     "/settings/sistema/hardware",
     "/settings/aparencia/decoracoes/shaders",
     "/settings/controllers",
-    "/settings/bios",
-    "/settings/cores",
+    "/settings/emuladores/bios",
+    "/settings/emuladores/nucleos",
 ]
 
 # Respostas do backend (`invoke`). Comando que não está aqui: lista vazia se

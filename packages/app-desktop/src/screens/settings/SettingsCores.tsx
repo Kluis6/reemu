@@ -368,7 +368,7 @@ function Catalog() {
                 <ListIconAction
                   label={t('settings.title')}
                   icon={<SettingsRegular />}
-                  onClick={() => navigate(`/settings/cores/${c.coreId}`)}
+                  onClick={() => navigate(`/settings/emuladores/nucleos/${c.coreId}`)}
                 />
               )}
               {c.installed ? (

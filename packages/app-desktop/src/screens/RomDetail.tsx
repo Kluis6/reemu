@@ -842,7 +842,7 @@ export function RomDetail() {
                   : t("game.noCore", { platform: platformLabel(rom.systemId) })}
               </MessageBarBody>
               <MessageBarActions>
-                <Button appearance="primary" onClick={() => navigate("/settings/cores")}>
+                <Button appearance="primary" onClick={() => navigate("/settings/emuladores/nucleos")}>
                   {t("common.openCores")}
                 </Button>
               </MessageBarActions>
