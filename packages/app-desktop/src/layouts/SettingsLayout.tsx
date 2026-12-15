@@ -102,7 +102,8 @@ export function SettingsLayout() {
   const coreList = catKey === "emuladores" && sub === "nucleos" && !detail;
   const decorations = catKey === "aparencia" && sub === "decoracoes";
   // Lista que rola por dentro, com o cabeçalho (busca, abas) parado.
-  const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && detail === "molduras");
+  const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && detail === "molduras") ||
+    (catKey === "emuladores" && sub === "bios");
   const shadersPage = decorations && detail === "shaders";
   const fillPane = fixedCatalog || shadersPage ||
     (catKey === "aparencia" && (sub === "temas" || sub === "papel-de-parede"));

@@ -1551,7 +1551,7 @@ const ptBR = {
     imported: 'BIOS importado: {{file}}',
     checking: 'Conferindo pasta de sistema…',
     unavailable: 'Indisponível.',
-    intro: 'Arquivos de sistema que alguns núcleos exigem ou aceitam além da ROM. O ReEmu <b>nunca baixa BIOS</b> — são copyright da fabricante; importe um arquivo que você já possui legalmente.',
+    intro: 'Alguns núcleos exigem ou aceitam BIOS e outros arquivos com copyright de seus fabricantes. Importe apenas os arquivos que você possui legalmente. O ReEmu <b>nunca baixa BIOS</b>.',
     required: 'obrigatório',
     missing: 'faltando',
     hashMismatch: 'presente, hash não bate',

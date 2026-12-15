@@ -52,6 +52,9 @@ const STATUS_FILTERS = [
 type StatusFilter = (typeof STATUS_FILTERS)[number][0]
 
 const useStyles = makeStyles({
+  // "Atualizar todos" junto das abas; o contador fica no fim da linha.
+  updateAll: { flexShrink: 0 },
+  count: { marginLeft: 'auto', flexShrink: 0, color: tokens.colorNeutralForeground3 },
   // ícone + nome | sistemas | botões
   row: {
     // Nome numa linha só, até o mais longo do catálogo ("nSide (Super
@@ -259,12 +262,9 @@ function Catalog() {
               </Tab>
             ))}
           </TabList>
-          <Caption1 aria-live="polite">
-            {t('cores.count', { shown: sorted.length, total: catalog.data?.length ?? 0 })}
-          </Caption1>
           {outdated.length > 0 && (
             <Button
-              className={shell.updateAll}
+              className={styles.updateAll}
               appearance="primary"
               disabled={updateAll.isPending || update.isPending}
               onClick={() => updateAll.mutate(outdated)}
@@ -272,6 +272,10 @@ function Catalog() {
               {updateAll.isPending ? t('cores.updating') : t('cores.updateAll', { count: outdated.length })}
             </Button>
           )}
+          {/* Contador sempre encostado na direita, como na tela de BIOS. */}
+          <Caption1 aria-live="polite" className={styles.count}>
+            {t('cores.count', { shown: sorted.length, total: catalog.data?.length ?? 0 })}
+          </Caption1>
         </div>
       </div>
       <div

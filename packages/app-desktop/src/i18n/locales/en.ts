@@ -1548,7 +1548,7 @@ const en: Messages = {
     imported: 'BIOS imported: {{file}}',
     checking: 'Checking the system folder…',
     unavailable: 'Unavailable.',
-    intro: 'System files some cores require or accept besides the ROM. ReEmu <b>never downloads BIOS</b> — they\'re the manufacturer\'s copyright; import a file you already own legally.',
+    intro: 'Some cores require or accept BIOS and other files copyrighted by their manufacturers. Import only files you legally own. ReEmu <b>never downloads BIOS</b>.',
     required: 'required',
     missing: 'missing',
     hashMismatch: 'present, hash doesn\'t match',
