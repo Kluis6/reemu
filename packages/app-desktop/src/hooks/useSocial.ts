@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   alvanistaAchievements,
   alvanistaFriends,
@@ -52,7 +52,6 @@ export function preferredAlvanistaAchievementPlatform(
   return null
 }
 
-const SHOW_ONLINE_STORAGE_KEY = 'reemu.network.showOnline'
 const FRIENDS_ONLINE_POLL_MS = 60_000
 
 function isDocumentForeground(): boolean {
@@ -155,27 +154,4 @@ export function useAlvanistaGameAchievements({
     retry: false,
     staleTime: 2 * 60_000,
   })
-}
-
-/** Escolha local do usuário para mostrar quem está online e o jogo atual (desligada por padrão, D169). */
-export function useNetworkShowOnline(): [boolean, (next: boolean) => void] {
-  const [showOnline, setShowOnlineState] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(SHOW_ONLINE_STORAGE_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
-
-  const setShowOnline = useCallback((next: boolean) => {
-    setShowOnlineState(next)
-    try {
-      if (next) window.localStorage.setItem(SHOW_ONLINE_STORAGE_KEY, '1')
-      else window.localStorage.removeItem(SHOW_ONLINE_STORAGE_KEY)
-    } catch {
-      // ignora ambiente sem localStorage
-    }
-  }, [])
-
-  return [showOnline, setShowOnline]
 }

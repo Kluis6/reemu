@@ -69,7 +69,6 @@ describe('Network screen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     tauriMocks.alvanistaCachedStatus.mockResolvedValue(makeStatus(['profile:read', 'friends:read']))
-    window.localStorage.removeItem('reemu.network.showOnline')
     tauriMocks.alvanistaOpenUser.mockResolvedValue()
     tauriMocks.alvanistaOpenGame.mockResolvedValue()
     tauriMocks.alvanistaContactProfile.mockResolvedValue(null)
@@ -77,7 +76,7 @@ describe('Network screen', () => {
     tauriMocks.listRoms.mockResolvedValue([])
   })
 
-  it('keeps online presence hidden by default until the user turns the toggle on', async () => {
+  it('shows what an online gamer is playing, with the platform, right in the list', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read', 'friends:read']))
     tauriMocks.alvanistaFriends.mockResolvedValue([
@@ -111,23 +110,15 @@ describe('Network screen', () => {
       )
     })
     await waitForView(() => expect(host.textContent).toContain('kluis'))
-    expect(host.textContent).not.toContain('Chrono Trigger')
-
-    const toggle = host.querySelector('input[type="checkbox"]') as HTMLInputElement
-    expect(toggle).toBeTruthy()
-    await act(async () => {
-      toggle.click()
-    })
-    await flush()
-
     expect(host.textContent).toContain('Chrono Trigger')
+    expect(host.textContent).toContain('SNES')
+    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
 
     await act(async () => root.unmount())
     host.remove()
   })
 
   it('opens the contact inside ReEmu from the network directory', async () => {
-    window.localStorage.setItem('reemu.network.showOnline', '1')
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     qc.setQueryData(ALVANISTA_CACHED_KEY, makeStatus(['profile:read', 'friends:read']))
 
@@ -204,7 +195,7 @@ describe('Network screen', () => {
     host.remove()
   })
 
-  it('loads a contact URL directly, hides presence by default, and requires consent', async () => {
+  it('loads a contact URL directly, shows presence, and requires consent', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     tauriMocks.alvanistaFriends.mockResolvedValue([{
       id: 'contact-1',
@@ -232,8 +223,8 @@ describe('Network screen', () => {
       )
     })
     await waitForView(() => expect(host.querySelector('[data-testid="profile-hero"] h1')?.textContent).toBe('player'))
-    expect(host.textContent).not.toContain(i18n.t('network.contactActivityTitle'))
-    expect(host.textContent).not.toContain('Chrono Trigger')
+    expect(host.textContent).toContain(i18n.t('network.contactActivityTitle'))
+    expect(host.textContent).toContain('Chrono Trigger · SNES')
     expect(tauriMocks.alvanistaOpenUser).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -248,7 +239,7 @@ describe('Network screen', () => {
     host.remove()
   })
 
-  it('polls friends every 60s only when showOnline is enabled and the window is focused in foreground', async () => {
+  it('polls friends every 60s only while the window is focused in foreground', async () => {
     vi.useFakeTimers()
     const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     const visibilitySpy = vi
@@ -293,18 +284,7 @@ describe('Network screen', () => {
       })
       expect(tauriMocks.alvanistaFriends).toHaveBeenCalledTimes(1)
 
-      // Com showOnline desligado, nao faz polling periodico.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(120_000)
-      })
-      expect(tauriMocks.alvanistaFriends).toHaveBeenCalledTimes(1)
-
-      // Liga showOnline em primeiro plano: atualiza a cada 60s.
-      const toggle = host.querySelector('input[type="checkbox"]') as HTMLInputElement
-      await act(async () => {
-        toggle.click()
-        await vi.advanceTimersByTimeAsync(50)
-      })
+      // Em primeiro plano: atualiza a cada 60s.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000)
       })
@@ -509,6 +489,16 @@ describe('Network tabs', () => {
     await act(async () => tab(host, i18n.t('network.tabs.parties'))?.click())
     await waitForView(() => expect(where.at(-1)).toBe('/rede?aba=partidas'))
     expect(tab(host, i18n.t('network.tabs.parties'))?.getAttribute('aria-selected')).toBe('true')
+    await done()
+  })
+
+  it('keeps the gamer stats visible on the Partidas tab', async () => {
+    const { host, done } = await mountAt('/rede?aba=partidas')
+    await waitForView(() =>
+      expect(host.querySelector('[data-testid="network-stats"]')?.textContent).toContain(
+        i18n.t('network.statConnected'),
+      ),
+    )
     await done()
   })
 

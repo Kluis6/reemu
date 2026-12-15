@@ -53,6 +53,16 @@ artes vibrantes e claras.
   ao botão `<` e ao relógio da topbar.
 - Use `hub.page` de `useConsoleHubStyles()`, que já calcula o `minHeight` exato
   para centralizar estados vazios (`hub.empty`) sem gerar barra de rolagem fantasma.
+- **Padding do card geral: 24 px em todos os lados** (`spacingHorizontalXXL`),
+  pedido do dono do projeto em 2026-12-14. O `pane` de `usePagePanelStyles` já
+  aplica; o cabeçalho fixo (abas, busca, filtros) usa `24px 24px 4px`. Os 4 px
+  de baixo evitam a barra de rolagem: os ícones dos botões passam 3 px da caixa.
+  A lista abaixo começa com os 24 px do `pane`. Entre as abas e os filtros, use
+  `spacingVerticalL` (16 px). Quando a lista reservar `SCROLLBAR_W` para a
+  barra, desconte isso do padding direito, para o conteúdo terminar nos 24 px.
+- **Indicadores no topo do card** (contagens como "Ao vivo agora 3"): use
+  `hub.statRow`, `hub.stat` e `hub.statIcon`, com ícone de 20 px na cor de
+  destaque, texto de 14 px e o número em `<strong>`.
 
 ---
 

@@ -25,26 +25,26 @@ import {
   DismissRegular,
   GamesRegular,
   PeopleRegular,
+  PersonAvailableRegular,
+  XboxConsoleRegular,
 } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
-import { FilterSwitch } from '../components/FilterSwitch'
 import { messagesRouteFor } from '../hooks/useAlvanistaRealtime'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import { useParties, usePartiesEnabled } from '../hooks/useParties'
 import {
   socialErrorCode,
   useAlvanistaFriends,
-  useNetworkShowOnline,
 } from '../hooks/useSocial'
 import {
   computeNetworkSummary,
   filterAndSortFriends,
   formatFriendActivity,
+  friendActivity,
   type NetworkScopeFilter,
   type NetworkSortMode,
 } from '../lib/networkCatalog'
@@ -65,7 +65,8 @@ const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
   // As abas dentro do card geral, como em Conquistas; à direita, na mesma
-  // linha, o resumo da aba Gamers (pedido do usuário, 2026-12-14).
+  // linha, o resumo dos gamers, visível nas duas abas (pedido do usuário,
+  // 2026-12-14).
   tabsHeader: {
     flexShrink: 0,
     display: 'flex',
@@ -73,9 +74,9 @@ const useStyles = makeStyles({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalM,
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    // 24 px em cima e dos lados, como o resto do card geral.
+    padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} 0`,
   },
-  summarySlot: { display: 'contents' },
   tabs: { marginLeft: 0, flexWrap: 'wrap', flexGrow: 0 },
   tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   header: {
@@ -86,19 +87,11 @@ const useStyles = makeStyles({
     maxHeight: '55%',
     overflowY: 'auto',
     boxSizing: 'border-box',
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    // Abaixo das abas; embaixo, a lista já começa com os 24 px do `pane` (os
+    // 4 px evitam a barra de rolagem: os ícones dos botões passam 3 px).
+    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
     backgroundColor: 'var(--reemuSurface1)',
   },
-  // A chave fica à direita, onde estava com o resumo à esquerda.
-  switchRow: { display: 'flex', justifyContent: 'flex-end' },
-  summary: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalM}`,
-    color: tokens.colorNeutralForeground2,
-  },
-  stats: { fontVariantNumeric: 'tabular-nums' },
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
   search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   pane: { minHeight: 0 },
@@ -188,6 +181,13 @@ const useStyles = makeStyles({
     fontSize: '14px',
     flexShrink: 0,
   },
+  activityLine: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalS,
+    minWidth: 0,
+  },
   activityText: {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -200,12 +200,10 @@ const useStyles = makeStyles({
 
 function GamerCard({
   friend,
-  showOnline,
   onSelect,
   onMessage,
 }: {
   friend: PartnerFriend
-  showOnline: boolean
   onSelect: (friend: PartnerFriend) => void
   onMessage: (friend: PartnerFriend) => void
 }) {
@@ -214,8 +212,9 @@ function GamerCard({
   const s = useStyles()
 
   const initial = (friend.username.trim()[0] ?? '?').toUpperCase()
-  const visibleOnline = showOnline && friend.online
-  const activityLine = formatFriendActivity(friend, showOnline)
+  const visibleOnline = friend.online
+  const activity = friendActivity(friend)
+  const activityLine = formatFriendActivity(friend)
   const canMessage = isAlvaId(friend.id)
   const ariaLabel = activityLine
     ? t('network.cardAriaPlaying', { user: friend.username, game: activityLine })
@@ -261,15 +260,28 @@ function GamerCard({
             )}
           </span>
 
-          {activityLine ? (
-            <span className={hub.surfacePill}>
-              <GamesRegular className={s.activityPillIcon} aria-hidden />
-              <span className={s.activityText}>
-                {t('network.playingNow', { game: activityLine })}
-              </span>
+          <Caption1 className={s.dim}>@{friend.username}</Caption1>
+          {/* Jogando agora: o jogo, a plataforma e o status da pessoa no
+              Alvanista, no próprio cartão (pedido do usuário, 2026-12-14). */}
+          {activity && (
+            <span className={s.activityLine}>
+              {activity.title && (
+                <span className={hub.surfacePill}>
+                  <GamesRegular className={s.activityPillIcon} aria-hidden />
+                  <span className={s.activityText}>
+                    {t('network.playingNow', { game: activity.title })}
+                  </span>
+                </span>
+              )}
+              {activity.platform && (
+                <Badge size="small" appearance="tint" color="informative">
+                  {activity.platform}
+                </Badge>
+              )}
+              {activity.message && (
+                <Caption1 className={mergeClasses(s.dim, s.activityText)}>{activity.message}</Caption1>
+              )}
             </span>
-          ) : (
-            <Caption1 className={s.dim}>@{friend.username}</Caption1>
           )}
         </span>
 
@@ -309,9 +321,6 @@ export function Network() {
   const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0
   const partiesLabel = t('network.tabs.parties')
   const pane = mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)
-  // Onde a aba Gamers põe o resumo (conectados, online, plataformas), na
-  // linha das abas.
-  const [summarySlot, setSummarySlot] = useState<HTMLDivElement | null>(null)
 
   return (
     <div className={panel.root} data-testid="network-screen">
@@ -341,12 +350,12 @@ export function Network() {
                 </span>
               </Tab>
             </TabList>
-            <div ref={setSummarySlot} className={s.summarySlot} />
+            <NetworkStats />
           </header>
           {tab === 'partidas' ? (
             <PartiesTab pane={pane} />
           ) : (
-            <NetworkDirectory pane={pane} summarySlot={summarySlot} />
+            <NetworkDirectory pane={pane} />
           )}
         </div>
       </div>
@@ -354,7 +363,57 @@ export function Network() {
   )
 }
 
-function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HTMLElement | null }) {
+/**
+ * Gamers conectados no Alvanista. A aba Gamers e o resumo do cabeçalho usam a
+ * mesma consulta (o React Query compartilha a chave), então o resumo segue
+ * visível na aba Partidas sem uma segunda requisição.
+ */
+function useNetworkFriends() {
+  const alva = useQuery({
+    queryKey: ALVANISTA_CACHED_KEY,
+    queryFn: alvanistaCachedStatus,
+    retry: false,
+  })
+  const connected = Boolean(alva.data?.connected && !alva.data?.ended)
+  const hasScope = Boolean(alva.data?.scopes?.includes('friends:read'))
+  const friends = useAlvanistaFriends(
+    connected && hasScope,
+    alva.data?.username,
+    alva.data?.connected_at,
+    true,
+  )
+  return { alva, connected, hasScope, friends }
+}
+
+/** Indicadores do topo do card, iguais aos do Radar de Criadores (`hub.stat`). */
+function NetworkStats() {
+  const { t } = useTranslation()
+  const hub = useConsoleHubStyles()
+  const { friends } = useNetworkFriends()
+  const list = friends.data
+  const summary = useMemo(() => computeNetworkSummary(list ?? []), [list])
+  if (!list) return null
+  const stats = [
+    { key: 'total', icon: <PeopleRegular />, value: summary.total, label: t('network.statConnected') },
+    { key: 'online', icon: <PersonAvailableRegular />, value: summary.online, label: t('network.statOnline') },
+    { key: 'playing', icon: <GamesRegular />, value: summary.playing, label: t('network.statPlaying') },
+    { key: 'platforms', icon: <XboxConsoleRegular />, value: summary.platforms, label: t('network.statPlatforms') },
+  ]
+  return (
+    <div className={hub.statRow} data-testid="network-stats">
+      {stats.map((st) => (
+        <span key={st.key} className={hub.stat}>
+          <span className={hub.statIcon} aria-hidden>
+            {st.icon}
+          </span>
+          {st.label} <strong>{st.value}</strong>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function NetworkDirectory({ pane }: { pane: string }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
@@ -365,7 +424,6 @@ function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HT
   const messageContact = (friend: PartnerFriend) => {
     navigate(messagesRouteFor(friend.id))
   }
-  const [showOnline, setShowOnline] = useNetworkShowOnline()
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<NetworkScopeFilter>('all')
   const [sort, setSort] = useState<NetworkSortMode>('activity')
@@ -375,43 +433,26 @@ function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HT
     page: 1,
   })
 
-  const alva = useQuery({
-    queryKey: ALVANISTA_CACHED_KEY,
-    queryFn: alvanistaCachedStatus,
-    retry: false,
-  })
-
-  const connected = Boolean(alva.data?.connected && !alva.data?.ended)
-  const hasScope = Boolean(alva.data?.scopes?.includes('friends:read'))
-
-  const friends = useAlvanistaFriends(
-    connected && hasScope,
-    alva.data?.username,
-    alva.data?.connected_at,
-    showOnline,
-  )
+  const { alva, connected, hasScope, friends } = useNetworkFriends()
   const errCode = friends.isError ? socialErrorCode(friends.error) : null
   const needsConsent = !hasScope || errCode === 'needs_consent'
 
   const rawList = friends.data
-  const effectiveScope: NetworkScopeFilter = showOnline ? scope : 'all'
+  const effectiveScope: NetworkScopeFilter = scope
 
-  const summary = useMemo(
-    () => computeNetworkSummary(rawList ?? [], showOnline),
-    [rawList, showOnline],
-  )
+  const summary = useMemo(() => computeNetworkSummary(rawList ?? []), [rawList])
+
   const filtered = useMemo(
     () =>
       filterAndSortFriends(rawList ?? [], {
         query,
         scope: effectiveScope,
         sort,
-        showOnline,
       }),
-    [effectiveScope, query, rawList, showOnline, sort],
+    [effectiveScope, query, rawList, sort],
   )
 
-  const filterKey = `${query.trim().toLowerCase()}|${effectiveScope}|${sort}|${showOnline ? '1' : '0'}`
+  const filterKey = `${query.trim().toLowerCase()}|${effectiveScope}|${sort}`
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(
     pageState.filterKey === filterKey ? pageState.page : 1,
@@ -472,30 +513,7 @@ function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HT
 
   return (
     <>
-      {summarySlot && createPortal(
-        <div className={s.summary}>
-          <Text weight="semibold" className={s.stats}>
-            {showOnline
-              ? t('network.countWithOnline', { total: summary.total, online: summary.online })
-              : t('network.countTotal', { total: summary.total })}
-          </Text>
-          {showOnline && (
-            <Caption1 className={s.stats}>
-              {t('network.statPlatforms')} <strong>{summary.platforms}</strong>
-            </Caption1>
-          )}
-        </div>,
-        summarySlot,
-      )}
       <header className={s.header}>
-        <div className={s.switchRow}>
-          <FilterSwitch
-            label={t('network.showOnlineToggle')}
-            checked={showOnline}
-            onCheckedChange={setShowOnline}
-          />
-        </div>
-
         <div className={s.filters}>
           <SearchBox
             className={s.search}
@@ -517,26 +535,22 @@ function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HT
             >
               {t('network.scopeAll', { count: summary.total })}
             </Button>
-            {showOnline && (
-              <>
-                <Button
-                  size="medium"
-                  appearance={effectiveScope === 'online' ? 'primary' : 'secondary'}
-                  aria-pressed={effectiveScope === 'online'}
-                  onClick={() => setScope('online')}
-                >
-                  {t('network.scopeOnline', { count: summary.online })}
-                </Button>
-                <Button
-                  size="medium"
-                  appearance={effectiveScope === 'playing' ? 'primary' : 'secondary'}
-                  aria-pressed={effectiveScope === 'playing'}
-                  onClick={() => setScope('playing')}
-                >
-                  {t('network.scopePlaying', { count: summary.playing })}
-                </Button>
-              </>
-            )}
+            <Button
+              size="medium"
+              appearance={effectiveScope === 'online' ? 'primary' : 'secondary'}
+              aria-pressed={effectiveScope === 'online'}
+              onClick={() => setScope('online')}
+            >
+              {t('network.scopeOnline', { count: summary.online })}
+            </Button>
+            <Button
+              size="medium"
+              appearance={effectiveScope === 'playing' ? 'primary' : 'secondary'}
+              aria-pressed={effectiveScope === 'playing'}
+              onClick={() => setScope('playing')}
+            >
+              {t('network.scopePlaying', { count: summary.playing })}
+            </Button>
           </div>
 
           <Menu
@@ -607,7 +621,6 @@ function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HT
               <GamerCard
                 key={friend.id}
                 friend={friend}
-                showOnline={showOnline}
                 onSelect={openContact}
                 onMessage={messageContact}
               />

@@ -79,7 +79,10 @@ const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
   header: {
     flexShrink: 0,
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    // 24 px em cima e dos lados, como o resto do card geral; embaixo, a
+    // lista já começa com os 24 px do `pane` (os 4 px evitam a barra de
+    // rolagem: os ícones dos botões passam 3 px da caixa).
+    padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
   },
   pane: {
     minHeight: 0,

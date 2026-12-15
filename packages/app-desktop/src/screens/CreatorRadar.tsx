@@ -86,7 +86,10 @@ const useLocalStyles = makeStyles({
     maxHeight: '55%',
     overflowY: 'auto',
     boxSizing: 'border-box',
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
+    // 24 px em cima e dos lados, como o resto do card geral; embaixo, a
+    // lista já começa com os 24 px do `pane` (os 4 px evitam a barra de
+    // rolagem: os ícones dos botões passam 3 px da caixa).
+    padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
     backgroundColor: 'var(--reemuSurface1)',
   },
   headerRow: {
@@ -96,21 +99,6 @@ const useLocalStyles = makeStyles({
     alignItems: 'center',
     gap: tokens.spacingHorizontalM,
   },
-  summary: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalL}`,
-    color: tokens.colorNeutralForeground2,
-    minWidth: 0,
-  },
-  stat: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalXS,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  statIcon: { display: 'inline-flex', color: 'var(--reemuBrandAccent)', fontSize: '16px' },
   nowPlaying: { maxWidth: '420px' },
   nowPlayingText: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
@@ -640,14 +628,14 @@ function RadarContent({ pane }: { pane: string }) {
     <>
       <header className={l.header}>
         <div className={l.headerRow}>
-          <div className={l.summary}>
+          <div className={c.statRow}>
             {stats.map((st) => (
-              <Caption1 key={st.key} className={l.stat}>
-                <span className={l.statIcon} aria-hidden>
+              <span key={st.key} className={c.stat}>
+                <span className={c.statIcon} aria-hidden>
                   {st.icon}
                 </span>
                 {st.label} <strong>{st.value}</strong>
-              </Caption1>
+              </span>
             ))}
             {feedQuery.data?.offline && (
               <span className={mergeClasses(c.surfacePill, l.pill)}>{t('creatorRadar.offlineBadge')}</span>

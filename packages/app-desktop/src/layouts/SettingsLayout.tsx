@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { RouteTransition } from "../components/RouteTransition";
 import { listCoreCatalog } from "../lib/tauri";
-import { PAGE_TOP, TARGET_MIN, TOPBAR_TOP } from "../styles/metrics";
+import { PAGE_TOP, SCROLLBAR_W, TARGET_MIN, TOPBAR_TOP } from "../styles/metrics";
 import { usePagePanelStyles } from "../styles/pagePanel";
 import type { AppShellOutletContext } from "./AppShell";
 import { SETTINGS_SECTIONS } from "./settingsSections";
@@ -75,8 +75,11 @@ const useStyles = makeStyles({
     minHeight: 0,
     overflow: "hidden",
     scrollbarGutter: "auto",
-    paddingRight: tokens.spacingHorizontalXXL,
-    paddingBottom: 0,
+    // A lista reserva `SCROLLBAR_W` para a barra (`settingsList.ts`); sem
+    // descontar aqui, o conteúdo ficava a 30 px da borda direita.
+    paddingRight: `calc(${tokens.spacingHorizontalXXL} - ${SCROLLBAR_W}px)`,
+    // 24 px também embaixo, como nos outros lados do card geral.
+    paddingBottom: tokens.spacingHorizontalXXL,
   },
   // Página que se ajusta à altura útil do card em vez de rolar (Shaders: a
   // lista e a prévia descem até o padding de baixo).

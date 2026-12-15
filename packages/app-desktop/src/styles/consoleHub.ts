@@ -251,6 +251,26 @@ export const useConsoleHubStyles = makeStyles({
       backgroundColor: 'var(--reemuSurface2Pressed)',
     },
   },
+  // Indicadores do topo do card geral (Radar de Criadores, Minha rede):
+  // ícone na cor de destaque, rótulo e número em negrito.
+  statRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalXL}`,
+    color: tokens.colorNeutralForeground2,
+    minWidth: 0,
+  },
+  stat: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalS,
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    fontVariantNumeric: 'tabular-nums',
+    '& strong': { color: tokens.colorNeutralForeground1 },
+  },
+  statIcon: { display: 'inline-flex', color: 'var(--reemuBrandAccent)', fontSize: '20px' },
   surfacePill: {
     display: 'inline-flex',
     alignItems: 'center',

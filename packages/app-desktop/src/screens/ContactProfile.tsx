@@ -9,7 +9,7 @@ import { EmptyState, LoadingState } from '../components/EmptyState'
 import { GameCard } from '../components/GameCard'
 import { SectionHeader } from '../components/SectionHeader'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
-import { socialErrorCode, useAlvanistaFriends, useNetworkShowOnline } from '../hooks/useSocial'
+import { socialErrorCode, useAlvanistaFriends } from '../hooks/useSocial'
 import { formatFriendActivity } from '../lib/networkCatalog'
 import { platformLabel } from '../lib/platform'
 import {
@@ -67,7 +67,6 @@ export function ContactProfile() {
   const s = useStyles()
   const { contactId } = useParams()
   const navigate = useNavigate()
-  const [showOnline] = useNetworkShowOnline()
   const [openGallery, setOpenGallery] = useState<'finished' | 'checkins' | null>(null)
 
   const status = useQuery({
@@ -78,7 +77,7 @@ export function ContactProfile() {
   const account = status.data
   const connected = Boolean(account?.connected && !account.ended)
   const canRead = connected && Boolean(account?.scopes?.includes('friends:read'))
-  const friends = useAlvanistaFriends(canRead, account?.username, account?.connected_at, showOnline)
+  const friends = useAlvanistaFriends(canRead, account?.username, account?.connected_at, true)
   const error = friends.isError ? socialErrorCode(friends.error) : null
 
   const accountMissing = !connected || error === 'no_account'
@@ -168,7 +167,7 @@ export function ContactProfile() {
 
   const card = publicCard.data ?? null
   const restricted = card?.state === 'restricted'
-  const activity = formatFriendActivity(contact, showOnline)
+  const activity = formatFriendActivity(contact)
   const checkinRows = [
     ...new Map(
       (checkins.data?.pages ?? [])
@@ -347,7 +346,7 @@ export function ContactProfile() {
       }}
       sidebar={sidebar}
     >
-      {showOnline && contact.online && (
+      {contact.online && (
         <section>
           <SectionHeader
             title={t('network.contactActivityTitle')}

@@ -3,6 +3,7 @@ import {
   computeNetworkSummary,
   filterAndSortFriends,
   formatFriendActivity,
+  friendActivity,
 } from './networkCatalog'
 import type { PartnerFriend } from './tauri'
 
@@ -42,15 +43,8 @@ describe('networkCatalog', () => {
     makeFriend('mario', { online: true, title: 'Super Metroid', platform: 'snes' }),
   ]
 
-  it('computes summary metrics respecting showOnline privacy toggle', () => {
-    expect(computeNetworkSummary(sample, false)).toEqual({
-      total: 5,
-      online: 0,
-      playing: 0,
-      platforms: 0,
-    })
-
-    expect(computeNetworkSummary(sample, true)).toEqual({
+  it('computes summary metrics from presence', () => {
+    expect(computeNetworkSummary(sample)).toEqual({
       total: 5,
       online: 4,
       playing: 3,
@@ -58,10 +52,11 @@ describe('networkCatalog', () => {
     })
   })
 
-  it('formats friend activity only when presence is visible', () => {
-    expect(formatFriendActivity(sample[1], true)).toBe('Chrono Trigger · SNES')
-    expect(formatFriendActivity(sample[1], false)).toBeNull()
-
+  it('formats friend activity only while online', () => {
+    expect(formatFriendActivity(sample[1])).toBe('Chrono Trigger · SNES')
+    expect(formatFriendActivity(sample[3])).toBe('Organizando a colecao')
+    expect(formatFriendActivity(makeFriend('off', { title: 'Doom' }))).toBeNull()
+    expect(friendActivity(sample[1])).toEqual({ title: 'Chrono Trigger', platform: 'SNES', message: null })
   })
 
   it('filters by username, game title, platform and scope, and sorts deterministically', () => {
@@ -69,24 +64,13 @@ describe('networkCatalog', () => {
       query: 'metroid',
       scope: 'all',
       sort: 'activity',
-      showOnline: true,
     })
     expect(byGame.map((f) => f.username)).toEqual(['mario'])
-
-    // When showOnline is false, game title must not leak through search
-    const hiddenGameSearch = filterAndSortFriends(sample, {
-      query: 'metroid',
-      scope: 'all',
-      sort: 'activity',
-      showOnline: false,
-    })
-    expect(hiddenGameSearch).toEqual([])
 
     const playingOnly = filterAndSortFriends(sample, {
       query: '',
       scope: 'playing',
       sort: 'activity',
-      showOnline: true,
     })
     expect(playingOnly.map((f) => f.username)).toEqual(['kluis', 'mario', 'bruno'])
 
@@ -94,7 +78,6 @@ describe('networkCatalog', () => {
       query: '',
       scope: 'online',
       sort: 'activity',
-      showOnline: true,
     })
     expect(active.map((f) => f.username)).toEqual(['kluis', 'mario', 'bruno', 'ana'])
 
@@ -102,7 +85,6 @@ describe('networkCatalog', () => {
       query: '',
       scope: 'all',
       sort: 'username',
-      showOnline: true,
     })
     expect(alpha.map((f) => f.username)).toEqual(['ana', 'bruno', 'kluis', 'mario', 'zeta'])
   })
