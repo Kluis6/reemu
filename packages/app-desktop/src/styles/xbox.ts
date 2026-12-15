@@ -1785,12 +1785,14 @@ const TAB_STATES = {
     outlineOffset: `${FOCUS_OFFSET}px !important`,
     boxShadow: "none !important",
   },
-  '& .fui-Tab[aria-selected="true"]:focus': {
+  // A aba selecionada sob o mouse ganha o mesmo preenchimento do foco
+  // (pedido do usuário, 2026-12-14); o anel continua só no foco.
+  '& .fui-Tab[aria-selected="true"]:focus, & .fui-Tab[aria-selected="true"]:hover': {
     backgroundColor: "var(--reemuBrandSolid) !important",
   },
-  '& .fui-Tab[aria-selected="true"]:focus .fui-Tab__content, & .fui-Tab[aria-selected="true"]:focus .fui-Tab__icon':
+  '& .fui-Tab[aria-selected="true"]:focus .fui-Tab__content, & .fui-Tab[aria-selected="true"]:focus .fui-Tab__icon, & .fui-Tab[aria-selected="true"]:hover .fui-Tab__content, & .fui-Tab[aria-selected="true"]:hover .fui-Tab__icon':
     { color: "var(--reemuOnBrand) !important" },
-  '& .fui-Tab[aria-selected="true"]:focus::after': {
+  '& .fui-Tab[aria-selected="true"]:focus::after, & .fui-Tab[aria-selected="true"]:hover::after': {
     opacity: 0,
   },
 } as const;

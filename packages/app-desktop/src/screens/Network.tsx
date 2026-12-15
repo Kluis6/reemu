@@ -19,7 +19,6 @@ import {
 } from '@fluentui/react-components'
 import {
   ArrowSortRegular,
-  ArrowClockwiseRegular,
   ChatRegular,
   ChevronLeftRegular,
   ChevronRightRegular,
@@ -29,6 +28,7 @@ import {
 } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
@@ -64,12 +64,19 @@ const SORT_KEYS: readonly NetworkSortMode[] = ['activity', 'username']
 
 const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
-  // As abas dentro do card geral, como em Conquistas.
+  // As abas dentro do card geral, como em Conquistas; à direita, na mesma
+  // linha, o resumo da aba Gamers (pedido do usuário, 2026-12-14).
   tabsHeader: {
     flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalM,
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
   },
-  tabs: { marginLeft: 0, flexWrap: 'wrap' },
+  summarySlot: { display: 'contents' },
+  tabs: { marginLeft: 0, flexWrap: 'wrap', flexGrow: 0 },
   tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   header: {
     display: 'flex',
@@ -82,13 +89,8 @@ const useStyles = makeStyles({
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL}`,
     backgroundColor: 'var(--reemuSurface1)',
   },
-  headerRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalM,
-  },
+  // A chave fica à direita, onde estava com o resumo à esquerda.
+  switchRow: { display: 'flex', justifyContent: 'flex-end' },
   summary: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -100,7 +102,8 @@ const useStyles = makeStyles({
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
   search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   pane: { minHeight: 0 },
-  contactGrid: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+  // Uma coluna (pedido do usuário, 2026-12-14).
+  contactGrid: { gridTemplateColumns: 'minmax(0, 1fr)' },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
   contactRow: {
     display: 'flex',
@@ -306,6 +309,9 @@ export function Network() {
   const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0
   const partiesLabel = t('network.tabs.parties')
   const pane = mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)
+  // Onde a aba Gamers põe o resumo (conectados, online, plataformas), na
+  // linha das abas.
+  const [summarySlot, setSummarySlot] = useState<HTMLDivElement | null>(null)
 
   return (
     <div className={panel.root} data-testid="network-screen">
@@ -335,15 +341,20 @@ export function Network() {
                 </span>
               </Tab>
             </TabList>
+            <div ref={setSummarySlot} className={s.summarySlot} />
           </header>
-          {tab === 'partidas' ? <PartiesTab pane={pane} /> : <NetworkDirectory pane={pane} />}
+          {tab === 'partidas' ? (
+            <PartiesTab pane={pane} />
+          ) : (
+            <NetworkDirectory pane={pane} summarySlot={summarySlot} />
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-function NetworkDirectory({ pane }: { pane: string }) {
+function NetworkDirectory({ pane, summarySlot }: { pane: string; summarySlot: HTMLElement | null }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
@@ -461,20 +472,23 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   return (
     <>
+      {summarySlot && createPortal(
+        <div className={s.summary}>
+          <Text weight="semibold" className={s.stats}>
+            {showOnline
+              ? t('network.countWithOnline', { total: summary.total, online: summary.online })
+              : t('network.countTotal', { total: summary.total })}
+          </Text>
+          {showOnline && (
+            <Caption1 className={s.stats}>
+              {t('network.statPlatforms')} <strong>{summary.platforms}</strong>
+            </Caption1>
+          )}
+        </div>,
+        summarySlot,
+      )}
       <header className={s.header}>
-        <div className={s.headerRow}>
-          <div className={s.summary}>
-            <Text weight="semibold" className={s.stats}>
-              {showOnline
-                ? t('network.countWithOnline', { total: summary.total, online: summary.online })
-                : t('network.countTotal', { total: summary.total })}
-            </Text>
-            {showOnline && (
-              <Caption1 className={s.stats}>
-                {t('network.statPlatforms')} <strong>{summary.platforms}</strong>
-              </Caption1>
-            )}
-          </div>
+        <div className={s.switchRow}>
           <FilterSwitch
             label={t('network.showOnlineToggle')}
             checked={showOnline}
@@ -562,7 +576,6 @@ function NetworkDirectory({ pane }: { pane: string }) {
             size="medium"
             appearance="secondary"
             className={hub.solidBtn}
-            icon={<ArrowClockwiseRegular />}
             disabled={friends.isFetching}
             onClick={() => void friends.refetch()}
           >

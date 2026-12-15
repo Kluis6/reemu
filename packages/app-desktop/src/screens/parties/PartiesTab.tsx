@@ -74,6 +74,11 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
   },
   empty: { paddingBlock: tokens.spacingVerticalXL },
+  // Abas Próximas/Convites/Passadas no centro do card (pedido do usuário,
+  // 2026-12-14): sem o recuo que alinha a 1ª aba ao conteúdo.
+  subTabs: { marginLeft: 0, flexGrow: 0, alignSelf: 'center', justifyContent: 'center' },
+  // Agenda dos estados vazios maior que o ícone padrão do EmptyState.
+  emptyArt: { fontSize: '64px', '& svg': { display: 'block' } },
   surface: { maxWidth: '520px', width: 'calc(100vw - 32px)' },
   form: { display: 'flex', flexDirection: 'column', rowGap: tokens.spacingVerticalM },
 })
@@ -219,7 +224,7 @@ export function PartiesTab({ pane }: { pane: string }) {
         className={s.empty}
         onCard
         size="medium"
-        art={<CalendarLtrRegular />}
+        art={<CalendarLtrRegular className={s.emptyArt} />}
         title={t('network.tabs.parties')}
         action={
           <Button appearance="secondary" onClick={() => void refetchList()}>
@@ -238,7 +243,7 @@ export function PartiesTab({ pane }: { pane: string }) {
             className={s.empty}
             onCard
             size="medium"
-            art={<CalendarLtrRegular />}
+            art={<CalendarLtrRegular className={s.emptyArt} />}
             title={t('parties.empty')}
             action={
               <Button appearance="primary" onClick={() => navigate('/')}>
@@ -267,7 +272,7 @@ export function PartiesTab({ pane }: { pane: string }) {
           className={s.empty}
           onCard
           size="medium"
-          art={<CalendarLtrRegular />}
+          art={<CalendarLtrRegular className={s.emptyArt} />}
           title={sub === 'invites' ? t('parties.emptyInvites') : t('parties.emptyPast')}
         />
       ) : (
@@ -279,7 +284,7 @@ export function PartiesTab({ pane }: { pane: string }) {
     <div className={mergeClasses(pane, s.pane)}>
       <TabList
         size="small"
-        className={tb.tabs}
+        className={mergeClasses(tb.tabs, s.subTabs)}
         selectedValue={sub}
         onTabSelect={(_, d) => setSub(d.value as SubTab)}
       >
