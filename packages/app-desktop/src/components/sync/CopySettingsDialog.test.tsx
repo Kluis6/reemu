@@ -113,7 +113,7 @@ describe('CopySettingsDialog', () => {
     expect(text).toContain('Pastas da biblioteca e controles físicos')
     expect(text).toContain('Nunca viajam: são desta máquina.')
     expect(box('Vídeo').checked).toBe(false)
-    for (const name of ['Opções dos cores', 'Shaders e decorações', 'Atalhos e teclado', 'Áudio', 'Aparência']) {
+    for (const name of ['Opções dos núcleos', 'Shaders e decorações', 'Atalhos e teclado', 'Áudio', 'Aparência']) {
       expect(box(name).checked).toBe(true)
     }
     expect(button('Copiar 5 grupos')).toBeTruthy()
@@ -207,7 +207,7 @@ describe('CopySettingsDialog', () => {
     await act(async () => button('Copiar 5 grupos')!.click())
     expect(document.body.textContent).toContain('Feche o jogo para copiar ou desfazer configurações.')
     // continua na lista, pronto para tentar de novo
-    expect(box('Opções dos cores')).toBeTruthy()
+    expect(box('Opções dos núcleos')).toBeTruthy()
     expect(button('Copiar 5 grupos')).toBeTruthy()
     expect(appearance.applyAppearance).not.toHaveBeenCalled()
   })
@@ -217,7 +217,7 @@ describe('CopySettingsDialog', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 5))
     })
-    expect(document.activeElement).toBe(box('Opções dos cores'))
+    expect(document.activeElement).toBe(box('Opções dos núcleos'))
   })
 
   it('a copy whose appearance export failed clears the saved appearance undo', async () => {
@@ -251,7 +251,7 @@ describe('CopySettingsDialog', () => {
     })
     expect(api.syncSettingsPreview).toHaveBeenCalledTimes(2)
     expect(button('Tentar de novo')).toBeUndefined()
-    expect(box('Opções dos cores').checked).toBe(true)
+    expect(box('Opções dos núcleos').checked).toBe(true)
   })
 
   it('a copy invalidates every query, so no settings screen writes its old config over it', async () => {

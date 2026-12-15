@@ -303,7 +303,7 @@ describe('RomDetail states from other machines', () => {
     expect(api.syncStatesFor).toHaveBeenCalledWith('r1', 'mgba_libretro')
     const [ok] = rows('available')
     expect(ok.textContent).toContain('Notebook')
-    expect(ok.textContent).toContain('mesmo core e versão')
+    expect(ok.textContent).toContain('mesmo núcleo e versão')
     expect([...ok.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Baixar e carregar'])
     const [dim] = rows('unavailable')
     expect(dim.textContent).toContain('mgba_libretro 0.10.0 em Deck, 0.10.1 aqui')
@@ -371,7 +371,7 @@ describe('RomDetail states from other machines', () => {
     await openStates()
     const [dim] = rows('unavailable')
     expect(dim.textContent).toContain('mgba_libretro 0.10.0 em Deck, versão daqui desconhecida')
-    expect(dim.textContent).not.toContain('sem a versão do core registrada')
+    expect(dim.textContent).not.toContain('sem a versão do núcleo registrada')
     await unmount()
     host.remove()
 
@@ -465,7 +465,7 @@ describe('RomDetail local states that stay on this machine', () => {
     expect(api.syncStateNotes).toHaveBeenCalledWith('r1')
     // Na ordem das vagas; o apagado no site (o slot 4) não ganha nota aqui.
     expect(notes()).toEqual([
-      'Feito antes de o ReEmu registrar a versão do core: fica só nesta máquina.',
+      'Feito antes de o ReEmu registrar a versão do núcleo: fica só nesta máquina.',
       'Grande demais para a nuvem: fica só nesta máquina.',
       'A nuvem recusou este state: fica só nesta máquina.',
     ])

@@ -8,7 +8,7 @@ describe('describeError', () => {
     const e = { code: 'noCore', message: 'não encontrado em lugar nenhum: x' }
     const d = describeError(e, 'openGame')
     expect(d.fix).toBe('cores')
-    expect(d.title).toMatch(/Não há um core/)
+    expect(d.title).toMatch(/Não há um núcleo/)
     expect(d.technical).toBe(e.message)
   })
 
@@ -42,7 +42,7 @@ describe('describeError', () => {
     ['core-host: o core encerrou inesperadamente ao carregar o jogo (signal: 11 (SIGSEGV))', /fechou inesperadamente/, 'cores'],
     ['operation timed out', /Sem conexão/, undefined],
     ['Firmware scph5501.bin missing', /BIOS/, 'bios'],
-    ['nenhum core instalado pra megadrive', /Não há um core/, 'cores'],
+    ['nenhum core instalado pra megadrive', /Não há um núcleo/, 'cores'],
     ['No such file or directory (os error 2)', /não encontrado/, undefined],
     ['Permission denied (os error 13)', /Sem permissão/, undefined],
     ['Acesso negado. (os error 5)', /Sem permissão/, undefined],

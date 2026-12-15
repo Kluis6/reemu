@@ -15,7 +15,7 @@ describe('settingsGroupErrorText', () => {
 
   it('a recusa da nuvem diz o grupo, não "save"', () => {
     const big = settingsGroupErrorText(t, 'core-options', 'too_large')
-    expect(big).toBe('O grupo Opções dos cores passa do tamanho que a nuvem aceita e não foi enviado.')
+    expect(big).toBe('O grupo Opções dos núcleos passa do tamanho que a nuvem aceita e não foi enviado.')
     const refused = settingsGroupErrorText(t, 'video', 'rejected')
     expect(refused).toBe('A nuvem recusou o grupo Vídeo, que não foi enviado.')
     expect(`${big} ${refused}`).not.toMatch(/save/i)
