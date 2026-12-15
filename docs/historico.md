@@ -6756,3 +6756,9 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
   - os textos dos botões da janela.
 
   A janela volta a ser criada em tela cheia pelo `tauri.conf.json`, como antes de 2cd9575b.
+
+## 2026-12-14 — Gerenciar biblioteca com o cabeçalho fixo
+
+- **Pedido do usuário:** em Configurações › Gerenciar biblioteca, as abas Plataformas e Pastas e os botões ficam fixos enquanto a lista rola, e o Salvar sobe para o lado de "Atualizar biblioteca" e "Limpar tudo".
+- **Como ficou:** a página usa o esquema da lista de Núcleos (`useSettingsCatalogStyles`, `paneFixed` no `SettingsLayout`): cabeçalho parado e lista com rolagem própria. O `ManageLibraryHeader` ganhou um `actions` opcional para o Salvar, que aparece só na aba Plataformas; o diálogo da Biblioteca não muda.
+- **Conferido no Vite de teste (1366×768):** com 400 px de rolagem, as abas continuam em y=140; o Salvar fica na linha dos botões (y=145) e some na aba Pastas. `tsc -b` e os testes de Configurações passaram.

@@ -98,7 +98,8 @@ export function SettingsLayout() {
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
   const coreList = catKey === "emuladores" && sub === "nucleos" && !detail;
   const decorations = catKey === "aparencia" && sub === "decoracoes";
-  const fixedCatalog = coreList || (decorations && detail === "molduras");
+  // Lista que rola por dentro, com o cabeçalho (busca, abas) parado.
+  const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && detail === "molduras");
   const shadersPage = decorations && detail === "shaders";
   const fillPane = fixedCatalog || shadersPage ||
     (catKey === "aparencia" && (sub === "temas" || sub === "papel-de-parede"));

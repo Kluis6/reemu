@@ -1,7 +1,13 @@
-import { Button, makeStyles, tokens } from "@fluentui/react-components";
+import {
+  Button,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from "@fluentui/react-components";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { LoadingState } from "../../components/EmptyState";
+import { useSettingsCatalogStyles } from "../../styles/settingsList";
 import {
   ManageLibraryFields,
   ManageLibraryHeader,
@@ -13,12 +19,9 @@ import { useManageLibrary } from "../../lib/useManageLibrary";
 import { useTranslation } from "react-i18next";
 
 const useStyles = makeStyles({
-  root: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.spacingVerticalM,
-  },
-  saveRow: { display: "flex", justifyContent: "flex-end" },
+  // Cabeçalho com as abas fixo e só a lista rolando, como em Núcleos
+  // (pedido do usuário, 2026-12-14; `useSettingsCatalogStyles`).
+  list: { rowGap: tokens.spacingVerticalM },
 });
 
 /**
@@ -30,6 +33,7 @@ const useStyles = makeStyles({
 export function SettingsLibrary() {
   const { t } = useTranslation();
   const s = useStyles();
+  const shell = useSettingsCatalogStyles();
   const [tab, setTab] = useState<ManageTab>("platforms");
   const roms = useQuery({
     queryKey: ["roms"],
@@ -50,22 +54,34 @@ export function SettingsLibrary() {
   if (roms.isLoading) return <LoadingState label={t("library.loading")} />;
 
   return (
-    <div className={s.root}>
-      <ManageLibraryHeader state={state} tab={tab} onTab={setTab} hasGames={platforms.length > 0} />
-      <ManageLibraryFields state={state} platforms={platforms} part={tab} />
-      {tab === "platforms" && (
-        <div className={s.saveRow}>
-          <Button
-            appearance="primary"
-            disabled={
-              state.save.isPending || Object.keys(state.pending).length === 0
-            }
-            onClick={() => state.save.mutate()}
-          >
-            {t("common.save")}
-          </Button>
-        </div>
-      )}
+    <div className={shell.root}>
+      <div className={shell.header}>
+        <ManageLibraryHeader
+          state={state}
+          tab={tab}
+          onTab={setTab}
+          hasGames={platforms.length > 0}
+          // Salvar ao lado de "Atualizar biblioteca", no cabeçalho fixo
+          // (pedido do usuário, 2026-12-14).
+          actions={
+            tab === "platforms" && (
+              <Button
+                appearance="primary"
+                disabled={
+                  state.save.isPending ||
+                  Object.keys(state.pending).length === 0
+                }
+                onClick={() => state.save.mutate()}
+              >
+                {t("common.save")}
+              </Button>
+            )
+          }
+        />
+      </div>
+      <div className={mergeClasses(shell.list, s.list)}>
+        <ManageLibraryFields state={state} platforms={platforms} part={tab} />
+      </div>
     </div>
   );
 }

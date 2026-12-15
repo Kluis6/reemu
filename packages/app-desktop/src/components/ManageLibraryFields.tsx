@@ -9,6 +9,7 @@ import {
   mergeClasses,
 } from "@fluentui/react-components";
 import { CheckmarkRegular, DeleteRegular, FolderRegular, GamesRegular } from "@fluentui/react-icons";
+import type { ReactNode } from "react";
 import { platformLabel } from "../lib/platform";
 import type { ManageLibraryState } from "../lib/useManageLibrary";
 import { useModalButtonStyles } from "../styles/buttons";
@@ -200,18 +201,21 @@ export type ManageTab = "platforms" | "folders";
 /**
  * Linha das abas de "Gerenciar biblioteca": Plataformas e Pastas à esquerda;
  * "Atualizar biblioteca" (só texto) e "Limpar tudo" à direita. "Limpar tudo"
- * pede confirmação no segundo clique, como os "Remover".
+ * pede confirmação no segundo clique, como os "Remover". `actions` entra
+ * por último na mesma linha (o Salvar da página de Configurações).
  */
 export function ManageLibraryHeader({
   state,
   tab,
   onTab,
   hasGames,
+  actions,
 }: {
   state: ManageLibraryState;
   tab: ManageTab;
   onTab: (tab: ManageTab) => void;
   hasGames: boolean;
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation();
   const s = useStyles();
@@ -250,6 +254,7 @@ export function ManageLibraryHeader({
             {confirming ? t("manage.confirmClearAll") : t("manage.clearAll")}
           </Button>
         )}
+        {actions}
       </div>
     </div>
   );
