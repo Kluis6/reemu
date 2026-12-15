@@ -11,7 +11,6 @@ import { CallBar } from '../components/voice/CallBar'
 import { IncomingCallDialog } from '../components/voice/IncomingCallDialog'
 import { PodcastDockPlayer } from '../components/PodcastDockPlayer'
 import { ToastLayer } from '../components/ToastLayer'
-import { WindowCaption } from '../components/WindowCaption'
 import { NetplayInviteDialog } from '../screens/netplay/NetplayInviteDialog'
 import { PartyInviteDialog } from '../screens/parties/PartyInviteDialog'
 import { useAlvanistaRealtimeEvents } from '../hooks/useAlvanistaRealtime'
@@ -102,7 +101,6 @@ export function RootLayout() {
       <ToastLayer />
       <OnScreenKeyboard />
       <FilePicker />
-      <WindowCaption />
     </>
   )
 }

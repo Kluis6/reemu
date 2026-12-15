@@ -519,11 +519,9 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    - itens de menu e lista: anel por dentro do item (o popover corta o de fora);
    - carrossel da Início: anel no carrossel.
    Com o controle em uso (`data-nav-focus`) o `body` ignora o mouse, então o
-   hover não briga com o foco do controle. Desabilitado fica de fora, e os
-   botões da barra de título (`reemu-caption`) também: como no app Xbox, o
-   hover deles é só o fundo. */
+   hover não briga com o foco do controle. Desabilitado fica de fora. */
 :is(a[href], button, [role="button"], [role="tab"]):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
-  .reemu-caption, .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
+  .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
   [role="menuitemcheckbox"], [role="option"], [role="treeitem"], :disabled, [aria-disabled="true"]):hover,
 :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(.reemu-block *):hover,
 .fui-Card:not([role="button"]):has(> .fui-Card__checkbox):hover,
@@ -573,7 +571,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
 }
 
 :is( :is(a[href], button, [role="button"], [role="tab"]):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
-    .reemu-caption, .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
+    .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
     [role="menuitemcheckbox"], [role="option"], [role="treeitem"], :disabled, [aria-disabled="true"]):hover,
   :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(.reemu-block *):hover,
   .fui-Card:not([role="button"]):has(> .fui-Card__checkbox):hover,
