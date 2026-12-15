@@ -125,6 +125,23 @@ Ligação de voz 1:1 entre dois Gamers conectados (no chat de Mensagens e integr
 - [x] `done` - **Tasks 4 e 5: módulo `voice` no Tauri, quadros SSE, escopo `voice` sob demanda e atalho `F7`** (2026-12-12). Cliente `/api/partner/v1/voice/*`, máquina de estados `VoiceState` movida por `voice_call_*` e `EngineEvent`, persistência de dispositivos em `voice.json` e `SystemAction::ToggleMicMute` (`F7` padrão, migrado por `seeded_hotkeys` e com supressão do caret browsing no WebView2).
 - [x] `done` - **Tasks 6 e 7: interface, denúncia, integração com Netplay e ativação no `release.yml`** (2026-12-12). `useVoiceStore`, `CallButton` e `CallLine` em Mensagens, `IncomingCallDialog`, `CallBar`, `CallReportHost` (preservando o alvo da denúncia após o encerramento da chamada), `NetplayVoiceHud`, `PauseVoiceSection`, `AutoVoiceQuestion`, seletores de dispositivos em Configurações > Áudio, opção de voz automática em Configurações > Jogo online e `clang-21` fixado por SHA-256 na perna Linux do `release.yml`. Lado do Alvanista ativo em produção (`VOICE_CALLS_ENABLED=true`, `VOICE_ROOMS_ENABLED=true` e guias `/help` semeados).
 
+### Conteúdo da comunidade (papéis de parede e fundos animados)
+
+Um repositório ligado ao ReEmu onde a comunidade envia papéis de parede e fundos animados, e o app baixa os itens em Aparência › Papel de parede. Plano, limites do GitHub e decisões em [`docs/ai-context/35-conteudo-da-comunidade.md`](docs/ai-context/35-conteudo-da-comunidade.md).
+
+- [ ] `blocked` — **Decisões do dono do projeto:**
+  - repositório no usuário ou numa organização;
+  - licenças aceitas;
+  - limites de peso de imagem e de vídeo;
+  - quem aprova os PRs;
+  - o que fazer com item que sai do índice;
+  - se os fundos embutidos continuam no instalador.
+- [ ] `todo` — **Fase 1, repositório:** pastas por tipo, `manifest.json` com esquema, CI de validação (formato, tipo real, limites, licença, nomes em pt-BR/en/es), geração do `index.json`, publicação da mídia em Release, modelos de PR e de pedido de remoção, `CODEOWNERS`. Os cinco fundos embutidos entram como primeiros itens.
+- [ ] `todo` — **Fase 2, backend:** `community_pack.rs` no modelo de `bezel_pack.rs`. Índice, download do item escolhido para `<dados>/appearance/community/<id>/`, conferência de `sha256` e tamanho, gravação atômica, serviço local (CSP sem mudança), comandos e testes.
+- [ ] `todo` — **Fase 3, galeria:** "Comunidade" em Aparência › Papel de parede, com miniaturas, filtro por tipo, crédito e licença, baixar, aplicar e remover; textos em pt-BR, en e es; testes.
+- [ ] `todo` — **Fase 4, atualizações e remoção:** versão nova no sino, como as molduras; item removido do índice.
+- [ ] `todo` — **Fase 5, validação:** baixar e aplicar no Windows. Linux vai para "Testes em Linux x64".
+
 ### Depende do dono do projeto
 
 - [x] `decidido` — **Sem versão de teste** (dono do projeto, 2026-11-05): só a versão

@@ -6711,3 +6711,48 @@ Limpeza proposta na análise de 2026-11-12: os itens `done` que ainda estavam na
 - **Lista de núcleos (pedido do usuário):** a licença saiu da linha e fica só no diálogo de informações; no lugar dela vão os selos de render, e núcleo só por software ganha um selo preto "CPU" (`cores.cpuBadge`), com a borda transparente padrão do `Badge`, como os outros. Sem a coluna de situação: o check ao lado do nome indica instalado, e o botão Atualizar, que há atualização ("instalado" e "atualização disponível" seguem no diálogo). Grade `max(310px, 26%) minmax(0, 1fr) auto`: o nome cabe numa linha até "nSide (Super Famicom Balanced)", os sistemas quebram só entre um sistema e outro e ficam com o resto.
 - **Conferido no Vite de teste e no app pelo dono do projeto:** em 1280×720 a lista de sistemas tem 482 a 594 px conforme os botões da linha; a do Mesen 2 (106 caracteres, a mais longa do catálogo) em 2 linhas; nomes e os três selos do Flycast numa linha; em 1920×1080 tudo em uma linha. `tsc -b`, oxlint e os testes de Configurações, idiomas e netplay passaram.
 - **Base:** `Badge` do Fluent UI v9 (borda `colorTransparentStroke`, lida em `useBadgeStyles.styles` da `@fluentui/react-badge` 9.5.8); CSS Grid `auto`/`fr`/`max()` (MDN, `grid-template-columns`).
+
+## 2026-12-14 — Testes que esperavam "core" depois da troca por "núcleo"
+
+- **Defeito:** o 6087d641 trocou "core" por "núcleo" nos textos, mas antes do commit só os testes de Configurações, idiomas e netplay foram rodados. Dez testes em `GamePresets`, `RomDetail`, `errors`, `settingsSync` e `CopySettingsDialog` ainda esperavam o texto antigo, e a tarefa "Frontend (lint · build)" do CI da main falhou.
+- **Correção:** os testes esperam o texto novo; a suíte completa do frontend (1055 testes) passou. Lição: depois de mexer em texto compartilhado, rodar a suíte inteira.
+
+## 2026-12-14 — Minha rede em uma coluna e abas com o hover igual ao foco
+
+- **Minha rede (pedido do usuário):**
+  - os Gamers ficam em uma coluna;
+  - o resumo (conectados, online, plataformas) sobe para a linha das abas, à direita, por um portal no cabeçalho do card;
+  - a chave de mostrar online fica à direita, logo abaixo;
+  - o botão Atualizar não tem ícone.
+- **Partidas:** as abas Próximas, Convites e Passadas ficam no centro; o ícone da agenda nos estados vazios tem 64 px.
+- **Padding medido** (1366×768): Gamers e busca a 24 px das bordas do card, como em Configurações e Conquistas; as abas na mesma posição que em Conquistas.
+- **Abas do app:** a aba selecionada sob o mouse ganha o mesmo preenchimento do foco: cor primária do tema, texto `reemuOnBrand` e sem o traço de baixo (`TAB_STATES` em `styles/xbox.ts`). Medido em `reemu` e `claro`: fundo e texto iguais no hover e no foco. As pílulas `filled-circular` já ficavam iguais.
+
+## 2026-12-14 — Configurações › Emuladores (Núcleos e BIOS)
+
+- **Pedido do usuário:** uma categoria Emuladores com Núcleos e BIOS dentro.
+- **Como ficou:**
+  - `/settings/emuladores` abre a grade de cards, como Aparência e Sistema;
+  - os endereços novos são `/settings/emuladores/nucleos`, `/settings/emuladores/nucleos/:coreId` e `/settings/emuladores/bios`;
+  - `/settings/cores`, `/settings/cores/:coreId` e `/settings/bios` redirecionam, por causa dos avisos já guardados;
+  - o aviso de atualização de núcleos, os botões de correção dos erros e a página do jogo apontam para os endereços novos;
+  - o contador de atualizações aparece no card Emuladores;
+  - textos novos: `settings.tabs.emulators` e `settings.desc.emulators`.
+- **Conferido no Vite de teste:** os três redirecionamentos e o caminho do topo, "Configurações › Emuladores › Núcleos › mGBA".
+
+## 2026-12-14 — Volta a barra de título do Windows
+
+- **Defeito:** com a barra própria (2cd9575b, `decorations: false`), a janela fora da tela cheia mostrava uma faixa clara no topo e nas bordas.
+- **Primeira tentativa:** `shadow: false`. A documentação da opção `shadow` em `tauri-utils` 2.11.0 diz que, no Windows, `true` numa janela sem decoração desenha uma borda branca de 1 px. O dono do projeto conferiu no app e a faixa continuou.
+- **Decisão do dono do projeto:** sem solução para a faixa, volta a barra normal do sistema e sai a barra própria.
+- **O que saiu:**
+  - o `tauri.windows.conf.json`;
+  - a entrada em tela cheia forçada no `setup` do Windows (f05152a0);
+  - as permissões `core:window:allow-minimize`, `allow-toggle-maximize`, `allow-close` e `allow-start-dragging`;
+  - o teste do config do Windows;
+  - o `WindowCaption` e o teste dele;
+  - a área de arrastar da topbar;
+  - a exceção `reemu-caption` do CSS;
+  - os textos dos botões da janela.
+
+  A janela volta a ser criada em tela cheia pelo `tauri.conf.json`, como antes de 2cd9575b.
