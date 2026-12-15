@@ -8,7 +8,6 @@ import {
   PopoverTrigger,
   tokens,
 } from "@fluentui/react-components";
-import { CheckmarkRegular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,7 +25,8 @@ const useStyles = makeStyles({
     boxSizing: "border-box",
     // Largura útil da página (`widthRef`); sem ela, um teto que cabe na janela.
     width: "min(880px, calc(100vw - 160px))",
-    padding: tokens.spacingHorizontalXXL,
+    // metade dos 24 px do card geral (pedido do usuário)
+    padding: tokens.spacingHorizontalM,
     borderRadius: tokens.borderRadiusXLarge,
     backgroundColor: "var(--reemuSurface1)",
     overflowY: "auto",
@@ -124,23 +124,20 @@ export function PlatformPicker({
   };
 
   const option = (id: string, label: string, count: number) => {
+    // A selecionada (inclusive "Todas") é marcada só pelo fundo primary,
+    // sem ícone de check (pedido do usuário).
     const selected = id === value;
-    // "Todas" é o estado padrão: marcada, mostra só o check, sem o verde.
-    const highlight = selected && id !== "all";
     return (
       <Button
         key={id}
         type="button"
-        appearance={highlight ? "primary" : "secondary"}
+        appearance={selected ? "primary" : "secondary"}
         aria-pressed={selected}
-        className={mergeClasses(s.option, !highlight && s.secondary)}
+        className={mergeClasses(s.option, !selected && s.secondary)}
         onClick={() => pick(id)}
       >
         <span className={s.label}>{label}</span>
-        <span className={s.meta}>
-          {count}
-          {selected && <CheckmarkRegular aria-hidden />}
-        </span>
+        <span className={s.meta}>{count}</span>
       </Button>
     );
   };
