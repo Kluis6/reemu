@@ -35,6 +35,7 @@ import { EmptyState } from "../components/EmptyState";
 import { NoGamesState } from "../components/NoGamesState";
 import { GameCard } from "../components/GameCard";
 import { SectionHeader } from "../components/SectionHeader";
+import { PlatformPicker } from "../components/PlatformPicker";
 import { PlatformTile } from "../components/PlatformTile";
 import { Shelf } from "../components/Shelf";
 import { ManageLibraryDialog } from "../components/ManageLibraryDialog";
@@ -121,7 +122,7 @@ const useLibStyles = makeStyles({
   // `MenuItemRadio` do Fluent renderiza [checkmark, content] nessa ordem de
   // DOM (sem prop pra inverter) — reordena visualmente via flex `order`: o
   // `content` (`flexGrow: 1` já de fábrica) ocupa a esquerda e empurra o
-  // checkmark pro fim da linha. Usado nos dois dropdowns (Plataforma/Ordenar).
+  // checkmark pro fim da linha. Usado no dropdown Ordenar.
   // com `autoSize` o popover ganha altura máxima; a lista rola dentro dele
   menuPopover: {
     overflowY: "auto",
@@ -230,6 +231,17 @@ export function Library() {
       platformLabel(a).localeCompare(platformLabel(b)),
     );
   }, [all, pcGames.length]);
+
+  // Opções do filtro de plataforma, com o número de jogos de cada uma.
+  const platformOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const rom of all) {
+      const p = libraryPlatform(rom);
+      counts.set(p, (counts.get(p) ?? 0) + 1);
+    }
+    if (pcGames.length > 0) counts.set("pc", pcGames.length);
+    return platforms.map((p) => ({ id: p, label: platformLabel(p), count: counts.get(p) ?? 0 }));
+  }, [all, pcGames.length, platforms]);
 
   const filteredPcGames = useMemo(() => {
     if (tab !== "mine" || (platform !== "all" && platform !== "pc")) return [];
@@ -542,32 +554,16 @@ export function Library() {
       </div>
 
       <div className={s.toolbar}>
-        <Menu
-          // a lista cabe na altura livre da janela e rola por dentro: com
-          // muitas plataformas ela passava do fundo da janela, a página
-          // ganhava barra de rolagem e as prateleiras mudavam de tamanho
-          positioning={{ autoSize: "height" }}
-          checkedValues={{ plat: [platform] }}
-          onCheckedValueChange={(_, d) => setPlatform(d.checkedItems[0] ?? "all")}
-        >
-          <MenuTrigger disableButtonEnhancement>
-            <MenuButton appearance="secondary" className={l.navBtn}>
-              {platform === "all" ? t("common.platform") : platformLabel(platform)}
-            </MenuButton>
-          </MenuTrigger>
-          <MenuPopover className={l.menuPopover}>
-            <MenuList className={l.radioMenuList}>
-              <MenuItemRadio name="plat" value="all">
-                {t("library.allPlatforms")}
-              </MenuItemRadio>
-              {platforms.map((p) => (
-                <MenuItemRadio key={p} name="plat" value={p}>
-                  {platformLabel(p)}
-                </MenuItemRadio>
-              ))}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
+        {/* Card com as plataformas em colunas (pedido do usuário); a
+            altura cabe na janela e rola por dentro (`autoSize`). */}
+        <PlatformPicker
+          value={platform}
+          options={platformOptions}
+          total={all.length + pcGames.length}
+          onChange={setPlatform}
+          triggerClassName={l.navBtn}
+          widthRef={rootRef}
+        />
 
         {/* Só com filtro ativo, com texto: desabilitado e só com ícone ele
             virava um quadrado cinza sem significado. */}
