@@ -4,9 +4,9 @@
 //! do DER em hex minúsculo) no código de conexão. Quem conecta aceita só o certificado com a
 //! impressão que recebeu por fora: sem raízes, sem conferir nome nem validade, porque o certificado
 //! vive uma partida e a identidade é a impressão. As assinaturas do handshake continuam conferidas
-//! pelo provedor `ring`, o que prova que o outro lado tem a chave daquele certificado.
+//! pelo provedor aws-lc-rs, o que prova que o outro lado tem a chave daquele certificado.
 //!
-//! Toda config do rustls sai daqui com o provedor `ring` explícito e só TLS 1.3: com dois
+//! Toda config do rustls sai daqui com o provedor aws-lc-rs explícito e só TLS 1.3: com dois
 //! provedores possíveis no grafo, uma config sem provedor explícito entra em pânico.
 
 use std::sync::Arc;
@@ -72,7 +72,7 @@ pub fn fingerprint_of(cert_der: &[u8]) -> String {
 /// código de conexão: espaço nas pontas e maiúsculas são tolerados.
 pub fn pinned_client_config(expected_fingerprint: &str) -> Result<rustls::ClientConfig, CertError> {
     let expected = normalize_fingerprint(expected_fingerprint)?;
-    let provider = Arc::new(ring_provider());
+    let provider = Arc::new(tls_provider());
     let verifier = Arc::new(PinnedFingerprint {
         expected,
         algorithms: provider.signature_verification_algorithms,
@@ -88,7 +88,7 @@ pub fn pinned_client_config(expected_fingerprint: &str) -> Result<rustls::Client
 
 /// Config de servidor que apresenta o certificado da partida e não pede certificado de cliente.
 pub fn server_config(cert: &MatchCert) -> Result<rustls::ServerConfig, CertError> {
-    rustls::ServerConfig::builder_with_provider(Arc::new(ring_provider()))
+    rustls::ServerConfig::builder_with_provider(Arc::new(tls_provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(tls_error)?
         .with_no_client_auth()
@@ -96,8 +96,10 @@ pub fn server_config(cert: &MatchCert) -> Result<rustls::ServerConfig, CertError
         .map_err(tls_error)
 }
 
-fn ring_provider() -> CryptoProvider {
-    rustls::crypto::ring::default_provider()
+/// Provedor aws-lc-rs: o `ring::default_provider()` ficou obsoleto no rustls 0.23.48, porque o
+/// *ring* não tem troca de chave pós-quântica (notas de versão do rustls).
+fn tls_provider() -> CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 fn tls_error(erro: rustls::Error) -> CertError {

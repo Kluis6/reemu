@@ -660,10 +660,10 @@ pub(crate) fn is_stale_receive_error(erro: &std::io::Error) -> bool {
         || matches!(erro.raw_os_error(), Some(WSAEMSGSIZE | WSAENETRESET))
 }
 
-/// Transaction id imprevisível, tirado do gerador criptográfico do provedor `ring` do rustls.
+/// Transaction id imprevisível, tirado do gerador criptográfico do provedor aws-lc-rs do rustls.
 pub(crate) fn new_transaction_id() -> Result<TransactionId, StunError> {
     let mut txid = [0u8; 12];
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .secure_random
         .fill(&mut txid)
         .map_err(|_| StunError::Io("gerador aleatório do sistema falhou".to_owned()))?;

@@ -104,7 +104,7 @@ impl HostIdentityCert {
     }
 
     pub fn build_tls_acceptor(&self) -> Result<TlsAcceptor, String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let cert = CertificateDer::from(self.cert_der.clone());
         let key = PrivateKeyDer::try_from(self.key_der.clone())
             .map_err(|e| format!("chave privada DER inválida: {e}"))?;

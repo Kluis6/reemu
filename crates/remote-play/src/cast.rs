@@ -106,7 +106,7 @@ impl ServerCertVerifier for CastLanCertVerifier {
 }
 
 fn cast_tls_connector() -> Result<TlsConnector, CastError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let cfg = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| CastError::Tls(e.to_string()))?
