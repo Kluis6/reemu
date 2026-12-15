@@ -142,6 +142,21 @@ Um repositório ligado ao ReEmu onde a comunidade envia papéis de parede e fund
 - [ ] `todo` — **Fase 4, atualizações e remoção:** versão nova no sino, como as molduras; item removido do índice.
 - [ ] `todo` — **Fase 5, validação:** baixar e aplicar no Windows. Linux vai para "Testes em Linux x64".
 
+### Steam Deck (compatibilidade e selo oficial)
+
+O selo oficial (Verified) só existe para produtos publicados na Steam e
+revisados pela Valve, e a Steam aceita software que não é jogo só em
+categorias listadas, sem emulador. Plano, critérios e fontes em
+[`docs/ai-context/36-steam-deck.md`](docs/ai-context/36-steam-deck.md).
+
+- [ ] `blocked` — **0. Decisão do dono do projeto:** publicar na Steam (taxa de US$ 100, aceitação de emulador não garantida, revisão de conteúdo) ou distribuir só por Flatpak e GitHub, sem selo. Bloqueia as etapas 5 e 6.
+- [ ] `todo` — **1. Auditoria em 1280×800 e 1280×720:** todas as telas do Modo Console nos temas claro e escuro; menor texto de 12 px (mínimo absoluto de 9 px, critério da Valve); nada cortado em 16:10.
+- [ ] `todo` — **2. Tudo só pelo controle:** eliminar o que ainda exige mouse ou teclado físico (diálogos de arquivo, login no navegador, campos sem o `OnScreenKeyboard`); ícones de botão do Deck; conferir o controle no Game Mode pelo Steam Input.
+- [ ] `todo` — **3. Pacote Flatpak:** manifesto, permissões (ROMs, cartão SD, controles, áudio, rede), publicação no Flathub ou em repositório próprio, entrada no Game Mode e atualização automática.
+- [ ] `todo` — **4. Teste no Steam Deck (LCD e OLED):** Game Mode e Desktop Mode, suspender e retomar com jogo aberto, bateria com limite de fps, cartão SD, cores pesados, sem rede.
+- [ ] `blocked` — **5. Publicação na Steam:** conta Steamworks, página da loja, depots Linux e Windows, revisão de build; opcional Steam Cloud e teclado do Steam. Depende da etapa 0.
+- [ ] `blocked` — **6. Revisão de compatibilidade da Valve:** pedir pelo Steamworks, corrigir o que der Playable e pedir nova revisão. Depende das etapas 0 e 5.
+
 ### Depende do dono do projeto
 
 - [x] `decidido` — **Sem versão de teste** (dono do projeto, 2026-11-05): só a versão
