@@ -127,7 +127,7 @@ rustix = { version = "1", features = ["event", "std"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 # janela filha da surface nativa de vídeo (`video.rs`, módulo `win`)
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     # QueryDisplayConfig: taxa do monitor pro casamento de ritmo (gpu/display_rate.rs)
     "Win32_Devices_Display",
     "Win32_Foundation",
