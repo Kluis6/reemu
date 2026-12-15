@@ -93,7 +93,9 @@ const useStyles = makeStyles({
     ":last-child": { paddingBottom: DRAWER_INSET },
   },
   // Filtro "só não lidas" numa faixa preenchida, como no app Xbox.
-  filter: { marginTop: "8px", minHeight: CONTROL_MIN_HEIGHT, padding: "3px 4px 3px 16px" },
+  // Mesmo respiro dos dois lados (o indicador do switch já vem sem margem
+  // do `FilterSwitch`).
+  filter: { marginTop: "8px", minHeight: CONTROL_MIN_HEIGHT, padding: `3px ${tokens.spacingHorizontalL}` },
   // Folga em cima: o anel e o brilho do foco não encostam no filtro.
   list: {
     display: "flex",
@@ -168,16 +170,18 @@ const useStyles = makeStyles({
     paddingTop: tokens.spacingVerticalM,
     paddingInline: `${ITEM_INSET}px`,
   },
+  // Um botão abaixo do outro, cada um com a altura do filtro "Mostrar
+  // apenas não lidas" (CONTROL_MIN_HEIGHT).
   sectionActions: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(min(170px, 100%), 1fr))",
-    gap: tokens.spacingHorizontalM,
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalS,
     marginTop: tokens.spacingVerticalM,
     "--reemuControlFill": "var(--reemuSurface2)",
     "--reemuControlFillHover": "var(--reemuSurface2Hover)",
     "--reemuControlFillPressed": "var(--reemuSurface2Pressed)",
   },
-  sectionAction: { minHeight: CONTROL_MIN_HEIGHT, minWidth: 0, whiteSpace: "normal", textAlign: "center" },
+  sectionAction: { minHeight: CONTROL_MIN_HEIGHT, minWidth: 0, width: "100%" },
   listUnderHead: { paddingTop: tokens.spacingVerticalL },
   // Lida: o título perde o negrito e o tom principal.
   itemTitleRead: { fontWeight: tokens.fontWeightRegular, color: tokens.colorNeutralForeground2 },

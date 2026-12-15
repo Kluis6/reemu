@@ -818,7 +818,7 @@ export function Achievements() {
           onCard
           size="large"
           className={s.empty}
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.notConnectedTitle')}
           action={
@@ -914,7 +914,7 @@ export function Achievements() {
           <EmptyState
             onCard
             size="medium"
-            art={<GamesRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+            art={<GamesRegular />}
             artAccent
             title={t('achievementsHub.noCompatibleGamesTitle')}
             action={
@@ -1062,7 +1062,7 @@ export function Achievements() {
                 <EmptyState
                   onCard
                   size="medium"
-                  art={<GamesRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+                  art={<GamesRegular />}
                   artAccent
                   title={t('achievementsHub.noMatchesTitle')}
                   action={
@@ -1134,7 +1134,7 @@ export function Achievements() {
           onCard
           size="large"
           className={s.empty}
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.alvanistaTab')}
           action={
@@ -1154,7 +1154,7 @@ export function Achievements() {
           onCard
           size="large"
           className={s.empty}
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.alvanistaTab')}
           action={
@@ -1182,7 +1182,7 @@ export function Achievements() {
           onCard
           size="large"
           className={s.empty}
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.alvanistaTab')}
           action={
@@ -1278,7 +1278,7 @@ export function Achievements() {
           <EmptyState
             onCard
             size="medium"
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+            art={<TrophyRegular />}
             artAccent
             title={t('achievements.alvanistaRecentTitle')}
           >
@@ -1330,7 +1330,7 @@ export function Achievements() {
               <EmptyState
                 onCard
                 size="medium"
-                art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+                art={<TrophyRegular />}
                 artAccent
                 title={t('achievementsHub.noMatchesTitle')}
                 action={

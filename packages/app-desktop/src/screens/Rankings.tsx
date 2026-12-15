@@ -332,7 +332,7 @@ export function Rankings() {
         onCard
         className={s.empty}
         size="large"
-        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        art={<TrophyRegular />}
         artAccent
         title={t('rankings.notConnectedTitle')}
         action={
@@ -350,7 +350,7 @@ export function Rankings() {
         onCard
         className={s.empty}
         size="large"
-        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        art={<TrophyRegular />}
         artAccent
         title={t('rankings.disabledOnAlvanistaTitle')}
         action={
@@ -371,7 +371,7 @@ export function Rankings() {
         onCard
         className={s.empty}
         size="large"
-        art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        art={<TrophyRegular />}
         artAccent
         title={t('rankings.locallyDisabledTitle')}
         action={
@@ -486,7 +486,7 @@ export function Rankings() {
       ) : errCode === 'needs_consent' && scope === 'friends' ? (
         <EmptyState
           onCard
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
+          art={<PeopleRegular />}
           artAccent
           title={t('rankings.friendsConsentTitle')}
           action={
@@ -507,7 +507,7 @@ export function Rankings() {
       ) : rankingsQuery.isError ? (
         <EmptyState
           onCard
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('rankings.title')}
           action={
@@ -521,7 +521,7 @@ export function Rankings() {
       ) : entries.length === 0 ? (
         <EmptyState
           onCard
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={activeScopeLabel}
         >
@@ -530,7 +530,7 @@ export function Rankings() {
       ) : filteredEntries.length === 0 ? (
         <EmptyState
           onCard
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '42px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('rankings.noSearchMatches', { query: search.trim() })}
           action={

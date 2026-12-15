@@ -78,7 +78,6 @@ const useStyles = makeStyles({
   // 2026-12-14): sem o recuo que alinha a 1ª aba ao conteúdo.
   subTabs: { marginLeft: 0, flexGrow: 0, alignSelf: 'center', justifyContent: 'center' },
   // Agenda dos estados vazios maior que o ícone padrão do EmptyState.
-  emptyArt: { fontSize: '64px', '& svg': { display: 'block' } },
   surface: { maxWidth: '520px', width: 'calc(100vw - 32px)' },
   form: { display: 'flex', flexDirection: 'column', rowGap: tokens.spacingVerticalM },
 })
@@ -224,7 +223,7 @@ export function PartiesTab({ pane }: { pane: string }) {
         className={s.empty}
         onCard
         size="medium"
-        art={<CalendarLtrRegular className={s.emptyArt} />}
+        art={<CalendarLtrRegular />}
         title={t('network.tabs.parties')}
         action={
           <Button appearance="secondary" onClick={() => void refetchList()}>
@@ -243,7 +242,7 @@ export function PartiesTab({ pane }: { pane: string }) {
             className={s.empty}
             onCard
             size="medium"
-            art={<CalendarLtrRegular className={s.emptyArt} />}
+            art={<CalendarLtrRegular />}
             title={t('parties.empty')}
             action={
               <Button appearance="primary" onClick={() => navigate('/')}>
@@ -272,7 +271,7 @@ export function PartiesTab({ pane }: { pane: string }) {
           className={s.empty}
           onCard
           size="medium"
-          art={<CalendarLtrRegular className={s.emptyArt} />}
+          art={<CalendarLtrRegular />}
           title={sub === 'invites' ? t('parties.emptyInvites') : t('parties.emptyPast')}
         />
       ) : (

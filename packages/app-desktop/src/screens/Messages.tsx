@@ -36,6 +36,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState, LoadingState } from '../components/EmptyState'
+import { ChatPattern } from '../components/ChatPattern'
 import {
   messagesRouteFor,
   refreshUnreadMessages,
@@ -194,7 +195,6 @@ const useStyles = makeStyles({
     overflowY: 'auto',
     '& h2': { margin: 0 },
   },
-  emptyIcon: { display: 'block', fontSize: '56px' },
   threadActions: { display: 'flex', gap: tokens.spacingHorizontalS, alignItems: 'center', marginInlineStart: 'auto' },
   avatarWrap: { position: 'relative', width: '40px', height: '40px', flexShrink: 0, fontSize: tokens.fontSizeBase400 },
   avatarWrapSm: { width: '32px', height: '32px', fontSize: tokens.fontSizeBase300 },
@@ -277,7 +277,15 @@ const useStyles = makeStyles({
     whiteSpace: 'nowrap',
   },
   threadStatus: { color: tokens.colorNeutralForeground2, minHeight: '16px' },
+  panelWrap: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: 1,
+    minHeight: 0,
+  },
   panel: {
+    position: 'relative',
     flexGrow: 1,
     minHeight: 0,
     overflowY: 'auto',
@@ -528,7 +536,7 @@ function AccessGate({ connected }: { connected: boolean }) {
   return (
     <EmptyState
       className={s.centeredState}
-      art={<ChatRegular className={s.emptyIcon} />}
+      art={<ChatRegular />}
       onCard
       title={connected ? t('chat.consentTitle') : t('chat.notConnectedTitle')}
       action={
@@ -1118,118 +1126,122 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       <ThreadHeader name={name} avatar={cache.otherAvatarUrl} online={online} typing={Boolean(typing)} otherId={otherId} />
       <VoiceScopePrompt />
 
-      {/* Focável: com o foco aqui, o stick direito (e as setas) rolam a conversa. */}
-      <div
-        ref={listRef}
-        className={s.panel}
-        role="log"
-        tabIndex={0}
-        aria-label={t('chat.title')}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-        }}
-      >
-        {hasOlderMessages(cache) && (
-          <div className={s.olderRow}>
-            <Button
-              appearance="secondary"
-              icon={loadingOlder ? <Spinner size="tiny" /> : <ArrowUpRegular />}
-              disabledFocusable={loadingOlder}
-              onClick={() => void loadOlder()}
-            >
-              {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
-            </Button>
-          </div>
-        )}
-        {messages.length === 0 && <Body1 className={s.emptyThread}>{t('chat.threadEmpty')}</Body1>}
-        {messages.map((m) => {
-          const own = m.senderId !== otherId
-          const muted = m.deleted || m.isSystem
-          return (
-            <div
-              key={msgKey(m)}
-              className={mergeClasses(s.row, own ? s.rowOwn : s.rowOther)}
-              data-testid="chat-message"
-              data-own={own ? '' : undefined}
-            >
-              <div
-                className={mergeClasses(
-                  s.bubble,
-                  own ? s.bubbleOwn : s.bubbleOther,
-                  muted && s.bubbleMuted,
-                  Boolean(m.tempId) && !m.failed && s.bubblePending,
-                  Boolean(m.failed) && s.bubbleFailed,
-                )}
+      {/* Fundo com o padrão de ícones parado; só as mensagens rolam por cima. */}
+      <div className={s.panelWrap}>
+        <ChatPattern />
+        {/* Focável: com o foco aqui, o stick direito (e as setas) rolam a conversa. */}
+        <div
+          ref={listRef}
+          className={s.panel}
+          role="log"
+          tabIndex={0}
+          aria-label={t('chat.title')}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          }}
+        >
+          {hasOlderMessages(cache) && (
+            <div className={s.olderRow}>
+              <Button
+                appearance="secondary"
+                icon={loadingOlder ? <Spinner size="tiny" /> : <ArrowUpRegular />}
+                disabledFocusable={loadingOlder}
+                onClick={() => void loadOlder()}
               >
-                {m.deleted ? (
-                  <span>{t('chat.deleted')}</span>
-                ) : m.isSystem && voiceCallMeta(m.metadata) ? (
-                  <CallLine
-                    outcome={voiceCallMeta(m.metadata)!.outcome}
-                    durationS={voiceCallMeta(m.metadata)!.durationS}
-                  />
-                ) : m.isSystem ? (
-                  <>
-                    <span>{t('chat.systemMessage')}</span>
-                    <Button
-                      size="small"
-                      appearance="secondary"
-                      className={s.systemOpen}
-                      icon={<OpenRegular />}
-                      onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
-                    >
-                      {t('chat.openOnAlvanista')}
-                    </Button>
-                  </>
-                ) : (
-                  <MessageBody body={m.body} onOpenImage={setViewer} onImageLoad={keepBottom} />
-                )}
-                <span className={mergeClasses(s.meta, !own && s.metaOther)}>
-                  {m.tempId
-                    ? m.failed
-                      ? t('chat.sendFailed', { reason: t(realtimeErrorKey(m.failed)) })
-                      : t('chat.sending')
-                    : formatWhen(m.createdAt, i18n.language)}
-                </span>
-              </div>
-              {own && !m.tempId && !muted && (
-                <Button
-                  size="small"
-                  appearance="subtle"
-                  className={s.deleteBtn}
-                  icon={<DeleteRegular />}
-                  aria-label={t('chat.deleteAction')}
-                  title={t('chat.deleteAction')}
-                  onClick={() => setToDelete(m)}
-                />
-              )}
-              {m.tempId && m.failed && (
-                <span className={s.rowActions}>
-                  {m.failed !== 'not_friends' && (
-                    <Button
-                      size="small"
-                      appearance="secondary"
-                      onClick={() => {
-                        updateMessages((list) => removePending(list, m.tempId!))
-                        sendBody(m.body)
-                      }}
-                    >
-                      {t('chat.retrySend')}
-                    </Button>
+                {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
+              </Button>
+            </div>
+          )}
+          {messages.length === 0 && <Body1 className={s.emptyThread}>{t('chat.threadEmpty')}</Body1>}
+          {messages.map((m) => {
+            const own = m.senderId !== otherId
+            const muted = m.deleted || m.isSystem
+            return (
+              <div
+                key={msgKey(m)}
+                className={mergeClasses(s.row, own ? s.rowOwn : s.rowOther)}
+                data-testid="chat-message"
+                data-own={own ? '' : undefined}
+              >
+                <div
+                  className={mergeClasses(
+                    s.bubble,
+                    own ? s.bubbleOwn : s.bubbleOther,
+                    muted && s.bubbleMuted,
+                    Boolean(m.tempId) && !m.failed && s.bubblePending,
+                    Boolean(m.failed) && s.bubbleFailed,
                   )}
+                >
+                  {m.deleted ? (
+                    <span>{t('chat.deleted')}</span>
+                  ) : m.isSystem && voiceCallMeta(m.metadata) ? (
+                    <CallLine
+                      outcome={voiceCallMeta(m.metadata)!.outcome}
+                      durationS={voiceCallMeta(m.metadata)!.durationS}
+                    />
+                  ) : m.isSystem ? (
+                    <>
+                      <span>{t('chat.systemMessage')}</span>
+                      <Button
+                        size="small"
+                        appearance="secondary"
+                        className={s.systemOpen}
+                        icon={<OpenRegular />}
+                        onClick={() => void alvanistaOpenSite('chat').catch(() => {})}
+                      >
+                        {t('chat.openOnAlvanista')}
+                      </Button>
+                    </>
+                  ) : (
+                    <MessageBody body={m.body} onOpenImage={setViewer} onImageLoad={keepBottom} />
+                  )}
+                  <span className={mergeClasses(s.meta, !own && s.metaOther)}>
+                    {m.tempId
+                      ? m.failed
+                        ? t('chat.sendFailed', { reason: t(realtimeErrorKey(m.failed)) })
+                        : t('chat.sending')
+                      : formatWhen(m.createdAt, i18n.language)}
+                  </span>
+                </div>
+                {own && !m.tempId && !muted && (
                   <Button
                     size="small"
                     appearance="subtle"
-                    onClick={() => updateMessages((list) => removePending(list, m.tempId!))}
-                  >
-                    {t('chat.discard')}
-                  </Button>
-                </span>
-              )}
-            </div>
-          )
-        })}
+                    className={s.deleteBtn}
+                    icon={<DeleteRegular />}
+                    aria-label={t('chat.deleteAction')}
+                    title={t('chat.deleteAction')}
+                    onClick={() => setToDelete(m)}
+                  />
+                )}
+                {m.tempId && m.failed && (
+                  <span className={s.rowActions}>
+                    {m.failed !== 'not_friends' && (
+                      <Button
+                        size="small"
+                        appearance="secondary"
+                        onClick={() => {
+                          updateMessages((list) => removePending(list, m.tempId!))
+                          sendBody(m.body)
+                        }}
+                      >
+                        {t('chat.retrySend')}
+                      </Button>
+                    )}
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      onClick={() => updateMessages((list) => removePending(list, m.tempId!))}
+                    >
+                      {t('chat.discard')}
+                    </Button>
+                  </span>
+                )}
+              </div>
+            )
+          })}
+        </div>
       </div>
 
       {!canWrite && (
@@ -1395,7 +1407,7 @@ export function Messages() {
               ) : (
                 <EmptyState
                   className={s.centeredState}
-                  art={<ChatRegular className={s.emptyIcon} />}
+                  art={<ChatRegular />}
                   onCard
                   title={t('chat.selectContact')}
                 >

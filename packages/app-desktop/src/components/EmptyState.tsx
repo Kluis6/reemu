@@ -27,11 +27,30 @@ const useStyles = makeStyles({
     maxWidth: 'min(100%, 42rem)',
     color: `var(--reemuWallpaperText, ${tokens.colorNeutralForeground1})`,
   },
-  icon: { fontSize: '44px', lineHeight: 1, opacity: 0.5 },
+  // Ícone do Fluent no centro do estado (pedido do usuário, 2026-12-15): um
+  // tamanho só, 64 px, na cor primary do tema (`--reemuBrandAccent`, o tom de
+  // marca que `themes.ts` escolhe com contraste contra a página e as
+  // superfícies). As telas não passam tamanho nem cor no ícone.
+  icon: {
+    fontSize: '64px',
+    lineHeight: 1,
+    color: 'var(--reemuBrandAccent)',
+    '& svg': { display: 'block' },
+  },
   // `--reemuBrandText`, não `colorBrandForeground1`: o tom padrão de marca
   // falha contraste AA contra os neutros customizados do tema claro (ver
-  // `styles/themes.ts::ReEmuTokens.reemuBrandText`).
-  art: { color: "var(--reemuBrandText)", opacity: 0.85 },
+  // `styles/themes.ts::ReEmuTokens.reemuBrandText`). Vale para as
+  // ilustrações de linha (`EmptyArt`, tamanho fixo no próprio svg).
+  art: {
+    color: "var(--reemuBrandText)",
+    opacity: 0.85,
+    fontSize: '64px',
+    lineHeight: 1,
+    '& svg': { display: 'block' },
+    // Ícone do Fluent passado em `art`: o mesmo visual do `icon`.
+    ':has(> .fui-Icon-regular)': { color: 'var(--reemuBrandAccent)', opacity: 1 },
+    ':has(> .fui-Icon-filled)': { color: 'var(--reemuBrandAccent)', opacity: 1 },
+  },
   artAccent: { opacity: 1 },
   action: { marginTop: tokens.spacingVerticalS },
   // `size="large"` (página inicial sem jogos, pedido do usuário): no meio da

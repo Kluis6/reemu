@@ -43,7 +43,7 @@ export function ConnectPrompt({
           className={s.empty}
           onCard
           size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<PeopleRegular />}
           artAccent
           title={title}
           action={
@@ -64,7 +64,7 @@ export function ConnectPrompt({
         className={s.empty}
         onCard
         size="large"
-        art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+        art={<PeopleRegular />}
         artAccent
         title={title}
         action={

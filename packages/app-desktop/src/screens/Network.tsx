@@ -526,7 +526,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
           className={s.empty}
           onCard
           size="large"
-          art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<PeopleRegular />}
           artAccent
           title={t('nav.network')}
           action={
@@ -635,7 +635,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
           <EmptyState
             size="medium"
             onCard
-            art={<PeopleRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+            art={<PeopleRegular />}
             title={t('network.noMatchesTitle')}
             action={
               <Button appearance="secondary" onClick={clearFilters}>

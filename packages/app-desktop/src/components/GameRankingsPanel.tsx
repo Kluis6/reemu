@@ -362,7 +362,7 @@ export function GameRankingsPanel({
     if (connected && !alvaParticipatesRankings) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('rankings.disabledOnAlvanistaTitle')}
           action={
@@ -381,7 +381,7 @@ export function GameRankingsPanel({
     if (!reemuRankingsEnabled) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('rankings.locallyDisabledTitle')}
           action={
@@ -448,7 +448,7 @@ export function GameRankingsPanel({
       {effectiveMode === 'alvanista' ? (
         !connected ? (
           <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+            art={<TrophyRegular />}
             artAccent
             title={t('rankings.notConnectedTitle')}
             action={
@@ -463,7 +463,7 @@ export function GameRankingsPanel({
           </EmptyState>
         ) : !gameUuid ? (
           <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+            art={<TrophyRegular />}
             artAccent
             title={t('rankings.game.unmappedTitle')}
             action={
@@ -573,11 +573,7 @@ export function GameRankingsPanel({
               <LoadingState />
             ) : alvaErrCode === 'needs_consent' && scope === 'friends' ? (
               <EmptyState
-                art={
-                  <PeopleRegular
-                    style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                  />
-                }
+                art={<PeopleRegular />}
                 artAccent
                 title={t('rankings.friendsConsentTitle')}
                 action={
@@ -597,11 +593,7 @@ export function GameRankingsPanel({
               </EmptyState>
             ) : alvaErrCode === 'rankings_disabled' ? (
               <EmptyState
-                art={
-                  <TrophyRegular
-                    style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                  />
-                }
+                art={<TrophyRegular />}
                 artAccent
                 title={t('rankings.disabledOnAlvanistaTitle')}
                 action={
@@ -617,11 +609,7 @@ export function GameRankingsPanel({
               </EmptyState>
             ) : gameRankingsQuery.isError ? (
               <EmptyState
-                art={
-                  <TrophyRegular
-                    style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                  />
-                }
+                art={<TrophyRegular />}
                 artAccent
                 title={t('game.tabs.rankings')}
                 action={
@@ -637,11 +625,7 @@ export function GameRankingsPanel({
               </EmptyState>
             ) : (gameRankingsQuery.data?.entries.length ?? 0) === 0 ? (
               <EmptyState
-                art={
-                  <TrophyRegular
-                    style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                  />
-                }
+                art={<TrophyRegular />}
                 artAccent
                 title={t('game.tabs.rankings')}
               >
@@ -725,7 +709,7 @@ export function GameRankingsPanel({
         <LoadingState />
       ) : !activeLb ? (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('rankings.game.raNativeSourceTab')}
         >
@@ -805,11 +789,7 @@ export function GameRankingsPanel({
 
           {raViewMode === 'friends' && raFriendsErrCode === 'needs_consent' ? (
             <EmptyState
-              art={
-                <PeopleRegular
-                  style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                />
-              }
+              art={<PeopleRegular />}
               artAccent
               title={t('rankings.friendsConsentTitle')}
               action={
@@ -832,11 +812,7 @@ export function GameRankingsPanel({
             <LoadingState />
           ) : raEntriesQuery.isError ? (
             <EmptyState
-              art={
-                <TrophyRegular
-                  style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                />
-              }
+              art={<TrophyRegular />}
               artAccent
               title={activeLb.title}
               action={
@@ -854,11 +830,7 @@ export function GameRankingsPanel({
             </EmptyState>
           ) : raEntriesQuery.data?.status === 'not_connected' ? (
             <EmptyState
-              art={
-                <TrophyRegular
-                  style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                />
-              }
+              art={<TrophyRegular />}
               artAccent
               title={t('achievements.notConnectedTitle')}
               action={
@@ -873,11 +845,7 @@ export function GameRankingsPanel({
             </EmptyState>
           ) : raFilteredEntries.length === 0 ? (
             <EmptyState
-              art={
-                <TrophyRegular
-                  style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }}
-                />
-              }
+              art={<TrophyRegular />}
               artAccent
               title={activeLb.title}
             >

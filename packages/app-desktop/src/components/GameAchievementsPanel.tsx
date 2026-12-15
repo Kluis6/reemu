@@ -555,7 +555,7 @@ export function GameAchievementsPanel({
     if (!alvaConnected) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.alvanistaGameNotConnectedTitle')}
           action={
@@ -581,7 +581,7 @@ export function GameAchievementsPanel({
             </MessageBar>
           )}
           <EmptyState
-            art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+            art={<TrophyRegular />}
             artAccent
             title={t('achievements.alvanistaGameNotConnectedTitle')}
             action={
@@ -607,7 +607,7 @@ export function GameAchievementsPanel({
     if (!gameUuid) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.alvanistaGameNotLinkedTitle')}
           action={
@@ -628,7 +628,7 @@ export function GameAchievementsPanel({
     if (alvaQuery.isError) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('game.tabs.achievements')}
           action={
@@ -646,7 +646,7 @@ export function GameAchievementsPanel({
     if (!data || data.achievements.length === 0) {
       return (
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('game.tabs.achievements')}
         >
@@ -886,7 +886,7 @@ export function GameAchievementsPanel({
       <div className={s.root}>
         {renderSourceBar()}
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('game.tabs.achievements')}
           action={
@@ -907,7 +907,7 @@ export function GameAchievementsPanel({
       <div className={s.root}>
         {renderSourceBar()}
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('achievements.notConnectedTitle')}
           action={
@@ -929,7 +929,7 @@ export function GameAchievementsPanel({
       <div className={s.root}>
         {renderSourceBar()}
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={t('game.tabs.achievements')}
         >
@@ -945,7 +945,7 @@ export function GameAchievementsPanel({
       <div className={s.root}>
         {renderSourceBar()}
         <EmptyState
-          art={<TrophyRegular style={{ color: 'var(--reemuBrandAccent)', fontSize: '40px' }} />}
+          art={<TrophyRegular />}
           artAccent
           title={
             view.status === 'incompatible_version'

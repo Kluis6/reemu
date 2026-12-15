@@ -17,7 +17,6 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import {
-  ArrowClockwiseRegular,
   CheckmarkCircleRegular,
   CheckmarkRegular,
   ChevronLeftRegular,
@@ -579,7 +578,7 @@ function RadarContent({ pane }: { pane: string }) {
           size="large"
           className={l.consent}
           onCard
-          art={<LiveRegular style={{ color: 'var(--reemuBrandAccent)' }} />}
+          art={<LiveRegular />}
           artAccent
           title={t(connected ? 'creatorRadar.consentTitle' : 'creatorRadar.notConnectedTitle')}
           action={
@@ -751,7 +750,6 @@ function RadarContent({ pane }: { pane: string }) {
             size="medium"
             appearance="secondary"
             className={c.solidBtn}
-            icon={<ArrowClockwiseRegular />}
             disabled={feedQuery.isFetching}
             onClick={() => void feedQuery.refetch()}
           >
