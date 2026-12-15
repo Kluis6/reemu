@@ -18,7 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-dirs = "6"
+dirs = "7"
 tracing = "0.1"
 unicode-normalization = "0.1"
 
