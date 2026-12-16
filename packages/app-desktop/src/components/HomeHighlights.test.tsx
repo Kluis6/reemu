@@ -87,9 +87,11 @@ describe('HomeHighlights', () => {
         </FluentProvider>,
       )
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30))
-    })
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 15))
+      })
+    }
     unmount = async () => {
       await act(async () => root.unmount())
     }

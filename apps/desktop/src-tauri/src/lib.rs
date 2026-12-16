@@ -458,6 +458,8 @@ pub fn run() {
             alvanista::home::alvanista_set_home_highlights_enabled,
             alvanista::home::alvanista_open_home_item,
             alvanista::home::alvanista_open_home_section,
+            alvanista::articles::alvanista_articles_list,
+            alvanista::articles::alvanista_open_article,
             presence::alvanista_set_ui_active,
             catalog::catalog_status,
             catalog::catalog_set_enabled,
