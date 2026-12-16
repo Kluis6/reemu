@@ -491,6 +491,22 @@ arquitetura, renderizador quando aplicável e o resultado no inventário.
       - Voz (ligação 1:1 pelo LiveKit): captura e reprodução pelo áudio do
         Linux, o cancelamento de eco com o som do jogo e o atalho F7 do
         microfone.
+- [ ] `backlog` — **14. TLS com aws-lc-rs (2026-12-15).** O rustls do
+      netplay e do remote play passou do ring para o aws-lc-rs (rustls
+      0.23.49, troca de chaves pós-quântica primeiro). No Windows, até agora
+      só as Mensagens foram conferidas no app.
+      [Histórico](docs/historico.md).
+      - Build: o `aws-lc-sys` compila no Linux só com o compilador C (sem
+        NASM nem CMake fora do modo FIPS).
+      - Netplay pela internet: hospedar e entrar, também contra a 0.1.24
+        (ainda com ring) e em sessões Windows–Linux; partida sincronizada por
+        alguns minutos, sair e entrar de novo.
+      - Moonlight: parear do zero com o PIN, transmitir e reconectar um
+        cliente já pareado.
+      - Cast: transmitir para um Chromecast ou TV com Google Cast (TLS 1.2)
+        e encerrar pelo app.
+      - Alvanista: login, Minha rede, Notificações, Mensagens, Radar,
+        Rankings e uma live rápida (WHIP).
 
 ### Vídeo / GPU
 
