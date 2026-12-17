@@ -1,15 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import i18n from "../i18n";
-import { bezelUpdates, shaderPackUpdate } from "../lib/tauri";
+import { bezelUpdates, communityWallpaperUpdates, shaderPackUpdate } from "../lib/tauri";
 import { useNotificationStore } from "../stores/useNotificationStore";
 
-/** Depois do aviso dos cores (20 s): as duas consultas vão ao GitHub. */
+/** Depois do aviso dos cores (20 s): as consultas vão ao GitHub. */
 const FIRST_CHECK_MS = 25_000;
 /** O backend guarda cada consulta por 6 h; aqui a mesma janela. */
 const STALE_MS = 6 * 60 * 60 * 1000;
 const BEZEL_ID = "bezel-updates";
 const SHADER_ID = "shader-pack-update";
+const COMMUNITY_WALLPAPER_ID = "community-wallpaper-updates";
 
 /** Põe, troca ou tira o aviso `id` do sino. Mesmo total já avisado: mantém
  *  lida/não lida como estava (como o aviso dos cores). */
@@ -60,6 +61,13 @@ export function usePackUpdates() {
     staleTime: STALE_MS,
     retry: false,
   });
+  const communityWallpapers = useQuery({
+    queryKey: ["community-wallpaper-updates"],
+    queryFn: () => communityWallpaperUpdates(),
+    enabled: ready,
+    staleTime: STALE_MS,
+    retry: false,
+  });
 
   const bezelCount = bezels.data?.length;
   useEffect(() => {
@@ -84,4 +92,16 @@ export function usePackUpdates() {
       "/settings/aparencia/decoracoes/shaders",
     );
   }, [shaderPack]);
+
+  const communityCount = communityWallpapers.data?.length;
+  useEffect(() => {
+    if (communityCount === undefined) return;
+    notice(
+      COMMUNITY_WALLPAPER_ID,
+      communityCount,
+      i18n.t("notifications.communityWallpaperUpdatesTitle", { count: communityCount }),
+      i18n.t("notifications.communityWallpaperUpdatesSummary"),
+      "/settings/aparencia/papel-de-parede",
+    );
+  }, [communityCount]);
 }

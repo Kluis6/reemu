@@ -39,13 +39,20 @@ fn ext_of(path: &Path) -> Option<String> {
     WALLPAPER_EXTS.contains(&e.as_str()).then_some(e)
 }
 
-/// Tira qualquer papel de parede: a imagem, o embutido e o `wallpaper.svg`
-/// de um build anterior (os embutidos foram SVG antes de virar vídeo).
-fn remove_all(dir: &Path) {
+/// Limpa imagem do disco e preset embutido (usado ao ativar um fundo da
+/// comunidade, que grava `wallpaper.community` logo em seguida).
+pub(crate) fn clear_non_community(dir: &Path) {
     for e in WALLPAPER_EXTS.iter().chain(&["svg"]) {
         let _ = std::fs::remove_file(dir.join(format!("wallpaper.{e}")));
     }
     let _ = std::fs::remove_file(dir.join(PRESET_FILE));
+}
+
+/// Tira qualquer papel de parede: a imagem, o embutido, o item da comunidade
+/// ativo (varrendo itens órfãos fora do índice) e o `wallpaper.svg` antigo.
+fn remove_all(dir: &Path) {
+    clear_non_community(dir);
+    crate::community_pack::clear_active_and_sweep(dir);
 }
 
 fn write_preset(dir: &Path, id: &str) -> Result<(), AppError> {
@@ -210,5 +217,54 @@ mod tests {
             "escrita recusada não estraga o salvo"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switching_to_preset_or_clear_sweeps_removed_community_wallpaper() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let item_dir = crate::community_pack::community_root(dir).join("sunset-pixel");
+        std::fs::create_dir_all(&item_dir).unwrap();
+        std::fs::write(item_dir.join("media.png"), b"\x89PNG\r\n\x1a\n0000").unwrap();
+        std::fs::write(item_dir.join("preview.png"), b"\x89PNG\r\n\x1a\n0000").unwrap();
+        let manifest = serde_json::json!({
+            "id": "sunset-pixel",
+            "version": 1,
+            "mediaType": "image",
+            "mediaFile": "media.png",
+            "mediaMime": "image/png",
+            "mediaSha256": "0".repeat(64),
+            "sizeBytes": 12,
+            "previewFile": "preview.png",
+            "previewMime": "image/png",
+            "previewSha256": "0".repeat(64),
+            "width": 1920,
+            "height": 1080,
+            "durationSecs": null,
+            "name": { "pt-BR": "Por do sol", "en": "Sunset", "es": "Atardecer" },
+            "description": { "pt-BR": "", "en": "", "es": "" },
+            "authorName": "Kluis6",
+            "authorUrl": null,
+            "license": "CC0-1.0",
+            "removedFromIndex": true,
+            "installedAt": 1
+        });
+        std::fs::write(
+            item_dir.join("installed.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        crate::community_pack::apply_installed(dir, "sunset-pixel").unwrap();
+        assert_eq!(
+            crate::community_pack::read_active_id(dir).as_deref(),
+            Some("sunset-pixel")
+        );
+
+        // Trocar para qualquer um dos 6 presets embutidos apaga `wallpaper.community`
+        // e remove imediatamente a pasta marcada com `removedFromIndex: true`.
+        write_preset(dir, "6").unwrap();
+        assert_eq!(read_preset(dir).as_deref(), Some("6"));
+        assert!(crate::community_pack::read_active_id(dir).is_none());
+        assert!(!item_dir.exists());
     }
 }

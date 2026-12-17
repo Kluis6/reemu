@@ -8,6 +8,7 @@ mod bundled_shaders;
 mod catalog;
 mod collection;
 mod commands;
+mod community_pack;
 mod covers;
 mod credentials;
 mod decoration;
@@ -592,6 +593,15 @@ pub fn run() {
             appearance::clear_wallpaper,
             appearance::get_theme_selection,
             appearance::set_theme_selection,
+            community_pack::community_wallpapers_list,
+            community_pack::community_wallpaper_download,
+            community_pack::community_wallpaper_apply,
+            community_pack::community_wallpaper_remove,
+            community_pack::get_active_community_wallpaper,
+            community_pack::read_community_wallpaper_media,
+            community_pack::read_community_wallpaper_preview,
+            community_pack::community_wallpaper_updates,
+            community_pack::community_wallpaper_open_author,
             commands::is_fullscreen,
             commands::set_fullscreen,
             commands::quit_app,

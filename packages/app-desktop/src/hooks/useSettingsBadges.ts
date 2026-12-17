@@ -15,7 +15,7 @@ export function useSettingsBadges() {
     if (item.id === "update" && item.kind === "update") {
       counts.set("/settings/sistema/sobre", 1);
     } else if (item.kind === "notice" && item.route && item.count &&
-      (item.id === "core-updates" || item.id === "bezel-updates" || item.id === "shader-pack-update")) {
+      (item.id === "core-updates" || item.id === "bezel-updates" || item.id === "shader-pack-update" || item.id === "community-wallpaper-updates")) {
       counts.set(item.route, item.count);
     }
   }
