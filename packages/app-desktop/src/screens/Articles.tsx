@@ -34,6 +34,7 @@ import { sysToast } from '../lib/toast'
 import { wallpaperPosterUrl } from '../lib/wallpapers'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useToastStore } from '../stores/useToastStore'
+import { useConsoleHubStyles } from '../styles/consoleHub'
 import { usePagePanelStyles } from '../styles/pagePanel'
 
 const SCOPES: readonly AlvanistaArticleScope[] = ['all', 'featured', 'reemu'] as const
@@ -70,19 +71,6 @@ const useLocalStyles = makeStyles({
     padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
     backgroundColor: 'var(--reemuSurface1)',
   },
-  headerRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: tokens.spacingHorizontalM,
-  },
-  headerActions: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: tokens.spacingHorizontalS,
-  },
   filters: {
     display: 'flex',
     alignItems: 'center',
@@ -97,38 +85,15 @@ const useLocalStyles = makeStyles({
   },
   search: { flex: '1 1 240px', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   muted: { color: tokens.colorNeutralForeground2 },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-    gap: tokens.spacingHorizontalL,
-  },
+  // Sobre `hub.interactiveCard` (foco, hover e alvo do sistema): capa em
+  // cima e texto embaixo, no Surface2 por estar dentro do card geral.
   card: {
-    display: 'flex',
     flexDirection: 'column',
-    textAlign: 'left',
+    alignItems: 'stretch',
+    gap: 0,
     padding: 0,
-    border: 'none',
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-    color: tokens.colorNeutralForeground1,
-    backgroundColor: 'var(--reemuSurface2)',
-    borderRadius: tokens.borderRadiusLarge,
     overflow: 'hidden',
-    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
-    transitionProperty: 'transform, box-shadow',
-    transitionDuration: tokens.durationFaster,
-    transitionTimingFunction: tokens.curveEasyEase,
-    '&:hover': {
-      boxShadow: `inset 0 0 0 1px ${tokens.colorNeutralStroke1Hover}`,
-    },
-    '&:active': {
-      transform: 'scale(0.994)',
-    },
-    '&:focus': { outlineStyle: 'none' },
-    '&:focus-visible': {
-      outlineStyle: 'none',
-      boxShadow: `0 0 0 3px ${tokens.colorBrandStroke1}`,
-    },
+    backgroundColor: 'var(--reemuSurface2)',
   },
   artWrap: {
     position: 'relative',
@@ -251,6 +216,7 @@ const useLocalStyles = makeStyles({
 export function Articles() {
   const { t, i18n } = useTranslation()
   const panel = usePagePanelStyles()
+  const hub = useConsoleHubStyles()
   const l = useLocalStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
   const push = useToastStore((st) => st.push)
@@ -319,8 +285,8 @@ export function Articles() {
       <div className={panel.page}>
         <div className={mergeClasses(panel.card, l.panel)}>
       <div className={l.header}>
-        <div className={l.headerRow}>
-          <div className={l.headerActions}>
+        <div className={hub.topRow}>
+          <div className={hub.topActions}>
             <Body1 className={l.muted}>
               {articlesQuery.isLoading
                 ? t('common.loading')
@@ -332,10 +298,10 @@ export function Articles() {
               </Badge>
             )}
           </div>
-          <div className={l.headerActions}>
+          <div className={hub.topActions}>
             <Button
               appearance="secondary"
-              size="small"
+              className={hub.solidBtn}
               icon={articlesQuery.isFetching ? <Spinner size="extra-tiny" /> : <ArrowClockwiseRegular />}
               disabled={articlesQuery.isFetching}
               onClick={() => setRefreshNonce((n) => n + 1)}
@@ -344,7 +310,7 @@ export function Articles() {
             </Button>
             <Button
               appearance="secondary"
-              size="small"
+              className={hub.solidBtn}
               icon={<OpenRegular />}
               onClick={() => void handleOpenSiteArticles()}
             >
@@ -435,7 +401,7 @@ export function Articles() {
           </div>
         ) : (
           <>
-            <div className={l.grid} data-nav-group>
+            <div className={hub.grid} data-nav-group>
               {items.map((item) => {
                 const rawImg = item.imageUrl || fallbackArt
                 const imgSrc = brokenImages[rawImg] ? fallbackArt : rawImg
@@ -450,7 +416,7 @@ export function Articles() {
                     key={item.id}
                     type="button"
                     data-testid={`article-card-${item.id}`}
-                    className={l.card}
+                    className={mergeClasses(hub.interactiveCard, l.card)}
                     aria-label={`${kindLabel}: ${item.title}`}
                     onClick={() => void handleOpenArticle(item.id)}
                   >

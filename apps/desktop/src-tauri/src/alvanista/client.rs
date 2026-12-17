@@ -967,6 +967,43 @@ impl Client {
         query: Option<&str>,
         site_base: &str,
     ) -> Result<PartnerArticlesResponseWire> {
+        let query = query.map(str::trim).filter(|s| !s.is_empty());
+        let Some(q) = query else {
+            return self
+                .get_legacy_articles_page(scope, page, page_size, None, site_base)
+                .await;
+        };
+        // A `/api/v1/articles` não tem busca por texto: com busca, percorre as
+        // primeiras páginas (até `LEGACY_SEARCH_PAGES` × 40 artigos) e filtra
+        // aqui, em vez de filtrar só a página pedida e esconder o resto.
+        let mut found = Vec::new();
+        for p in 1..=LEGACY_SEARCH_PAGES {
+            let part = self
+                .get_legacy_articles_page(scope, p, 40, Some(q), site_base)
+                .await?;
+            found.extend(part.items);
+            if !part.has_more {
+                break;
+            }
+        }
+        let total = found.len() as u64;
+        Ok(PartnerArticlesResponseWire {
+            items: found,
+            total,
+            page: 1,
+            page_size: page_size.clamp(1, 40),
+            has_more: false,
+        })
+    }
+
+    async fn get_legacy_articles_page(
+        &self,
+        scope: &str,
+        page: u32,
+        page_size: u32,
+        query: Option<&str>,
+        site_base: &str,
+    ) -> Result<PartnerArticlesResponseWire> {
         let page_str = page.max(1).to_string();
         let size_str = page_size.clamp(1, 40).to_string();
         let mut params: Vec<(&str, &str)> = vec![("page", &page_str), ("page_size", &size_str)];
@@ -988,9 +1025,15 @@ impl Client {
                 .json()
                 .await
                 .map_err(|_| ClientError::Transient("resposta de /v1/articles ilegível".into()))?;
-            return Ok(super::articles::convert_legacy_articles_page(
-                legacy, query, site_base,
-            ));
+            let server_has_more = legacy.has_more;
+            let mut converted =
+                super::articles::convert_legacy_articles_page(legacy, query, site_base);
+            if query.is_some() {
+                // A página filtrada diz `has_more = false`; quem percorre as
+                // páginas precisa saber se o servidor ainda tem mais.
+                converted.has_more = server_has_more;
+            }
+            return Ok(converted);
         }
         if status == StatusCode::NOT_FOUND
             || status == StatusCode::TOO_MANY_REQUESTS
@@ -1001,6 +1044,9 @@ impl Client {
         Err(classify(status, error_code(resp).await))
     }
 }
+
+/// Páginas de 40 artigos que a busca percorre na `/api/v1/articles`.
+const LEGACY_SEARCH_PAGES: u32 = 5;
 
 /// 401 é o único status que o `/me` trata à parte.
 enum MeError {

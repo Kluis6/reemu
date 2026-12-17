@@ -827,4 +827,61 @@ mod tests {
             "https://www.alvanista.com/articles/a1b2c3d4"
         );
     }
+
+    #[tokio::test]
+    async fn fallback_search_looks_past_the_first_page() {
+        use wiremock::matchers::query_param;
+        let server = MockServer::start().await;
+        let site_base = "https://www.alvanista.com";
+        Mock::given(method("GET"))
+            .and(path("/api/partner/v1/articles"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        let record = |id: &str, title: &str| {
+            serde_json::json!({
+                "post_id": id,
+                "title": title,
+                "is_draft": false,
+                "is_nsfw": false,
+                "visibility": "public"
+            })
+        };
+        Mock::given(method("GET"))
+            .and(path("/api/v1/articles"))
+            .and(query_param("page", "1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [record("a1a1a1a1-0000", "Notícias da semana")],
+                "total": 2, "page": 1, "page_size": 40, "has_more": true
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/articles"))
+            .and(query_param("page", "2"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "items": [record("b2b2b2b2-0000", "Análise de Chrono Trigger")],
+                "total": 2, "page": 2, "page_size": 40, "has_more": false
+            })))
+            .mount(&server)
+            .await;
+
+        let (alva, _secrets) = test_alva(&server.uri()).await;
+        let page = alva
+            .articles_page_at(
+                Some("all"),
+                1,
+                Some("chrono"),
+                Some("pt-BR"),
+                true,
+                false,
+                2000,
+                site_base,
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].title, "Análise de Chrono Trigger");
+        assert!(!page.has_more);
+    }
 }

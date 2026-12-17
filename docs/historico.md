@@ -568,6 +568,30 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-17: Correções da revisão das PRs #144 e #145 (artigos e galeria da comunidade)**.
+  As duas PRs entraram na `main` (a #144 pelo merge do GitHub e a #145 num squash local por cima dela,
+  com o conflito do `docs/historico.md` resolvido mantendo as duas entradas). Os pontos da revisão:
+  - **Item que continua no índice não é apagado (`community_pack.rs`)**: `reconcile_removed_items`
+    passa a comparar com os ids brutos do `index.json`, antes do filtro de licença, tipo e tamanho.
+    Antes, um item já baixado que esta versão passasse a recusar (ex.: licença trocada) era tratado
+    como removido do índice e a pasta era apagada. Teste novo:
+    `an_item_still_in_the_index_but_rejected_by_this_version_is_kept`.
+  - **Downloads só do repositório da comunidade**: em `github.com` e `raw.githubusercontent.com` o
+    caminho precisa começar por `/Kluis6/reemu-community/`; `objects.githubusercontent.com` (destino
+    dos redirecionamentos de release) segue liberado pelo host. Antes, qualquer repositório nesses
+    hosts passava. Testes negativos para outro dono e outro repositório.
+  - **Busca no fallback de artigos (`alvanista/client.rs`)**: com busca, o fallback para
+    `/api/v1/articles` percorre até 5 páginas de 40 (`LEGACY_SEARCH_PAGES`) em vez de filtrar só a
+    primeira, e devolve tudo numa página sem `has_more`. Teste novo:
+    `fallback_search_looks_past_the_first_page`. A rota e o formato da paginação do Alvanista não
+    têm documentação pública: **não verificado** além do comportamento observado e dos testes.
+  - **`Articles.tsx` no padrão das telas do hub**: `useConsoleHubStyles` (`topRow`, `topActions`,
+    `solidBtn` nos botões Atualizar e Abrir no Alvanista, `grid` e `interactiveCard` no cartão), sem
+    anel de foco e hover próprios; o cartão só sobrepõe coluna, padding 0 e `Surface2`
+    (`docs/design/console-hub-ux.md`). Fonte: `mergeClasses` do Griffel, a classe da direita vence,
+    <https://griffel.js.org/react/api/merge-classes>.
+  - **`TASKS.md`**: as linhas da #145 voltam ao travessão (`done` —) do resto do arquivo.
+
 - **2026-12-16: Conteúdo da comunidade para papéis de parede e fundos animados (`community_pack.rs`, `CommunityWallpapersDialog.tsx`, doc 35)**.
   Implementa as Fases 2, 3 e 4 de `docs/ai-context/35-conteudo-da-comunidade.md` no ReEmu Desktop sem adicionar nenhuma dependência nova ao `Cargo.lock`, mantendo todos os 6 fundos animados embutidos (`"1".."6"`) no instalador e a CSP de `tauri.conf.json` intacta:
   - **Backend e segurança (`apps/desktop/src-tauri/src/community_pack.rs` e `appearance.rs`)**:

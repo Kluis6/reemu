@@ -398,9 +398,33 @@ fn is_allowed_url_with_hosts(raw: &str, allowed_hosts: &[&str]) -> bool {
     false
 }
 
+/// `github.com` e `raw.githubusercontent.com` servem qualquer repositório:
+/// nesses dois hosts o caminho precisa ser o do repositório da comunidade.
+/// `objects.githubusercontent.com` (asset de release) não tem o repositório
+/// no caminho e segue liberado só pelo host.
+fn is_community_repo_path(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    match parsed.host_str() {
+        Some(h)
+            if h.eq_ignore_ascii_case("github.com")
+                || h.eq_ignore_ascii_case("raw.githubusercontent.com") =>
+        {
+            let prefix = format!("/{REPO_FULL}/");
+            parsed
+                .path()
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase())
+        }
+        _ => true,
+    }
+}
+
 pub fn validate_download_url(raw: &str) -> Result<String, AppError> {
     let trimmed = raw.trim();
-    if is_allowed_url_with_hosts(trimmed, ALLOWED_DOWNLOAD_HOSTS) {
+    if is_allowed_url_with_hosts(trimmed, ALLOWED_DOWNLOAD_HOSTS) && is_community_repo_path(trimmed)
+    {
         Ok(trimmed.to_owned())
     } else {
         Err(AppError::new(
@@ -819,8 +843,12 @@ pub fn sweep_removed_inactive(appearance_dir: &Path) {
 /// - item não ativo ausente do índice: removido do disco imediatamente;
 /// - item ativo ausente do índice: mantido no disco com `removed_from_index = true`
 ///   até que o usuário troque ou limpe o papel de parede.
-fn reconcile_removed_items(appearance_dir: &Path, remote_items: &[ValidatedItem]) {
-    let remote_ids: HashSet<&str> = remote_items.iter().map(|i| i.id.as_str()).collect();
+///
+/// "Ausente" é pelo id cru do índice, válido ou não nesta versão: um item que
+/// continua publicado mas que esta versão recusa (formato ou campo novo) não
+/// saiu do índice e não é apagado do disco.
+fn reconcile_removed_items(appearance_dir: &Path, raw_items: &[RawIndexItem]) {
+    let remote_ids: HashSet<&str> = raw_items.iter().map(|i| i.id.trim()).collect();
     let active = read_active_id(appearance_dir);
     let root = community_root(appearance_dir);
 
@@ -1002,7 +1030,7 @@ async fn refresh_cache_if_needed(
             raw_items,
             valid_items,
         }) => {
-            reconcile_removed_items(appearance_dir, &valid_items);
+            reconcile_removed_items(appearance_dir, &raw_items);
             cache.checked_at = now_secs();
             cache.head_sha = latest_head;
             cache.repo_ready = true;
@@ -1851,6 +1879,14 @@ mod tests {
         assert!(validate_download_url("http://github.com/Kluis6/reemu-community/x.png").is_err());
         assert!(validate_download_url("https://user:pass@github.com/x.png").is_err());
         assert!(validate_download_url("https://github.com:8443/x.png").is_err());
+        assert!(validate_download_url(
+            "https://github.com/outra-pessoa/outro-repo/releases/download/v1/item.webm"
+        )
+        .is_err());
+        assert!(validate_download_url(
+            "https://raw.githubusercontent.com/outra-pessoa/reemu-community/main/item.png"
+        )
+        .is_err());
     }
 
     #[tokio::test]
@@ -2268,6 +2304,63 @@ mod tests {
         // Em repouso e com force = true, detecta a versão 2.
         let outdated = updates_with_source(dir, &source, true, false).await;
         assert_eq!(outdated, vec!["retro-grid".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn an_item_still_in_the_index_but_rejected_by_this_version_is_kept() {
+        let server = MockServer::start().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let source = CatalogSource::for_test(format!("{}/index.json", server.uri()));
+
+        let png = sample_png();
+        Mock::given(method("GET"))
+            .and(path("/img.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png.clone()))
+            .mount(&server)
+            .await;
+        let item = |license: &str| {
+            serde_json::json!({
+                "id": "keep-wall",
+                "version": 1,
+                "type": "image",
+                "name": localized("Fica"),
+                "author": { "name": "Kluis6" },
+                "license": license,
+                "file": {
+                    "url": format!("{}/img.png", server.uri()),
+                    "size": png.len(),
+                    "sha256": sha256_of(&png)
+                }
+            })
+        };
+        Mock::given(method("GET"))
+            .and(path("/index.json"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "items": [item("CC0-1.0")] })),
+            )
+            .mount(&server)
+            .await;
+        download_with_source(dir, &source, "keep-wall")
+            .await
+            .unwrap();
+
+        // O índice continua com o item, mas num formato que esta versão recusa
+        // (licença fora da lista): ele não saiu do índice, então fica no disco.
+        server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/index.json"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({ "items": [item("GPL-3.0")] })),
+            )
+            .mount(&server)
+            .await;
+        list_with_source(dir, &source, true).await.unwrap();
+        assert!(community_root(dir).join("keep-wall").exists());
+        let manifest = load_installed_manifest(&community_root(dir).join("keep-wall")).unwrap();
+        assert!(!manifest.removed_from_index);
     }
 
     #[tokio::test]
