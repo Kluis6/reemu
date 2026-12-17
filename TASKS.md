@@ -129,18 +129,12 @@ Ligação de voz 1:1 entre dois Gamers conectados (no chat de Mensagens e integr
 
 Um repositório ligado ao ReEmu onde a comunidade envia papéis de parede e fundos animados, e o app baixa os itens em Aparência › Papel de parede. Plano, limites do GitHub e decisões em [`docs/ai-context/35-conteudo-da-comunidade.md`](docs/ai-context/35-conteudo-da-comunidade.md).
 
-- [ ] `blocked` — **Decisões do dono do projeto:**
-  - repositório no usuário ou numa organização;
-  - licenças aceitas;
-  - limites de peso de imagem e de vídeo;
-  - quem aprova os PRs;
-  - o que fazer com item que sai do índice;
-  - se os fundos embutidos continuam no instalador.
-- [ ] `todo` — **Fase 1, repositório:** pastas por tipo, `manifest.json` com esquema, CI de validação (formato, tipo real, limites, licença, nomes em pt-BR/en/es), geração do `index.json`, publicação da mídia em Release, modelos de PR e de pedido de remoção, `CODEOWNERS`. Os cinco fundos embutidos entram como primeiros itens.
-- [ ] `todo` — **Fase 2, backend:** `community_pack.rs` no modelo de `bezel_pack.rs`. Índice, download do item escolhido para `<dados>/appearance/community/<id>/`, conferência de `sha256` e tamanho, gravação atômica, serviço local (CSP sem mudança), comandos e testes.
-- [ ] `todo` — **Fase 3, galeria:** "Comunidade" em Aparência › Papel de parede, com miniaturas, filtro por tipo, crédito e licença, baixar, aplicar e remover; textos em pt-BR, en e es; testes.
-- [ ] `todo` — **Fase 4, atualizações e remoção:** versão nova no sino, como as molduras; item removido do índice.
-- [ ] `todo` — **Fase 5, validação:** baixar e aplicar no Windows. Linux vai para "Testes em Linux x64".
+- [x] `done` - **Decisões do dono do projeto** (2026-12-16): repositório `Kluis6/reemu-community`; os 6 fundos animados embutidos (`"1".."6"`) permanecem no instalador; licenças aceitas restritas a `CC0-1.0` e `CC-BY-4.0`; limites de `15 MiB` para imagem (PNG/WebP/AVIF) e `40 MiB` para vídeo (WebM com pôster de até `2 MiB`); item removido do `index.json` é apagado na hora se inativo ou mantido com `removed_from_index: true` enquanto ativo até o usuário trocar ou limpar o fundo.
+- [ ] `todo` - **Fase 1, repositório (`Kluis6/reemu-community`):** pastas por tipo, `manifest.json` com esquema, CI de validação (formato, tipo real, limites, licença, nomes em pt-BR/en/es), geração do `index.json`, publicação da mídia em Release, modelos de PR e de pedido de remoção, `CODEOWNERS`. Enquanto o primeiro release não é publicado, o app trata HTTP 404 como catálogo em preparação.
+- [x] `done` - **Fase 2, backend** (2026-12-16): `community_pack.rs` + integração em `appearance.rs`. Leitura e cache de 6 h do `index.json` com `ls-refs` (`crates/net/src/repo_version.rs`), validação estrita de `id`, licença, domínios HTTPS do GitHub, limites de tamanho em manifesto e streaming, assinatura binária (magic bytes de PNG, WebP, AVIF, JPEG e EBML WebM), `SHA-256` e troca atômica em `<dados>/appearance/community/<id>/`, serviço binário por IPC (CSP intacta) e testes com `wiremock`.
+- [x] `done` - **Fase 3, galeria** (2026-12-16): botão "Galeria da comunidade" em Aparência › Plano de fundo (`SettingsAppearance.tsx`), diálogo `CommunityWallpapersDialog.tsx` no padrão do Modo Console (`useConsoleHubStyles`, `interactiveCard`, botão `Voltar`, `<SearchBox data-local-search="">`), reprodução `blob:` de imagem e vídeo em `AnimatedBackground.tsx` com revogação limpa de Object URLs, textos em `pt-BR`, `en` e `es` e testes Vitest.
+- [x] `done` - **Fase 4, atualizações e remoção** (2026-12-16): aviso `"community-wallpaper-updates"` no sino e no badge de Configurações › Aparência (`usePackUpdates.ts` + `useSettingsBadges.ts`, pausado durante execução de jogo) e reconciliação de itens removidos do índice (exclusão imediata quando inativo e limpeza adiada quando ativo).
+- [ ] `todo` - **Fase 5, validação:** baixar e aplicar no Windows contra o primeiro release publicado em `Kluis6/reemu-community`. Linux vai para "Testes em Linux x64".
 
 ### Steam Deck (compatibilidade e selo oficial)
 

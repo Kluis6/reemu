@@ -128,6 +128,10 @@ import type { PartyListDto } from './bindings/PartyListDto'
 import type { PartyRequestEventDto } from './bindings/PartyRequestEventDto'
 import type { PartyUpdatedEventDto } from './bindings/PartyUpdatedEventDto'
 import type { PartyDto } from './bindings/PartyDto'
+import type { ActiveCommunityWallpaper } from './bindings/ActiveCommunityWallpaper'
+import type { CommunityCatalog } from './bindings/CommunityCatalog'
+import type { CommunityLocalizedText } from './bindings/CommunityLocalizedText'
+import type { CommunityWallpaper } from './bindings/CommunityWallpaper'
 
 const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -1416,6 +1420,48 @@ export async function wallpaperPresetId(): Promise<WallpaperId | null> {
   const id = await invoke<string | null>('get_wallpaper_preset')
   return isWallpaperId(id) ? id : null
 }
+
+// --- conteúdo da comunidade: papéis de parede e fundos animados (doc 35) ---
+
+export type {
+  ActiveCommunityWallpaper,
+  CommunityCatalog,
+  CommunityLocalizedText,
+  CommunityWallpaper,
+}
+
+export const communityWallpapersList = (forceRefresh = false) =>
+  invoke<CommunityCatalog>('community_wallpapers_list', { forceRefresh })
+
+export const communityWallpaperDownload = (id: string) =>
+  invoke<CommunityWallpaper>('community_wallpaper_download', { id })
+
+export const communityWallpaperApply = (id: string) =>
+  invoke<void>('community_wallpaper_apply', { id })
+
+export const communityWallpaperRemove = (id: string) =>
+  invoke<void>('community_wallpaper_remove', { id })
+
+export async function activeCommunityWallpaper(): Promise<ActiveCommunityWallpaper | null> {
+  if (!inTauri) return null
+  return invoke<ActiveCommunityWallpaper | null>('get_active_community_wallpaper')
+}
+
+export async function readCommunityWallpaperMedia(id?: string): Promise<ArrayBuffer> {
+  if (!inTauri) return new ArrayBuffer(0)
+  return invoke<ArrayBuffer>('read_community_wallpaper_media', { id: id ?? null })
+}
+
+export async function readCommunityWallpaperPreview(id: string): Promise<ArrayBuffer> {
+  if (!inTauri) return new ArrayBuffer(0)
+  return invoke<ArrayBuffer>('read_community_wallpaper_preview', { id })
+}
+
+export const communityWallpaperUpdates = (force = false) =>
+  invoke<string[]>('community_wallpaper_updates', { force })
+
+export const communityWallpaperOpenAuthor = (id: string) =>
+  invoke<void>('community_wallpaper_open_author', { id })
 
 // --- input / captura de binding (etapa 05) -------------------------------
 

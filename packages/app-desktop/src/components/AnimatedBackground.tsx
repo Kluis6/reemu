@@ -1,11 +1,15 @@
 import { makeStyles, mergeClasses } from '@fluentui/react-components'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { wallpaperPresetId, wallpaperUrl } from '../lib/tauri'
+import { activeCommunityWallpaper, wallpaperPresetId, wallpaperUrl } from '../lib/tauri'
 import { CAN_ANIMATE_WALLPAPER } from '../lib/wallpapers'
 import { useBackgroundStore } from '../hooks/useBackgroundRuntime'
+import {
+  useActiveCommunityMediaUrls,
+  useReducedMotion,
+} from '../hooks/useCommunityWallpaperBlobs'
 import { useWallpaperStore } from '../stores/useWallpaperStore'
-import { WallpaperVideo } from './WallpaperVideo'
+import { WallpaperVideo, WallpaperVideoSource } from './WallpaperVideo'
 
 /**
  * Quatro gradientes nas cores do tema, com três camadas em movimento no
@@ -129,6 +133,17 @@ export function AnimatedBackground({ showWallpaper = false }: { showWallpaper?: 
     staleTime: Infinity,
     enabled: showWallpaper,
   })
+  const community = useQuery({
+    queryKey: ['wallpaper-community'],
+    queryFn: activeCommunityWallpaper,
+    staleTime: Infinity,
+    enabled: showWallpaper,
+  })
+  const reduced = useReducedMotion()
+  const communityMedia = useActiveCommunityMediaUrls(
+    showWallpaper ? community.data : null,
+    CAN_ANIMATE_WALLPAPER && !reduced,
+  )
   if (showWallpaper && preset.data) {
     return (
       <div className={s.root} data-wallpaper-visible aria-hidden>
@@ -136,6 +151,30 @@ export function AnimatedBackground({ showWallpaper = false }: { showWallpaper?: 
         <div className={s.wallpaperVeil} />
       </div>
     )
+  }
+  if (showWallpaper && community.data) {
+    if (community.data.mediaType === 'video' && communityMedia.posterUrl) {
+      return (
+        <div className={s.root} data-wallpaper-visible aria-hidden>
+          <WallpaperVideoSource
+            key={`${community.data.id}@${community.data.version}`}
+            videoSrc={communityMedia.videoUrl}
+            posterSrc={communityMedia.posterUrl}
+            idle={idle}
+            className={s.wallpaper}
+          />
+          <div className={s.wallpaperVeil} />
+        </div>
+      )
+    }
+    if (community.data.mediaType === 'image' && communityMedia.imageUrl) {
+      return (
+        <div className={s.root} data-wallpaper-visible aria-hidden>
+          <img src={communityMedia.imageUrl} alt="" className={s.wallpaper} />
+          <div className={s.wallpaperVeil} />
+        </div>
+      )
+    }
   }
   if (showWallpaper && wallpaper.data) {
     return (

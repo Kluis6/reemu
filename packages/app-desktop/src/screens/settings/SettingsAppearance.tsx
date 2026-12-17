@@ -4,6 +4,7 @@ import {
   Card,
   ColorPicker,
   ColorSlider,
+  CounterBadge,
   Dialog,
   DialogActions,
   DialogBody,
@@ -31,13 +32,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  activeCommunityWallpaper,
   clearWallpaper,
+  communityWallpaperUpdates,
   pickImage,
   setWallpaperFile,
   setWallpaperPreset,
   wallpaperPresetId,
   wallpaperUrl,
 } from "../../lib/tauri";
+import { useCommunityPreviewBlobUrl } from "../../hooks/useCommunityWallpaperBlobs";
+import { CommunityWallpapersDialog } from "./CommunityWallpapersDialog";
 import { useWallpaperStore, type WallpaperScope } from "../../stores/useWallpaperStore";
 import { REEMU_ACTION } from "../../hooks/useMenuNav";
 import { errorToast } from "../../lib/toast";
@@ -312,6 +317,11 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalS,
   },
   wallAction: { minHeight: "72px" },
+  galleryBtnContent: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.spacingHorizontalS,
+  },
   // Diálogo do tema personalizado (pedido do usuário, 2026-11-14): abre ao
   // escolher o card "Personalizado", com a prévia e a barra de matiz.
   customSurface: { maxWidth: "560px" },
@@ -490,6 +500,7 @@ export function SettingsAppearance({
   const isCustom = selection.kind === "custom";
   // diálogo da cor do tema personalizado
   const [customOpen, setCustomOpen] = useState(false);
+  const [communityOpen, setCommunityOpen] = useState(false);
   // Cada card guarda o próprio modo. No card selecionado o Switch aplica na
   // hora; nos outros só troca a prévia daquele card — clicar no card aplica
   // o tema no modo que está na tela. Um card nunca muda por causa de outro.
@@ -528,6 +539,8 @@ export function SettingsAppearance({
       if (!ok) return;
       qc.invalidateQueries({ queryKey: ["wallpaper"] });
       qc.invalidateQueries({ queryKey: ["wallpaper-preset"] });
+      qc.invalidateQueries({ queryKey: ["wallpaper-community"] });
+      qc.invalidateQueries({ queryKey: ["community-wallpapers"] });
     },
     onError: (e) => push(errorToast(e, "loadImage")),
   });
@@ -535,16 +548,38 @@ export function SettingsAppearance({
     queryKey: ["wallpaper-preset"],
     queryFn: wallpaperPresetId,
   });
-  // a prévia mostra a imagem da pessoa ou o pôster do embutido (o vídeo
-  // toca no fundo da Início)
+  const wallCommunity = useQuery({
+    queryKey: ["wallpaper-community"],
+    queryFn: activeCommunityWallpaper,
+    enabled: tab === "wallpaper",
+  });
+  const communityPreviewUrl = useCommunityPreviewBlobUrl(
+    wallCommunity.data?.id,
+    wallCommunity.data?.version,
+    wallCommunity.data?.previewMime,
+  );
+  const communityUpdates = useQuery({
+    queryKey: ["community-wallpaper-updates"],
+    queryFn: () => communityWallpaperUpdates(false),
+    enabled: tab === "wallpaper",
+    staleTime: 6 * 60 * 60 * 1000,
+    retry: false,
+  });
+  const communityUpdateCount = communityUpdates.data?.length ?? 0;
+  // a prévia mostra o pôster do embutido, a miniatura da comunidade ou a imagem da pessoa
   const shownWallpaper = wallPreset.data
     ? wallpaperPosterUrl(wallPreset.data)
-    : wallpaper.data;
+    : wallCommunity.data
+      ? communityPreviewUrl
+      : wallpaper.data;
+  const hasAnyWallpaper = Boolean(wallPreset.data || wallCommunity.data || wallpaper.data);
   const applyPreset = useMutation({
     mutationFn: (id: WallpaperId) => setWallpaperPreset(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["wallpaper"] });
       qc.invalidateQueries({ queryKey: ["wallpaper-preset"] });
+      qc.invalidateQueries({ queryKey: ["wallpaper-community"] });
+      qc.invalidateQueries({ queryKey: ["community-wallpapers"] });
     },
     onError: (e) => push(errorToast(e, "loadImage")),
   });
@@ -553,6 +588,8 @@ export function SettingsAppearance({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["wallpaper"] });
       qc.invalidateQueries({ queryKey: ["wallpaper-preset"] });
+      qc.invalidateQueries({ queryKey: ["wallpaper-community"] });
+      qc.invalidateQueries({ queryKey: ["community-wallpapers"] });
     },
     onError: (e) => push(errorToast(e, "removeWallpaper")),
   });
@@ -744,6 +781,31 @@ export function SettingsAppearance({
               <Button
                 appearance="secondary"
                 className={mergeClasses(mb.block, s.wallAction)}
+                aria-label={
+                  communityUpdateCount > 0
+                    ? t("appearance.wallpaper.community.openGalleryUpdates", {
+                        count: communityUpdateCount,
+                      })
+                    : t("appearance.wallpaper.community.openGallery")
+                }
+                onClick={() => setCommunityOpen(true)}
+              >
+                <span className={s.galleryBtnContent}>
+                  {t("appearance.wallpaper.community.openGallery")}
+                  {communityUpdateCount > 0 && (
+                    <CounterBadge
+                      count={communityUpdateCount}
+                      overflowCount={Number.MAX_SAFE_INTEGER}
+                      size="small"
+                      color="brand"
+                      aria-hidden
+                    />
+                  )}
+                </span>
+              </Button>
+              <Button
+                appearance="secondary"
+                className={mergeClasses(mb.block, s.wallAction)}
                 disabled={upload.isPending}
                 onClick={() => upload.mutate()}
               >
@@ -751,7 +813,7 @@ export function SettingsAppearance({
                   ? t("appearance.wallpaper.change")
                   : t("appearance.wallpaper.choose")}
               </Button>
-              {shownWallpaper && (
+              {hasAnyWallpaper && (
                 <Button
                   appearance="secondary"
                   className={mergeClasses(mb.block, s.wallAction)}
@@ -762,6 +824,10 @@ export function SettingsAppearance({
                 </Button>
               )}
             </div>
+            <CommunityWallpapersDialog
+              open={communityOpen}
+              onClose={() => setCommunityOpen(false)}
+            />
             {/* onde aparece; a página do jogo fica sempre sem (arte do jogo) */}
             <BlockGroup>
               <SelectBlock
