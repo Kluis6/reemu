@@ -374,7 +374,7 @@ export function HomeHighlights() {
 
   return (
     <section className={browse.section} aria-label={sectionTitle}>
-      <SectionHeader title={sectionTitle} />
+      <SectionHeader title={sectionTitle} onSeeAll={() => navigate('/artigos')} />
       <div className={s.grid} data-nav-group>
         {items.map((item, index) => {
           const compact = index >= 2

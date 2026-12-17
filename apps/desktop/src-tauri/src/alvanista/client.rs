@@ -106,6 +106,92 @@ pub struct HomeFeedItemWire {
     pub sponsored: bool,
 }
 
+/// Página pública de artigos e análises (`GET /api/partner/v1/articles`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PartnerArticlesResponseWire {
+    #[serde(default)]
+    pub items: Vec<PartnerArticleItemWire>,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PartnerArticleItemWire {
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub image_url: Option<String>,
+    pub url: String,
+    #[serde(default)]
+    pub author_username: Option<String>,
+    #[serde(default)]
+    pub author_avatar_url: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub featured: bool,
+    #[serde(default)]
+    pub published_at: Option<String>,
+}
+
+/// Resposta pública de fallback (`GET /api/v1/articles`) usada caso o servidor
+/// ainda não exponha `/api/partner/v1/articles`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct LegacyArticlesResponseWire {
+    #[serde(default)]
+    pub items: Vec<LegacyArticleRecordWire>,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct LegacyArticleRecordWire {
+    #[serde(default)]
+    pub post_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub post_type: Option<String>,
+    #[serde(default)]
+    pub featured_image: Option<String>,
+    #[serde(default)]
+    pub is_draft: bool,
+    #[serde(default)]
+    pub is_featured: bool,
+    #[serde(default)]
+    pub is_nsfw: bool,
+    #[serde(default)]
+    pub visibility: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub author_username: Option<String>,
+    #[serde(default)]
+    pub author_avatar_url: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct TokenResponse {
     access_token: String,
@@ -810,6 +896,101 @@ impl Client {
                 .await
                 .map_err(|_| ClientError::Transient("resposta do /home ilegível".into()))?;
             return Ok(body.items);
+        }
+        if status == StatusCode::NOT_FOUND
+            || status == StatusCode::TOO_MANY_REQUESTS
+            || status.is_server_error()
+        {
+            return Err(ClientError::Transient(format!("{}", status.as_u16())));
+        }
+        Err(classify(status, error_code(resp).await))
+    }
+
+    /// Lista pública de artigos e análises (`GET /api/partner/v1/articles`),
+    /// com fallback transparente para `GET /api/v1/articles` caso a rota de
+    /// parceiro responda `404`. Nunca envia token nem acessa o chaveiro.
+    pub async fn get_articles_page(
+        &self,
+        scope: &str,
+        page: u32,
+        page_size: u32,
+        query: Option<&str>,
+        lang: &str,
+        site_base: &str,
+    ) -> Result<PartnerArticlesResponseWire> {
+        let page_str = page.max(1).to_string();
+        let size_str = page_size.clamp(1, 40).to_string();
+        let mut params: Vec<(&str, &str)> = vec![
+            ("scope", scope),
+            ("page", &page_str),
+            ("page_size", &size_str),
+            ("lang", lang),
+        ];
+        if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("q", q));
+        }
+
+        let resp = self
+            .http
+            .get(format!("{}/api/partner/v1/articles", self.api))
+            .query(&params)
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = resp.status();
+        log::debug!(
+            "alvanista: /partner/v1/articles ({scope}, p={page}) respondeu {}",
+            status.as_u16()
+        );
+        if status.is_success() {
+            return resp
+                .json::<PartnerArticlesResponseWire>()
+                .await
+                .map_err(|_| ClientError::Transient("resposta de /articles ilegível".into()));
+        }
+        if status == StatusCode::NOT_FOUND {
+            return self
+                .get_legacy_articles_fallback(scope, page, page_size, query, site_base)
+                .await;
+        }
+        if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+            return Err(ClientError::Transient(format!("{}", status.as_u16())));
+        }
+        Err(classify(status, error_code(resp).await))
+    }
+
+    async fn get_legacy_articles_fallback(
+        &self,
+        scope: &str,
+        page: u32,
+        page_size: u32,
+        query: Option<&str>,
+        site_base: &str,
+    ) -> Result<PartnerArticlesResponseWire> {
+        let page_str = page.max(1).to_string();
+        let size_str = page_size.clamp(1, 40).to_string();
+        let mut params: Vec<(&str, &str)> = vec![("page", &page_str), ("page_size", &size_str)];
+        if scope == "featured" {
+            params.push(("featured", "true"));
+        } else if scope == "reemu" {
+            params.push(("tag", "ReEmu"));
+        }
+        let resp = self
+            .http
+            .get(format!("{}/api/v1/articles", self.api))
+            .query(&params)
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = resp.status();
+        if status.is_success() {
+            let legacy: LegacyArticlesResponseWire = resp
+                .json()
+                .await
+                .map_err(|_| ClientError::Transient("resposta de /v1/articles ilegível".into()))?;
+            return Ok(super::articles::convert_legacy_articles_page(
+                legacy, query, site_base,
+            ));
         }
         if status == StatusCode::NOT_FOUND
             || status == StatusCode::TOO_MANY_REQUESTS

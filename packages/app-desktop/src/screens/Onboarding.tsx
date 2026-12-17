@@ -1,26 +1,35 @@
 import {
+  Badge,
   Body1,
+  Body1Strong,
   Button,
+  Caption1,
   Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Input,
   Portal,
   Subtitle2,
+  Switch,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkRegular } from '@fluentui/react-icons'
+import { CheckmarkRegular, DesktopRegular, TrophyRegular } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { AlvanistaButton } from '../components/AlvanistaButton'
 import { AnimatedBackground } from '../components/AnimatedBackground'
 import { ButtonHints, type Hint } from '../components/ButtonHints'
+import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
+import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import { REEMU_ONBOARDING_BACK } from '../hooks/useMenuNav'
+import { RA_STATUS_KEY } from '../hooks/useRetroAchievements'
 import { useSearchStore } from '../stores/useSearchStore'
 import { useModalButtonStyles } from '../styles/buttons'
 import { LoadingState } from '../components/EmptyState'
@@ -32,8 +41,17 @@ import {
   setLanguagePreference,
   type LanguagePreference,
 } from '../i18n'
-import { getProfile, setProfile, type Profile } from '../lib/tauri'
-import { errorToast } from '../lib/toast'
+import {
+  alvanistaCachedStatus,
+  externalGamesSetPrefs,
+  externalGamesState,
+  getProfile,
+  raLogin,
+  raStatus,
+  setProfile,
+  type Profile,
+} from '../lib/tauri'
+import { errorToast, sysToast } from '../lib/toast'
 import { useToastStore } from '../stores/useToastStore'
 
 /** Tempo entre fechar um passo e abrir o próximo (a saída do Dialog). */
@@ -231,9 +249,58 @@ const useStyles = makeStyles({
     flexGrow: 1,
     '& > :first-child': { alignSelf: 'center' },
   },
+  accountsGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+    gap: tokens.spacingHorizontalL,
+    flexGrow: 1,
+    alignContent: 'start',
+  },
+  accountCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: tokens.spacingVerticalM,
+    padding: tokens.spacingHorizontalL,
+    borderRadius: tokens.borderRadiusLarge,
+    backgroundColor: 'var(--reemuSurface2)',
+    boxShadow: 'inset 0 0 0 1px var(--reemuCardStroke)',
+  },
+  accountHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalS,
+    flexWrap: 'wrap',
+  },
+  accountTitleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalS,
+  },
+  accountIcon: {
+    fontSize: '22px',
+    color: tokens.colorBrandForeground1,
+    flexShrink: 0,
+  },
+  accountDesc: {
+    color: tokens.colorNeutralForeground2,
+  },
+  raForm: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalS,
+  },
+  accountActions: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalS,
+    flexWrap: 'wrap',
+  },
 })
 
-type Step = 'welcome' | 'profile' | 'done'
+type Step = 'welcome' | 'profile' | 'accounts' | 'done'
 type Draft = Pick<Profile, 'name' | 'bio' | 'avatar'>
 
 /**
@@ -280,7 +347,12 @@ export function Onboarding() {
   })
   useEffect(() => {
     const back = () => {
-      const prev: Record<Step, Step | null> = { welcome: null, profile: 'welcome', done: null }
+      const prev: Record<Step, Step | null> = {
+        welcome: null,
+        profile: 'welcome',
+        accounts: 'profile',
+        done: null,
+      }
       const to = prev[stepRef.current]
       if (to) goRef.current(to)
     }
@@ -293,14 +365,86 @@ export function Onboarding() {
   const keyboard = useSearchStore((st) => st.keyboard)
   const hints: Hint[] = [
     { glyph: 'A', label: t('hints.select') },
-    ...(step === 'profile' ? [{ glyph: 'B' as const, label: t('hints.back') }] : []),
+    ...(step === 'profile' || step === 'accounts'
+      ? [{ glyph: 'B' as const, label: t('hints.back') }]
+      : []),
   ]
 
   const finish = useMutation({
     mutationFn: (d: Draft) => setProfile(d.name, d.bio, d.avatar),
-    onSuccess: () => go('done'),
+    onSuccess: () => go('accounts'),
     onError: (e) => push(errorToast(e, 'saveProfile')),
   })
+
+  const alvaCached = useQuery({
+    queryKey: ALVANISTA_CACHED_KEY,
+    queryFn: alvanistaCachedStatus,
+    enabled: step === 'accounts',
+    retry: false,
+  })
+  const { connect: connectAlvanista, cancel: cancelAlvanista, connecting: connectingAlva } =
+    useAlvanistaConnect()
+
+  const raQuery = useQuery({
+    queryKey: RA_STATUS_KEY,
+    queryFn: raStatus,
+    enabled: step === 'accounts',
+    retry: false,
+  })
+  const [raUser, setRaUser] = useState('')
+  const [raPass, setRaPass] = useState('')
+  const raSignIn = useMutation({
+    mutationFn: ({ u, p }: { u: string; p: string }) => raLogin(u, p),
+    onSuccess: (next) => {
+      setRaPass('')
+      qc.setQueryData(RA_STATUS_KEY, next)
+      push(
+        sysToast(
+          t('achievements.signedInToast', {
+            user: next.displayName ?? next.username ?? raUser,
+          }),
+          'Success',
+        ),
+      )
+    },
+    onError: (e) => {
+      setRaPass('')
+      push(errorToast(e, 'raLogin'))
+    },
+  })
+
+  const pcGamesQuery = useQuery({
+    queryKey: ['external-games-state'],
+    queryFn: externalGamesState,
+    enabled: step === 'accounts',
+    retry: false,
+  })
+  const togglePcGames = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const cur = pcGamesQuery.data?.prefs
+      return externalGamesSetPrefs(
+        enabled,
+        cur?.autoCheckin ?? false,
+        cur?.minStableSecs ?? 30,
+        cur?.showInLibrary ?? true,
+        cur?.sharePresence ?? false,
+        cur?.autoLinkCatalog ?? false,
+      )
+    },
+    onSuccess: (dto) => {
+      qc.setQueryData(['external-games-state'], dto)
+    },
+    onError: (e) => push(errorToast(e, 'saveChanges')),
+  })
+
+  const onRaSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const u = raUser.trim()
+    if (!u || !raPass || raSignIn.isPending) return
+    raSignIn.mutate({ u, p: raPass })
+  }
+
+  const anyAccountConnected = Boolean(alvaCached.data?.connected || raQuery.data?.connected)
 
   if (profile.isLoading) return <LoadingState />
   // já passou pelo onboarding, ou sem backend pra persistir → manda pra Home
@@ -430,6 +574,150 @@ export function Onboarding() {
                     onClick={() => finish.mutate(draft ?? initial)}
                   >
                     {t('onboarding.continue')}
+                  </Button>
+                </DialogActions>
+              </>
+            )}
+
+            {step === 'accounts' && (
+              <>
+                <DialogTitle>{t('onboarding.accountsTitle')}</DialogTitle>
+                <DialogContent className={s.content}>
+                  <Body1 className={s.muted}>{t('onboarding.accountsText')}</Body1>
+
+                  <div className={s.accountsGrid} data-nav-group>
+                    <div className={s.accountCard}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div className={s.accountHeader}>
+                          <Body1Strong>{t('onboarding.alvanistaTitle')}</Body1Strong>
+                          {alvaCached.data?.connected && (
+                            <Badge appearance="filled" color="success">
+                              {alvaCached.data.username
+                                ? `@${alvaCached.data.username}`
+                                : t('onboarding.connectedBadge')}
+                            </Badge>
+                          )}
+                        </div>
+                        <Caption1 className={s.accountDesc}>
+                          {t('onboarding.alvanistaDesc')}
+                        </Caption1>
+                      </div>
+
+                      <div className={s.accountActions}>
+                        {alvaCached.data?.connected ? (
+                          <Caption1 className={s.accountDesc}>
+                            {t('onboarding.alvanistaConnectedHint')}
+                          </Caption1>
+                        ) : connectingAlva ? (
+                          <>
+                            <Caption1 className={s.accountDesc}>
+                              {t('onboarding.alvanistaWaiting')}
+                            </Caption1>
+                            <Button
+                              appearance="secondary"
+                              className={btn.secondary}
+                              onClick={cancelAlvanista}
+                            >
+                              {t('common.cancel')}
+                            </Button>
+                          </>
+                        ) : (
+                          <AlvanistaButton onClick={connectAlvanista} />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={s.accountCard}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div className={s.accountHeader}>
+                          <div className={s.accountTitleRow}>
+                            <TrophyRegular className={s.accountIcon} />
+                            <Body1Strong>{t('onboarding.raTitle')}</Body1Strong>
+                          </div>
+                          {raQuery.data?.connected && (
+                            <Badge appearance="filled" color="success">
+                              {raQuery.data.displayName ??
+                                raQuery.data.username ??
+                                t('onboarding.connectedBadge')}
+                            </Badge>
+                          )}
+                        </div>
+                        <Caption1 className={s.accountDesc}>{t('onboarding.raDesc')}</Caption1>
+                      </div>
+
+                      {raQuery.data?.connected ? (
+                        <Caption1 className={s.accountDesc}>
+                          {t('onboarding.raConnectedHint')}
+                        </Caption1>
+                      ) : (
+                        <form className={s.raForm} onSubmit={onRaSubmit}>
+                          <Input
+                            value={raUser}
+                            placeholder={t('onboarding.raUsernamePlaceholder')}
+                            aria-label={t('onboarding.raUsernamePlaceholder')}
+                            onChange={(_, d) => setRaUser(d.value)}
+                          />
+                          <Input
+                            type="password"
+                            value={raPass}
+                            placeholder={t('onboarding.raPasswordPlaceholder')}
+                            aria-label={t('onboarding.raPasswordPlaceholder')}
+                            onChange={(_, d) => setRaPass(d.value)}
+                          />
+                          <Button
+                            type="submit"
+                            appearance="secondary"
+                            className={btn.secondary}
+                            disabled={!raUser.trim() || !raPass || raSignIn.isPending}
+                          >
+                            {t('onboarding.raConnectAction')}
+                          </Button>
+                        </form>
+                      )}
+                    </div>
+
+                    <div className={s.accountCard}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div className={s.accountHeader}>
+                          <div className={s.accountTitleRow}>
+                            <DesktopRegular className={s.accountIcon} />
+                            <Body1Strong>{t('onboarding.pcStoresTitle')}</Body1Strong>
+                          </div>
+                          {(pcGamesQuery.data?.games.length ?? 0) > 0 && (
+                            <Badge appearance="tint" color="informative">
+                              {t('onboarding.pcStoresFoundBadge', {
+                                count: pcGamesQuery.data?.games.length ?? 0,
+                              })}
+                            </Badge>
+                          )}
+                        </div>
+                        <Caption1 className={s.accountDesc}>
+                          {t('onboarding.pcStoresDesc')}
+                        </Caption1>
+                      </div>
+
+                      <div className={s.accountActions}>
+                        <Switch
+                          checked={pcGamesQuery.data?.prefs.enabled ?? true}
+                          disabled={togglePcGames.isPending || pcGamesQuery.isLoading}
+                          label={t('onboarding.pcStoresToggle')}
+                          onChange={(_, d) => togglePcGames.mutate(d.checked)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </DialogContent>
+                <DialogActions>
+                  <Button
+                    appearance="secondary"
+                    size="large"
+                    className={btn.secondary}
+                    onClick={() => go('profile')}
+                  >
+                    {t('common.back')}
+                  </Button>
+                  <Button appearance="primary" size="large" onClick={() => go('done')}>
+                    {anyAccountConnected ? t('onboarding.continue') : t('onboarding.skipForNow')}
                   </Button>
                 </DialogActions>
               </>

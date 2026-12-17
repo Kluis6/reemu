@@ -10,6 +10,8 @@ import {
   LibraryRegular,
   LiveFilled,
   LiveRegular,
+  NewsFilled,
+  NewsRegular,
   PeopleFilled,
   PeopleRegular,
   PowerRegular,
@@ -136,9 +138,13 @@ const SHOW_AVATAR_BADGE = false;
 const SHOW_AVATAR_RING = false;
 const SETTINGS_PATH = /^\/settings(?:\/|$)/;
 /** Telas com o título no lugar da busca da barra do topo, e a chave dele. */
-const TOPBAR_TITLES: { path: RegExp; title: "nav.network" | "creatorRadar.title" | "chat.title" }[] = [
+const TOPBAR_TITLES: {
+  path: RegExp;
+  title: "nav.network" | "creatorRadar.title" | "articles.title" | "chat.title";
+}[] = [
   { path: /^\/rede\/?$/, title: "nav.network" },
   { path: /^\/radar\/?$/, title: "creatorRadar.title" },
+  { path: /^\/artigos\/?$/, title: "articles.title" },
   { path: /^\/mensagens\/?$/, title: "chat.title" },
 ];
 
@@ -190,6 +196,13 @@ const RAIL = [
     icon: <LiveRegular />,
     activeIcon: <LiveFilled />,
     label: "nav.creatorRadar",
+  },
+  {
+    to: "/artigos",
+    end: true,
+    icon: <NewsRegular />,
+    activeIcon: <NewsFilled />,
+    label: "nav.articles",
   },
   {
     // Chat do Alvanista; `?c=<AlvaID>` abre a conversa (o NavLink ignora a query).
@@ -247,7 +260,7 @@ export function AppShell() {
   // Convites de partida marcada esperando resposta, no item Minha rede.
   const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0;
   const hasPodcastDock = usePodcastPlayerStore((st) => st.track !== null);
-  const scrollsInsidePagePanel = /^\/(?:radar|rede)\/?$/.test(pathname);
+  const scrollsInsidePagePanel = /^\/(?:radar|rede|artigos)\/?$/.test(pathname);
   const search = useSearchStore();
   const searchRef = useRef<HTMLInputElement>(null);
   // Rolagem por wheel é NATIVA (o WebKitGTK já entrega inércia/suavidade

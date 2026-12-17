@@ -1071,6 +1071,48 @@ export async function onAlvanistaHome(cb: (view: AlvanistaHomeView) => void): Pr
   return listen<AlvanistaHomeView>('alvanista-home', (e) => cb(e.payload))
 }
 
+export type AlvanistaArticleScope = 'all' | 'featured' | 'reemu'
+
+export interface AlvanistaArticleDto {
+  id: string
+  kind: 'article' | 'review' | string
+  title: string
+  summary: string
+  imageUrl: string | null
+  authorUsername: string | null
+  authorAvatarUrl: string | null
+  tags: string[]
+  featured: boolean
+  publishedAt: string | null
+}
+
+export interface AlvanistaArticlesPageDto {
+  items: AlvanistaArticleDto[]
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+  offline: boolean
+}
+
+export const alvanistaArticlesList = (opts?: {
+  scope?: AlvanistaArticleScope
+  page?: number
+  query?: string
+  lang?: string
+  forceRefresh?: boolean
+}) =>
+  invoke<AlvanistaArticlesPageDto>('alvanista_articles_list', {
+    scope: opts?.scope ?? 'all',
+    page: opts?.page ?? 1,
+    query: opts?.query ?? null,
+    lang: opts?.lang ?? i18n.language,
+    forceRefresh: opts?.forceRefresh ?? false,
+  })
+
+export const alvanistaOpenArticle = (id: string) =>
+  invoke<void>('alvanista_open_article', { id })
+
 // --- catálogo de jogos do Alvanista (D140, D147) ------------------------
 
 export type { CatalogSearchGame, CatalogStatus }

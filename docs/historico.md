@@ -568,6 +568,26 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-16: Tela "Artigos do Alvanista" (`/artigos`) e passo opcional "Contas" no Onboarding**.
+  Entrega as duas pendências restantes de integração editorial e de configuração inicial da conta
+  sem adicionar nenhuma dependência externa ao `Cargo.lock`:
+  - **Catálogo público de artigos e análises (`apps/desktop/src-tauri/src/alvanista/articles.rs`, `client.rs`, `Articles.tsx`)**:
+    consulta pelo backend Rust a rota pública `GET /api/partner/v1/articles` (sem token e sem tocar o
+    chaveiro), com fallback transparente para `GET /api/v1/articles` quando o servidor responde `404`
+    (descartando `is_draft`, `is_nsfw` e `visibility != "public"`, removendo tags HTML de `summary` e
+    `content` para gerar resumo em texto puro de até 220 caracteres e montando `/articles/<8 hex>`).
+    Guarda cache por `(escopo, idioma, página)` por 4 horas no SQLite (`alvanista_state`), pausa
+    chamadas de rede durante partidas e só abre links no navegador do sistema por `id`
+    (`alvanista_open_article`) após revalidar `is_site_url_against`. Na interface, `/artigos` entra na
+    barra lateral e no botão "Ver tudo" de `HomeHighlights`, com filtros `Todos`, `Destaques` e
+    `ReEmu`, busca local (`data-local-search` compatível com `(Y) Buscar`) e paginação (`pt-BR`, `en` e `es`).
+  - **Passo "Contas" no Onboarding (`packages/app-desktop/src/screens/Onboarding.tsx`)**:
+    novo passo entre "Perfil" e "Tudo pronto", no mesmo modal `DialogSurface` e sempre pulável
+    (`Pular por agora` / `Continuar`, com `B` para voltar), permitindo conectar a conta do
+    **Alvanista** (OAuth 2.0 PKCE), autenticar no **RetroAchievements** e ajustar a chave rápida de
+    mapeamento local de **lojas de jogos do PC** (mantendo `sharePresence`, `autoLinkCatalog`,
+    `autoCheckin` e `autoUploadScreenshots` desligados por padrão).
+
 - **2026-12-14: Integração de jogos externos de PC (`crates/external-games`), Cloud Save de PC (`crates/pc-saves`), pareamento WebDAV do RetroArch, Xbox App / Microsoft Store e mapeamento de pastas locais**.
   Consolida as funções do Alvanista Companion no ReEmu Desktop sem adicionar nenhuma
   dependência externa nova ao `Cargo.lock` (reutilizando apenas os crates e versões já

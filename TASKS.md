@@ -1309,23 +1309,6 @@ no `emu-session`, ver `docs/historico.md`).
       Neo e medir latência de entrada, desempenho e estabilidade. [Plano](docs/ai-context/28-recursos-extras-libretro.md#7-rewind-run-ahead-e-quadros-preemptivos).
 - [ ] `backlog` — **Periféricos Libretro.** Expor pistola de luz no Flycast e
       exportação de PNG do Game Boy Printer no DoubleCherryGB. [Plano](docs/ai-context/28-recursos-extras-libretro.md#8-periféricos).
-- [ ] `backlog` — **Página "Artigos do ReEmu" com os artigos do Alvanista**
-      (pedido do dono do projeto, 2026-12-11). Lista local com capa, título,
-      autor e data, e um botão que abre o artigo no site (o `content` é HTML
-      de terceiros e não é renderizado no app).
-      - **Fonte:** a API do site, `GET /api/v1/articles` (pública, sem
-        login; paginada com `items`, `total`, `page`, `page_size` e
-        `has_more`; filtros `author_id`, `game_id`, `community_id`,
-        `hardware_slug`, `tag` e `featured`) e `GET /api/v1/articles/:id`.
-        O link do artigo é `/articles/` mais os 8 primeiros caracteres do
-        `post_id`. Não é a API de parceiros: pode mudar sem aviso.
-      - **Antes do código:** combinar como marcar os artigos do ReEmu (tag
-        `ReEmu` ou uma comunidade própria; em 2026-12-11 a tag `ReEmu` tem
-        0 artigos) e pedir ao Alvanista uma rota de parceiro
-        (`/api/partner/v1/...`) ou a garantia da `/api/v1/articles`.
-      - **No app:** chamada pelo backend com cache, como a home do Alvanista
-        (`alvanista/home.rs`), descartando `is_draft`, `is_nsfw` e
-        `visibility` diferente de `public`.
 
 - [ ] `backlog` — **Conquistas e placares (RetroAchievements)**, pedido do
       dono do projeto (2026-10-28). Plano completo em
@@ -1525,10 +1508,6 @@ no `emu-session`, ver `docs/historico.md`).
       publica termos de uso (só política de privacidade, sobre contas), então
       não há autorização pra usar o banco num app distribuído. Só com
       permissão escrita do LaunchBox.
-- [ ] `todo` — **Onboarding: passo de contas** (backlog, pedido em
-      2026-10-04): um modal a mais no onboarding, do mesmo tamanho dos outros
-      três, para entrar em redes sociais ou lojas de jogos (Steam e outras).
-      Entra entre "nome e avatar" e "tudo pronto"; pular deve ser possível.
 - [ ] `todo` — **Presets de qualidade nos emuladores** (backlog, pedido em
       2026-10-08): Desempenho, Padrão, Qualidade, Ultra e Personalizado, com
       os valores que a comunidade libretro costuma usar já configurados.

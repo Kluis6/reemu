@@ -15,6 +15,7 @@
 //! Toda rede passa por aqui (Rust), nunca pelo webview. Os comandos Tauri
 //! ficam no fim deste arquivo.
 
+pub mod articles;
 pub mod client;
 pub mod config;
 pub mod home;
