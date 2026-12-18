@@ -653,6 +653,9 @@ Infra:
       pessoa ao ponto onde estava e mostra o motivo da falha no aviso.
     - O botão da citação se nomeia por `aria-labelledby` (ação, autor e trecho) e o
       `aria-describedby` do campo aponta só para o texto da faixa.
+    - Última rodada: um menu cuja mensagem some ou perde todas as ações por baixo fecha, limpa o estado
+      e devolve o foco (à conversa, se o ponto de retorno saiu); cada salto vale uma vez só, então uma
+      troca de idioma não refoca nem rola de novo; o X durante o envio de imagem leva o foco à conversa.
   - **Conferido e pendente**: a tela foi conferida em Chromium sem cabeça, com o backend do Tauri
     simulado (temas escuro e claro, teclado e pulsos de controle). Falta conferir o app real no
     WebView2 e no WebKitGTK e com um controle físico.

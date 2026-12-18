@@ -867,6 +867,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const anchorRef = useRef<{ fromBottom: number; firstKey: string } | null>(null)
   const markedOnce = useRef(false)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const handledJumpRef = useRef<{ id: number } | null>(null)
   // Para onde o foco volta quando o menu da mensagem ou a confirmação fecham.
   const focusBackRef = useRef<HTMLElement | null>(null)
   const aliveRef = useRef(true)
@@ -1218,7 +1219,8 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   // O foco vai a um botão da bolha (o que a navegação por controle alcança),
   // ou à conversa se a bolha não tem nenhum.
   useLayoutEffect(() => {
-    if (!jump) return
+    if (!jump || handledJumpRef.current === jump) return
+    handledJumpRef.current = jump
     const box = listRef.current
     const row = box?.querySelector<HTMLElement>(`[data-message-id="${jump.id}"]`)
     if (!box || !row) {
@@ -1264,6 +1266,22 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const menuReply = menuMsg !== undefined && canReplyTo(menuMsg)
   const menuCopy = menuMsg !== undefined && canCopyMessage(menuMsg)
   const menuDelete = menuMsg !== undefined && canDeleteMessage(menuMsg)
+  const menuOpen = menuMsg !== undefined && (menuReply || menuCopy || menuDelete)
+
+  // Se a mensagem do menu some ou perde todas as ações por baixo (confirmou,
+  // foi apagada, a amizade acabou), o menu fecha como se tivesse sido dispensado:
+  // sem isso a chave ficava guardada (o menu reabria sozinho) e o foco ia ao body.
+  const dismissMenu = () => {
+    setMenuKey(null)
+    focusBack()
+  }
+  const dismissMenuRef = useRef(dismissMenu)
+  useLayoutEffect(() => {
+    dismissMenuRef.current = dismissMenu
+  })
+  useEffect(() => {
+    if (menuKey !== null && !menuOpen) dismissMenuRef.current()
+  }, [menuKey, menuOpen])
 
   const readCache = () => qc.getQueryData<ThreadCache>(threadKey(account, otherId))
 
@@ -1578,7 +1596,11 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
               title={t('chat.cancelReply')}
               onClick={() => {
                 setReplyTarget(null)
-                composerRef.current?.focus()
+                const field = composerRef.current
+                // Durante o envio de imagem o campo está desabilitado e não
+                // aceita foco: a conversa recebe, nunca o body.
+                if (field && !field.disabled) field.focus()
+                else listRef.current?.focus({ preventScroll: true })
               }}
             />
           </div>
@@ -1687,7 +1709,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       </Dialog>
 
       <ChatMessageMenu
-        open={menuMsg !== undefined && (menuReply || menuCopy || menuDelete)}
+        open={menuOpen}
         onClose={() => setMenuKey(null)}
         onDismiss={() => {
           setMenuKey(null)

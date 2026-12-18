@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '../i18n'
+import i18n from '../i18n'
 import { resetTypingThrottle } from '../lib/realtimeChat'
 import type {
   AlvanistaStatus,
@@ -636,9 +636,13 @@ describe('Messages', () => {
       expect(strip()!.textContent).toContain('oi')
       const ta = host.querySelector('textarea')!
       const described = host.querySelector('#' + CSS.escape(ta.getAttribute('aria-describedby')!))!
+      // só o texto da tira descreve o campo: nem a tira inteira, nem o botão de cancelar
+      const cancel = host.querySelector('button[aria-label="Cancelar resposta"]')!
+      expect(described).not.toBe(strip())
+      expect(described.tagName).toBe('SPAN')
       expect(strip()!.contains(described)).toBe(true)
+      expect(described.contains(cancel)).toBe(false)
       expect(described.textContent).toContain('Respondendo a kess')
-      expect(described.textContent).not.toContain('Cancelar resposta')
       expect(document.activeElement).toBe(ta)
 
       await type('Bora')
@@ -659,7 +663,11 @@ describe('Messages', () => {
       // a minha mensagem: "à sua mensagem"
       await click(replyBtn(1))
       expect(strip()!.textContent).toContain('Respondendo à sua mensagem')
-      await click(host.querySelector('button[aria-label="Cancelar resposta"]'))
+      // como um clique ou a tecla Enter: o foco está no X quando ele age
+      const x = host.querySelector<HTMLElement>('button[aria-label="Cancelar resposta"]')!
+      x.focus()
+      expect(document.activeElement).toBe(x)
+      await click(x)
       expect(strip()).toBeNull()
       expect(document.activeElement).toBe(host.querySelector('textarea'))
     })
@@ -956,21 +964,6 @@ describe('Messages', () => {
       expect([...host.querySelectorAll('[data-testid="chat-quote"]')].map((q) => q.textContent)).toEqual([])
     })
 
-    it('a pending reply whose original is deleted before the append shows no text', async () => {
-      api.alvanistaChatSend.mockReturnValue(new Promise(() => {}))
-      await mount('/mensagens?c=alva_kess')
-      await click(replyBtn(0))
-      await type('Bora')
-      await emit({
-        eventType: 'delete_message',
-        deleteMessage: { messageId: 1, deletedBy: 'alva_kess', senderId: 'alva_kess', recipientId: 'alva_me' },
-      })
-      await pressEnter()
-      await settle()
-      expect(host.textContent).not.toContain('Respondendo a kess')
-      expect(api.alvanistaChatSend).toHaveBeenCalledWith('alva_kess', 'Bora')
-    })
-
     it('the open menu acts on the live message: a deleted one is not copied', async () => {
       const write = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
@@ -984,6 +977,51 @@ describe('Messages', () => {
       expect(document.body.querySelector('[data-testid="chat-menu-copy"]')).toBeNull()
       expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
       expect(write).not.toHaveBeenCalled()
+    })
+
+    it('a menu whose message is deleted under it closes, clears its state and gives focus back', async () => {
+      await mount('/mensagens?c=alva_kess')
+      await openMenuKey(rows()[0])
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).not.toBeNull()
+      await emit({
+        eventType: 'delete_message',
+        deleteMessage: { messageId: 1, deletedBy: 'alva_kess', senderId: 'alva_kess', recipientId: 'alva_me' },
+      })
+      await new Promise((r) => setTimeout(r, 40))
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
+      expect(document.activeElement).not.toBe(document.body)
+      expect(host.querySelector('[role="log"]')!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('a menu that lost every action does not reopen when the action comes back', async () => {
+      api.alvanistaChatThread.mockResolvedValue(thread([msg(1, 'kess', `![Imagem](${IMG})`)]))
+      await mount('/mensagens?c=alva_kess')
+      await openMenuKey(rows()[0])
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).not.toBeNull()
+      api.alvanistaChatThread.mockResolvedValue(thread([msg(1, 'kess', `![Imagem](${IMG})`)], { isFriend: false }))
+      await emit({ eventType: 'friend_event' })
+      await new Promise((r) => setTimeout(r, 40))
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
+      expect(document.activeElement).not.toBe(document.body)
+      api.alvanistaChatThread.mockResolvedValue(thread([msg(1, 'kess', `![Imagem](${IMG})`)]))
+      await emit({ eventType: 'friend_event' })
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
+    })
+
+    it('X during an image upload leaves the focus on the conversation, not on body', async () => {
+      api.alvanistaChatUploadImage.mockReturnValue(new Promise(() => {}))
+      api.pickChatImage.mockResolvedValue('C:\\fotos\\a.png')
+      await mount('/mensagens?c=alva_kess')
+      await click(host.querySelector('button[aria-label="Anexar imagem"]'))
+      await click(replyBtn(0))
+      await type('veja')
+      await click(host.querySelector('button[aria-label="Enviar"]'))
+      expect(host.querySelector('textarea')!.disabled).toBe(true)
+      const x = host.querySelector<HTMLElement>('button[aria-label="Cancelar resposta"]')!
+      x.focus()
+      await click(x)
+      expect(strip()).toBeNull()
+      expect(document.activeElement).toBe(host.querySelector('[role="log"]'))
     })
 
     it('Copiar texto says it worked, and says when the clipboard refuses', async () => {
@@ -1019,6 +1057,8 @@ describe('Messages', () => {
         })
       }
       let top = 0
+      // espera a condição (a busca leva um timer por página), nunca um número fixo de rodadas
+      const until = (check: () => void) => act(async () => vi.waitFor(check, { timeout: 5000, interval: 5 }))
       const box = () => host.querySelector<HTMLElement>('[role="log"]')!
       let scrolled: Element[] = []
       const fakeGeometry = (scrollTo: number, grow = false) => {
@@ -1046,6 +1086,7 @@ describe('Messages', () => {
         await mount('/mensagens?c=alva_kess')
         fakeGeometry(100)
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(scrolled).toHaveLength(1))
         // 1 página inicial + 5 anteriores (ids 12..1 em páginas de 2)
         expect(api.alvanistaChatThread).toHaveBeenCalledTimes(6)
         expect(rows()[0].getAttribute('data-message-id')).toBe('1')
@@ -1064,8 +1105,33 @@ describe('Messages', () => {
         await mount('/mensagens?c=alva_kess')
         fakeGeometry(1590)
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(scrolled).toHaveLength(1))
         await emit({ eventType: 'new_message', message: msg(99, 'kess', 'nova') })
         expect(top).toBe(2000)
+      })
+
+      it('a jump is consumed once: a new `t` does not refocus, re-scroll or toast', async () => {
+        paged(12, quoteOf(1, { body: 'msg 1' }))
+        await mount('/mensagens?c=alva_kess')
+        fakeGeometry(100)
+        await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(scrolled).toHaveLength(1))
+        const toasts = useToastStore.getState().queue.length
+        ;(document.activeElement as HTMLElement).blur()
+        try {
+          await act(async () => {
+            await i18n.changeLanguage('en')
+          })
+          await settle()
+        } finally {
+          await act(async () => {
+            await i18n.changeLanguage('pt-BR')
+          })
+        }
+        await settle()
+        expect(scrolled).toHaveLength(1)
+        expect(useToastStore.getState().queue.length).toBe(toasts)
+        expect(document.activeElement).toBe(document.body)
       })
 
       it('gives up after 10 pages with a toast, and stays put', async () => {
@@ -1073,6 +1139,11 @@ describe('Messages', () => {
         await mount('/mensagens?c=alva_kess')
         fakeGeometry(100, true)
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => {
+          expect(api.alvanistaChatThread).toHaveBeenCalledTimes(11)
+          expect(useToastStore.getState().queue.at(-1)?.message).toBe('Não foi possível abrir a mensagem original.')
+        })
+        await settle()
         expect(api.alvanistaChatThread).toHaveBeenCalledTimes(11)
         expect(useToastStore.getState().queue.at(-1)!.message).toBe('Não foi possível abrir a mensagem original.')
         expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled()
@@ -1086,6 +1157,7 @@ describe('Messages', () => {
         fakeGeometry(100)
         api.alvanistaChatThread.mockRejectedValueOnce('offline')
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(useToastStore.getState().queue.length).toBeGreaterThan(0))
         const toast = useToastStore.getState().queue.at(-1)!
         expect(toast.message).toBe('Não foi possível abrir a mensagem original.')
         expect(toast.detail).toContain('Sem conexão com o Alvanista')
@@ -1101,6 +1173,7 @@ describe('Messages', () => {
         await mount('/mensagens?c=alva_kess')
         fakeGeometry(100)
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(scrolled).toHaveLength(1))
         expect(scrolled).toEqual([rows()[0]])
         expect(document.activeElement).toBe(box())
       })
@@ -1112,6 +1185,7 @@ describe('Messages', () => {
         await mount('/mensagens?c=alva_kess')
         fakeGeometry(100)
         await click(host.querySelector('[data-testid="chat-quote"]'))
+        await until(() => expect(scrolled).toHaveLength(1))
         const focused = document.activeElement
         await openMenuKey(rows()[0])
         await click(document.body.querySelector('[data-testid="chat-menu-copy"]'))
