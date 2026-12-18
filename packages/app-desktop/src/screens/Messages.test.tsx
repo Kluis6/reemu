@@ -849,6 +849,26 @@ describe('Messages', () => {
       expect(document.activeElement).toBe(log)
     })
 
+    it('after a delete the focus goes to the conversation even when the frame runs before the render', async () => {
+      const realRaf = window.requestAnimationFrame
+      window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+        queueMicrotask(() => cb(0))
+        return 0
+      }) as typeof window.requestAnimationFrame
+      try {
+        await mount('/mensagens?c=alva_kess')
+        const log = host.querySelector<HTMLElement>('[role="log"]')!
+        const del = rows()[1].querySelector<HTMLElement>('[data-delete-btn]')!
+        await click(del)
+        await click(confirmBtn())
+        await frame()
+        expect(bubbles()[1]).toContain('Mensagem apagada')
+        expect(document.activeElement).toBe(log)
+      } finally {
+        window.requestAnimationFrame = realRaf
+      }
+    })
+
     it('focus returns from the direct Delete button as well', async () => {
       await mount('/mensagens?c=alva_kess')
       const del = rows()[1].querySelector<HTMLButtonElement>('[data-delete-btn]')!

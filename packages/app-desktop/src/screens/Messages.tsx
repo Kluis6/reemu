@@ -1141,6 +1141,9 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
         old ? deleteInCache(old, target.id) : old,
       )
       void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY })
+      // Os botões da linha somem na próxima renderização: o foco vai direto à
+      // conversa, sem depender de quem chega primeiro, o quadro ou a renderização.
+      focusBackRef.current = listRef.current
     } catch (e) {
       push({ ...sysToast(t('chat.deleteFailed'), 'Error'), detail: t(realtimeErrorKey(e)) })
     } finally {
