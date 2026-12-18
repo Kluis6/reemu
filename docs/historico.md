@@ -599,6 +599,66 @@ Infra:
     ainda pode baixar o que está em `<img>` e `<iframe>`
     (<https://developer.mozilla.org/en-US/docs/Web/API/DOMParser/parseFromString>); a CSP do app
     limita isso a imagens `https` e quadros do YouTube e da Twitch.
+- **2026-12-18: Responder a uma mensagem no chat (citação), segundo cliente da mesma conversa do site**.
+  O Alvanista (site e API de parceiros) já entrega `reply_to` nas mensagens e aceita `reply_to_id` no
+  envio; o ReEmu passa a mostrar e a mandar a citação em Mensagens.
+  - **Rust (`realtime.rs`)**: `PartnerQuoteDto` (`id`, `senderId`, `body`, `hasImage`, `deleted`) e
+    `PartnerMessageDto.reply_to`. A citação é lida solta (`Value`): uma citação malformada some, mas a
+    mensagem que a carrega chega. Citação apagada sai sem texto e sem imagem. `send_payload` monta o
+    corpo e só põe `reply_to_id` quando há resposta; `reply_to_id` menor que 1 é `invalid_request`;
+    `alvanista_chat_send(app, recipient_id, body, reply_to_id: Option<i64>)`. `reply_not_found` (400)
+    já passava por `map_non_success` como código próprio; ganhou teste.
+  - **Lista de mensagens (`realtimeChat.ts`)**: apagar anda só para a frente também nas citações.
+    `ThreadCache.deletedIds` guarda o id apagado com a conversa aberta, mesmo sem a original carregada, e
+    `upsertMessages`, `resolvePending` e `mergeThreadPage` o aplicam a tudo que entra (página, eco do
+    stream, resposta do envio). `markDeleted` zera o texto das citações da apagada (e a citação que a
+    própria apagada levava); `deleteInCache` é o par com o cache. `reply_not_found` virou a chave
+    `realtime.errors.replyNotFound`.
+  - **Tela**: botão Responder ao lado da bolha, no estilo e no foco do Apagar (alcança o controle);
+    faixa "Respondendo a..." ligada ao campo por `aria-describedby`; citação dentro da bolha, que é
+    botão e leva à original (carrega até 10 páginas anteriores; sem achar, aviso `originalNotFound`);
+    menu da mensagem num `Dialog` como o do `GameCard`, com Responder, Copiar texto e, nas minhas,
+    Apagar. O menu abre com o botão Menu do controle e com a tecla Menu do teclado; o botão direito do
+    mouse é bloqueado no app todo pelo `main.tsx` (commit 4850a4a7), então com o mouse responder é o
+    botão Responder ao lado da bolha. Ao fechar a confirmação de apagar o foco volta ao botão da
+    bolha (ou à conversa, se a mensagem sumiu); a linha com menu leva `data-nav-menu` para a dica
+    "MENU: Opções" do controle; Esc no campo com a faixa aberta cancela só a resposta. O salto zera
+    `stickRef` antes de carregar e, depois de rolar, lê a posição real para saber se está "embaixo"
+    (uma mensagem nova não puxa a pessoa de volta; um alvo no fim continua acompanhando).
+    `chatQuote.ts`: `quoteOfMessage` (mesmas regras do servidor, 160 pontos de código) e
+    `quotePreview`.
+  - **Decisões**: citação com `senderId` vazio não mostra autor; o envio que termina depois de trocar
+    de conversa já ficava na conversa certa (a tela é remontada por conversa e os resultados gravam no
+    cache da chave de origem), e ganhou teste; o "Tentar de novo" de um `reply_not_found` sai sem
+    citação.
+  - **Documentação oficial**: Tauri 2, "Calling Rust from the Frontend"
+    (<https://v2.tauri.app/develop/calling-rust/>): argumentos chegam como JSON com chaves camelCase
+    (`replyToId` para `reply_to_id`); o que acontece com `Option` omitido **não está** na página
+    (não verificado), então o ReEmu manda `replyToId: null` explicitamente. Fluent UI React v9 `Dialog`
+    (storybook, que não carrega sem JavaScript): **não verificado**; o menu segue o padrão já usado no
+    `GameCard`. serde (`#[serde(default)]`, `Option`, `rename_all`) conferido pelos testes, sem página
+    consultada. Contrato do Alvanista: o da Task 3 do plano (`reply_to`, `reply_to_id`, `reply_not_found`).
+  - **Revisão final (rodada de correções)**:
+    - A citação na minha bolha não tem fundo nem opacidade próprios: a razão de contraste é a do corpo
+      da bolha, que passa em todos os temas, e só a borda de 3 px marca a citação. Na bolha da outra
+      pessoa e na faixa o visual continua (6,7 ou mais). As classes se combinam com `mergeClasses`.
+    - O envio vale o que é verdade na hora de enviar: depois do upload da imagem a faixa é lida de
+      novo, e cancelada ou com a original apagada a mensagem sai sem `replyToId` e sem citação. Tudo
+      que entra na lista passa pela mesma regra de apagados: `deletedIds` é parâmetro obrigatório de
+      `upsertMessages`, `resolvePending` e `appendPending` (a pendente).
+    - Foco: o salto leva o foco a um botão da bolha alcançada (Responder, Apagar, a citação) ou, sem
+      nenhum, à conversa, sem `tabindex` temporário; cancelar a resposta pelo X leva o foco ao campo;
+      o menu age sobre a mensagem viva (apagada com o menu aberto, nada de Copiar nem Responder); a
+      faixa some se a amizade acaba; Copiar avisa o resultado; uma busca que desiste devolve a
+      pessoa ao ponto onde estava e mostra o motivo da falha no aviso.
+    - O botão da citação se nomeia por `aria-labelledby` (ação, autor e trecho) e o
+      `aria-describedby` do campo aponta só para o texto da faixa.
+    - Última rodada: um menu cuja mensagem some ou perde todas as ações por baixo fecha, limpa o estado
+      e devolve o foco (à conversa, se o ponto de retorno saiu); cada salto vale uma vez só, então uma
+      troca de idioma não refoca nem rola de novo; o X durante o envio de imagem leva o foco à conversa.
+  - **Conferido e pendente**: a tela foi conferida em Chromium sem cabeça, com o backend do Tauri
+    simulado (temas escuro e claro, teclado e pulsos de controle). Falta conferir o app real no
+    WebView2 e no WebKitGTK e com um controle físico.
 
 - **2026-12-17: Correções da revisão das PRs #144 e #145 (artigos e galeria da comunidade)**.
   As duas PRs entraram na `main` (a #144 pelo merge do GitHub e a #145 num squash local por cima dela,

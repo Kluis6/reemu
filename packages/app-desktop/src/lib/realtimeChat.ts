@@ -1,5 +1,10 @@
 import { withImageLabels } from './chatImages'
-import type { PartnerChatThread, PartnerMessage, PartnerNotification } from './tauri'
+import type {
+  PartnerChatThread,
+  PartnerMessage,
+  PartnerMessageQuote,
+  PartnerNotification,
+} from './tauri'
 
 /** Limite do corpo de uma mensagem, contado como o Rust conta (`chars()`). */
 export const CHAT_MAX_CHARS = 4000
@@ -36,6 +41,7 @@ const ERROR_KEYS = {
   image_unsupported: 'imageUnsupported',
   image_unreadable: 'imageUnreadable',
   email_not_verified: 'emailNotVerified',
+  reply_not_found: 'replyNotFound',
   failed: 'failed',
 } as const
 
@@ -113,6 +119,12 @@ export interface ThreadCache {
   pageSize: number
   /** Páginas do servidor já lidas (a 1 é a mais nova). */
   loadedPages: number
+  /**
+   * Ids que foram apagados com a conversa aberta, mesmo os que a tela não
+   * tem na lista: nada que chegue depois (página, eco, resposta do envio)
+   * devolve o texto deles, nem o das citações deles.
+   */
+  deletedIds: number[]
   /** Mais antiga primeiro; as pendentes no fim. */
   messages: ThreadMessage[]
 }
@@ -130,6 +142,42 @@ export function maxConfirmedId(list: ThreadMessage[]): number {
   return list.reduce((max, m) => (m.tempId ? max : Math.max(max, m.id)), 0)
 }
 
+/** A citação sem texto: o que o servidor devolve quando a original foi apagada. */
+function blankQuote(q: PartnerMessageQuote): PartnerMessageQuote {
+  return { ...q, body: '', hasImage: false, deleted: true }
+}
+
+/**
+ * Os ids que se sabe apagados: as mensagens apagadas da lista, as citações
+ * já marcadas como apagadas (a original pode nem estar carregada) e os que o
+ * chamador guardou (`ThreadCache.deletedIds`).
+ */
+function knownGone(
+  lists: readonly (readonly PartnerMessage[])[],
+  extra: readonly number[],
+): Set<number> {
+  const gone = new Set<number>(extra)
+  for (const list of lists) {
+    for (const m of list) {
+      if (m.deleted) gone.add(m.id)
+      if (m.replyTo?.deleted) gone.add(m.replyTo.id)
+    }
+  }
+  return gone
+}
+
+/** `m` com o que se sabe apagado já aplicado: o texto dela e o das citações. */
+function settle<T extends PartnerMessage>(m: T, gone: ReadonlySet<number>): T {
+  if (m.deleted || gone.has(m.id)) {
+    return m.deleted && m.body === '' && !m.replyTo ? m : { ...m, deleted: true, body: '', replyTo: null }
+  }
+  const q = m.replyTo
+  if (q && (q.deleted || gone.has(q.id))) {
+    return q.deleted && q.body === '' && !q.hasImage ? m : { ...m, replyTo: blankQuote(q) }
+  }
+  return m
+}
+
 /**
  * Junta mensagens do servidor (página, eco do stream, resposta do envio) às
  * que a tela já tem: uma por `id` (a que chegou agora vale, menos `isRead` e
@@ -137,11 +185,16 @@ export function maxConfirmedId(list: ThreadMessage[]): number {
  * pendentes no fim. Uma pendente some quando aparece a mensagem própria que é
  * ela (mesmo texto, id maior que o `afterId`), seja a resposta do envio, seja
  * o eco do stream, o que chegar primeiro.
+ *
+ * Apagar também só anda para a frente nas citações: se a original é uma
+ * mensagem apagada (da lista, de `incoming` ou de `deletedIds`), toda citação
+ * dela fica sem texto, venha de onde vier.
  */
 export function upsertMessages(
   list: ThreadMessage[],
   incoming: PartnerMessage[],
   otherId: string,
+  deletedIds: readonly number[],
 ): ThreadMessage[] {
   const byId = new Map<number, ThreadMessage>()
   const pending: ThreadMessage[] = []
@@ -149,6 +202,7 @@ export function upsertMessages(
     if (m.tempId) pending.push(m)
     else byId.set(m.id, m)
   }
+  const gone = knownGone([list, incoming], deletedIds)
   const fresh = new Set<number>()
   for (const m of incoming) {
     const known = byId.get(m.id)
@@ -167,7 +221,7 @@ export function upsertMessages(
       body: deleted ? '' : m.body,
     })
   }
-  const confirmed = [...byId.values()].sort(byTimeThenId)
+  const confirmed = [...byId.values()].map((m) => settle(m, gone)).sort(byTimeThenId)
   const claimed = new Set<number>()
   const stillPending = pending.filter((p) => {
     if (p.failed) return true
@@ -183,7 +237,26 @@ export function upsertMessages(
     claimed.add(match.id)
     return false
   })
-  return [...confirmed, ...stillPending]
+  return [...confirmed, ...stillPending.map((p) => settle(p, gone))]
+}
+
+/**
+ * A mensagem que acabou de ser enviada entra no fim da lista como pendente,
+ * pela mesma regra de tudo que entra: a citação de uma original apagada
+ * (da lista ou de `deletedIds`) já entra sem texto.
+ */
+export function appendPending(
+  list: ThreadMessage[],
+  pending: ThreadMessage,
+  deletedIds: readonly number[],
+): ThreadMessage[] {
+  return [...list, settle(pending, knownGone([list], deletedIds))]
+}
+
+/** `true` se `messageId` se sabe apagada nesta conversa (lista ou `deletedIds`). */
+export function isMessageGone(cache: ThreadCache | undefined, messageId: number): boolean {
+  if (!cache) return false
+  return knownGone([cache.messages], cache.deletedIds).has(messageId)
 }
 
 /** A resposta do envio chegou: a pendente `tempId` vira a mensagem `sent`. */
@@ -192,26 +265,50 @@ export function resolvePending(
   tempId: string,
   sent: PartnerMessage,
   otherId: string,
+  deletedIds: readonly number[],
 ): ThreadMessage[] {
   return upsertMessages(
     list.filter((m) => m.tempId !== tempId),
     [sent],
     otherId,
+    deletedIds,
   )
 }
 
 export function failPending(list: ThreadMessage[], tempId: string, code: string): ThreadMessage[] {
-  return list.map((m) => (m.tempId === tempId ? { ...m, failed: code } : m))
+  // A original não existe mais: a mensagem não cita ninguém, e o "tentar de
+  // novo" sai sem citação.
+  return list.map((m) =>
+    m.tempId === tempId ? { ...m, failed: code, replyTo: code === 'reply_not_found' ? null : m.replyTo } : m,
+  )
 }
 
 export function removePending(list: ThreadMessage[], tempId: string): ThreadMessage[] {
   return list.filter((m) => m.tempId !== tempId)
 }
 
+/**
+ * `messageId` foi apagada: a mensagem perde o texto (e a citação que ela
+ * mesma levava, como no servidor) e toda citação dela, inclusive a de uma
+ * pendente, fica sem texto.
+ */
 export function markDeleted(list: ThreadMessage[], messageId: number): ThreadMessage[] {
-  return list.map((m) =>
-    !m.tempId && m.id === messageId ? { ...m, deleted: true, body: '' } : m,
-  )
+  return list.map((m) => {
+    if (!m.tempId && m.id === messageId) return { ...m, deleted: true, body: '', replyTo: null }
+    if (m.replyTo?.id === messageId && !m.replyTo.deleted) return { ...m, replyTo: blankQuote(m.replyTo) }
+    return m
+  })
+}
+
+/** `markDeleted` na conversa inteira, guardando o id para tudo que chegar depois. */
+export function deleteInCache(cache: ThreadCache, messageId: number): ThreadCache {
+  return {
+    ...cache,
+    deletedIds: cache.deletedIds.includes(messageId)
+      ? cache.deletedIds
+      : [...cache.deletedIds, messageId],
+    messages: markDeleted(cache.messages, messageId),
+  }
 }
 
 /** Marca como lidas as mensagens que `senderId` mandou (até o id `upToId`:
@@ -245,7 +342,8 @@ export function mergeThreadPage(
     total: page.total,
     pageSize: page.pageSize > 0 ? page.pageSize : THREAD_PAGE_SIZE,
     loadedPages: Math.max(prev?.loadedPages ?? 0, pageNo),
-    messages: upsertMessages(prev?.messages ?? [], page.items, page.otherId),
+    deletedIds: prev?.deletedIds ?? [],
+    messages: upsertMessages(prev?.messages ?? [], page.items, page.otherId, prev?.deletedIds ?? []),
   }
 }
 

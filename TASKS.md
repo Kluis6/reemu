@@ -1457,6 +1457,10 @@ no `emu-session`, ver `docs/historico.md`).
       - títulos das notificações em espanhol (o Alvanista ainda manda em inglês);
       - conferir com a conta real depois do deploy do Alvanista, inclusive mandar
         e receber uma imagem pelo ReEmu e ver a mesma imagem no site.
+      - responder a uma mensagem (citação, `feat/chat-reply`, 2026-12-18): código e testes
+        prontos; a tela foi conferida em Chromium sem cabeça com o Tauri simulado (temas escuro e
+        claro, teclado e controle simulado). Falta o app real no WebView2 e no WebKitGTK e um
+        controle físico.
 - [x] `done` - **Predefinições reais dos cores** (2026-12-11). Predefinições completas (`Desempenho`, `Normal`, `Qualidade` e `Personalizado`) em `packages/app-desktop/src/lib/corePresets.ts` e `GamePresets.tsx` para `ppsspp_libretro`, `mednafen_psx_hw_libretro`, `swanstation_libretro`, `pcsx_rearmed_libretro`, `mupen64plus_next_libretro`, `flycast_libretro`, `melonds_libretro`, `melondsds_libretro`, `dolphin_libretro` e `pcsx2_libretro` (chaves e escolhas conferidas nos `libretro_core_options.h` e nos schemas reais das DLLs instaladas), com fallback de escala de resolução nos demais cores 3D (`resolutionPreset`), bloqueio até a primeira execução do core (`needsRun`) e aviso quando o preset altera opções que exigem reabrir o jogo (`restartHint`). Detalhes em `docs/ai-context/21-opcoes-cores-por-cenario.md`.
 - [ ] `todo` — **Carregar `.slangp` avulso na página do jogo** (dono do projeto, 2026-11-01): o botão apresentou erro e foi ocultado do dialog de shaders. Voltar em uma atualização futura, com o erro investigado.
 - [ ] `todo` — Avaliar no futuro: **ports nativos (recomp/decomp)** como
