@@ -144,7 +144,7 @@ const TOPBAR_TITLES: {
 }[] = [
   { path: /^\/rede\/?$/, title: "nav.network" },
   { path: /^\/radar\/?$/, title: "creatorRadar.title" },
-  { path: /^\/artigos\/?$/, title: "articles.title" },
+  { path: /^\/artigos(?:\/[^/]+)?\/?$/, title: "articles.title" },
   { path: /^\/mensagens\/?$/, title: "chat.title" },
 ];
 
@@ -199,7 +199,8 @@ const RAIL = [
   },
   {
     to: "/artigos",
-    end: true,
+    // Sem `end`: o ícone segue aceso na leitura de um artigo (/artigos/:id).
+    end: false,
     icon: <NewsRegular />,
     activeIcon: <NewsFilled />,
     label: "nav.articles",

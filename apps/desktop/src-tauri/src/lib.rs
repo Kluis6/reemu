@@ -461,6 +461,8 @@ pub fn run() {
             alvanista::home::alvanista_open_home_section,
             alvanista::articles::alvanista_articles_list,
             alvanista::articles::alvanista_open_article,
+            alvanista::articles::alvanista_article_detail,
+            alvanista::articles::alvanista_open_article_link,
             presence::alvanista_set_ui_active,
             catalog::catalog_status,
             catalog::catalog_set_enabled,

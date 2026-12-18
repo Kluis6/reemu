@@ -181,6 +181,8 @@ pub(crate) struct LegacyArticleRecordWire {
     #[serde(default)]
     pub is_nsfw: bool,
     #[serde(default)]
+    pub is_spoiler: bool,
+    #[serde(default)]
     pub visibility: String,
     #[serde(default)]
     pub tags: Vec<String>,
@@ -994,6 +996,29 @@ impl Client {
             page_size: page_size.clamp(1, 40),
             has_more: false,
         })
+    }
+
+    /// Um artigo com o texto completo (`GET /api/v1/articles/{post_id}`), para
+    /// a leitura dentro do ReEmu. A rota não tem documentação pública: o
+    /// formato foi conferido na resposta real em 2026-12-17 (o mesmo registro
+    /// da listagem). O `post_id` chega já validado (`articles::is_valid_id`).
+    pub async fn get_article(&self, post_id: &str) -> Result<LegacyArticleRecordWire> {
+        let resp = self
+            .http
+            .get(format!("{}/api/v1/articles/{post_id}", self.api))
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = resp.status();
+        if status.is_success() {
+            return resp.json().await.map_err(|_| {
+                ClientError::Transient("resposta de /v1/articles/{id} ilegível".into())
+            });
+        }
+        if status == StatusCode::NOT_FOUND {
+            return Err(ClientError::Rejected("not_found".into()));
+        }
+        Err(classify(status, error_code(resp).await))
     }
 
     async fn get_legacy_articles_page(

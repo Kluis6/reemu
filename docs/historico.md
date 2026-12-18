@@ -568,6 +568,38 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-17: Leitura de artigos do Alvanista dentro do ReEmu e tela de artigos no padrão do hub**.
+  - **Tela `/artigos` (`Articles.tsx`)**: contador "Publicações N" no canto superior direito do card
+    (`hub.stat`, como na Minha rede); busca à esquerda com os filtros Todos, Destaques e ReEmu e os
+    botões Atualizar e Ver no site na mesma linha; filtros com `aria-pressed` em vez de abas, como
+    nas outras telas. Lista em duas colunas (uma abaixo de 1100 px), card igual ao de antes com a
+    capa 30% mais baixa (`16 / 6.3`), a pedido do dono do projeto. O Fluent 2 não define a posição
+    da busca entre os controles e pede layout consistente
+    (<https://fluent2.microsoft.design/components/web/react/core/searchbox/usage>).
+  - **Leitura no app (`/artigos/:articleId`, `ArticleReader.tsx`)**: o card abre a leitura em vez do
+    navegador. Sem card geral, no conceito da página inicial e da página do artigo no Alvanista
+    (pedido do dono do projeto): destaque com a capa, o véu e o título como o `HeroCarousel` (288 px);
+    abaixo, o texto num card e, ao lado (embaixo em janela estreita), os cards "Sobre o artigo" (tipo,
+    autor, data e tags) e "No Alvanista" (curtidas e comentários ficam lá). Sem botão Voltar na
+    página: o `<` da barra do topo já volta para a anterior (`navigateBack`). "Ver no Alvanista"
+    reaproveita `alvanista_open_article`. Aviso de spoiler pelo `is_spoiler`. Tipografia pela escala
+    do Fluent 2 (<https://fluent2.microsoft.design/typography>): título do destaque no Title do
+    Windows (28 px), corpo em 18 px (Body large), `h2` em Title 3 e `h3` em Subtitle 1.
+  - **Backend (`alvanista/articles.rs`, `client.rs`)**: `alvanista_article_detail` busca
+    `GET /api/v1/articles/{post_id}` com as regras da lista (sem rede com jogo aberto, cópia local
+    de 4 horas, descarte de rascunho, +18 e não público), guarda o texto dos últimos 20 artigos lidos
+    (`articles.details.v1`, até 256 KB cada) e registra o endereço validado para o Ver no Alvanista.
+    `alvanista_open_article_link` só abre links `https` que estão no HTML guardado daquele artigo,
+    como o `alvanista_radar_open_external`. A rota de detalhe não tem documentação pública: o formato
+    foi conferido na resposta real em 2026-12-17, **não verificado** além disso.
+  - **HTML de terceiros sem biblioteca nova (`lib/articleContent.ts`)**: lido com o `DOMParser`, que
+    marca os `<script>` como não executáveis, e convertido numa árvore com lista permitida de tags; só
+    passam `href` e `src` `https`, `alt` e o id de vídeo do YouTube (remontado em
+    `youtube-nocookie.com`). Nada vai para `innerHTML`. O MDN avisa que o documento do `DOMParser`
+    ainda pode baixar o que está em `<img>` e `<iframe>`
+    (<https://developer.mozilla.org/en-US/docs/Web/API/DOMParser/parseFromString>); a CSP do app
+    limita isso a imagens `https` e quadros do YouTube e da Twitch.
+
 - **2026-12-17: Correções da revisão das PRs #144 e #145 (artigos e galeria da comunidade)**.
   As duas PRs entraram na `main` (a #144 pelo merge do GitHub e a #145 num squash local por cima dela,
   com o conflito do `docs/historico.md` resolvido mantendo as duas entradas). Os pontos da revisão:

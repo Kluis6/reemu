@@ -5,8 +5,14 @@
 //! Regras de segurança e desempenho:
 //! - Toda busca de rede acontece aqui no Rust, nunca no webview e nunca
 //!   durante um jogo aberto ou carregando.
-//! - O HTML bruto (`content`) de terceiros nunca é enviado à interface: apenas
-//!   título e resumo em texto puro (truncado em 220 caracteres).
+//! - Na lista, o HTML (`content`) de terceiros nunca vai à interface: apenas
+//!   título e resumo em texto puro (truncado em 220 caracteres). Só a leitura
+//!   de um artigo (`alvanista_article_detail`) entrega o HTML, e a interface
+//!   o lê com o `DOMParser` (scripts não executam; ver `lib/articleContent.ts`)
+//!   e monta só as tags e os atributos de uma lista permitida, sem
+//!   `innerHTML`.
+//! - Links de dentro do artigo só abrem no navegador se estiverem no texto
+//!   guardado daquele artigo (`alvanista_open_article_link`), como no Radar.
 //! - A interface não recebe URLs cruas para abrir no navegador: pede a abertura
 //!   por `id` (`alvanista_open_article`), que revalida o destino contra
 //!   `is_site_url_against` antes de chamar `open_in_browser`.
@@ -14,7 +20,7 @@
 //!   ou `visibility != "public"` são descartados imediatamente.
 
 use super::client::{
-    LegacyArticleRecordWire, LegacyArticlesResponseWire, PartnerArticleItemWire,
+    ClientError, LegacyArticleRecordWire, LegacyArticlesResponseWire, PartnerArticleItemWire,
     PartnerArticlesResponseWire,
 };
 use super::home::{is_game_running, normalize_lang};
@@ -32,6 +38,12 @@ const MAX_CACHED_PAGE: u32 = 5;
 const MAX_SUMMARY_CHARS: usize = 220;
 const MAX_URL_INDEX_ENTRIES: usize = 240;
 const URL_INDEX_KEY: &str = "articles.urls.v1";
+/// Texto completo dos últimos artigos lidos, para reler sem rede.
+const DETAILS_KEY: &str = "articles.details.v1";
+const MAX_CACHED_DETAILS: usize = 20;
+/// Teto do HTML de um artigo (os de 2026-12 têm de 3 a 5 KB).
+const MAX_CONTENT_BYTES: usize = 256 * 1024;
+const MAX_LINK_CHARS: usize = 2048;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +69,31 @@ pub struct AlvanistaArticlesPageDto {
     pub page_size: u32,
     pub has_more: bool,
     pub offline: bool,
+}
+
+/// Um artigo para ler dentro do ReEmu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlvanistaArticleDetailDto {
+    pub article: AlvanistaArticleDto,
+    /// HTML do Alvanista como veio. A interface só o lê pela lista permitida
+    /// de `lib/articleContent.ts`; nunca vai para `innerHTML`.
+    pub content_html: String,
+    pub spoiler: bool,
+    pub offline: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedArticleDetail {
+    fetched_at: i64,
+    entry: CachedArticleEntry,
+    content_html: String,
+    spoiler: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct StoredDetails {
+    items: Vec<CachedArticleDetail>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -584,6 +621,219 @@ impl Alvanista {
     }
 }
 
+/// Id de artigo aceito na rota `/api/v1/articles/{id}`: o `post_id` (UUID)
+/// ou o número, sem nada que mude o caminho da URL.
+pub(crate) fn is_valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn truncate_utf8(mut text: String, max_bytes: usize) -> String {
+    if text.len() > max_bytes {
+        let mut cut = max_bytes;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        text.truncate(cut);
+    }
+    text
+}
+
+fn is_https_link(url: &str) -> bool {
+    url.len() <= MAX_LINK_CHARS
+        && url::Url::parse(url).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.host_str().is_some()
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+}
+
+/// O link aparece como valor de atributo no HTML guardado do artigo (com o
+/// `&` cru ou como `&amp;`, como o `DOMParser` o devolve).
+fn content_links_to(html: &str, url: &str) -> bool {
+    let escaped = url.replace('&', "&amp;");
+    [url, escaped.as_str()]
+        .iter()
+        .any(|u| html.contains(&format!("\"{u}\"")) || html.contains(&format!("'{u}'")))
+}
+
+async fn read_details(repo: &AlvanistaRepo) -> StoredDetails {
+    repo.state_get(DETAILS_KEY)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<StoredDetails>(&raw).ok())
+        .unwrap_or_default()
+}
+
+async fn cached_detail(repo: &AlvanistaRepo, id: &str) -> Option<CachedArticleDetail> {
+    read_details(repo)
+        .await
+        .items
+        .into_iter()
+        .find(|d| d.entry.dto.id == id)
+}
+
+async fn save_detail(repo: &AlvanistaRepo, detail: &CachedArticleDetail) {
+    let mut stored = read_details(repo).await;
+    stored
+        .items
+        .retain(|d| d.entry.dto.id != detail.entry.dto.id);
+    stored.items.push(detail.clone());
+    if stored.items.len() > MAX_CACHED_DETAILS {
+        let drop_count = stored.items.len() - MAX_CACHED_DETAILS;
+        stored.items.drain(0..drop_count);
+    }
+    if let Ok(json) = serde_json::to_string(&stored) {
+        let _ = repo.state_set(DETAILS_KEY, &json).await;
+    }
+}
+
+async fn forget_detail(repo: &AlvanistaRepo, id: &str) {
+    let mut stored = read_details(repo).await;
+    let before = stored.items.len();
+    stored.items.retain(|d| d.entry.dto.id != id);
+    if stored.items.len() != before {
+        if let Ok(json) = serde_json::to_string(&stored) {
+            let _ = repo.state_set(DETAILS_KEY, &json).await;
+        }
+    }
+}
+
+fn detail_dto(detail: CachedArticleDetail, offline: bool) -> AlvanistaArticleDetailDto {
+    AlvanistaArticleDetailDto {
+        article: detail.entry.dto,
+        content_html: detail.content_html,
+        spoiler: detail.spoiler,
+        offline,
+    }
+}
+
+impl Alvanista {
+    pub async fn article_detail(
+        &self,
+        id: &str,
+        is_playing: bool,
+    ) -> Result<AlvanistaArticleDetailDto, AppError> {
+        self.article_detail_at(id, is_playing, store::now_secs(), &config::base_urls().0)
+            .await
+    }
+
+    /// Mesmas regras da lista: cópia local por 4 horas, nada de rede com
+    /// jogo aberto e descarte de rascunho, +18 e não público.
+    pub(crate) async fn article_detail_at(
+        &self,
+        id: &str,
+        is_playing: bool,
+        now_secs: i64,
+        site_base: &str,
+    ) -> Result<AlvanistaArticleDetailDto, AppError> {
+        let id = id.trim();
+        if !is_valid_id(id) {
+            return Err(AppError::new(ErrorCode::NotFound, "artigo inválido"));
+        }
+        let repo = self.repo();
+        let cached = cached_detail(&repo, id).await;
+        let fresh = cached
+            .as_ref()
+            .is_some_and(|d| now_secs.saturating_sub(d.fetched_at) < ARTICLES_CACHE_TTL_SECS);
+        if is_playing || fresh {
+            if let Some(detail) = cached {
+                record_verified_urls(&repo, std::slice::from_ref(&detail.entry)).await;
+                return Ok(detail_dto(detail, is_playing && !fresh));
+            }
+            if is_playing {
+                return Err(AppError::new(
+                    ErrorCode::Offline,
+                    "artigo do Alvanista indisponível com o jogo aberto",
+                ));
+            }
+        }
+
+        match self.client.get_article(id).await {
+            Ok(record) => {
+                let content = truncate_utf8(
+                    record.content.clone().unwrap_or_default(),
+                    MAX_CONTENT_BYTES,
+                );
+                let spoiler = record.is_spoiler;
+                let entry = convert_legacy_record(record, site_base)
+                    .and_then(|item| sanitize_partner_items(vec![item], site_base).pop())
+                    .filter(|entry| entry.dto.id == id);
+                let Some(entry) = entry else {
+                    forget_detail(&repo, id).await;
+                    return Err(AppError::new(ErrorCode::NotFound, "artigo não público"));
+                };
+                record_verified_urls(&repo, std::slice::from_ref(&entry)).await;
+                let detail = CachedArticleDetail {
+                    fetched_at: now_secs,
+                    entry,
+                    content_html: content,
+                    spoiler,
+                };
+                save_detail(&repo, &detail).await;
+                Ok(detail_dto(detail, false))
+            }
+            Err(ClientError::Rejected(_)) => {
+                forget_detail(&repo, id).await;
+                Err(AppError::new(ErrorCode::NotFound, "artigo não encontrado"))
+            }
+            Err(e) => {
+                log::info!("alvanista: sem resposta em /articles/{id}, tentando cache: {e}");
+                match cached {
+                    Some(detail) => {
+                        record_verified_urls(&repo, std::slice::from_ref(&detail.entry)).await;
+                        Ok(detail_dto(detail, true))
+                    }
+                    None => Err(AppError::new(
+                        ErrorCode::Offline,
+                        "não foi possível carregar o artigo do Alvanista",
+                    )),
+                }
+            }
+        }
+    }
+
+    pub async fn open_article_link(&self, id: &str, url: &str) -> Result<(), AppError> {
+        self.open_article_link_with(id, url, |u| {
+            open::that_detached(u).map_err(|e| e.to_string())
+        })
+        .await
+    }
+
+    /// Abre no navegador um link do texto de um artigo já lido: só `https`
+    /// e só se o link estiver no HTML guardado daquele artigo.
+    pub(crate) async fn open_article_link_with<F>(
+        &self,
+        id: &str,
+        url: &str,
+        open: F,
+    ) -> Result<(), AppError>
+    where
+        F: FnOnce(&str) -> Result<(), String>,
+    {
+        let id = id.trim();
+        let url = url.trim();
+        if !is_valid_id(id) || !is_https_link(url) {
+            return Err(AppError::from("link inválido"));
+        }
+        let detail = cached_detail(&self.repo(), id)
+            .await
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "artigo não encontrado no cache"))?;
+        if !content_links_to(&detail.content_html, url) {
+            return Err(AppError::from("link fora do artigo"));
+        }
+        open(url).map_err(|e| {
+            log::warn!("alvanista: não abriu um link do artigo {id}: {e}");
+            AppError::from(e)
+        })
+    }
+}
+
 fn alva_for_cmd(app: &AppHandle) -> Result<tauri::State<'_, Alvanista>, AppError> {
     app.try_state::<Alvanista>()
         .ok_or_else(|| AppError::from("integração do Alvanista indisponível"))
@@ -614,6 +864,25 @@ pub async fn alvanista_articles_list(
 pub async fn alvanista_open_article(app: AppHandle, id: String) -> Result<(), AppError> {
     let alva = alva_for_cmd(&app)?;
     alva.open_article(&id).await
+}
+
+#[tauri::command]
+pub async fn alvanista_article_detail(
+    app: AppHandle,
+    id: String,
+) -> Result<AlvanistaArticleDetailDto, AppError> {
+    let alva = alva_for_cmd(&app)?;
+    alva.article_detail(&id, is_game_running(&app)).await
+}
+
+#[tauri::command]
+pub async fn alvanista_open_article_link(
+    app: AppHandle,
+    id: String,
+    url: String,
+) -> Result<(), AppError> {
+    let alva = alva_for_cmd(&app)?;
+    alva.open_article_link(&id, &url).await
 }
 
 #[cfg(test)]
@@ -883,5 +1152,165 @@ mod tests {
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].title, "Análise de Chrono Trigger");
         assert!(!page.has_more);
+    }
+
+    const DETAIL_ID: &str = "5488f64e-1285-4938-bc74-34162603f734";
+
+    fn detail_body(extra: serde_json::Value) -> serde_json::Value {
+        let mut body = serde_json::json!({
+            "post_id": DETAIL_ID,
+            "title": "CORDURA chega ao Steam",
+            "content": "<p>Veja na <a href=\"https://store.steampowered.com/app/1?a=1&amp;b=2\">loja</a>.</p><script>alert(1)</script>",
+            "post_type": "article",
+            "featured_image": "https://cdn.alvanista.com/cordura.webp",
+            "is_draft": false,
+            "is_nsfw": false,
+            "is_spoiler": true,
+            "visibility": "public",
+            "tags": ["Indie"],
+            "created_at": "2026-12-17T10:00:00Z",
+            "author_username": "edward"
+        });
+        if let (Some(map), Some(extra)) = (body.as_object_mut(), extra.as_object()) {
+            for (k, v) in extra {
+                map.insert(k.clone(), v.clone());
+            }
+        }
+        body
+    }
+
+    #[tokio::test]
+    async fn article_detail_caches_text_and_opens_only_links_from_the_article() {
+        let server = MockServer::start().await;
+        let site_base = "https://www.alvanista.com";
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/articles/{DETAIL_ID}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(detail_body(serde_json::json!({}))),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (alva, _) = test_alva(&server.uri()).await;
+
+        let first = alva
+            .article_detail_at(DETAIL_ID, false, 1_000, site_base)
+            .await
+            .unwrap();
+        assert_eq!(first.article.id, DETAIL_ID);
+        assert_eq!(first.article.title, "CORDURA chega ao Steam");
+        assert!(first.content_html.contains("store.steampowered.com"));
+        assert!(first.spoiler);
+        assert!(!first.offline);
+
+        // Dentro das 4 horas, a cópia local responde sem rede (`expect(1)`).
+        let again = alva
+            .article_detail_at(DETAIL_ID, false, 1_000 + 60, site_base)
+            .await
+            .unwrap();
+        assert_eq!(again.content_html, first.content_html);
+
+        let opened = RefCell::new(Vec::<String>::new());
+        let steam = "https://store.steampowered.com/app/1?a=1&b=2";
+        alva.open_article_link_with(DETAIL_ID, steam, |u| {
+            opened.borrow_mut().push(u.to_owned());
+            Ok(())
+        })
+        .await
+        .unwrap();
+        for bad in [
+            "https://evil.example/",
+            "javascript:alert(1)",
+            "http://store.steampowered.com/app/1?a=1&b=2",
+        ] {
+            assert!(alva
+                .open_article_link_with(DETAIL_ID, bad, |u| {
+                    opened.borrow_mut().push(u.to_owned());
+                    Ok(())
+                })
+                .await
+                .is_err());
+        }
+        assert_eq!(opened.borrow().as_slice(), [steam.to_owned()]);
+
+        // "Ver no Alvanista" abre o endereço validado do artigo lido.
+        alva.open_article_with(DETAIL_ID, site_base, |u| {
+            opened.borrow_mut().push(u.to_owned());
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(opened.borrow()[1].starts_with("https://www.alvanista.com/"));
+    }
+
+    #[tokio::test]
+    async fn article_detail_rejects_invalid_ids_and_non_public_posts() {
+        let server = MockServer::start().await;
+        let site_base = "https://www.alvanista.com";
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/articles/{DETAIL_ID}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(detail_body(serde_json::json!({ "is_nsfw": true }))),
+            )
+            .mount(&server)
+            .await;
+        let (alva, _) = test_alva(&server.uri()).await;
+
+        let too_long = "a".repeat(65);
+        for bad in ["", "../me", "a/b", "id?x=1", too_long.as_str()] {
+            assert!(alva
+                .article_detail_at(bad, false, 1_000, site_base)
+                .await
+                .is_err());
+        }
+        let err = alva
+            .article_detail_at(DETAIL_ID, false, 1_000, site_base)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, Some(ErrorCode::NotFound));
+        assert!(alva
+            .open_article_link_with(DETAIL_ID, "https://store.steampowered.com/", |_| Ok(()))
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn article_detail_uses_the_cache_offline_and_skips_the_network_while_playing() {
+        let server = MockServer::start().await;
+        let site_base = "https://www.alvanista.com";
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/articles/{DETAIL_ID}")))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(detail_body(serde_json::json!({}))),
+            )
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/articles/{DETAIL_ID}")))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+        let (alva, _) = test_alva(&server.uri()).await;
+
+        // Com jogo aberto e sem cópia local, nada de rede.
+        let playing = alva
+            .article_detail_at(DETAIL_ID, true, 1_000, site_base)
+            .await
+            .unwrap_err();
+        assert_eq!(playing.code, Some(ErrorCode::Offline));
+        assert_eq!(server.received_requests().await.unwrap().len(), 0);
+
+        alva.article_detail_at(DETAIL_ID, false, 1_000, site_base)
+            .await
+            .unwrap();
+        let stale = 1_000 + ARTICLES_CACHE_TTL_SECS + 1;
+        let offline = alva
+            .article_detail_at(DETAIL_ID, false, stale, site_base)
+            .await
+            .unwrap();
+        assert!(offline.offline);
+        assert!(offline.content_html.contains("loja"));
     }
 }

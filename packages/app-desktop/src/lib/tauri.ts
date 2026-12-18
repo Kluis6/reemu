@@ -1117,6 +1117,24 @@ export const alvanistaArticlesList = (opts?: {
 export const alvanistaOpenArticle = (id: string) =>
   invoke<void>('alvanista_open_article', { id })
 
+/** Artigo para ler no ReEmu. `contentHtml` é o HTML do Alvanista como veio:
+ *  só passa pela lista permitida de `lib/articleContent.ts`, nunca por
+ *  `innerHTML`. */
+export interface AlvanistaArticleDetailDto {
+  article: AlvanistaArticleDto
+  contentHtml: string
+  spoiler: boolean
+  offline: boolean
+}
+
+export const alvanistaArticleDetail = (id: string) =>
+  invoke<AlvanistaArticleDetailDto>('alvanista_article_detail', { id })
+
+/** Abre no navegador um link do texto do artigo `id`; o backend recusa o que
+ *  não estiver no artigo guardado. */
+export const alvanistaOpenArticleLink = (id: string, url: string) =>
+  invoke<void>('alvanista_open_article_link', { id, url })
+
 // --- catálogo de jogos do Alvanista (D140, D147) ------------------------
 
 export type { CatalogSearchGame, CatalogStatus }

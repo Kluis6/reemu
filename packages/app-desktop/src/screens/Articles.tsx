@@ -1,6 +1,5 @@
 import {
   Badge,
-  Body1,
   Button,
   Caption1,
   SearchBox,
@@ -21,11 +20,10 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../components/EmptyState'
 import {
   alvanistaArticlesList,
-  alvanistaOpenArticle,
   alvanistaOpenHomeSection,
   type AlvanistaArticleDto,
   type AlvanistaArticleScope,
@@ -65,25 +63,33 @@ const useLocalStyles = makeStyles({
   header: {
     display: 'flex',
     flexDirection: 'column',
-    gap: tokens.spacingVerticalM,
+    // Entre o contador e a busca, o mesmo respiro de abas e filtros na
+    // Minha rede (`docs/design/console-hub-ux.md`, seção 2).
+    gap: tokens.spacingVerticalL,
     flexShrink: 0,
     boxSizing: 'border-box',
     padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
     backgroundColor: 'var(--reemuSurface1)',
   },
-  filters: {
+  // Contador no canto superior direito do card, como os indicadores da
+  // Minha rede.
+  statsRow: {
     display: 'flex',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalM,
+    minHeight: '20px',
   },
-  scopeBar: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: tokens.spacingHorizontalXS,
+  // Busca à esquerda e os botões alinhados a ela, na mesma linha (Minha
+  // rede e Radar de Criadores).
+  filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
+  search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
+  // Duas colunas; em janela estreita, uma.
+  list: {
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    '@media (max-width: 1100px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
-  search: { flex: '1 1 240px', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
   muted: { color: tokens.colorNeutralForeground2 },
   // Sobre `hub.interactiveCard` (foco, hover e alvo do sistema): capa em
   // cima e texto embaixo, no Surface2 por estar dentro do card geral.
@@ -98,7 +104,9 @@ const useLocalStyles = makeStyles({
   artWrap: {
     position: 'relative',
     width: '100%',
-    aspectRatio: '16 / 9',
+    // 30% mais baixa que 16:9 (pedido do dono do projeto, 2026-12-17); a
+    // capa é recortada pelo `objectFit: cover`, sem distorcer.
+    aspectRatio: '16 / 6.3',
     backgroundColor: 'var(--reemuSurface3)',
     overflow: 'hidden',
   },
@@ -264,13 +272,8 @@ export function Articles() {
     [articlesQuery.data?.items],
   )
 
-  const handleOpenArticle = async (id: string) => {
-    try {
-      await alvanistaOpenArticle(id)
-    } catch {
-      push(sysToast(t('articles.errorTitle'), 'Error'))
-    }
-  }
+  const navigate = useNavigate()
+  const handleOpenArticle = (id: string) => navigate(`/artigos/${encodeURIComponent(id)}`)
 
   const handleOpenSiteArticles = async () => {
     try {
@@ -284,52 +287,45 @@ export function Articles() {
     <div className={panel.root}>
       <div className={panel.page}>
         <div className={mergeClasses(panel.card, l.panel)}>
-      <div className={l.header}>
-        <div className={hub.topRow}>
-          <div className={hub.topActions}>
-            <Body1 className={l.muted}>
-              {articlesQuery.isLoading
-                ? t('common.loading')
-                : t('articles.countSummary', { count: articlesQuery.data?.total ?? items.length })}
-            </Body1>
-            {articlesQuery.data?.offline && (
-              <Badge appearance="tint" color="warning">
-                {t('articles.offlineBadge')}
-              </Badge>
-            )}
-          </div>
-          <div className={hub.topActions}>
-            <Button
-              appearance="secondary"
-              className={hub.solidBtn}
-              icon={articlesQuery.isFetching ? <Spinner size="extra-tiny" /> : <ArrowClockwiseRegular />}
-              disabled={articlesQuery.isFetching}
-              onClick={() => setRefreshNonce((n) => n + 1)}
-            >
-              {t('articles.refreshAction')}
-            </Button>
-            <Button
-              appearance="secondary"
-              className={hub.solidBtn}
-              icon={<OpenRegular />}
-              onClick={() => void handleOpenSiteArticles()}
-            >
-              {t('articles.openPortalAction')}
-            </Button>
-          </div>
+      <header className={l.header}>
+        <div className={l.statsRow}>
+          {articlesQuery.data?.offline && (
+            <Badge appearance="tint" color="warning">
+              {t('articles.offlineBadge')}
+            </Badge>
+          )}
+          {articlesQuery.data && (
+            <span className={hub.statRow} data-testid="articles-total">
+              <span className={mergeClasses(hub.stat, hub.statCompact)}>
+                <span className={mergeClasses(hub.statIcon, hub.statIconCompact)} aria-hidden>
+                  <NewsRegular />
+                </span>
+                {t('articles.statTotal')} <strong>{articlesQuery.data.total}</strong>
+              </span>
+            </span>
+          )}
         </div>
 
-        <div className={l.filters} data-nav-group>
-          <div className={l.scopeBar} role="tablist" aria-label={t('articles.title')}>
+        <div className={l.filters} role="search" data-nav-group>
+          <SearchBox
+            data-local-search=""
+            className={l.search}
+            appearance="filled-darker"
+            size="medium"
+            value={queryText}
+            placeholder={t('articles.searchPlaceholder')}
+            aria-label={t('articles.searchPlaceholder')}
+            onChange={(_, data) => setQueryText(data.value)}
+          />
+          <div className={hub.scopeGroup} role="group" aria-label={t('articles.title')}>
             {SCOPES.map((sc) => {
               const selected = scope === sc
               return (
                 <Button
                   key={sc}
-                  role="tab"
-                  aria-selected={selected}
-                  appearance={selected ? 'primary' : 'secondary'}
                   size="medium"
+                  aria-pressed={selected}
+                  appearance={selected ? 'primary' : 'secondary'}
                   onClick={() => changeScope(sc)}
                 >
                   {t(`articles.scopes.${sc}`)}
@@ -337,16 +333,27 @@ export function Articles() {
               )
             })}
           </div>
-          <SearchBox
-            data-local-search
-            className={l.search}
-            value={queryText}
-            placeholder={t('articles.searchPlaceholder')}
-            aria-label={t('articles.searchPlaceholder')}
-            onChange={(_, data) => setQueryText(data.value)}
-          />
+          <Button
+            size="medium"
+            appearance="secondary"
+            className={hub.solidBtn}
+            icon={articlesQuery.isFetching ? <Spinner size="extra-tiny" /> : <ArrowClockwiseRegular />}
+            disabled={articlesQuery.isFetching}
+            onClick={() => setRefreshNonce((n) => n + 1)}
+          >
+            {t('articles.refreshAction')}
+          </Button>
+          <Button
+            size="medium"
+            appearance="secondary"
+            className={hub.solidBtn}
+            icon={<OpenRegular />}
+            onClick={() => void handleOpenSiteArticles()}
+          >
+            {t('articles.openPortalAction')}
+          </Button>
         </div>
-      </div>
+      </header>
 
       <div className={mergeClasses(panel.pane, l.pane, hasPlayer && panel.paneWithPlayer)}>
         {articlesQuery.isLoading ? (
@@ -401,7 +408,7 @@ export function Articles() {
           </div>
         ) : (
           <>
-            <div className={hub.grid} data-nav-group>
+            <div className={mergeClasses(hub.grid, l.list)} data-nav-group>
               {items.map((item) => {
                 const rawImg = item.imageUrl || fallbackArt
                 const imgSrc = brokenImages[rawImg] ? fallbackArt : rawImg
@@ -418,7 +425,7 @@ export function Articles() {
                     data-testid={`article-card-${item.id}`}
                     className={mergeClasses(hub.interactiveCard, l.card)}
                     aria-label={`${kindLabel}: ${item.title}`}
-                    onClick={() => void handleOpenArticle(item.id)}
+                    onClick={() => handleOpenArticle(item.id)}
                   >
                     <div className={l.artWrap}>
                       <img
@@ -460,8 +467,8 @@ export function Articles() {
                       <div className={l.footerRow}>
                         <Caption1 className={l.metaText}>{meta || t('articles.alvanistaAuthorFallback')}</Caption1>
                         <Caption1 className={l.readHint}>
-                          {t('articles.readOnAlvanista')}
-                          <OpenRegular />
+                          {t('articles.readAction')}
+                          <ChevronRightRegular />
                         </Caption1>
                       </div>
                     </div>

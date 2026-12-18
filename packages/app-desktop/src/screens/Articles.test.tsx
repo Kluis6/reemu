@@ -3,7 +3,7 @@ import { FluentProvider, webDarkTheme } from '@fluentui/react-components'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import type { AlvanistaArticlesPageDto, AlvanistaArticleScope } from '../lib/tauri'
@@ -36,6 +36,11 @@ vi.mock('../lib/tauri', async (importOriginal) => {
   }
 })
 
+function ReaderStub() {
+  const { articleId } = useParams()
+  return <div data-testid="reader-stub">{articleId}</div>
+}
+
 describe('Articles', () => {
   let host: HTMLDivElement
   let unmount: (() => Promise<void>) | null = null
@@ -66,7 +71,10 @@ describe('Articles', () => {
         <FluentProvider theme={webDarkTheme}>
           <QueryClientProvider client={qc}>
             <MemoryRouter initialEntries={[initialPath]}>
-              <Articles />
+              <Routes>
+                <Route path="/artigos" element={<Articles />} />
+                <Route path="/artigos/:articleId" element={<ReaderStub />} />
+              </Routes>
             </MemoryRouter>
           </QueryClientProvider>
         </FluentProvider>,
@@ -134,14 +142,7 @@ describe('Articles', () => {
     expect(host.textContent).toContain('Chrono Trigger: 30 Anos')
     expect(host.textContent).toContain('@toymak3r')
 
-    const firstCard = host.querySelector<HTMLButtonElement>('[data-testid="article-card-art-all-1"]')
-    expect(firstCard).toBeTruthy()
-    await act(async () => {
-      firstCard!.click()
-    })
-    expect(mocks.alvanistaOpenArticle).toHaveBeenCalledWith('art-all-1')
-
-    const reemuTab = Array.from(host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')).find(
+    const reemuTab = Array.from(host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')).find(
       (b) => b.textContent?.trim() === 'ReEmu',
     )
     expect(reemuTab).toBeTruthy()
@@ -158,5 +159,14 @@ describe('Articles', () => {
     expect(mocks.alvanistaArticlesList).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'reemu', page: 1 }),
     )
+
+    const firstCard = host.querySelector<HTMLButtonElement>('[data-testid="article-card-art-reemu-1"]')
+    expect(firstCard).toBeTruthy()
+    await act(async () => {
+      firstCard!.click()
+    })
+    // O card abre a leitura dentro do ReEmu, não o navegador.
+    expect(host.querySelector('[data-testid="reader-stub"]')?.textContent).toBe('art-reemu-1')
+    expect(mocks.alvanistaOpenArticle).not.toHaveBeenCalled()
   })
 })

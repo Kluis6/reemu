@@ -55,6 +55,7 @@ export const router = createHashRouter([
               { path: 'rede/:contactId', lazy: page(() => import('./screens/ContactProfile'), (m) => m.ContactProfile) },
               { path: 'radar', lazy: page(() => import('./screens/CreatorRadar'), (m) => m.CreatorRadar) },
               { path: 'artigos', lazy: page(() => import('./screens/Articles'), (m) => m.Articles) },
+              { path: 'artigos/:articleId', lazy: page(() => import('./screens/ArticleReader'), (m) => m.ArticleReader) },
               { path: 'mensagens', lazy: page(() => import('./screens/Messages'), (m) => m.Messages) },
               { path: 'perfil', lazy: page(() => import('./screens/ProfilePage'), (m) => m.ProfilePage) },
               { path: 'live-seat/:liveId', lazy: page(() => import('./screens/LiveSeatGuestScreen'), (m) => m.LiveSeatGuestScreen) },
