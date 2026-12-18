@@ -590,7 +590,7 @@ describe('Messages', () => {
       await act(async () => (el as HTMLElement).click())
       await settle()
     }
-    const rightClick = async (row: Element) => {
+    const openMenuKey = async (row: Element) => {
       await act(async () => {
         row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
       })
@@ -743,14 +743,14 @@ describe('Messages', () => {
       expect(bubbles().join()).not.toContain('Enviando…')
     })
 
-    it('right click opens the menu with Responder, Copiar texto and, on mine, Apagar mensagem', async () => {
+    it('the menu key (contextmenu event) opens the menu with Responder, Copiar texto and, on mine, Apagar mensagem', async () => {
       const write = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
       api.alvanistaChatThread.mockResolvedValue(
         thread([msg(2, 'me', `minha\n![Imagem](${IMG})`), msg(1, 'kess', 'oi')]),
       )
       await mount('/mensagens?c=alva_kess')
-      await rightClick(rows()[0])
+      await openMenuKey(rows()[0])
       const items = () =>
         [...document.body.querySelectorAll('.fui-DialogSurface [data-testid^="chat-menu-"]')].map(
           (b) => b.textContent,
@@ -760,14 +760,14 @@ describe('Messages', () => {
       await click(document.body.querySelector('[data-testid="chat-menu-copy"]'))
       expect(write).toHaveBeenCalledWith('oi')
 
-      await rightClick(rows()[1])
+      await openMenuKey(rows()[1])
       expect(items()).toEqual(['Responder', 'Copiar texto', 'Apagar mensagem'])
       await click(document.body.querySelector('[data-testid="chat-menu-copy"]'))
       expect(write).toHaveBeenLastCalledWith('minha')
-      await rightClick(rows()[1])
+      await openMenuKey(rows()[1])
       await click(document.body.querySelector('[data-testid="chat-menu-delete"]'))
       expect(document.body.textContent).toContain('Apagar esta mensagem?')
-      await rightClick(rows()[0])
+      await openMenuKey(rows()[0])
       await click(document.body.querySelector('[data-testid="chat-menu-reply"]'))
       expect(strip()!.textContent).toContain('Respondendo a kess')
     })
@@ -786,7 +786,7 @@ describe('Messages', () => {
       await type('pendente')
       await pressEnter()
       expect(rows().map((_, i) => Boolean(replyBtn(i)))).toEqual([true, false, false, false])
-      await rightClick(rows()[2])
+      await openMenuKey(rows()[2])
       expect(document.body.querySelector('.fui-DialogSurface')).toBeNull()
       await unmount()
       host.remove()
@@ -794,8 +794,87 @@ describe('Messages', () => {
       api.alvanistaChatThread.mockResolvedValue(thread([msg(1, 'kess', 'oi')], { isFriend: false }))
       await mount('/mensagens?c=alva_kess')
       expect(replyBtn(0)).toBeNull()
-      await rightClick(rows()[0])
+      await openMenuKey(rows()[0])
       expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
+    })
+
+    const confirmBtn = () =>
+      [...document.body.querySelectorAll('.fui-DialogActions button')].find(
+        (b) => b.textContent === 'Apagar',
+      ) as HTMLButtonElement
+    const cancelBtn = () =>
+      [...document.body.querySelectorAll('.fui-DialogActions button')].find(
+        (b) => b.textContent === 'Cancelar',
+      ) as HTMLButtonElement
+    const frame = async () => {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40))
+      })
+    }
+
+    it('focus comes back after the delete confirmation, from the menu and from the Delete button', async () => {
+      await mount('/mensagens?c=alva_kess')
+      const log = host.querySelector<HTMLElement>('[role="log"]')!
+      // menu -> Apagar -> Cancelar: volta ao primeiro botão da bolha (Responder)
+      await openMenuKey(rows()[1])
+      await click(document.body.querySelector('[data-testid="chat-menu-delete"]'))
+      await click(cancelBtn())
+      await frame()
+      expect(document.activeElement).toBe(rows()[1].querySelector('[data-reply-btn]'))
+      // menu -> Apagar -> confirmar: os botões somem, o foco vai para a conversa
+      await openMenuKey(rows()[1])
+      await click(document.body.querySelector('[data-testid="chat-menu-delete"]'))
+      await click(confirmBtn())
+      await frame()
+      expect(bubbles()[1]).toContain('Mensagem apagada')
+      expect(document.activeElement).toBe(log)
+    })
+
+    it('focus returns from the direct Delete button as well', async () => {
+      await mount('/mensagens?c=alva_kess')
+      const del = rows()[1].querySelector<HTMLButtonElement>('[data-delete-btn]')!
+      await click(del)
+      await click(cancelBtn())
+      await frame()
+      expect(document.activeElement).toBe(del)
+      await click(del)
+      await click(confirmBtn())
+      await frame()
+      expect(document.activeElement).toBe(host.querySelector('[role="log"]'))
+    })
+
+    it('a row has data-nav-menu exactly when it has a menu', async () => {
+      api.alvanistaChatThread.mockResolvedValue(
+        thread([msg(3, 'kess', '', { isSystem: true }), msg(2, 'kess', '', { deleted: true }), msg(1, 'kess', 'oi')]),
+      )
+      api.alvanistaChatSend.mockReturnValue(new Promise(() => {}))
+      await mount('/mensagens?c=alva_kess')
+      expect(rows().map((r) => r.hasAttribute('data-nav-menu'))).toEqual([true, false, false])
+      await type('pendente')
+      await pressEnter()
+      expect(rows().map((r) => r.hasAttribute('data-nav-menu'))).toEqual([true, false, false, true])
+    })
+
+    it('Esc in the field cancels the reply, keeps the text and the focus; without a strip it does nothing', async () => {
+      await mount('/mensagens?c=alva_kess')
+      const esc = async (cancelable = true) => {
+        const ta = host.querySelector('textarea')!
+        const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable })
+        await act(async () => {
+          ta.dispatchEvent(ev)
+        })
+        return ev
+      }
+      await click(replyBtn(0))
+      await type('rascunho')
+      const ev = await esc()
+      expect(strip()).toBeNull()
+      expect(ev.defaultPrevented).toBe(true)
+      expect(host.querySelector('textarea')!.value).toBe('rascunho')
+      expect(document.activeElement).toBe(host.querySelector('textarea'))
+      const again = await esc()
+      expect(again.defaultPrevented).toBe(false)
+      expect(host.querySelector('textarea')!.value).toBe('rascunho')
     })
 
     describe('jump to the original', () => {

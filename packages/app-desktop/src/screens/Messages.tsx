@@ -1134,7 +1134,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       push({ ...sysToast(t('chat.deleteFailed'), 'Error'), detail: t(realtimeErrorKey(e)) })
     } finally {
       setDeleting(false)
-      setToDelete(null)
+      closeDelete()
     }
   }
 
@@ -1159,6 +1159,13 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
 
   // O foco volta ao que estava (o botão da bolha, ou a conversa) depois que o
   // menu fecha; o do controle não conta para a restauração do `Dialog`.
+  // A confirmação de apagar fecha (cancelar, Esc ou apagado): o foco volta ao
+  // que abriu o menu ou o botão; se o botão sumiu com a mensagem, à conversa.
+  const closeDelete = () => {
+    setToDelete(null)
+    focusBack()
+  }
+
   const focusBack = () => {
     const target = focusBackRef.current
     requestAnimationFrame(() => {
@@ -1355,6 +1362,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
                 className={mergeClasses(s.row, own ? s.rowOwn : s.rowOther)}
                 data-testid="chat-message"
                 data-message-id={m.tempId ? undefined : m.id}
+                data-nav-menu={hasMenu ? '' : undefined}
                 data-own={own ? '' : undefined}
                 onContextMenu={
                   hasMenu
@@ -1437,7 +1445,10 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
                         icon={<DeleteRegular />}
                         aria-label={t('chat.deleteAction')}
                         title={t('chat.deleteAction')}
-                        onClick={() => setToDelete(m)}
+                        onClick={(e) => {
+                          focusBackRef.current = e.currentTarget
+                          setToDelete(m)
+                        }}
                       />
                     )}
                   </span>
@@ -1545,6 +1556,12 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
             ref={composerRef}
             onChange={(_, d) => onDraftChange(d.value)}
             onKeyDown={(e) => {
+              // Esc com a faixa de resposta aberta só cancela a resposta.
+              if (e.key === 'Escape' && activeReply && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                setReplyTarget(null)
+                return
+              }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 submit()
@@ -1627,7 +1644,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       <Dialog
         open={toDelete !== null}
         onOpenChange={(_, d) => {
-          if (!d.open && !deleting) setToDelete(null)
+          if (!d.open && !deleting) closeDelete()
         }}
         surfaceMotion={DIALOG_FADE_ONLY}
       >
@@ -1644,7 +1661,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
               >
                 {t('chat.deleteConfirm')}
               </Button>
-              <Button appearance="secondary" disabled={deleting} onClick={() => setToDelete(null)}>
+              <Button appearance="secondary" disabled={deleting} onClick={closeDelete}>
                 {t('common.cancel')}
               </Button>
             </DialogActions>

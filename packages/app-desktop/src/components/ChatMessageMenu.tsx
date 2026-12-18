@@ -27,7 +27,8 @@ const useStyles = makeStyles({
 })
 
 /**
- * Menu de uma mensagem (botão direito, tecla de menu): o mesmo `Dialog` do
+ * Menu de uma mensagem (botão Menu do controle e tecla Menu do teclado; o botão
+ * direito do mouse é bloqueado pelo app todo): o mesmo `Dialog` do
  * menu do cartão de jogo. Cada ação é opcional: a que vem `undefined` não
  * aparece. Quem abre decide para onde o foco volta (`onClose`).
  */

@@ -617,8 +617,12 @@ Infra:
   - **Tela**: botão Responder ao lado da bolha, no estilo e no foco do Apagar (alcança o controle);
     faixa "Respondendo a..." ligada ao campo por `aria-describedby`; citação dentro da bolha, que é
     botão e leva à original (carrega até 10 páginas anteriores; sem achar, aviso `originalNotFound`);
-    menu da mensagem (botão direito ou tecla de menu) num `Dialog` como o do `GameCard`, com Responder,
-    Copiar texto e, nas minhas, Apagar. O salto zera `stickRef` antes de carregar e, depois de rolar,
+    menu da mensagem num `Dialog` como o do `GameCard`, com Responder, Copiar texto e, nas minhas,
+    Apagar. O menu abre com o botão Menu do controle e com a tecla Menu do teclado; o botão direito do
+    mouse é bloqueado no app todo pelo `main.tsx` (commit 4850a4a7), então com o mouse responder é o
+    botão Responder ao lado da bolha. Ao fechar a confirmação de apagar o foco volta ao botão da
+    bolha (ou à conversa, se a mensagem sumiu); a linha com menu leva `data-nav-menu` para a dica
+    "MENU: Opções" do controle; Esc no campo com a faixa aberta cancela só a resposta. O salto zera `stickRef` antes de carregar e, depois de rolar,
     lê a posição real para saber se está "embaixo" (uma mensagem nova não puxa a pessoa de volta; um
     alvo no fim continua acompanhando). `chatQuote.ts`: `quoteOfMessage` (mesmas regras do servidor,
     160 pontos de código) e `quotePreview`.
