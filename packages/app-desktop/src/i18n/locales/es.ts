@@ -2726,6 +2726,7 @@ const es: Messages = {
       imageUnsupported: 'Ese archivo no es una imagen aceptada. Usa JPEG, PNG, GIF o WebP.',
       imageUnreadable: 'No se pudo leer ese archivo.',
       emailNotVerified: 'Verifica el correo de tu cuenta en el sitio de Alvanista para enviar imágenes.',
+      replyNotFound: 'El mensaje al que respondías ya no existe. Envíalo de nuevo sin la cita.',
     },
   },
   chat: {
@@ -2801,6 +2802,14 @@ const es: Messages = {
     imageViewerTitle: 'Imagen',
     imageOpenBrowser: 'Abrir en el navegador',
     imageUnavailable: 'Imagen no disponible',
+    reply: 'Responder',
+    replyingTo: 'Respondiendo a {{user}}',
+    replyingToSelf: 'Respondiendo a tu mensaje',
+    cancelReply: 'Cancelar respuesta',
+    copyText: 'Copiar texto',
+    messageOptions: 'Opciones del mensaje',
+    openOriginal: 'Ir al mensaje original',
+    originalNotFound: 'No se pudo abrir el mensaje original.',
     close: 'Cerrar',
   },
   parties: {

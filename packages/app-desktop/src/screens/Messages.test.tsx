@@ -12,6 +12,7 @@ import type {
   FileDropEvent,
   PartnerChatThread,
   PartnerMessage,
+  PartnerMessageQuote,
   RealtimeEvent,
   RealtimeStateSnapshot,
 } from '../lib/tauri'
@@ -571,5 +572,292 @@ describe('Messages', () => {
 
     expect(api.alvanistaStageChatImage).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="chat-attachment"]')!.textContent).toContain('colada-1.png')
+  })
+
+  describe('reply to a message', () => {
+    const quoteOf = (id: number, over: Partial<PartnerMessageQuote> = {}): PartnerMessageQuote => ({
+      id,
+      senderId: 'alva_kess',
+      body: 'oi',
+      hasImage: false,
+      deleted: false,
+      ...over,
+    })
+    const rows = () => [...host.querySelectorAll<HTMLElement>('[data-testid="chat-message"]')]
+    const replyBtn = (i: number) => rows()[i].querySelector<HTMLButtonElement>('button[aria-label="Responder"]')
+    const strip = () => host.querySelector('[data-testid="chat-reply-strip"]')
+    const click = async (el: Element | null | undefined) => {
+      await act(async () => (el as HTMLElement).click())
+      await settle()
+    }
+    const rightClick = async (row: Element) => {
+      await act(async () => {
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      })
+      await settle()
+    }
+
+    it('shows the quote with author and excerpt, a picture marker, the deleted line and no author when purged', async () => {
+      api.alvanistaChatThread.mockResolvedValue(
+        thread([
+          msg(14, 'kess', 'sem autor', { replyTo: quoteOf(1, { senderId: '', body: 'antigo' }) }),
+          msg(13, 'me', 'apagada', { replyTo: quoteOf(7, { body: '', deleted: true }) }),
+          msg(12, 'kess', 'foto', { replyTo: quoteOf(2, { senderId: 'alva_me', body: '', hasImage: true }) }),
+          msg(11, 'me', 'com texto', { replyTo: quoteOf(1, { body: 'oi' }) }),
+          msg(2, 'me', 'tudo e vc?'),
+          msg(1, 'kess', 'oi'),
+        ]),
+      )
+      await mount('/mensagens?c=alva_kess')
+      const quotes = [...host.querySelectorAll('[data-testid="chat-quote"]')].map((q) => q.textContent)
+      expect(quotes).toEqual([
+        'kessoi',
+        'Você\u{1F4F7} Imagem',
+        'kessMensagem apagada',
+        'antigo',
+      ])
+      // a apagada não é botão; as outras levam à original
+      const all = [...host.querySelectorAll('[data-testid="chat-quote"]')]
+      expect(all.map((q) => q.tagName)).toEqual(['BUTTON', 'BUTTON', 'DIV', 'BUTTON'])
+    })
+
+    it('Responder opens the strip, the send carries the id and the strip goes away; without reply it keeps two arguments', async () => {
+      api.alvanistaChatSend.mockResolvedValue(msg(50, 'me', 'Bora', { replyTo: quoteOf(1) }))
+      await mount('/mensagens?c=alva_kess')
+      await click(replyBtn(0))
+      expect(strip()!.textContent).toContain('Respondendo a kess')
+      expect(strip()!.textContent).toContain('oi')
+      const ta = host.querySelector('textarea')!
+      expect(ta.getAttribute('aria-describedby')).toBe(strip()!.id)
+      expect(document.activeElement).toBe(ta)
+
+      await type('Bora')
+      await pressEnter()
+      await settle()
+      expect(api.alvanistaChatSend).toHaveBeenCalledWith('alva_kess', 'Bora', 1)
+      expect(strip()).toBeNull()
+      expect(host.querySelector('textarea')!.hasAttribute('aria-describedby')).toBe(false)
+      expect(host.querySelectorAll('[data-testid="chat-quote"]')).toHaveLength(1)
+
+      api.alvanistaChatSend.mockResolvedValue(msg(51, 'me', 'solto'))
+      await type('solto')
+      await pressEnter()
+      await settle()
+      expect(api.alvanistaChatSend).toHaveBeenLastCalledWith('alva_kess', 'solto')
+      expect(api.alvanistaChatSend.mock.calls.at(-1)).toHaveLength(2)
+
+      // a minha mensagem: "à sua mensagem"
+      await click(replyBtn(1))
+      expect(strip()!.textContent).toContain('Respondendo à sua mensagem')
+      await click(host.querySelector('button[aria-label="Cancelar resposta"]'))
+      expect(strip()).toBeNull()
+    })
+
+    it('a failed reply is retried with the same id', async () => {
+      api.alvanistaChatSend.mockRejectedValueOnce('offline')
+      await mount('/mensagens?c=alva_kess')
+      await click(replyBtn(0))
+      await type('Bora')
+      await pressEnter()
+      await settle()
+      expect(bubbles()[2]).toContain('Não enviada')
+      expect(bubbles()[2]).toContain('oi')
+      api.alvanistaChatSend.mockResolvedValueOnce(msg(60, 'me', 'Bora', { replyTo: quoteOf(1) }))
+      await click(byText('Tentar de novo'))
+      expect(api.alvanistaChatSend).toHaveBeenNthCalledWith(1, 'alva_kess', 'Bora', 1)
+      expect(api.alvanistaChatSend).toHaveBeenNthCalledWith(2, 'alva_kess', 'Bora', 1)
+    })
+
+    it('reply_not_found: its own line, no quote, the strip goes away and the retry has no quote', async () => {
+      api.alvanistaChatSend.mockRejectedValueOnce('reply_not_found')
+      await mount('/mensagens?c=alva_kess')
+      await click(replyBtn(0))
+      await type('Bora')
+      await pressEnter()
+      await settle()
+      expect(bubbles()[2]).toContain(
+        'Não enviada: A mensagem que você estava respondendo não existe mais. Envie de novo sem a citação.',
+      )
+      expect(strip()).toBeNull()
+      expect(host.querySelectorAll('[data-testid="chat-quote"]')).toHaveLength(0)
+      api.alvanistaChatSend.mockResolvedValueOnce(msg(61, 'me', 'Bora'))
+      await click(byText('Tentar de novo'))
+      expect(api.alvanistaChatSend).toHaveBeenLastCalledWith('alva_kess', 'Bora')
+      expect(api.alvanistaChatSend.mock.calls.at(-1)).toHaveLength(2)
+    })
+
+    it('delete_message of the original removes the strip and keeps the draft; the quotes lose their text for good', async () => {
+      api.alvanistaChatThread.mockResolvedValue(
+        thread([msg(3, 'me', 'citei', { replyTo: quoteOf(1) }), msg(1, 'kess', 'oi')]),
+      )
+      await mount('/mensagens?c=alva_kess')
+      await click(replyBtn(0))
+      await type('rascunho')
+      expect(strip()).not.toBeNull()
+      await emit({
+        eventType: 'delete_message',
+        deleteMessage: { messageId: 1, deletedBy: 'alva_kess', senderId: 'alva_kess', recipientId: 'alva_me' },
+      })
+      expect(strip()).toBeNull()
+      expect(host.querySelector('textarea')!.value).toBe('rascunho')
+      expect(host.querySelector('[data-testid="chat-quote"]')!.textContent).toBe('kessMensagem apagada')
+      // um eco tardio de uma citação da mesma original não traz o texto de volta
+      await emit({ eventType: 'new_message', message: msg(9, 'kess', 'tarde', { replyTo: quoteOf(1) }) })
+      const texts = [...host.querySelectorAll('[data-testid="chat-quote"]')].map((q) => q.textContent)
+      expect(texts).toEqual(['kessMensagem apagada', 'kessMensagem apagada'])
+    })
+
+    it('switching conversation clears the strip, and a send finishing later stays in its own conversation', async () => {
+      let resolveSend!: (m: PartnerMessage) => void
+      api.alvanistaChatSend.mockReturnValue(new Promise((res) => (resolveSend = res)))
+      api.alvanistaChatThread.mockImplementation((id: string) =>
+        Promise.resolve(
+          id === 'alva_rex'
+            ? thread([{ ...msg(1, 'me', 'valeu'), recipientId: 'alva_rex' }], {
+                otherId: 'alva_rex',
+                otherUsername: 'rex',
+              })
+            : thread([msg(2, 'me', 'tudo e vc?'), msg(1, 'kess', 'oi')]),
+        ),
+      )
+      await mount('/mensagens?c=alva_kess')
+      await click(replyBtn(0))
+      await type('Bora')
+      await pressEnter()
+      // outra reply aberta em kess, e a mudança de conversa
+      await click(replyBtn(0))
+      expect(strip()).not.toBeNull()
+      await click(host.querySelector('[data-testid="conversation-alva_rex"]'))
+      expect(strip()).toBeNull()
+      await type('rascunho do rex')
+
+      await act(async () => resolveSend(msg(50, 'me', 'Bora', { replyTo: quoteOf(1) })))
+      await settle()
+      expect(bubbles()).toHaveLength(1)
+      expect(bubbles()[0]).toContain('valeu')
+      expect(host.querySelector('textarea')!.value).toBe('rascunho do rex')
+      expect(strip()).toBeNull()
+
+      await click(host.querySelector('[data-testid="conversation-alva_kess"]'))
+      expect(bubbles().filter((b) => b.includes('Bora'))).toHaveLength(1)
+      expect(bubbles().join()).not.toContain('Enviando…')
+    })
+
+    it('right click opens the menu with Responder, Copiar texto and, on mine, Apagar mensagem', async () => {
+      const write = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+      api.alvanistaChatThread.mockResolvedValue(
+        thread([msg(2, 'me', `minha\n![Imagem](${IMG})`), msg(1, 'kess', 'oi')]),
+      )
+      await mount('/mensagens?c=alva_kess')
+      await rightClick(rows()[0])
+      const items = () =>
+        [...document.body.querySelectorAll('.fui-DialogSurface [data-testid^="chat-menu-"]')].map(
+          (b) => b.textContent,
+        )
+      expect(document.body.textContent).toContain('Opções da mensagem')
+      expect(items()).toEqual(['Responder', 'Copiar texto'])
+      await click(document.body.querySelector('[data-testid="chat-menu-copy"]'))
+      expect(write).toHaveBeenCalledWith('oi')
+
+      await rightClick(rows()[1])
+      expect(items()).toEqual(['Responder', 'Copiar texto', 'Apagar mensagem'])
+      await click(document.body.querySelector('[data-testid="chat-menu-copy"]'))
+      expect(write).toHaveBeenLastCalledWith('minha')
+      await rightClick(rows()[1])
+      await click(document.body.querySelector('[data-testid="chat-menu-delete"]'))
+      expect(document.body.textContent).toContain('Apagar esta mensagem?')
+      await rightClick(rows()[0])
+      await click(document.body.querySelector('[data-testid="chat-menu-reply"]'))
+      expect(strip()!.textContent).toContain('Respondendo a kess')
+    })
+
+    it('system, deleted, pending messages and a conversation without friendship have no Responder', async () => {
+      api.alvanistaChatThread.mockResolvedValue(
+        thread([
+          msg(3, 'kess', '', { isSystem: true }),
+          msg(2, 'kess', '', { deleted: true }),
+          msg(1, 'kess', 'oi'),
+        ]),
+      )
+      api.alvanistaChatSend.mockReturnValue(new Promise(() => {}))
+      await mount('/mensagens?c=alva_kess')
+      expect(rows().map((_, i) => Boolean(replyBtn(i)))).toEqual([true, false, false])
+      await type('pendente')
+      await pressEnter()
+      expect(rows().map((_, i) => Boolean(replyBtn(i)))).toEqual([true, false, false, false])
+      await rightClick(rows()[2])
+      expect(document.body.querySelector('.fui-DialogSurface')).toBeNull()
+      await unmount()
+      host.remove()
+
+      api.alvanistaChatThread.mockResolvedValue(thread([msg(1, 'kess', 'oi')], { isFriend: false }))
+      await mount('/mensagens?c=alva_kess')
+      expect(replyBtn(0)).toBeNull()
+      await rightClick(rows()[0])
+      expect(document.body.querySelector('[data-testid="chat-menu-reply"]')).toBeNull()
+    })
+
+    describe('jump to the original', () => {
+      const PAGE = 2
+      const paged = (total: number, hostQuote: PartnerMessageQuote) => {
+        api.alvanistaChatThread.mockImplementation((_id: string, o: { page: number }) => {
+          const top = total - (o.page - 1) * PAGE
+          const ids = [top, top - 1].filter((n) => n >= 1)
+          return Promise.resolve(
+            thread(
+              ids.map((n) =>
+                n === total ? msg(n, 'me', 'a resposta', { replyTo: hostQuote }) : msg(n, 'kess', `msg ${n}`),
+              ),
+              { total, pageSize: PAGE, page: o.page },
+            ),
+          )
+        })
+      }
+      let top = 0
+      const box = () => host.querySelector<HTMLElement>('[role="log"]')!
+      const fakeGeometry = (scrollTo: number) => {
+        top = 1600
+        Object.defineProperty(box(), 'scrollHeight', { value: 2000, configurable: true })
+        Object.defineProperty(box(), 'clientHeight', { value: 400, configurable: true })
+        Object.defineProperty(box(), 'scrollTop', { get: () => top, set: (v: number) => (top = v), configurable: true })
+        ;(HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = vi.fn(() => {
+          top = scrollTo
+        })
+      }
+
+      it('loads older pages until it finds the original, then scrolls there', async () => {
+        paged(12, quoteOf(1, { body: 'msg 1' }))
+        await mount('/mensagens?c=alva_kess')
+        fakeGeometry(100)
+        await click(host.querySelector('[data-testid="chat-quote"]'))
+        // 1 página inicial + 5 anteriores (ids 12..1 em páginas de 2)
+        expect(api.alvanistaChatThread).toHaveBeenCalledTimes(6)
+        expect(rows()[0].getAttribute('data-message-id')).toBe('1')
+        expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled()
+        // longe do fim: uma mensagem nova não puxa a pessoa de volta
+        await emit({ eventType: 'new_message', message: msg(99, 'kess', 'nova') })
+        expect(top).toBe(100)
+      })
+
+      it('a target right at the end still follows new messages', async () => {
+        paged(12, quoteOf(1, { body: 'msg 1' }))
+        await mount('/mensagens?c=alva_kess')
+        fakeGeometry(1590)
+        await click(host.querySelector('[data-testid="chat-quote"]'))
+        await emit({ eventType: 'new_message', message: msg(99, 'kess', 'nova') })
+        expect(top).toBe(2000)
+      })
+
+      it('gives up after 10 pages with a toast, and stays put', async () => {
+        paged(60, quoteOf(999))
+        await mount('/mensagens?c=alva_kess')
+        fakeGeometry(100)
+        await click(host.querySelector('[data-testid="chat-quote"]'))
+        expect(api.alvanistaChatThread).toHaveBeenCalledTimes(11)
+        expect(useToastStore.getState().queue.at(-1)!.message).toBe('Não foi possível abrir a mensagem original.')
+        expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled()
+      })
+    })
   })
 })

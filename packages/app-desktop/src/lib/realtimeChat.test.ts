@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   CHAT_MAX_CHARS,
   charCount,
+  deleteInCache,
   hasOlderMessages,
   isAlvaId,
   markDeleted,
@@ -10,6 +11,7 @@ import {
   mergeThreadPage,
   preview,
   realtimeErrorCode,
+  failPending,
   realtimeErrorKey,
   resetTypingThrottle,
   resolvePending,
@@ -17,7 +19,7 @@ import {
   upsertMessages,
   type ThreadMessage,
 } from './realtimeChat'
-import type { PartnerMessage, PartnerNotification } from './tauri'
+import type { PartnerMessage, PartnerMessageQuote, PartnerNotification } from './tauri'
 
 const OTHER = 'alva_kess'
 const ME = 'alva_me'
@@ -34,6 +36,20 @@ const msg = (id: number, from: string, body: string, at = id): PartnerMessage =>
   isSystem: false,
   deleted: false,
   createdAt: new Date(Date.UTC(2026, 10, 30, 12, 0, at)).toISOString(),
+})
+
+const quote = (id: number, over: Partial<PartnerMessageQuote> = {}): PartnerMessageQuote => ({
+  id,
+  senderId: OTHER,
+  body: `texto ${id}`,
+  hasImage: false,
+  deleted: false,
+  ...over,
+})
+
+const reply = (id: number, from: string, body: string, to: PartnerMessageQuote): PartnerMessage => ({
+  ...msg(id, from, body),
+  replyTo: to,
 })
 
 const pending = (tempId: string, body: string, afterId: number): ThreadMessage => ({
@@ -168,5 +184,117 @@ describe('text, ids and errors', () => {
     expect(realtimeErrorCode(new Error('needs_consent'))).toBe('needs_consent')
     expect(realtimeErrorCode('weird_server_code')).toBe('failed')
     expect(realtimeErrorKey('rate_limited')).toBe('realtime.errors.rateLimited')
+  })
+})
+
+describe('replies', () => {
+  it('markDeleted also blanks the quote of every message that cites the deleted one', () => {
+    const list = upsertMessages(
+      [],
+      [msg(1, OTHER, 'a'), reply(2, ME, 'b', quote(1)), reply(3, ME, 'c', quote(2))],
+      OTHER,
+    )
+    const next = markDeleted(list, 1)
+    expect(next[0]).toMatchObject({ deleted: true, body: '' })
+    expect(next[1].replyTo).toEqual({ ...quote(1), body: '', hasImage: false, deleted: true })
+    // a citação de outra mensagem não muda
+    expect(next[2].replyTo).toEqual(quote(2))
+    // uma pendente que cita a apagada também perde o texto
+    const withPending = [...list, { ...pending('t1', 'd', 3), replyTo: quote(1) }]
+    expect(markDeleted(withPending, 1)[3].replyTo).toMatchObject({ deleted: true, body: '' })
+  })
+
+  it('a deleted message carries no quote of its own', () => {
+    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER)
+    expect(markDeleted(list, 2)[0].replyTo).toBeNull()
+  })
+
+  it('an already-deleted quote never gets its text back from an older page', () => {
+    const gone: PartnerMessageQuote = { ...quote(1), body: '', deleted: true }
+    const list = upsertMessages([], [reply(2, ME, 'b', gone)], OTHER)
+    const again = upsertMessages(list, [reply(2, ME, 'b', quote(1))], OTHER)
+    expect(again[0].replyTo).toMatchObject({ deleted: true, body: '', hasImage: false })
+    // nem uma mensagem nova da mesma citação
+    const other = upsertMessages(list, [reply(4, OTHER, 'e', quote(1, { hasImage: true }))], OTHER)
+    expect(other.find((m) => m.id === 4)!.replyTo).toMatchObject({ deleted: true, body: '', hasImage: false })
+  })
+
+  it('a page that shows the original as deleted blanks the quotes already held', () => {
+    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER)
+    const next = upsertMessages(list, [{ ...msg(1, OTHER, ''), deleted: true }], OTHER)
+    expect(next.find((m) => m.id === 2)!.replyTo).toMatchObject({ deleted: true, body: '' })
+  })
+
+  it('a deletion of a message that is not loaded still holds for every later path', () => {
+    const base = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER)
+    const cache = {
+      otherId: OTHER,
+      otherUsername: 'kess',
+      otherAvatarUrl: null,
+      online: true,
+      isFriend: true,
+      total: 1,
+      pageSize: 30,
+      loadedPages: 1,
+      deletedIds: [] as number[],
+      messages: base,
+    }
+    const after = deleteInCache(cache, 3)
+    expect(after.deletedIds).toEqual([3])
+    // 1. um eco tardio do stream
+    const echo = upsertMessages(after.messages, [reply(11, OTHER, 'x', quote(3))], OTHER, after.deletedIds)
+    expect(echo.find((m) => m.id === 11)!.replyTo).toMatchObject({ deleted: true, body: '' })
+    // 2. a resposta do envio
+    const sent = resolvePending(
+      [...after.messages, pending('t1', 'y', 10)],
+      't1',
+      reply(12, ME, 'y', quote(3)),
+      OTHER,
+      after.deletedIds,
+    )
+    expect(sent.find((m) => m.id === 12)!.replyTo).toMatchObject({ deleted: true, body: '' })
+    // 3. uma página (relida ou mais velha)
+    const page = mergeThreadPage(
+      after,
+      {
+        otherId: OTHER,
+        otherUsername: 'kess',
+        otherAvatarUrl: null,
+        online: true,
+        isFriend: true,
+        items: [reply(9, ME, 'z', quote(3))],
+        total: 2,
+        page: 2,
+        pageSize: 30,
+      },
+      2,
+    )
+    expect(page.messages.find((m) => m.id === 9)!.replyTo).toMatchObject({ deleted: true, body: '' })
+    expect(page.deletedIds).toEqual([3])
+    // e a própria mensagem apagada que reaparece com texto continua apagada
+    const ghost = upsertMessages(after.messages, [msg(3, OTHER, 'voltou')], OTHER, after.deletedIds)
+    expect(ghost.find((m) => m.id === 3)).toMatchObject({ deleted: true, body: '' })
+  })
+
+  it('resolvePending: the pending reply becomes the confirmed one, without duplicating', () => {
+    const start = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER)
+    const withPending = [...start, { ...pending('t1', 'bora', 10), replyTo: quote(10) }]
+    const sent = reply(11, ME, 'bora', quote(10))
+    const resolved = resolvePending(withPending, 't1', sent, OTHER)
+    expect(resolved.map((m) => m.tempId ?? m.id)).toEqual([10, 11])
+    expect(resolved[1].replyTo).toEqual(quote(10))
+    // o eco do stream que chega depois não duplica
+    expect(upsertMessages(resolved, [sent], OTHER)).toHaveLength(2)
+  })
+
+  it('a send that fails with reply_not_found no longer cites anything', () => {
+    const list = [{ ...pending('t1', 'x', 0), replyTo: quote(1) }]
+    expect(failPending(list, 't1', 'reply_not_found')[0]).toMatchObject({ failed: 'reply_not_found', replyTo: null })
+    expect(failPending(list, 't1', 'offline')[0].replyTo).toEqual(quote(1))
+  })
+
+  it('maps reply_not_found to its own localized key', () => {
+    expect(realtimeErrorCode('reply_not_found')).toBe('reply_not_found')
+    expect(realtimeErrorKey('reply_not_found')).toBe('realtime.errors.replyNotFound')
   })
 })
