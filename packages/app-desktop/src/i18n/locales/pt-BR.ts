@@ -2813,6 +2813,8 @@ const ptBR = {
     messageOptions: 'Opções da mensagem',
     openOriginal: 'Ir para a mensagem original',
     originalNotFound: 'Não foi possível abrir a mensagem original.',
+    copied: 'Texto copiado.',
+    copyFailed: 'Não foi possível copiar o texto.',
     close: 'Fechar',
   },
   parties: {

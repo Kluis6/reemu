@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   CHAT_MAX_CHARS,
+  appendPending,
+  isMessageGone,
   charCount,
   deleteInCache,
   hasOlderMessages,
@@ -62,54 +64,54 @@ const pending = (tempId: string, body: string, afterId: number): ThreadMessage =
 
 describe('upsertMessages', () => {
   it('keeps one copy per id, oldest first, and lets the newer copy win', () => {
-    const list = upsertMessages([], [msg(2, OTHER, 'b'), msg(1, OTHER, 'a')], OTHER)
+    const list = upsertMessages([], [msg(2, OTHER, 'b'), msg(1, OTHER, 'a')], OTHER, [])
     expect(list.map((m) => m.id)).toEqual([1, 2])
-    const again = upsertMessages(list, [{ ...msg(2, OTHER, 'b'), isRead: true }, msg(1, OTHER, 'a')], OTHER)
+    const again = upsertMessages(list, [{ ...msg(2, OTHER, 'b'), isRead: true }, msg(1, OTHER, 'a')], OTHER, [])
     expect(again).toHaveLength(2)
     expect(again[1].isRead).toBe(true)
   })
 
   it('a stream echo replaces the pending message it confirms', () => {
-    const start = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER)
+    const start = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER, [])
     const withPending = [...start, pending('t1', 'bora jogar?', 10)]
-    const echoed = upsertMessages(withPending, [msg(11, ME, 'bora jogar?')], OTHER)
+    const echoed = upsertMessages(withPending, [msg(11, ME, 'bora jogar?')], OTHER, [])
     expect(echoed.map((m) => m.tempId ?? m.id)).toEqual([10, 11])
     // depois chega a resposta do envio: nada duplica
-    const resolved = resolvePending(echoed, 't1', msg(11, ME, 'bora jogar?'), OTHER)
+    const resolved = resolvePending(echoed, 't1', msg(11, ME, 'bora jogar?'), OTHER, [])
     expect(resolved.map((m) => m.tempId ?? m.id)).toEqual([10, 11])
   })
 
   it('the send response replaces the pending message, and the late echo is a no-op', () => {
-    const withPending = [...upsertMessages([], [msg(10, OTHER, 'oi')], OTHER), pending('t1', 'oi!', 10)]
-    const resolved = resolvePending(withPending, 't1', msg(11, ME, 'oi!'), OTHER)
+    const withPending = [...upsertMessages([], [msg(10, OTHER, 'oi')], OTHER, []), pending('t1', 'oi!', 10)]
+    const resolved = resolvePending(withPending, 't1', msg(11, ME, 'oi!'), OTHER, [])
     expect(resolved.map((m) => m.tempId ?? m.id)).toEqual([10, 11])
-    expect(upsertMessages(resolved, [msg(11, ME, 'oi!')], OTHER)).toHaveLength(2)
+    expect(upsertMessages(resolved, [msg(11, ME, 'oi!')], OTHER, [])).toHaveLength(2)
   })
 
   it('an older own message with the same text never claims a new pending one', () => {
-    const list = [...upsertMessages([], [msg(5, ME, 'ok')], OTHER), pending('t1', 'ok', 5)]
+    const list = [...upsertMessages([], [msg(5, ME, 'ok')], OTHER, []), pending('t1', 'ok', 5)]
     // um eco qualquer da outra pessoa não some com a pendente
-    const next = upsertMessages(list, [msg(6, OTHER, 'beleza')], OTHER)
+    const next = upsertMessages(list, [msg(6, OTHER, 'beleza')], OTHER, [])
     expect(next.some((m) => m.tempId === 't1')).toBe(true)
   })
 
   it('read and deleted never go back when a stale copy arrives again', () => {
-    const list = upsertMessages([], [{ ...msg(3, OTHER, 'x'), isRead: true }], OTHER)
-    const again = upsertMessages(list, [msg(3, OTHER, 'x')], OTHER)
+    const list = upsertMessages([], [{ ...msg(3, OTHER, 'x'), isRead: true }], OTHER, [])
+    const again = upsertMessages(list, [msg(3, OTHER, 'x')], OTHER, [])
     expect(again[0].isRead).toBe(true)
     const gone = markDeleted(again, 3)
-    expect(upsertMessages(gone, [msg(3, OTHER, 'x')], OTHER)[0]).toMatchObject({ deleted: true, body: '' })
+    expect(upsertMessages(gone, [msg(3, OTHER, 'x')], OTHER, [])[0]).toMatchObject({ deleted: true, body: '' })
   })
 
   it('failed messages stay until discarded', () => {
     const list = [{ ...pending('t1', 'x', 0), failed: 'offline' }]
-    expect(upsertMessages(list, [msg(1, ME, 'x')], OTHER).some((m) => m.tempId === 't1')).toBe(true)
+    expect(upsertMessages(list, [msg(1, ME, 'x')], OTHER, []).some((m) => m.tempId === 't1')).toBe(true)
   })
 })
 
 describe('thread helpers', () => {
   it('marks deleted, marks read up to an id, and pages older messages', () => {
-    const list = upsertMessages([], [msg(1, OTHER, 'a'), msg(2, OTHER, 'b')], OTHER)
+    const list = upsertMessages([], [msg(1, OTHER, 'a'), msg(2, OTHER, 'b')], OTHER, [])
     expect(markDeleted(list, 1)[0]).toMatchObject({ deleted: true, body: '' })
     const read = markReadFrom(list, OTHER, 1)
     expect(read.map((m) => m.isRead)).toEqual([true, false])
@@ -193,6 +195,7 @@ describe('replies', () => {
       [],
       [msg(1, OTHER, 'a'), reply(2, ME, 'b', quote(1)), reply(3, ME, 'c', quote(2))],
       OTHER,
+      [],
     )
     const next = markDeleted(list, 1)
     expect(next[0]).toMatchObject({ deleted: true, body: '' })
@@ -205,28 +208,28 @@ describe('replies', () => {
   })
 
   it('a deleted message carries no quote of its own', () => {
-    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER)
+    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER, [])
     expect(markDeleted(list, 2)[0].replyTo).toBeNull()
   })
 
   it('an already-deleted quote never gets its text back from an older page', () => {
     const gone: PartnerMessageQuote = { ...quote(1), body: '', deleted: true }
-    const list = upsertMessages([], [reply(2, ME, 'b', gone)], OTHER)
-    const again = upsertMessages(list, [reply(2, ME, 'b', quote(1))], OTHER)
+    const list = upsertMessages([], [reply(2, ME, 'b', gone)], OTHER, [])
+    const again = upsertMessages(list, [reply(2, ME, 'b', quote(1))], OTHER, [])
     expect(again[0].replyTo).toMatchObject({ deleted: true, body: '', hasImage: false })
     // nem uma mensagem nova da mesma citação
-    const other = upsertMessages(list, [reply(4, OTHER, 'e', quote(1, { hasImage: true }))], OTHER)
+    const other = upsertMessages(list, [reply(4, OTHER, 'e', quote(1, { hasImage: true }))], OTHER, [])
     expect(other.find((m) => m.id === 4)!.replyTo).toMatchObject({ deleted: true, body: '', hasImage: false })
   })
 
   it('a page that shows the original as deleted blanks the quotes already held', () => {
-    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER)
-    const next = upsertMessages(list, [{ ...msg(1, OTHER, ''), deleted: true }], OTHER)
+    const list = upsertMessages([], [reply(2, ME, 'b', quote(1))], OTHER, [])
+    const next = upsertMessages(list, [{ ...msg(1, OTHER, ''), deleted: true }], OTHER, [])
     expect(next.find((m) => m.id === 2)!.replyTo).toMatchObject({ deleted: true, body: '' })
   })
 
   it('a deletion of a message that is not loaded still holds for every later path', () => {
-    const base = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER)
+    const base = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER, [])
     const cache = {
       otherId: OTHER,
       otherUsername: 'kess',
@@ -277,20 +280,41 @@ describe('replies', () => {
   })
 
   it('resolvePending: the pending reply becomes the confirmed one, without duplicating', () => {
-    const start = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER)
+    const start = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER, [])
     const withPending = [...start, { ...pending('t1', 'bora', 10), replyTo: quote(10) }]
     const sent = reply(11, ME, 'bora', quote(10))
-    const resolved = resolvePending(withPending, 't1', sent, OTHER)
+    const resolved = resolvePending(withPending, 't1', sent, OTHER, [])
     expect(resolved.map((m) => m.tempId ?? m.id)).toEqual([10, 11])
     expect(resolved[1].replyTo).toEqual(quote(10))
     // o eco do stream que chega depois não duplica
-    expect(upsertMessages(resolved, [sent], OTHER)).toHaveLength(2)
+    expect(upsertMessages(resolved, [sent], OTHER, [])).toHaveLength(2)
   })
 
   it('a send that fails with reply_not_found no longer cites anything', () => {
     const list = [{ ...pending('t1', 'x', 0), replyTo: quote(1) }]
     expect(failPending(list, 't1', 'reply_not_found')[0]).toMatchObject({ failed: 'reply_not_found', replyTo: null })
     expect(failPending(list, 't1', 'offline')[0].replyTo).toEqual(quote(1))
+  })
+
+  it('a pending reply enters the list through the same deletion rule', () => {
+    const list = upsertMessages([], [msg(10, OTHER, 'oi')], OTHER, [])
+    const p = { ...pending('t1', 'bora', 10), replyTo: quote(3) }
+    expect(appendPending(list, p, [])[1].replyTo).toEqual(quote(3))
+    expect(appendPending(list, p, [3])[1].replyTo).toMatchObject({ deleted: true, body: '', hasImage: false })
+    const gone = markDeleted(upsertMessages([], [msg(3, OTHER, 'x')], OTHER, []), 3)
+    expect(appendPending(gone, p, [])[1].replyTo).toMatchObject({ deleted: true, body: '' })
+  })
+
+  it('isMessageGone reads the list and deletedIds', () => {
+    const cache = {
+      otherId: OTHER, otherUsername: 'kess', otherAvatarUrl: null, online: true, isFriend: true,
+      total: 1, pageSize: 30, loadedPages: 1, deletedIds: [7],
+      messages: markDeleted(upsertMessages([], [msg(3, OTHER, 'x'), msg(4, OTHER, 'y')], OTHER, []), 3),
+    }
+    expect(isMessageGone(cache, 3)).toBe(true)
+    expect(isMessageGone(cache, 7)).toBe(true)
+    expect(isMessageGone(cache, 4)).toBe(false)
+    expect(isMessageGone(undefined, 4)).toBe(false)
   })
 
   it('maps reply_not_found to its own localized key', () => {

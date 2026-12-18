@@ -1,10 +1,12 @@
-import { makeStyles, tokens } from '@fluentui/react-components'
+import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { quotePreview } from '../lib/chatQuote'
 import type { PartnerMessageQuote } from '../lib/tauri'
 
 const useStyles = makeStyles({
   quote: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     gap: '2px',
@@ -22,10 +24,17 @@ const useStyles = makeStyles({
     font: 'inherit',
     textAlign: 'start',
   },
+  // Na minha bolha o texto é branco sobre a cor da marca, já perto do limite
+  // de contraste: a citação não tem fundo nem opacidade próprios (a razão é a
+  // do corpo da bolha) e só a borda de 3px a marca.
+  quoteOwn: { backgroundColor: 'transparent' },
   quoteButton: {
     cursor: 'pointer',
     ':hover': { backgroundColor: 'color-mix(in srgb, currentColor 22%, transparent)' },
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
+  },
+  quoteButtonOwn: {
+    ':hover': { backgroundColor: 'transparent', textDecorationLine: 'underline' },
   },
   author: {
     fontSize: tokens.fontSizeBase200,
@@ -40,34 +49,61 @@ const useStyles = makeStyles({
     whiteSpace: 'nowrap',
     opacity: 0.9,
   },
+  textOwn: { opacity: 1 },
   deleted: { fontStyle: 'italic' },
   busy: { opacity: 0.6 },
+  hidden: {
+    position: 'absolute',
+    width: '1px',
+    height: '1px',
+    overflow: 'hidden',
+    clipPath: 'inset(50%)',
+    whiteSpace: 'nowrap',
+  },
 })
 
 /**
  * A mensagem que uma resposta cita, dentro da bolha. Com `onOpen` é um botão
  * (leva à original); sem ele, só texto (a original foi apagada). `authorName`
- * vazio não mostra autor: o dela foi removido.
+ * vazio não mostra autor: o dela foi removido. `own`: dentro da minha bolha.
  */
 export function ChatQuote({
   quote,
   authorName,
+  own = false,
   onOpen,
   busy = false,
 }: {
   quote: PartnerMessageQuote
   authorName: string
+  own?: boolean
   onOpen?: () => void
   busy?: boolean
 }) {
   const { t } = useTranslation()
   const s = useStyles()
+  const uid = useId()
+  const actionId = `${uid}-a`
+  const authorId = `${uid}-w`
+  const textId = `${uid}-t`
   const text = quotePreview(quote, { image: t('chat.imagePreview'), deleted: t('chat.deleted') })
-  const cls = [s.quote, onOpen ? s.quoteButton : '', busy ? s.busy : ''].filter(Boolean).join(' ')
+  const cls = mergeClasses(
+    s.quote,
+    own && s.quoteOwn,
+    onOpen && s.quoteButton,
+    onOpen && own && s.quoteButtonOwn,
+    busy && s.busy,
+  )
   const content = (
     <>
-      {authorName && <span className={s.author}>{authorName}</span>}
-      <span className={quote.deleted ? `${s.text} ${s.deleted}` : s.text}>{text}</span>
+      {authorName && (
+        <span id={authorId} className={s.author}>
+          {authorName}
+        </span>
+      )}
+      <span id={textId} className={mergeClasses(s.text, own && s.textOwn, quote.deleted && s.deleted)}>
+        {text}
+      </span>
     </>
   )
   if (!onOpen) {
@@ -77,16 +113,20 @@ export function ChatQuote({
       </div>
     )
   }
+  // O nome do botão é a ação mais o que ele mostra, lidos dos próprios trechos.
+  const labelledBy = [actionId, authorName ? authorId : null, textId].filter(Boolean).join(' ')
   return (
     <button
       type="button"
       className={cls}
       data-testid="chat-quote"
-      title={t('chat.openOriginal')}
-      aria-label={`${t('chat.openOriginal')}: ${authorName ? `${authorName}: ` : ''}${text}`}
+      aria-labelledby={labelledBy}
       aria-busy={busy ? true : undefined}
       onClick={onOpen}
     >
+      <span id={actionId} className={s.hidden}>
+        {t('chat.openOriginal')}
+      </span>
       {content}
     </button>
   )

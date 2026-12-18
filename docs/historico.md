@@ -622,10 +622,11 @@ Infra:
     mouse é bloqueado no app todo pelo `main.tsx` (commit 4850a4a7), então com o mouse responder é o
     botão Responder ao lado da bolha. Ao fechar a confirmação de apagar o foco volta ao botão da
     bolha (ou à conversa, se a mensagem sumiu); a linha com menu leva `data-nav-menu` para a dica
-    "MENU: Opções" do controle; Esc no campo com a faixa aberta cancela só a resposta. O salto zera `stickRef` antes de carregar e, depois de rolar,
-    lê a posição real para saber se está "embaixo" (uma mensagem nova não puxa a pessoa de volta; um
-    alvo no fim continua acompanhando). `chatQuote.ts`: `quoteOfMessage` (mesmas regras do servidor,
-    160 pontos de código) e `quotePreview`.
+    "MENU: Opções" do controle; Esc no campo com a faixa aberta cancela só a resposta. O salto zera
+    `stickRef` antes de carregar e, depois de rolar, lê a posição real para saber se está "embaixo"
+    (uma mensagem nova não puxa a pessoa de volta; um alvo no fim continua acompanhando).
+    `chatQuote.ts`: `quoteOfMessage` (mesmas regras do servidor, 160 pontos de código) e
+    `quotePreview`.
   - **Decisões**: citação com `senderId` vazio não mostra autor; o envio que termina depois de trocar
     de conversa já ficava na conversa certa (a tela é remontada por conversa e os resultados gravam no
     cache da chave de origem), e ganhou teste; o "Tentar de novo" de um `reply_not_found` sai sem
@@ -637,7 +638,24 @@ Infra:
     (storybook, que não carrega sem JavaScript): **não verificado**; o menu segue o padrão já usado no
     `GameCard`. serde (`#[serde(default)]`, `Option`, `rename_all`) conferido pelos testes, sem página
     consultada. Contrato do Alvanista: o da Task 3 do plano (`reply_to`, `reply_to_id`, `reply_not_found`).
-  - **Pendente**: conferir na tela com o app aberto (mouse, teclado e controle, temas claro e escuro).
+  - **Revisão final (rodada de correções)**:
+    - A citação na minha bolha não tem fundo nem opacidade próprios: a razão de contraste é a do corpo
+      da bolha, que passa em todos os temas, e só a borda de 3 px marca a citação. Na bolha da outra
+      pessoa e na faixa o visual continua (6,7 ou mais). As classes se combinam com `mergeClasses`.
+    - O envio vale o que é verdade na hora de enviar: depois do upload da imagem a faixa é lida de
+      novo, e cancelada ou com a original apagada a mensagem sai sem `replyToId` e sem citação. Tudo
+      que entra na lista passa pela mesma regra de apagados: `deletedIds` é parâmetro obrigatório de
+      `upsertMessages`, `resolvePending` e `appendPending` (a pendente).
+    - Foco: o salto leva o foco a um botão da bolha alcançada (Responder, Apagar, a citação) ou, sem
+      nenhum, à conversa, sem `tabindex` temporário; cancelar a resposta pelo X leva o foco ao campo;
+      o menu age sobre a mensagem viva (apagada com o menu aberto, nada de Copiar nem Responder); a
+      faixa some se a amizade acaba; Copiar avisa o resultado; uma busca que desiste devolve a
+      pessoa ao ponto onde estava e mostra o motivo da falha no aviso.
+    - O botão da citação se nomeia por `aria-labelledby` (ação, autor e trecho) e o
+      `aria-describedby` do campo aponta só para o texto da faixa.
+  - **Conferido e pendente**: a tela foi conferida em Chromium sem cabeça, com o backend do Tauri
+    simulado (temas escuro e claro, teclado e pulsos de controle). Falta conferir o app real no
+    WebView2 e no WebKitGTK e com um controle físico.
 
 - **2026-12-17: Correções da revisão das PRs #144 e #145 (artigos e galeria da comunidade)**.
   As duas PRs entraram na `main` (a #144 pelo merge do GitHub e a #145 num squash local por cima dela,

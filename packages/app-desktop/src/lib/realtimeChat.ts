@@ -194,7 +194,7 @@ export function upsertMessages(
   list: ThreadMessage[],
   incoming: PartnerMessage[],
   otherId: string,
-  deletedIds: readonly number[] = [],
+  deletedIds: readonly number[],
 ): ThreadMessage[] {
   const byId = new Map<number, ThreadMessage>()
   const pending: ThreadMessage[] = []
@@ -240,13 +240,32 @@ export function upsertMessages(
   return [...confirmed, ...stillPending.map((p) => settle(p, gone))]
 }
 
+/**
+ * A mensagem que acabou de ser enviada entra no fim da lista como pendente,
+ * pela mesma regra de tudo que entra: a citação de uma original apagada
+ * (da lista ou de `deletedIds`) já entra sem texto.
+ */
+export function appendPending(
+  list: ThreadMessage[],
+  pending: ThreadMessage,
+  deletedIds: readonly number[],
+): ThreadMessage[] {
+  return [...list, settle(pending, knownGone([list], deletedIds))]
+}
+
+/** `true` se `messageId` se sabe apagada nesta conversa (lista ou `deletedIds`). */
+export function isMessageGone(cache: ThreadCache | undefined, messageId: number): boolean {
+  if (!cache) return false
+  return knownGone([cache.messages], cache.deletedIds).has(messageId)
+}
+
 /** A resposta do envio chegou: a pendente `tempId` vira a mensagem `sent`. */
 export function resolvePending(
   list: ThreadMessage[],
   tempId: string,
   sent: PartnerMessage,
   otherId: string,
-  deletedIds: readonly number[] = [],
+  deletedIds: readonly number[],
 ): ThreadMessage[] {
   return upsertMessages(
     list.filter((m) => m.tempId !== tempId),
@@ -324,7 +343,7 @@ export function mergeThreadPage(
     pageSize: page.pageSize > 0 ? page.pageSize : THREAD_PAGE_SIZE,
     loadedPages: Math.max(prev?.loadedPages ?? 0, pageNo),
     deletedIds: prev?.deletedIds ?? [],
-    messages: upsertMessages(prev?.messages ?? [], page.items, page.otherId, prev?.deletedIds),
+    messages: upsertMessages(prev?.messages ?? [], page.items, page.otherId, prev?.deletedIds ?? []),
   }
 }
 

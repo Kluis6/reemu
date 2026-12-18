@@ -2810,6 +2810,8 @@ const en: Messages = {
     messageOptions: 'Message options',
     openOriginal: 'Go to the original message',
     originalNotFound: 'Could not open the original message.',
+    copied: 'Text copied.',
+    copyFailed: 'Could not copy the text.',
     close: 'Close',
   },
   parties: {

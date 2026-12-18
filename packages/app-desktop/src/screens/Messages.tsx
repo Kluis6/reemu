@@ -60,12 +60,14 @@ import {
   CONVERSATIONS_KEY,
   CONVERSATIONS_PAGE_SIZE,
   THREAD_PAGE_SIZE,
+  appendPending,
   charCount,
   conversationsKey,
   deleteInCache,
   failPending,
   hasOlderMessages,
   isAlvaId,
+  isMessageGone,
   markReadFrom,
   maxConfirmedId,
   mergeThreadPage,
@@ -324,6 +326,7 @@ const useStyles = makeStyles({
     padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
     borderRadius: tokens.borderRadiusLarge,
     overflowWrap: 'anywhere',
+    '&[data-flash]': { boxShadow: `0 0 0 3px ${tokens.colorBrandStroke1}` },
   },
   bubbleOther: { backgroundColor: 'var(--reemuSurface1)', color: tokens.colorNeutralForeground1 },
   bubbleOwn: {
@@ -408,7 +411,6 @@ const useStyles = makeStyles({
   systemOpen: { alignSelf: 'flex-start', fontStyle: 'normal' },
   rowActions: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px' },
   rowTools: { display: 'inline-flex', alignItems: 'center', gap: '2px' },
-  bubbleFlash: { boxShadow: `0 0 0 3px ${tokens.colorBrandStroke1}` },
   replyStrip: {
     display: 'flex',
     alignItems: 'center',
@@ -846,10 +848,13 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   // Responder: a mensagem citada (faixa sobre o campo de texto), o menu da
   // mensagem, a busca da original e a bolha que acabou de ser alcançada.
   const [replyTarget, setReplyTarget] = useState<PartnerMessageQuote | null>(null)
-  const [menuFor, setMenuFor] = useState<ThreadMessage | null>(null)
+  // O menu guarda só a chave da mensagem: o que ele mostra e faz vem da lista viva.
+  const [menuKey, setMenuKey] = useState<string | null>(null)
   const [searchingFrom, setSearchingFrom] = useState<number | null>(null)
-  const [jumpTo, setJumpTo] = useState<number | null>(null)
-  const [flashId, setFlashId] = useState<number | null>(null)
+  // Cada pedido de salto é um objeto novo: o efeito não precisa de reset.
+  const [jump, setJump] = useState<{ id: number } | null>(null)
+  const flashRef = useRef<{ el: Element; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const replyRef = useRef<PartnerMessageQuote | null>(null)
   const stripId = useId()
   // Imagem: o caminho escolhido (clipe ou arrastar), o envio em curso, o
   // arrastar por cima da janela e a imagem aberta em tamanho maior.
@@ -961,7 +966,9 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
     }
   }
 
-  const sendBody = (body: string, quote: PartnerMessageQuote | null = null) => {
+  const sendBody = (body: string, wanted: PartnerMessageQuote | null = null) => {
+    // O que vale é o que é verdade na hora de enviar: original apagada, sem citação.
+    const quote = wanted && !isMessageGone(readCache(), wanted.id) ? wanted : null
     const tempId = `tmp-${++tempSeq}`
     const pending: ThreadMessage = {
       id: -tempSeq,
@@ -981,7 +988,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       replyTo: quote,
     }
     stickRef.current = true
-    updateMessages((list) => [...list, pending])
+    updateMessages((list, c) => appendPending(list, pending, c.deletedIds))
     // Sem resposta, a chamada leva só os dois argumentos de sempre.
     const sending = quote
       ? alvanistaChatSend(otherId, body, quote.id)
@@ -1019,13 +1026,16 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const canSend = canWrite && !uploading && !tooLong && (count > 0 || attached !== null)
 
   // A imagem sobe primeiro; a mensagem sai com o texto e o `![alt](url)`.
-  const sendWithImage = async (path: string, text: string, quote: PartnerMessageQuote | null) => {
+  const sendWithImage = async (path: string, text: string) => {
     setUploading(true)
     try {
       const { url } = await alvanistaChatUploadImage(path)
       setAttached(null)
       setDraft('')
-      if (quote) setReplyTarget((cur) => (cur?.id === quote.id ? null : cur))
+      // A faixa é lida de novo: cancelada ou com a original apagada durante o
+      // envio da imagem, a mensagem sai sem citação.
+      const quote = replyRef.current
+      setReplyTarget(null)
       sendBody(composeMessageBody(text, { url, alt: t('chat.imageAlt') }), quote)
     } catch (err) {
       if (realtimeErrorCode(err) === 'needs_consent') {
@@ -1041,7 +1051,7 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const submit = () => {
     if (!canSend) return
     if (attached) {
-      void sendWithImage(attached, trimmed, activeReply)
+      void sendWithImage(attached, trimmed)
       return
     }
     setDraft('')
@@ -1141,12 +1151,15 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   // --- Responder ---------------------------------------------------------
 
   // A original foi apagada com a faixa aberta: a faixa sai, o rascunho fica.
-  const activeReply =
-    replyTarget &&
-    !cache?.deletedIds.includes(replyTarget.id) &&
-    !messages.some((m) => m.id === replyTarget.id && m.deleted)
-      ? replyTarget
-      : null
+  const activeReply = replyTarget && canWrite && !isMessageGone(cache, replyTarget.id) ? replyTarget : null
+  useLayoutEffect(() => {
+    replyRef.current = activeReply
+  })
+
+  // Uma função por pergunta, para a linha e o menu não discordarem.
+  const canCopyMessage = (m: ThreadMessage) => !m.deleted && !m.isSystem && copyableText(m.body) !== ''
+  const canDeleteMessage = (m: ThreadMessage) =>
+    m.senderId !== otherId && !m.tempId && !m.deleted && !m.isSystem
 
   const canReplyTo = (m: ThreadMessage) =>
     canWrite && !m.tempId && m.id > 0 && !m.deleted && !m.isSystem
@@ -1177,46 +1190,80 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
   const openMenu = (m: ThreadMessage, row: HTMLElement) => {
     const active = document.activeElement
     focusBackRef.current =
-      active instanceof HTMLElement && active !== document.body && listRef.current?.contains(active)
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== row &&
+      listRef.current?.contains(active)
         ? active
         : (row.querySelector<HTMLElement>('[data-reply-btn], [data-delete-btn]') ?? listRef.current)
-    setMenuFor(m)
+    setMenuKey(msgKey(m))
   }
 
   const copyMessage = (m: ThreadMessage) => {
     const text = copyableText(m.body)
-    if (text) void navigator.clipboard?.writeText(text).catch(() => {})
+    if (!text) return
+    const done = navigator.clipboard
+      ? navigator.clipboard.writeText(text)
+      : Promise.reject(new Error('clipboard'))
+    done.then(
+      () => push(sysToast(t('chat.copied'), 'Info')),
+      () => push(sysToast(t('chat.copyFailed'), 'Error')),
+    )
   }
 
-  // Alcança a bolha de `jumpTo` depois que ela existe na tela: sem animação
+  // Alcança a bolha do salto depois que ela existe na tela: sem animação
   // (a rolagem suave do painel atrasaria a leitura da posição) e, no fim,
   // "embaixo" vem da posição real, para uma mensagem que chegue depois não
   // puxar a pessoa de volta ao fim, nem deixar de acompanhar se o alvo for o fim.
+  // O foco vai a um botão da bolha (o que a navegação por controle alcança),
+  // ou à conversa se a bolha não tem nenhum.
   useLayoutEffect(() => {
-    if (jumpTo === null) return
-    const id = jumpTo
-    setJumpTo(null)
+    if (!jump) return
     const box = listRef.current
-    const row = box?.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+    const row = box?.querySelector<HTMLElement>(`[data-message-id="${jump.id}"]`)
     if (!box || !row) {
       push(sysToast(t('chat.originalNotFound'), 'Warning'))
       return
     }
     const active = document.activeElement
     if (!active || active === document.body || box.contains(active)) {
-      row.tabIndex = -1
-      row.addEventListener('blur', () => row.removeAttribute('tabindex'), { once: true })
-      row.focus({ preventScroll: true })
+      const target =
+        row.querySelector<HTMLElement>('[data-reply-btn]') ??
+        row.querySelector<HTMLElement>('[data-delete-btn]') ??
+        row.querySelector<HTMLElement>('button[data-testid="chat-quote"]') ??
+        box
+      target.focus({ preventScroll: true })
     }
     row.scrollIntoView({ block: 'center', behavior: 'instant' })
     stickRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < STICK_PX
-    setFlashId(id)
-  }, [jumpTo, push, t])
-  useEffect(() => {
-    if (flashId === null) return
-    const timer = setTimeout(() => setFlashId(null), FLASH_MS)
-    return () => clearTimeout(timer)
-  }, [flashId])
+    // O anel da bolha alcançada some sozinho.
+    const bubble = row.querySelector('[data-bubble]')
+    if (flashRef.current) {
+      clearTimeout(flashRef.current.timer)
+      flashRef.current.el.removeAttribute('data-flash')
+    }
+    if (bubble) {
+      bubble.setAttribute('data-flash', '')
+      flashRef.current = {
+        el: bubble,
+        timer: setTimeout(() => {
+          bubble.removeAttribute('data-flash')
+          flashRef.current = null
+        }, FLASH_MS),
+      }
+    }
+  }, [jump, push, t])
+  useEffect(
+    () => () => {
+      if (flashRef.current) clearTimeout(flashRef.current.timer)
+    },
+    [],
+  )
+
+  const menuMsg = menuKey === null ? undefined : messages.find((m) => msgKey(m) === menuKey)
+  const menuReply = menuMsg !== undefined && canReplyTo(menuMsg)
+  const menuCopy = menuMsg !== undefined && canCopyMessage(menuMsg)
+  const menuDelete = menuMsg !== undefined && canDeleteMessage(menuMsg)
 
   const readCache = () => qc.getQueryData<ThreadCache>(threadKey(account, otherId))
 
@@ -1229,38 +1276,56 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
     const wasStuck = stickRef.current
     stickRef.current = false
     if (had(readCache())) {
-      setJumpTo(targetId)
+      setJump({ id: targetId })
       return
     }
     const mine = {}
     searchRef.current = mine
     setSearchingFrom(hostId)
     let found = false
+    let failure: unknown = null
     try {
       for (let n = 0; n < JUMP_MAX_PAGES; n++) {
         const cur = readCache()
         if (!cur || !hasOlderMessages(cur)) break
+        // A pessoa fica onde estava enquanto as páginas entram em cima
+        // (o WebKitGTK não ancora a rolagem sozinho).
+        const el = listRef.current
+        anchorRef.current = el
+          ? {
+              fromBottom: el.scrollHeight - el.scrollTop,
+              firstKey: cur.messages.length ? msgKey(cur.messages[0]) : '',
+            }
+          : null
         const next = cur.loadedPages + 1
         const page = await alvanistaChatThread(otherId, { page: next, pageSize: cur.pageSize })
         if (!aliveRef.current) return
         qc.setQueryData<ThreadCache>(threadKey(account, otherId), (old) => mergeThreadPage(old, page, next))
+        // Deixa a página ser desenhada (e a rolagem ancorada) antes de medir a próxima.
+        await new Promise((r) => setTimeout(r, 0))
+        if (!aliveRef.current) return
         if (had(readCache())) {
           found = true
           break
         }
       }
-    } catch {
+    } catch (e) {
       found = false
+      failure = e
     } finally {
+      // `anchorRef` fica: a rolagem só se ajusta quando a última página é desenhada.
       if (searchRef.current === mine) searchRef.current = null
       if (aliveRef.current) setSearchingFrom(null)
     }
     if (!aliveRef.current) return
     if (found) {
-      setJumpTo(targetId)
+      setJump({ id: targetId })
     } else {
       stickRef.current = wasStuck
-      push(sysToast(t('chat.originalNotFound'), 'Warning'))
+      push({
+        ...sysToast(t('chat.originalNotFound'), 'Warning'),
+        ...(failure ? { detail: t(realtimeErrorKey(failure)) } : {}),
+      })
     }
   }
 
@@ -1352,9 +1417,8 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
           {messages.map((m) => {
             const own = m.senderId !== otherId
             const muted = m.deleted || m.isSystem
-            const canDelete = own && !m.tempId && !muted
-            const canCopy = !muted && copyableText(m.body) !== ''
-            const hasMenu = canReplyTo(m) || canCopy || canDelete
+            const canDelete = canDeleteMessage(m)
+            const hasMenu = canReplyTo(m) || canCopyMessage(m) || canDelete
             const quote = m.deleted ? null : (m.replyTo ?? null)
             return (
               <div
@@ -1374,19 +1438,20 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
                 }
               >
                 <div
+                  data-bubble=""
                   className={mergeClasses(
                     s.bubble,
                     own ? s.bubbleOwn : s.bubbleOther,
                     muted && s.bubbleMuted,
                     Boolean(m.tempId) && !m.failed && s.bubblePending,
                     Boolean(m.failed) && s.bubbleFailed,
-                    !m.tempId && flashId === m.id && s.bubbleFlash,
                   )}
                 >
                   {quote && (
                     <ChatQuote
                       quote={quote}
                       authorName={quoteAuthor(quote)}
+                      own={own}
                       onOpen={quote.deleted ? undefined : () => void openQuoted(m.id, quote.id)}
                       busy={searchingFrom === m.id}
                     />
@@ -1490,9 +1555,9 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
 
       <div className={s.composer}>
         {activeReply && (
-          <div className={s.replyStrip} id={stripId} data-testid="chat-reply-strip">
+          <div className={s.replyStrip} data-testid="chat-reply-strip">
             <ArrowReplyRegular aria-hidden />
-            <span className={s.replyStripText}>
+            <span className={s.replyStripText} id={stripId}>
               <Caption1 className={s.replyStripWho}>
                 {activeReply.senderId === otherId
                   ? t('chat.replyingTo', { user: name })
@@ -1511,7 +1576,10 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
               icon={<DismissRegular />}
               aria-label={t('chat.cancelReply')}
               title={t('chat.cancelReply')}
-              onClick={() => setReplyTarget(null)}
+              onClick={() => {
+                setReplyTarget(null)
+                composerRef.current?.focus()
+              }}
             />
           </div>
         )}
@@ -1619,26 +1687,22 @@ function ChatThread({ account, otherId }: { account: string | null; otherId: str
       </Dialog>
 
       <ChatMessageMenu
-        open={menuFor !== null}
-        onClose={() => setMenuFor(null)}
+        open={menuMsg !== undefined && (menuReply || menuCopy || menuDelete)}
+        onClose={() => setMenuKey(null)}
         onDismiss={() => {
-          setMenuFor(null)
+          setMenuKey(null)
           focusBack()
         }}
-        onReply={menuFor && canReplyTo(menuFor) ? () => startReply(menuFor) : undefined}
+        onReply={menuMsg && menuReply ? () => startReply(menuMsg) : undefined}
         onCopy={
-          menuFor && !menuFor.deleted && !menuFor.isSystem && copyableText(menuFor.body) !== ''
+          menuMsg && menuCopy
             ? () => {
-                copyMessage(menuFor)
+                copyMessage(menuMsg)
                 focusBack()
               }
             : undefined
         }
-        onDelete={
-          menuFor && menuFor.senderId !== otherId && !menuFor.tempId && !menuFor.deleted && !menuFor.isSystem
-            ? () => setToDelete(menuFor)
-            : undefined
-        }
+        onDelete={menuMsg && menuDelete ? () => setToDelete(menuMsg) : undefined}
       />
 
       <Dialog
