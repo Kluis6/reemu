@@ -587,6 +587,12 @@ Infra:
     botão só com ícone, com o nome na dica. Fundo dos seletores em `Surface3` (o preenchimento de 8%
     sumia sobre o card): contraste com o card de 1,37 a 1,56:1 nos temas medidos, contra cerca de
     1,2:1 antes (`docs/design/console-hub-ux.md`).
+  - **Ajustes depois**: o badge foi para o canto de baixo à esquerda, com fundo verde bem escuro e texto
+    verde (rampa `green` do `@fluentui/tokens`: fundo `shade50` `#031403`, texto `tint30` `#54b054`,
+    borda `primary`; contraste ≈ 7:1), fixo em qualquer tema por ficar sobre a imagem. O ícone de
+    configurações do shader (`--reemuShaderOptionsIcon`) passa a usar a cor primária do tema
+    (`colorBrandForeground1`) em vez do verde fixo; contraste com o fundo do botão de 6,9 a 21:1 nos
+    temas medidos.
 
 - **2026-12-17: Leitura de artigos do Alvanista dentro do ReEmu e tela de artigos no padrão do hub**.
   - **Tela `/artigos` (`Articles.tsx`)**: contador "Publicações N" no canto superior direito do card

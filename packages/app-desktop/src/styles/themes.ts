@@ -1057,7 +1057,10 @@ function make(
     reemuSettingsTileBg: "",
     reemuSelectedShaderBg: shaderBackground,
     reemuShaderOptionsBg: light ? "#fff" : "var(--colorNeutralBackground2)",
-    reemuShaderOptionsIcon: light ? "#287d24" : "#88d782",
+    // Ícone das configurações do shader na cor primária do tema (pedido do
+    // dono do projeto, 2026-12-19); `colorBrandForeground1` já é ajustado pra
+    // AA contra os neutros (ver `themes.test.ts`).
+    reemuShaderOptionsIcon: "var(--colorBrandForeground1)",
     reemuShaderOptionsFocus: light ? "#ffffff" : shaderOptionsFocus(ramp, shaderBackground),
     reemuBg1: bg.bg1,
     reemuBg2: bg.bg2,
@@ -1183,7 +1186,7 @@ function makeHighContrast(): ReEmuTheme {
     reemuSettingsTileBg: brandBackgroundFor(t.colorBrandBackground, t.colorNeutralForeground1, 3),
     reemuSelectedShaderBg: brandBackgroundFor(t.colorBrandBackground, "#ffffff", 7),
     reemuShaderOptionsBg: "var(--colorNeutralBackground2)",
-    reemuShaderOptionsIcon: "#88d782",
+    reemuShaderOptionsIcon: t.colorBrandForeground1,
     reemuShaderOptionsFocus: t.colorStrokeFocus2,
     reemuBg1: bg,
     reemuBg2: bg,

@@ -55,14 +55,26 @@ const useStyles = makeStyles({
     alignItems: 'stretch',
     minWidth: 0,
   },
-  // Shader ativo sobre a imagem, no canto de cima. Badge "placed on top" do
-  // que ele descreve, texto curto (Fluent 2 › Badge › Usage).
+  // Shader ativo sobre a imagem, no canto de baixo à esquerda (pedido do dono
+  // do projeto, 2026-12-19). Badge "placed on top" do que ele descreve, texto
+  // curto (Fluent 2 › Badge › Usage).
   activeBadge: {
     position: 'absolute',
-    top: tokens.spacingVerticalM,
+    bottom: tokens.spacingVerticalM,
     left: tokens.spacingHorizontalM,
     maxWidth: `calc(100% - 2 * ${tokens.spacingHorizontalM})`,
     pointerEvents: 'none',
+  },
+  // Shader ligado: verde escuro com texto verde (pedido do dono do projeto,
+  // 2026-12-19). Cores da rampa `green` do Fluent (@fluentui/tokens,
+  // global/colors): fundo no tom mais escuro (shade50, pedido de fundo "bem
+  // escuro"), texto e borda do par `colorPaletteGreen*` do tema escuro
+  // (Foreground1 = tint30, Border1 = primary). Fixas em qualquer tema porque
+  // o badge fica sempre sobre a imagem. Contraste do texto ≈ 7:1.
+  activeOn: {
+    backgroundColor: '#031403',
+    color: '#54b054',
+    border: '1px solid #107c10',
   },
   // "Badges don't have a built-in max-width" (Fluent 2 › Badge › Usage): o
   // corte do nome longo de um preset do pacote é nosso.
@@ -177,7 +189,7 @@ export function ShaderPreview({
           imagem é a original */}
       {activeLabel && (
         <Badge
-          className={s.activeBadge}
+          className={mergeClasses(s.activeBadge, on && s.activeOn)}
           appearance="filled"
           size="large"
           color={on ? 'success' : 'informative'}
