@@ -227,6 +227,30 @@ describe('SettingsVideo', () => {
     expect(mocks.setAspect).toHaveBeenCalledWith('default', '', '16:9')
   })
 
+  it('hides the default shader hint and shows the scope selector and the active shader badge', async () => {
+    mocks.getShaderInfo.mockResolvedValue({
+      active: 'crt',
+      available: ['plain', 'crt', 'lcd'],
+      curated: [],
+      gpu: true,
+    })
+    await mount('shaders')
+
+    expect(host.textContent).not.toContain('Shader padrão pra todos os jogos')
+    expect(
+      [...host.querySelectorAll('button')].some((b) =>
+        b.getAttribute('aria-label')?.startsWith('Aplicar em:'),
+      ),
+    ).toBe(true)
+    expect(host.querySelector('[data-testid="shader-preview-active"]')?.textContent).toBe('CRT')
+    // a plataforma aparece desabilitada enquanto o escopo é "Todos os jogos"
+    const platformBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Plataforma:'),
+    )
+    expect(platformBtn?.disabled).toBe(true)
+    expect(mocks.getShaderParams).toHaveBeenCalledWith('default')
+  })
+
   it('switches shader scope to a specific platform and sets or inherits shader', async () => {
     mocks.getShaderInfo.mockResolvedValue({
       active: 'crt',
@@ -268,9 +292,8 @@ describe('SettingsVideo', () => {
     expect(mocks.getShaderParams).toHaveBeenCalledWith('system', undefined, 'snes')
 
     // Click 'Usar o padrão' button to clear platform override
-    const resetBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
-      (b) => b.textContent === 'Usar o padrão',
-    )
+    // botão só com ícone abaixo da prévia: o nome vem da dica (aria-label)
+    const resetBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Usar o padrão"]')
     expect(resetBtn).not.toBeNull()
     await act(async () => {
       resetBtn!.click()

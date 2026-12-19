@@ -1,4 +1,5 @@
 import {
+  Badge,
   Caption1,
   Spinner,
   Tab,
@@ -10,7 +11,7 @@ import {
 } from '@fluentui/react-components'
 import { EyeOffRegular, EyeRegular } from '@fluentui/react-icons'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlobUrl } from '../hooks/useBlobUrl'
 import { renderShaderPreview, shaderPreviewSource, type PreviewScene } from '../lib/tauri'
@@ -19,16 +20,58 @@ import { renderShaderPreview, shaderPreviewSource, type PreviewScene } from '../
 const OUT_W = 960
 const OUT_H = 720
 
+/** Altura da área abaixo da imagem (`footer`): um `SelectBlock` compacto. */
+const FOOTER_H = 52
+/** Espaço entre a imagem e o `footer`. */
+const FOOTER_GAP = 16
+/** Com `fill`: barra (42) + 6 de margem + 8 de `gap` até a imagem. */
+const BAR_SPACE = 42 + 6 + 8
+
 const useStyles = makeStyles({
   root: {
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
   },
-  // `fill`: a prévia na altura inteira da coluna, a imagem cobrindo o quadro
-  rootFill: { height: '100%', minHeight: 0 },
-  frameFill: { aspectRatio: 'auto', flexGrow: 1, minHeight: 0 },
-  imgCover: { objectFit: 'cover' },
+  // `fill`: a prévia ocupa a coluna. A imagem fica sempre em 4:3, sem cortar
+  // as bordas (pedido do dono do projeto, 2026-12-19): usa a largura da
+  // coluna e, se a altura não der, a prévia inteira (barra, imagem e
+  // `footer`) estreita junto, pra as bordas continuarem alinhadas. A conta
+  // usa a altura do container de tamanho mais próximo (`cqh`), que é a área
+  // das colunas em Configurações › Shaders (`columnsBox`, mesma altura da
+  // coluna).
+  rootFill: {
+    width: `min(100%, calc((100cqh - ${BAR_SPACE}px) * 4 / 3))`,
+    minHeight: 0,
+  },
+  rootFillFooter: {
+    width: `min(100%, calc((100cqh - ${BAR_SPACE + FOOTER_GAP + FOOTER_H}px) * 4 / 3))`,
+  },
+  footer: {
+    height: `${FOOTER_H}px`,
+    marginTop: `${FOOTER_GAP - 8}px`,
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'stretch',
+    minWidth: 0,
+  },
+  // Shader ativo sobre a imagem, no canto de cima. Badge "placed on top" do
+  // que ele descreve, texto curto (Fluent 2 › Badge › Usage).
+  activeBadge: {
+    position: 'absolute',
+    top: tokens.spacingVerticalM,
+    left: tokens.spacingHorizontalM,
+    maxWidth: `calc(100% - 2 * ${tokens.spacingHorizontalM})`,
+    pointerEvents: 'none',
+  },
+  // "Badges don't have a built-in max-width" (Fluent 2 › Badge › Usage): o
+  // corte do nome longo de um preset do pacote é nosso.
+  badgeText: {
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   // Barra acima da imagem, da mesma largura dela: cenas à esquerda, ligar/
   // desligar o shader à direita. 24 até a imagem (8 do `gap` + 16).
   bar: {
@@ -41,6 +84,10 @@ const useStyles = makeStyles({
     minHeight: '32px',
     marginBottom: '16px',
   },
+  // `fill` (Configurações › Shaders): a barra na altura das abas da lista ao
+  // lado (TabList medium, 42) e a imagem começando junto com a lista
+  // (42 + 6 + 8 de `gap`), com os textos das duas colunas na mesma linha.
+  barFill: { minHeight: '42px', marginBottom: '6px' },
   tabs: {
     // raio padrão do ReEmu (4) no lugar da pílula do `filled-circular`
     '& .fui-Tab': { borderRadius: tokens.borderRadiusMedium },
@@ -81,7 +128,19 @@ const useStyles = makeStyles({
  * shader já carregado. Renderizada na GPU pelo mesmo código do jogo
  * (`render_shader_preview`), com os mesmos parâmetros.
  */
-export function ShaderPreview({ reloadKey, fill = false }: { reloadKey: string; fill?: boolean }) {
+export function ShaderPreview({
+  reloadKey,
+  fill = false,
+  activeLabel,
+  footer,
+}: {
+  reloadKey: string
+  fill?: boolean
+  /** Nome do shader ativo, num badge verde sobre a imagem. */
+  activeLabel?: string
+  /** Conteúdo abaixo da imagem (só com `fill`), na altura de `FOOTER_H`. */
+  footer?: ReactNode
+}) {
   const { t } = useTranslation()
   const s = useStyles()
   const [scene, setScene] = useState<PreviewScene>('2d')
@@ -104,11 +163,51 @@ export function ShaderPreview({ reloadKey, fill = false }: { reloadKey: string; 
   const after = useBlobUrl(preview.data)
   const shown = on ? after : before
 
+  const frame = (
+    <div className={s.frame}>
+      {shown && (
+        <img
+          className={s.img}
+          src={shown}
+          alt={on ? t('video.preview.shader') : t('video.preview.original')}
+          draggable={false}
+        />
+      )}
+      {/* o shader que está valendo; com o shader desligado na prévia, a
+          imagem é a original */}
+      {activeLabel && (
+        <Badge
+          className={s.activeBadge}
+          appearance="filled"
+          size="large"
+          color={on ? 'success' : 'informative'}
+          data-testid="shader-preview-active"
+        >
+          <span className={s.badgeText}>
+            {on ? activeLabel : t('video.preview.original')}
+          </span>
+        </Badge>
+      )}
+      {on && preview.isFetching && (
+        <div className={s.busy}>
+          <Spinner size="small" />
+        </div>
+      )}
+      {/* a prévia falhou (preset que o WebGPU recusa): o aviso no lugar
+          da imagem */}
+      {on && preview.isError && !preview.isFetching && (
+        <div className={s.busy}>
+          <Caption1 className={s.error}>{t('video.preview.error')}</Caption1>
+        </div>
+      )}
+    </div>
+  )
+
   return (
-    <div className={mergeClasses(s.root, fill && s.rootFill)}>
+    <div className={mergeClasses(s.root, fill && s.rootFill, fill && !!footer && s.rootFillFooter)}>
       {/* Aparência de botão: `filled-circular` do próprio TabList do Fluent
           (pílulas; a escolhida preenchida na cor do tema). */}
-      <div className={s.bar}>
+      <div className={mergeClasses(s.bar, fill && s.barFill)}>
         <TabList
           className={s.tabs}
           appearance="filled-circular"
@@ -130,28 +229,8 @@ export function ShaderPreview({ reloadKey, fill = false }: { reloadKey: string; 
           {on ? t('video.preview.on') : t('video.preview.off')}
         </ToggleButton>
       </div>
-      <div className={mergeClasses(s.frame, fill && s.frameFill)}>
-        {shown && (
-          <img
-            className={mergeClasses(s.img, fill && s.imgCover)}
-            src={shown}
-            alt={on ? t('video.preview.shader') : t('video.preview.original')}
-            draggable={false}
-          />
-        )}
-        {on && preview.isFetching && (
-          <div className={s.busy}>
-            <Spinner size="small" />
-          </div>
-        )}
-        {/* a prévia falhou (preset que o WebGPU recusa): o aviso no lugar
-            da imagem */}
-        {on && preview.isError && !preview.isFetching && (
-          <div className={s.busy}>
-            <Caption1 className={s.error}>{t('video.preview.error')}</Caption1>
-          </div>
-        )}
-      </div>
+      {frame}
+      {fill && footer && <div className={s.footer}>{footer}</div>}
     </div>
   )
 }

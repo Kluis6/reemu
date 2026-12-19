@@ -568,6 +568,26 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-19: Configurações › Shaders — prévia em 4:3, "Aplicar em" abaixo da imagem e shader ativo num badge**.
+  - **Prévia (`ShaderPreview.tsx`)**: a imagem (960×720) deixa de usar `object-fit: cover`, que cortava
+    as laterais numa coluna mais estreita que 4:3. Agora ocupa a largura da coluna e, se a altura não
+    der, a prévia inteira (barra, imagem e área de baixo) estreita junto pela altura do `columnsBox`
+    (`cqh`), com as bordas alinhadas. A barra das cenas fica na altura das abas da lista (42 px), com
+    os textos das duas colunas na mesma linha.
+  - **Badge do shader ativo**: `Badge` `filled`/`success` (verde) no canto da imagem com o nome do
+    shader que vale no escopo escolhido; com o shader desligado na prévia, "Original" em
+    `informative`. Fontes: Fluent 2 › Badge › Usage (badge "placed on top" do que descreve, texto
+    curto, sem largura máxima própria, por isso o corte com reticências é nosso)
+    <https://fluent2.microsoft.design/components/web/react/core/badge/usage>; valores de `color`,
+    `appearance` e `size` conferidos nos tipos do `@fluentui/react-badge` 9.5.9 instalado.
+  - **`SettingsVideo.tsx`**: a dica "Shader padrão pra todos os jogos…" fica escondida
+    (`SHOW_SHADER_HINT`). "Aplicar em" foi para baixo da prévia, em duas metades fixas: "Aplicar em"
+    na 1ª, já no tamanho final; "Plataforma" na 2ª, sempre visível e desabilitada (texto e chevron em
+    `colorNeutralForegroundDisabled`) enquanto o escopo é "Todos os jogos"; "Usar o padrão" virou
+    botão só com ícone, com o nome na dica. Fundo dos seletores em `Surface3` (o preenchimento de 8%
+    sumia sobre o card): contraste com o card de 1,37 a 1,56:1 nos temas medidos, contra cerca de
+    1,2:1 antes (`docs/design/console-hub-ux.md`).
+
 - **2026-12-17: Leitura de artigos do Alvanista dentro do ReEmu e tela de artigos no padrão do hub**.
   - **Tela `/artigos` (`Articles.tsx`)**: contador "Publicações N" no canto superior direito do card
     (`hub.stat`, como na Minha rede); busca à esquerda com os filtros Todos, Destaques e ReEmu e os

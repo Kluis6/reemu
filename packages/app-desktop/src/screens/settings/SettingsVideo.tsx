@@ -7,6 +7,7 @@ import {
   tokens,
   Subtitle2,
   Card,
+  Tooltip,
 } from '@fluentui/react-components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -16,6 +17,7 @@ import { SelectBlock } from '../../components/SettingBlock'
 import { ShaderParams } from '../../components/ShaderParams'
 import { ShaderPreview } from '../../components/ShaderPreview'
 import * as M from '../../styles/metrics'
+import { TOOLTIP_POSITION } from '../../lib/tooltip'
 import { usePanelSlideStyles } from '../../lib/motion'
 import { errorToast, sysToast, shaderIssueToast } from '../../lib/toast'
 import {
@@ -56,6 +58,10 @@ const isBuiltin = (n: string): n is Builtin => (BUILTIN as readonly string[]).in
 // ora (pedido do usuário); a importação ficou no backlog (TASKS.md ›
 // Funcionalidades).
 const SHOW_BEZEL_PACK_TOOLS = false
+
+// Dica "Shader padrão pra todos os jogos…": escondida por ora a pedido do dono
+// do projeto (2026-12-19). O seletor "Aplicar em" foi pra baixo da prévia.
+const SHOW_SHADER_HINT = false
 
 const useStyles = makeStyles({
   // Página de Shaders na altura útil do card (o SettingsLayout dá a altura).
@@ -118,6 +124,54 @@ const useStyles = makeStyles({
   scopeSelect: {
     flex: '1 1 220px',
     maxWidth: '340px',
+  },
+  // Abaixo da prévia: duas metades fixas, na altura do `footer` da prévia.
+  // "Aplicar em" fica sempre na 1ª, já no tamanho que tem com a plataforma
+  // escolhida (pedido do dono do projeto, 2026-12-19); a 2ª recebe a
+  // plataforma e o botão de voltar ao padrão.
+  scopeBarFooter: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    columnGap: tokens.spacingHorizontalM,
+    alignItems: 'stretch',
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  scopePlatformCell: {
+    display: 'flex',
+    alignItems: 'stretch',
+    columnGap: tokens.spacingHorizontalS,
+    minWidth: 0,
+  },
+  // Valor numa linha só, cortado com reticências quando falta largura (o nome
+  // inteiro continua no `aria-label` do seletor). Fundo `Surface3` (o card é
+  // `Surface1`): o preenchimento de 8% do bloco sumia sobre o card em alguns
+  // temas (docs/design/console-hub-ux.md: elementos internos sobem para
+  // `Surface2`/`Surface3`).
+  scopeSelectFooter: {
+    flex: '1 1 0',
+    minWidth: 0,
+    maxWidth: 'none',
+    backgroundColor: 'var(--reemuSurface3)',
+    ':hover': { backgroundColor: 'var(--reemuSurface3Hover)' },
+    ':hover:active': { backgroundColor: 'var(--reemuSurface3Pressed)' },
+    '& .fui-Text': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  },
+  // Desabilitado: o mesmo fundo, sem reação ao mouse, e texto e chevron apagados.
+  scopeSelectDisabled: {
+    cursor: 'not-allowed',
+    ':hover': { backgroundColor: 'var(--reemuSurface3)' },
+    ':hover:active': { backgroundColor: 'var(--reemuSurface3)' },
+    '& .fui-Text, & svg': { color: tokens.colorNeutralForegroundDisabled },
+  },
+  // Só o ícone (o nome vem da dica), no mesmo fundo e altura dos seletores.
+  scopeResetIcon: {
+    flexShrink: 0,
+    height: 'auto',
+    minWidth: '52px',
+    backgroundColor: 'var(--reemuSurface3)',
+    ':hover': { backgroundColor: 'var(--reemuSurface3Hover)' },
+    ':hover:active': { backgroundColor: 'var(--reemuSurface3Pressed)' },
   },
 })
 
@@ -352,11 +406,36 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
       settingsFor={settingsFor}
     />
   )
-  const scopeControls = (
-    <div className={st.scopeBar}>
+  const resetToDefault = () => {
+    setParamsOpen(false)
+    pick.mutate('')
+  }
+  const platformSelect = (inFooter: boolean, disabled = false) => (
+    <SelectBlock
+      compact
+      disabled={disabled}
+      className={mergeClasses(
+        st.scopeSelect,
+        inFooter && st.scopeSelectFooter,
+        disabled && st.scopeSelectDisabled,
+      )}
+      label={t('common.platform')}
+      value={activeSystemId}
+      options={platforms.map(([id, label]) => ({
+        value: id,
+        label: systemShaders[id] ? `${label} (${shaderLabel(systemShaders[id])})` : label,
+      }))}
+      onChange={(v) => {
+        setShaderSystemId(v)
+        setParamsOpen(false)
+      }}
+    />
+  )
+  const scopeControls = (inFooter: boolean) => (
+    <div className={mergeClasses(st.scopeBar, inFooter && st.scopeBarFooter)}>
       <SelectBlock
         compact
-        className={st.scopeSelect}
+        className={mergeClasses(st.scopeSelect, inFooter && st.scopeSelectFooter)}
         label={t('video.shaderScopeLabel')}
         value={shaderScope}
         options={[
@@ -368,33 +447,36 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
           setParamsOpen(false)
         }}
       />
-      {shaderScope === 'system' && (
+      {inFooter ? (
+        // Abaixo da prévia a plataforma aparece sempre, desabilitada enquanto
+        // o escopo é "Todos os jogos" (pedido do dono do projeto, 2026-12-19).
+        <div className={st.scopePlatformCell}>
+          {platformSelect(true, shaderScope !== 'system')}
+          {shaderScope === 'system' && selectedShader !== '' && (
+            <Tooltip
+              content={t('video.resetToDefault')}
+              relationship="label"
+              positioning={TOOLTIP_POSITION}
+            >
+              <Button
+                className={st.scopeResetIcon}
+                appearance="subtle"
+                icon={<ArrowResetRegular />}
+                disabled={pick.isPending}
+                onClick={resetToDefault}
+              />
+            </Tooltip>
+          )}
+        </div>
+      ) : shaderScope === 'system' && (
         <>
-          <SelectBlock
-            compact
-            className={st.scopeSelect}
-            label={t('common.platform')}
-            value={activeSystemId}
-            options={platforms.map(([id, label]) => ({
-              value: id,
-              label: systemShaders[id]
-                ? `${label} (${shaderLabel(systemShaders[id])})`
-                : label,
-            }))}
-            onChange={(v) => {
-              setShaderSystemId(v)
-              setParamsOpen(false)
-            }}
-          />
+          {platformSelect(false)}
           {selectedShader !== '' && (
             <Button
               appearance="subtle"
               icon={<ArrowResetRegular />}
               disabled={pick.isPending}
-              onClick={() => {
-                setParamsOpen(false)
-                pick.mutate('')
-              }}
+              onClick={resetToDefault}
             >
               {t('video.resetToDefault')}
             </Button>
@@ -414,8 +496,9 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
         maxWidth: !data.gpu ? 460 : 'none',
       }}
     >
-      <Caption1>{data.gpu ? t('video.gpuHint') : t('video.noGpu')}</Caption1>
-      {scopeControls}
+      {!data.gpu && <Caption1>{t('video.noGpu')}</Caption1>}
+      {SHOW_SHADER_HINT && data.gpu && <Caption1>{t('video.gpuHint')}</Caption1>}
+      {!data.gpu && scopeControls(false)}
 
       {!data.gpu && presetPicker}
 
@@ -483,6 +566,8 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
             <ShaderPreview
               reloadKey={`${shaderScope}:${shaderScope === 'system' ? activeSystemId : ''}:${resolvedShader}:${activeParams.dataUpdatedAt}#${paramsRev}`}
               fill
+              activeLabel={activeName}
+              footer={scopeControls(true)}
             />
           </div>
         </div>
