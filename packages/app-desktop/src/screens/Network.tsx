@@ -86,10 +86,13 @@ const useStyles = makeStyles({
   // entre as linhas de BIOS e Núcleos.
   contactGrid: { gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalS },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
+  // 8 px entre o cartão e o botão de mensagem, como entre um cartão e o de
+  // baixo: o anel de foco fica 6 px para fora (`index.css`) e, com 4 px, o
+  // anel de um passava por baixo do outro.
   contactRow: {
     display: 'flex',
     alignItems: 'stretch',
-    gap: tokens.spacingHorizontalXS,
+    gap: tokens.spacingHorizontalS,
     minWidth: 0,
   },
   contactCard: {
@@ -97,9 +100,23 @@ const useStyles = makeStyles({
     flex: '1 1 0',
     minWidth: 0,
   },
+  // Mesma altura do cartão ao lado e largura igual à altura (quadrado), com
+  // o fundo do cartão (pedido do usuário, 2026-12-20). `alignSelf: stretch`
+  // dá a altura; `aspect-ratio` tira a largura dela.
   messageBtn: {
-    alignSelf: 'center',
+    alignSelf: 'stretch',
     flexShrink: 0,
+    height: 'auto',
+    aspectRatio: '1 / 1',
+    minWidth: 0,
+    maxWidth: 'none',
+    padding: 0,
+    borderRadius: tokens.borderRadiusLarge,
+    '--reemuFocusRadius': tokens.borderRadiusLarge,
+    backgroundColor: 'var(--reemuSurface2)',
+    ':hover': { backgroundColor: 'var(--reemuSurface2Hover)' },
+    ':hover:active': { backgroundColor: 'var(--reemuSurface2Pressed)' },
+    '& .fui-Button__icon': { fontSize: '24px', width: '24px', height: '24px' },
   },
   avatarWrap: {
     position: 'relative',
@@ -540,7 +557,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
       <header className={catalog.header}>
         <div className={s.filters}>
           <SearchBox
-            className={s.search}
+            className={mergeClasses('reemu-no-ring reemu-list-search', s.search)}
             appearance="filled-darker"
             size="medium"
             data-local-search=""

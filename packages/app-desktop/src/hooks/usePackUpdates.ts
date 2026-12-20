@@ -77,7 +77,7 @@ export function usePackUpdates() {
       bezelCount,
       i18n.t("notifications.bezelUpdatesTitle", { count: bezelCount }),
       i18n.t("notifications.bezelUpdatesSummary"),
-      "/settings/aparencia/decoracoes/molduras",
+      "/settings/emuladores/decoracoes/molduras",
     );
   }, [bezelCount]);
 
@@ -89,7 +89,7 @@ export function usePackUpdates() {
       shaderPack ? 1 : 0,
       i18n.t("notifications.shaderPackUpdateTitle"),
       i18n.t("notifications.shaderPackUpdateSummary"),
-      "/settings/aparencia/decoracoes/shaders",
+      "/settings/emuladores/decoracoes/shaders",
     );
   }, [shaderPack]);
 

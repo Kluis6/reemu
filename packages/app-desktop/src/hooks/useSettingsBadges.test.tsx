@@ -16,8 +16,8 @@ it("counts a category once while retaining every item's count, even after readin
   const { upsert, markAllRead } = useNotificationStore.getState();
   for (const [id, route, count] of [
     ["core-updates", "/settings/emuladores/nucleos", 7],
-    ["bezel-updates", "/settings/aparencia/decoracoes/molduras", 4],
-    ["shader-pack-update", "/settings/aparencia/decoracoes/shaders", 1],
+    ["bezel-updates", "/settings/emuladores/decoracoes/molduras", 4],
+    ["shader-pack-update", "/settings/emuladores/decoracoes/shaders", 1],
     ["other", "/settings/sincronizacao", 100],
   ] as const) {
     upsert({ id, route, count, kind: "notice", title: "", summary: "", at: 1, read: false });
@@ -32,14 +32,14 @@ it("counts a category once while retaining every item's count, even after readin
       countFor("/settings/metadata"),
       countFor("/settings/emuladores"),
       countFor("/settings/aparencia"),
-      countFor("/settings/aparencia/decoracoes"),
-      countFor("/settings/aparencia/decoracoes/molduras"),
-      countFor("/settings/aparencia/decoracoes/shaders"),
+      countFor("/settings/emuladores/decoracoes"),
+      countFor("/settings/emuladores/decoracoes/molduras"),
+      countFor("/settings/emuladores/decoracoes/shaders"),
     ].join(",")}</>;
   }
   try {
     await act(async () => root.render(<QueryClientProvider client={qc}><Counts /></QueryClientProvider>));
-    expect(host.textContent).toBe("3,12,7,5,5,4,1");
+    expect(host.textContent).toBe("2,12,12,0,5,4,1");
   } finally {
     await act(async () => root.unmount());
     qc.clear();

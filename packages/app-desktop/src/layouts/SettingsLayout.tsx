@@ -90,7 +90,7 @@ export function SettingsLayout() {
   const [, , catKey, sub, detail] = pathname.split("/");
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
   const coreList = catKey === "emuladores" && sub === "nucleos" && !detail;
-  const decorations = catKey === "aparencia" && sub === "decoracoes";
+  const decorations = catKey === "emuladores" && sub === "decoracoes";
   // Lista que rola por dentro, com o cabeçalho (busca, abas) parado.
   const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && detail === "molduras") ||
     (catKey === "emuladores" && sub === "bios");
@@ -117,10 +117,10 @@ export function SettingsLayout() {
   if (section) {
     const label = t(`settings.tabs.${section.id}`);
     if (decorations) {
-      crumbs.push({ label, to: "/settings/aparencia" });
+      crumbs.push({ label, to: "/settings/emuladores" });
       crumbs.push({
         label: t("settings.tabs.video"),
-        to: detail ? "/settings/aparencia/decoracoes" : undefined,
+        to: detail ? "/settings/emuladores/decoracoes" : undefined,
       });
       if (detail) {
         crumbs.push({

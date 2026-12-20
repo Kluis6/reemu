@@ -419,7 +419,7 @@ export function Rankings() {
         data-local-search=""
         aria-label={t('rankings.searchPlaceholder')}
         appearance="filled-darker"
-        className={s.search}
+        className={mergeClasses('reemu-no-ring reemu-list-search', s.search)}
         placeholder={t('rankings.searchPlaceholder')}
         value={search}
         onChange={(_, d) => setSearch(d.value)}

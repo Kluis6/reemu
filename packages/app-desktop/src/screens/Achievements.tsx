@@ -65,6 +65,7 @@ import {
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useSearchStore } from '../stores/useSearchStore'
 import { usePagePanelStyles } from '../styles/pagePanel'
+import { useSettingsCatalogStyles } from '../styles/settingsList'
 import { useBrowseStyles, useTabStyles } from '../styles/xbox'
 import { pickText } from './profile/profileData'
 
@@ -76,17 +77,10 @@ const GAME_ACHIEVEMENTS_STALE_MS = 2 * 60 * 1000
 const SORT_KEYS: readonly AchievementSortMode[] = ['activity', 'title', 'playtime', 'recent']
 
 const useStyles = makeStyles({
+  // O card e a rolagem seguem BIOS e Núcleos (`paneFixed` e
+  // `useSettingsCatalogStyles`, pedido do dono do projeto, 2026-12-20): 24 px
+  // nos quatro lados, as abas paradas e só o conteúdo da aba rolando.
   panel: { flexDirection: 'column' },
-  header: {
-    flexShrink: 0,
-    // 24 px em cima e dos lados, como o resto do card geral; embaixo, a
-    // lista já começa com os 24 px do `pane` (os 4 px evitam a barra de
-    // rolagem: os ícones dos botões passam 3 px da caixa).
-    padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
-  },
-  pane: {
-    minHeight: 0,
-  },
   content: {
     display: 'flex',
     flexDirection: 'column',
@@ -618,6 +612,7 @@ function AchievementGameCard({
 export function Achievements() {
   const { t, i18n } = useTranslation()
   const panel = usePagePanelStyles()
+  const catalog = useSettingsCatalogStyles()
   const s = useStyles()
   const b = useBrowseStyles()
   const tb = useTabStyles()
@@ -963,7 +958,8 @@ export function Achievements() {
               <div className={s.toolbar} role="region" aria-label={t('achievementsHub.libraryTitle')}>
                 <SearchBox
                   appearance="filled-darker"
-                  className={mergeClasses('reemu-list-search', s.searchBox)}
+                  data-local-search=""
+                  className={mergeClasses('reemu-no-ring reemu-list-search', s.searchBox)}
                   value={localQuery}
                   placeholder={t('achievementsHub.searchPlaceholder')}
                   onChange={(_, d) => setLocalQuery(d.value)}
@@ -1292,7 +1288,8 @@ export function Achievements() {
               <div className={s.toolbar}>
                 <SearchBox
                   appearance="filled-darker"
-                  className={mergeClasses('reemu-list-search', s.searchBox)}
+                  data-local-search=""
+                  className={mergeClasses('reemu-no-ring reemu-list-search', s.searchBox)}
                   value={alvaSearch}
                   placeholder={t('achievementsHub.alvaSearchPlaceholder')}
                   onChange={(_, d) => setAlvaSearch(d.value)}
@@ -1405,28 +1402,32 @@ export function Achievements() {
       <div className={panel.page}>
         <h1 className={mergeClasses(panel.title, 'reemu-on-wallpaper')}>{t('nav.achievements')}</h1>
         <div className={mergeClasses(panel.card, s.panel)}>
-          <header className={s.header}>
-            <TabList
-              aria-label={t('nav.achievements')}
-              className={mergeClasses(tb.tabs, s.tabsAligned)}
-              selectedValue={tab}
-              onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
-            >
-              <Tab value="ra" id={`${panelId}-ra`} aria-controls={panelId}>RetroAchievements</Tab>
-              <Tab value="alvanista" id={`${panelId}-alvanista`} aria-controls={panelId}>
-                {t('achievements.alvanistaTab')}
-              </Tab>
-            </TabList>
-          </header>
-          <div
-            key={tab}
-            id={panelId}
-            role="tabpanel"
-            aria-labelledby={`${panelId}-${tab}`}
-            className={mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)}
-          >
-            <div className={s.content}>
-              {tab === 'ra' ? renderRetroAchievements() : renderAlvanistaAchievements()}
+          <div className={mergeClasses(panel.pane, panel.paneFixed)}>
+            <div className={catalog.root}>
+              <header className={catalog.header}>
+                <TabList
+                  aria-label={t('nav.achievements')}
+                  className={mergeClasses(tb.tabs, s.tabsAligned)}
+                  selectedValue={tab}
+                  onTabSelect={(_, d) => setTab(d.value as 'ra' | 'alvanista')}
+                >
+                  <Tab value="ra" id={`${panelId}-ra`} aria-controls={panelId}>RetroAchievements</Tab>
+                  <Tab value="alvanista" id={`${panelId}-alvanista`} aria-controls={panelId}>
+                    {t('achievements.alvanistaTab')}
+                  </Tab>
+                </TabList>
+              </header>
+              <div
+                key={tab}
+                id={panelId}
+                role="tabpanel"
+                aria-labelledby={`${panelId}-${tab}`}
+                className={mergeClasses(catalog.list, catalog.listFocusRoom, hasPlayer && catalog.listWithPlayer)}
+              >
+                <div className={s.content}>
+                  {tab === 'ra' ? renderRetroAchievements() : renderAlvanistaAchievements()}
+                </div>
+              </div>
             </div>
           </div>
         </div>

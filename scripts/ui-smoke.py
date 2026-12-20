@@ -51,7 +51,7 @@ ROUTES = [
     "/settings/sistema",
     "/settings/sistema/opcoes",
     "/settings/sistema/hardware",
-    "/settings/aparencia/decoracoes/shaders",
+    "/settings/emuladores/decoracoes/shaders",
     "/settings/controllers",
     "/settings/emuladores/bios",
     "/settings/emuladores/nucleos",

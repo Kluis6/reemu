@@ -10,8 +10,6 @@ import {
   LibraryRegular,
   LiveFilled,
   LiveRegular,
-  NewsFilled,
-  NewsRegular,
   PeopleFilled,
   PeopleRegular,
   PowerRegular,
@@ -196,14 +194,6 @@ const RAIL = [
     icon: <LiveRegular />,
     activeIcon: <LiveFilled />,
     label: "nav.creatorRadar",
-  },
-  {
-    to: "/artigos",
-    // Sem `end`: o ícone segue aceso na leitura de um artigo (/artigos/:id).
-    end: false,
-    icon: <NewsRegular />,
-    activeIcon: <NewsFilled />,
-    label: "nav.articles",
   },
   {
     // Chat do Alvanista; `?c=<AlvaID>` abre a conversa (o NavLink ignora a query).

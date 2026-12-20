@@ -17,7 +17,9 @@ export interface PlatformOption {
   count: number;
 }
 
-const useStyles = makeStyles({
+/** O card em grade do filtro de plataforma; também usado pelo
+ *  `MultiSelectBlock` com `grid` (modal "Onde aplicar o shader"). */
+export const usePlatformGridStyles = makeStyles({
   // Um card grande em vez de uma lista estreita: com dezenas de plataformas,
   // a lista do `Menu` (até 300 px de largura, guia de uso do Fluent 2) ficava
   // longa e rolava. Aqui as plataformas se distribuem em colunas.
@@ -96,7 +98,7 @@ export function PlatformPicker({
   widthRef?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
-  const s = useStyles();
+  const s = usePlatformGridStyles();
   const [open, setOpen] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

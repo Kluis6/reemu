@@ -309,14 +309,22 @@ describe('SettingsVideo', () => {
     expect(host.textContent).toContain('Padrão')
     expect(mocks.getShaderParams).toHaveBeenCalledWith('system', undefined, 'snes')
 
-    // Click 'Usar o padrão' button to clear platform override
-    const resetBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
-      (b) => b.textContent === 'Usar o padrão',
+    // O modal não tem mais o botão 'Usar o padrão' (pedido do dono do projeto)
+    expect(
+      [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].some(
+        (b) => b.textContent === 'Usar o padrão',
+      ),
+    ).toBe(false)
+
+    // Volta ao padrão pelo cartão 'Padrão' da lista de shaders
+    const defaultCard = [...host.querySelectorAll<HTMLElement>('.fui-Card')].find((c) =>
+      c.textContent?.startsWith('Padrão'),
     )
-    expect(resetBtn).toBeDefined()
+    expect(defaultCard).toBeDefined()
     await act(async () => {
-      resetBtn!.click()
+      defaultCard!.click()
     })
+    await settle()
     expect(mocks.setShader).toHaveBeenCalledWith('', 'system', undefined, 'snes')
   })
 
@@ -346,14 +354,22 @@ describe('SettingsVideo', () => {
     expect(platformsBtn.disabled).toBe(false)
     await act(async () => platformsBtn.click())
     await settle()
-    const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-    expect(items.filter((el) => el.getAttribute('aria-checked') === 'true')).toHaveLength(1)
-    const other = items.find((el) => el.getAttribute('aria-checked') === 'false')!
+    // abre o card em grade da Biblioteca, sem contagem
+    const rowSel = '[role="dialog"][aria-label="Plataformas"] button[aria-pressed]'
+    const items = [...document.body.querySelectorAll<HTMLButtonElement>(rowSel)]
+    expect(items.length).toBeGreaterThan(1)
+    const on = items.filter((el) => el.getAttribute('aria-pressed') === 'true')
+    expect(on).toHaveLength(1)
+    // a única marcada não desmarca (sempre fica pelo menos uma)
+    await act(async () => on[0].click())
+    await settle()
+    expect(on[0].getAttribute('aria-pressed')).toBe('true')
+    const other = items.find((el) => el.getAttribute('aria-pressed') === 'false')!
     await act(async () => other.click())
     await settle()
-    const checked = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-      .filter((el) => el.getAttribute('aria-checked') === 'true')
-    // a lista continua aberta e as duas ficam marcadas
+    const checked = [...document.body.querySelectorAll<HTMLElement>(rowSel)]
+      .filter((el) => el.getAttribute('aria-pressed') === 'true')
+    // o card continua aberto e as duas ficam marcadas
     expect(checked).toHaveLength(2)
 
     // Escolhe o CRT na lista: vale para as duas plataformas

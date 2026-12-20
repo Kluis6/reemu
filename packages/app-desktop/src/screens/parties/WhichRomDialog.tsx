@@ -11,6 +11,7 @@ import {
   SearchBox,
   makeStyles,
   tokens,
+  mergeClasses,
 } from '@fluentui/react-components'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
@@ -116,7 +117,7 @@ export function WhichRomDialog({
             ) : (
               <>
                 <SearchBox
-                  className={s.search}
+                  className={mergeClasses('reemu-no-ring reemu-list-search', s.search)}
                   appearance="filled-darker"
                   value={query}
                   placeholder={t('parties.whichRom.search')}

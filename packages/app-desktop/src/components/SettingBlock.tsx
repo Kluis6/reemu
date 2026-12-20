@@ -8,6 +8,9 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
   Switch,
   makeStyles,
   mergeClasses,
@@ -15,6 +18,7 @@ import {
 } from "@fluentui/react-components";
 import { ChevronDownRegular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePlatformGridStyles } from "./PlatformPicker";
 
 // Blocos de opção no modelo das configurações do console (capturas em
 // docs/design/screenshots/referencia-xbox): o foco contorna o bloco inteiro, o
@@ -261,6 +265,8 @@ export function SelectBlock({
  * `SelectBlock` de escolha múltipla: a lista fica aberta enquanto se marca
  * (`persistOnItemClick` do `Menu` do Fluent, @fluentui/react-menu 9.25) e
  * sempre sobra ao menos um item marcado. O valor mostra os nomes marcados.
+ * Com `grid`, abre o card em grade do filtro de plataforma da Biblioteca
+ * (`PlatformPicker`) no lugar da lista, sem a contagem de jogos.
  */
 export function MultiSelectBlock({
   label,
@@ -270,6 +276,7 @@ export function MultiSelectBlock({
   onChange,
   compact,
   className,
+  grid,
 }: {
   label: string;
   values: readonly string[];
@@ -278,8 +285,11 @@ export function MultiSelectBlock({
   onChange: (values: string[]) => void;
   compact?: boolean;
   className?: string;
+  /** Abre o card em grade do filtro de plataforma da Biblioteca. */
+  grid?: boolean;
 }) {
   const s = useStyles();
+  const g = usePlatformGridStyles();
   const [open, setOpen] = useState(false);
   const popover = useRef<HTMLDivElement>(null);
   const current = options
@@ -287,13 +297,93 @@ export function MultiSelectBlock({
     .map((o) => o.label)
     .join(", ");
 
+  // Abre com o primeiro marcado em foco (na grade, o botão com `aria-pressed`).
+  // Na grade, rola até ele um quadro depois: no primeiro o card ainda não tem
+  // a altura do `autoSize` e o foco não rola nada.
   useEffect(() => {
     if (!open) return;
+    let second = 0;
     const frame = requestAnimationFrame(() => {
-      popover.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+      const first = popover.current?.querySelector<HTMLElement>(
+        '[aria-checked="true"], [aria-pressed="true"]',
+      );
+      first?.focus();
+      if (grid && first) {
+        second = requestAnimationFrame(() => first.scrollIntoView?.({ block: "nearest" }));
+      }
     });
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(second);
+    };
+  }, [open, grid]);
+
+  const trigger = (
+    <Button
+      appearance="transparent"
+      className={mergeClasses(s.block, s.pressable, s.selectBlock, compact && s.compact, className)}
+      aria-label={`${label}: ${current}`}
+      aria-expanded={grid ? open : undefined}
+      disabled={disabled}
+    >
+      <span className={s.text}>
+        <Body1>{label}</Body1>
+        <Caption1 className={s.secondary}>{current}</Caption1>
+      </span>
+      <ChevronDownRegular className={s.chevron} />
+    </Button>
+  );
+
+  if (grid) {
+    // Marcar não fecha o card (como o `persistOnItemClick` da lista); fecha
+    // com B/Esc ou clicando fora.
+    const toggle = (v: string) => {
+      const set = new Set(values);
+      if (set.has(v)) set.delete(v);
+      else set.add(v);
+      const next = options.map((o) => o.value).filter((x) => set.has(x));
+      if (next.length > 0) onChange(next);
+    };
+    return (
+      <Popover
+        open={open}
+        onOpenChange={(_, d) => setOpen(d.open)}
+        // Sempre abaixo do bloco e centrado nele (`pinned`: sem virar para
+        // cima quando a grade não cabe; @fluentui/react-positioning). A altura
+        // se ajusta ao que sobra da janela (com 24 px de respiro embaixo,
+        // `overflowBoundaryPadding`) e a grade rola por dentro.
+        positioning={{
+          position: "below",
+          align: "center",
+          pinned: true,
+          autoSize: "height",
+          overflowBoundaryPadding: 24,
+        }}
+        trapFocus
+      >
+        <PopoverTrigger disableButtonEnhancement>{trigger}</PopoverTrigger>
+        <PopoverSurface ref={popover} className={g.surface} aria-label={label}>
+          <div className={g.grid}>
+            {options.map((o) => {
+              const on = values.includes(o.value);
+              return (
+                <Button
+                  key={o.value}
+                  type="button"
+                  appearance={on ? "primary" : "secondary"}
+                  aria-pressed={on}
+                  className={mergeClasses(g.option, !on && g.secondary)}
+                  onClick={() => toggle(o.value)}
+                >
+                  <span className={g.label}>{o.label}</span>
+                </Button>
+              );
+            })}
+          </div>
+        </PopoverSurface>
+      </Popover>
+    );
+  }
 
   return (
     <Menu
@@ -314,20 +404,7 @@ export function MultiSelectBlock({
         autoSize: "height",
       }}
     >
-      <MenuTrigger disableButtonEnhancement>
-        <Button
-          appearance="transparent"
-          className={mergeClasses(s.block, s.pressable, s.selectBlock, compact && s.compact, className)}
-          aria-label={`${label}: ${current}`}
-          disabled={disabled}
-        >
-          <span className={s.text}>
-            <Body1>{label}</Body1>
-            <Caption1 className={s.secondary}>{current}</Caption1>
-          </span>
-          <ChevronDownRegular className={s.chevron} />
-        </Button>
-      </MenuTrigger>
+      <MenuTrigger disableButtonEnhancement>{trigger}</MenuTrigger>
       <MenuPopover ref={popover} className={s.popover}>
         <MenuList>
           {options.map((o) => (

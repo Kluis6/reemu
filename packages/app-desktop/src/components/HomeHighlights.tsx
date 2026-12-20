@@ -1,11 +1,17 @@
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { useAlvanistaHome } from '../hooks/useAlvanistaHome'
 import { useCreatorRadarFeed } from '../hooks/useCreatorRadar'
 import { isVideoKind, pickLiveSpotlight, radarItemArtwork } from '../lib/creatorRadarCatalog'
-import { alvanistaOpenHomeItem, alvanistaOpenHomeSection } from '../lib/tauri'
+import {
+  alvanistaArticlesList,
+  alvanistaOpenHomeItem,
+  alvanistaOpenHomeSection,
+  type AlvanistaArticleDto,
+} from '../lib/tauri'
 import { wallpaperPosterUrl } from '../lib/wallpapers'
 import { CARD_SHADOW } from '../styles/elevation'
 import { CARD_GAP } from '../styles/metrics'
@@ -40,14 +46,6 @@ const useStyles = makeStyles({
     transitionProperty: 'transform, box-shadow',
     transitionDuration: tokens.durationFaster,
     transitionTimingFunction: tokens.curveEasyEase,
-    '&::before': {
-      content: '""',
-      position: 'absolute',
-      inset: 0,
-      zIndex: -1,
-      backgroundImage:
-        'linear-gradient(180deg, rgb(12 14 20 / 28%) 0%, transparent 28%, rgb(12 14 20 / 80%) 62%, rgb(12 14 20 / 96%) 100%)',
-    },
     '&:hover': {
       boxShadow: `inset 0 0 0 1px ${tokens.colorNeutralStroke1Hover}, ${CARD_SHADOW}`,
     },
@@ -72,11 +70,12 @@ const useStyles = makeStyles({
   compact: {
     aspectRatio: 'auto',
     minHeight: 'clamp(108px, 9.5vw, 148px)',
-    '&::before': {
-      backgroundImage:
-        'linear-gradient(90deg, #0c0e14 8%, rgb(12 14 20 / 90%) 52%, rgb(12 14 20 / 35%) 100%), linear-gradient(0deg, rgb(12 14 20 / 70%), transparent 80%)',
-    },
   },
+  // A capa e o degradê seguem o raio do card por conta própria: no foco e no
+  // hover o `index.css` abre o `overflow` do botão (para o brilho do anel
+  // aparecer) e o card deixa de recortá-los — os cantos ficavam retos. O
+  // degradê é um elemento e não o `::before` do card, que o `index.css` usa
+  // para esse brilho (antes, no foco, ele puxava o degradê 4 px para fora).
   art: {
     position: 'absolute',
     inset: 0,
@@ -84,9 +83,30 @@ const useStyles = makeStyles({
     width: '100%',
     height: '100%',
     objectFit: 'cover',
+    borderRadius: 'inherit',
     '@media (forced-colors: active)': { display: 'none' },
   },
-  compactArt: { left: 'auto', width: '72%' },
+  // No compacto a capa fica à direita: só os cantos da direita são do card.
+  compactArt: {
+    left: 'auto',
+    width: '72%',
+    borderTopLeftRadius: 0,
+    borderBottomLeftRadius: 0,
+  },
+  shade: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: -1,
+    borderRadius: 'inherit',
+    pointerEvents: 'none',
+    backgroundImage:
+      'linear-gradient(180deg, rgb(12 14 20 / 28%) 0%, transparent 28%, rgb(12 14 20 / 80%) 62%, rgb(12 14 20 / 96%) 100%)',
+    '@media (forced-colors: active)': { display: 'none' },
+  },
+  compactShade: {
+    backgroundImage:
+      'linear-gradient(90deg, #0c0e14 8%, rgb(12 14 20 / 90%) 52%, rgb(12 14 20 / 35%) 100%), linear-gradient(0deg, rgb(12 14 20 / 70%), transparent 80%)',
+  },
   topBadges: {
     position: 'absolute',
     top: 'clamp(10px, 1.1vw, 16px)',
@@ -219,8 +239,30 @@ export function HomeHighlights() {
 
   const radarItems = radarFeed.data?.items ?? []
 
+  // Card de artigos: a capa do último artigo publicado (pedido do dono do
+  // projeto, 2026-12-20). Mesma consulta e mesma chave da 1ª página de
+  // Artigos (`Articles.tsx`), então as duas telas dividem o cache.
+  const articlesPage = useQuery({
+    queryKey: ['alvanista-articles', 'all', 1, '', uiLang, 0],
+    queryFn: () => alvanistaArticlesList({ scope: 'all', page: 1, lang: uiLang }),
+    retry: false,
+    staleTime: 60_000,
+    enabled: alvaHome.data?.enabled !== false,
+  })
+  // O mais recente pela data de publicação, sem depender da ordem da API
+  // (hoje ela já vem do mais novo para o mais antigo).
+  const latestArticle = useMemo<AlvanistaArticleDto | undefined>(() => {
+    const list = articlesPage.data?.items ?? []
+    const at = (a: AlvanistaArticleDto) => Date.parse(a.publishedAt ?? '') || 0
+    return list.reduce<AlvanistaArticleDto | undefined>(
+      (best, it) => (!best || at(it) > at(best) ? it : best),
+      undefined,
+    )
+  }, [articlesPage.data?.items])
+
   const items = useMemo<HighlightCardItem[]>(() => {
-    const editorial = alvaHome.data?.items?.[0]
+    // Sem a lista de artigos (offline, erro), cai no destaque editorial.
+    const editorial = latestArticle ?? alvaHome.data?.items?.[0]
     const latestVideo = radarItems.find((it) => isVideoKind(it.kind))
     const radarLive = pickLiveSpotlight(radarItems, 1)[0]
     const publicLive = alvaHome.data?.lives?.[0]
@@ -244,8 +286,10 @@ export function HomeHighlights() {
           imageUrl: editorial.imageUrl || fallbackArt1,
           fallbackImageUrl: fallbackArt1,
           ariaLabel: `${t('home.highlights.alvanista')}: ${editorial.title}`,
+          // Leva para a página Artigos do ReEmu, com todos os artigos (pedido
+          // do dono do projeto, 2026-12-20).
           onActivate: () => {
-            void alvanistaOpenHomeItem(editorial.id).catch(() => {})
+            navigate('/artigos')
           },
         }
       : {
@@ -256,7 +300,7 @@ export function HomeHighlights() {
           fallbackImageUrl: fallbackArt1,
           ariaLabel: `${t('home.highlights.alvanista')}: ${t('home.highlights.alvanistaPreview')}`,
           onActivate: () => {
-            void alvanistaOpenHomeSection('articles').catch(() => {})
+            navigate('/artigos')
           },
         }
 
@@ -364,7 +408,7 @@ export function HomeHighlights() {
         }
 
     return [alvanistaCard, videosCard, streamsCard, communityCard]
-  }, [alvaHome.data, navigate, radarItems, t, uiLang])
+  }, [alvaHome.data, latestArticle, navigate, radarItems, t, uiLang])
 
   if (alvaHome.data && !alvaHome.data.enabled) {
     return null
@@ -399,6 +443,7 @@ export function HomeHighlights() {
                   }
                 }}
               />
+              <span className={mergeClasses(s.shade, compact && s.compactShade)} aria-hidden />
               {(item.kicker || item.statusBadge) && (
                 <div className={s.topBadges}>
                   {item.kicker ? <span className={s.kickerPill}>{item.kicker}</span> : <span />}

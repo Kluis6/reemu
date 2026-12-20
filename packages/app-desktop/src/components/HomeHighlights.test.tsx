@@ -6,7 +6,12 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import type { AlvanistaHomeView, AlvanistaStatus, RadarFeed } from '../lib/tauri'
+import type {
+  AlvanistaArticlesPageDto,
+  AlvanistaHomeView,
+  AlvanistaStatus,
+  RadarFeed,
+} from '../lib/tauri'
 import { HomeHighlights } from './HomeHighlights'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -17,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   alvanistaOpenHomeSection: vi.fn<(section: string) => Promise<void>>(),
   alvanistaCachedStatus: vi.fn<() => Promise<AlvanistaStatus>>(),
   alvanistaRadarFeed: vi.fn<() => Promise<RadarFeed>>(),
+  alvanistaArticlesList: vi.fn<() => Promise<AlvanistaArticlesPageDto>>(),
 }))
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -43,6 +49,14 @@ describe('HomeHighlights', () => {
     document.body.appendChild(host)
     mocks.alvanistaOpenHomeItem.mockResolvedValue(undefined)
     mocks.alvanistaOpenHomeSection.mockResolvedValue(undefined)
+    mocks.alvanistaArticlesList.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 12,
+      hasMore: false,
+      offline: false,
+    })
     mocks.alvanistaCachedStatus.mockResolvedValue({
       connected: true,
       ended: false,
@@ -219,7 +233,9 @@ describe('HomeHighlights', () => {
     await act(async () => {
       cardAlva!.click()
     })
-    expect(mocks.alvanistaOpenHomeItem).toHaveBeenCalledWith('art-ct')
+    // Leva para a lista de Artigos do ReEmu, não para o site.
+    expect(getRoute()).toBe('/artigos')
+    expect(mocks.alvanistaOpenHomeItem).not.toHaveBeenCalledWith('art-ct')
 
     await act(async () => {
       cardCommunity!.click()
@@ -264,7 +280,8 @@ describe('HomeHighlights', () => {
     await act(async () => {
       cardAlva!.click()
     })
-    expect(mocks.alvanistaOpenHomeSection).toHaveBeenCalledWith('articles')
+    expect(getRoute()).toBe('/artigos')
+    expect(mocks.alvanistaOpenHomeSection).not.toHaveBeenCalledWith('articles')
 
     await act(async () => {
       cardCommunity!.click()
@@ -275,5 +292,84 @@ describe('HomeHighlights', () => {
       cardVideos!.click()
     })
     expect(getRoute()).toBe('/radar?scope=video')
+  })
+
+  it('mostra a capa do ultimo artigo publicado e leva para a lista de Artigos', async () => {
+    mocks.alvanistaHomeHighlights.mockResolvedValue({
+      enabled: true,
+      items: [
+        {
+          id: 'art-editorial',
+          kind: 'article',
+          title: 'Destaque editorial',
+          summary: '',
+          imageUrl: 'https://cdn.alvanista.com/editorial.webp',
+        },
+      ],
+      events: [],
+      lives: [],
+    })
+    mocks.alvanistaRadarFeed.mockResolvedValue({
+      generatedAt: '2026-12-10T18:00:00Z',
+      lastSeenAt: null,
+      offline: false,
+      items: [],
+    })
+    mocks.alvanistaArticlesList.mockResolvedValue({
+      items: [
+        {
+          id: 'antigo',
+          kind: 'article',
+          title: 'Artigo antigo',
+          summary: 'Resumo antigo',
+          imageUrl: 'https://cdn.alvanista.com/antigo.webp',
+          authorUsername: null,
+          authorAvatarUrl: null,
+          tags: [],
+          featured: false,
+          publishedAt: '2026-12-01T10:00:00Z',
+        },
+        {
+          id: 'novo',
+          kind: 'article',
+          title: 'Artigo novo',
+          summary: 'Resumo novo',
+          imageUrl: 'https://cdn.alvanista.com/novo.webp',
+          authorUsername: null,
+          authorAvatarUrl: null,
+          tags: [],
+          featured: false,
+          publishedAt: '2026-12-20T02:02:43Z',
+        },
+        {
+          id: 'sem-data',
+          kind: 'article',
+          title: 'Artigo sem-data',
+          summary: 'Resumo sem-data',
+          imageUrl: 'https://cdn.alvanista.com/sem-data.webp',
+          authorUsername: null,
+          authorAvatarUrl: null,
+          tags: [],
+          featured: false,
+          publishedAt: null,
+        },
+      ],
+      total: 3,
+      page: 1,
+      pageSize: 12,
+      hasMore: false,
+      offline: false,
+    })
+
+    const getRoute = await renderHighlights()
+
+    const cardAlva = host.querySelector<HTMLButtonElement>('[data-testid="home-highlight-alvanista"]')
+    expect(cardAlva?.textContent).toContain('Artigo novo')
+    expect(cardAlva?.querySelector('img')?.getAttribute('src')).toBe('https://cdn.alvanista.com/novo.webp')
+
+    await act(async () => {
+      cardAlva!.click()
+    })
+    expect(getRoute()).toBe('/artigos')
   })
 })

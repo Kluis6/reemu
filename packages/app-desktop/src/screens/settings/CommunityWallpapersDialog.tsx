@@ -410,7 +410,7 @@ export function CommunityWallpapersDialog({
         <div className={hub.toolbar}>
           <SearchBox
             data-local-search=""
-            className={hub.searchBox}
+            className={mergeClasses('reemu-no-ring reemu-list-search', hub.searchBox)}
             appearance="filled-darker"
             value={search}
             placeholder={t('appearance.wallpaper.community.searchPlaceholder')}

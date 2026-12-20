@@ -11,6 +11,7 @@ import {
   Spinner,
   makeStyles,
   tokens,
+  mergeClasses,
 } from '@fluentui/react-components'
 import {
   AddRegular,
@@ -628,7 +629,7 @@ export function SettingsPcGames() {
       <BlockGroup title={t('pcGames.gamesGroupTitle', { count: games.length })}>
         <div className={s.toolbar}>
           <SearchBox
-            className={s.search}
+            className={mergeClasses('reemu-no-ring reemu-list-search', s.search)}
             data-local-search=""
             placeholder={t('pcGames.searchPlaceholder')}
             value={filter}

@@ -405,6 +405,18 @@ html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
   font-family: var(--reemuFontDisplay) !important;
 }
 
+/* Painel que recebe o foco só para o anel não aparecer no 1º campo ao abrir
+   (modal "Onde aplicar o shader"): o painel em si nunca mostra anel. Mais
+   específica que a regra 2 (`[tabindex]:focus` no modo controle). */
+html .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus,
+html[data-nav-focus] .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus {
+  outline: none !important;
+  box-shadow: var(--shadow64) !important;
+}
+.reemu-quiet-focus[data-fui-focus-visible]::after {
+  display: none !important;
+}
+
 /* Campos com `reemu-no-ring` dispensam o anel externo. */
 .reemu-no-ring:has(:focus-visible),
 html[data-nav-focus] .reemu-no-ring:focus-within {
@@ -443,7 +455,9 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    e recebem foco (`tabpanel`, `log`, `region`): com o `overflow` aberto
    elas param de rolar e o conteúdo sai por baixo, por cima do que vem
    depois (a conversa em Mensagens, ao clicar nela), e o `::before` rolaria
-   junto com o conteúdo. Nelas fica só o anel. `::before` livre nesses componentes
+   junto com o conteúdo. Nelas fica só o anel. O painel `.reemu-quiet-focus`
+   (modal que recebe o foco ao abrir) também: o `relative` tirava o diálogo
+   do `fixed` e ele subia para o topo da janela. `::before` livre nesses componentes
    (conferido no DOM); a posição relativa vai em `:where` (especificidade 0),
    então quem já é `absolute` continua `absolute`. */
 :where(.fui-Button[data-fui-focus-visible],
@@ -451,7 +465,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   .fui-ToggleButton[data-fui-focus-visible],
   :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
   html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
-  :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus):not(.fui-Card, .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"],
+  :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus):not(.fui-Card, .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button, .fui-CarouselButton) {
   position: relative;
@@ -476,7 +490,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
   html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
   html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
-  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"],
+  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button) {
   overflow: visible !important;
@@ -493,7 +507,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
   html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
   html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
-  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"],
+  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button)::before {
   content: "";

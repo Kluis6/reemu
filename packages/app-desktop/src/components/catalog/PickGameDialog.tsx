@@ -164,6 +164,7 @@ export function PickGameDialog({
       <div className={s.root}>
         <Input
           ref={inputRef}
+          className="reemu-no-ring reemu-list-search"
           appearance="filled-darker"
           size="large"
           contentBefore={<SearchRegular />}

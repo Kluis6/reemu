@@ -771,7 +771,7 @@ export function GameAchievementsPanel({
                 appearance="filled-darker"
                 size="small"
                 data-local-search=""
-                className={mergeClasses('reemu-list-search', s.searchBox)}
+                className={mergeClasses('reemu-no-ring reemu-list-search', s.searchBox)}
                 value={searchText}
                 placeholder={t('achievementsHub.searchAchievementsPlaceholder')}
                 onChange={(_, d) => setSearchText(d.value)}
@@ -1164,7 +1164,7 @@ export function GameAchievementsPanel({
                 appearance="filled-darker"
                 size="small"
                 data-local-search=""
-                className={mergeClasses('reemu-list-search', s.searchBox)}
+                className={mergeClasses('reemu-no-ring reemu-list-search', s.searchBox)}
                 value={searchText}
                 placeholder={t('achievementsHub.searchAchievementsPlaceholder')}
                 onChange={(_, d) => setSearchText(d.value)}

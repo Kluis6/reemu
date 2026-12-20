@@ -297,7 +297,7 @@ export function Articles() {
                 <div className={l.filters} role="search" data-nav-group>
                   <SearchBox
                     data-local-search=""
-                    className={l.search}
+                    className={mergeClasses('reemu-no-ring reemu-list-search', l.search)}
                     appearance="filled-darker"
                     size="medium"
                     value={queryText}

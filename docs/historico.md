@@ -568,6 +568,41 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-20: Conquistas no card geral, Em destaque com o último artigo, buscas iguais, plataformas em grade no modal de shaders, Decorações em Emuladores e botão de mensagem em Minha rede**.
+  - Conquistas segue o card geral de BIOS e Núcleos (`paneFixed`,
+    `useSettingsCatalogStyles`, `listFocusRoom`), com `data-local-search`
+    nas duas buscas.
+  - Em destaque (início): o card de artigos mostra a capa e o título do
+    último artigo publicado (mesma consulta e cache da página Artigos) e
+    leva para `/artigos`. Os cards não perdem o raio no foco: o `index.css`
+    abre o `overflow` e usa o `::before` dos botões em foco, então a imagem
+    herda o raio e o degradê virou um `span` filho. O ícone de Artigos saiu
+    da barra lateral (`nav.articles` removida nos três idiomas).
+  - Buscas dentro das telas com o foco de BIOS/Núcleos (só o sublinhado do
+    Fluent, `reemu-no-ring reemu-list-search`): Minha rede, Artigos, Radar,
+    Rankings, Jogos de PC, Plano de fundo da comunidade, "Qual ROM",
+    conquistas do jogo e escolha de jogo. A busca do topo não muda.
+  - Modal "Onde aplicar o shader": "Plataformas" abre o card em grade do
+    filtro de plataforma da Biblioteca, sem a contagem
+    (`MultiSelectBlock grid`, estilos `usePlatformGridStyles` exportados do
+    `PlatformPicker`). O card fica abaixo do campo com `pinned` e 24 px de
+    respiro (`overflowBoundaryPadding`), conforme os tipos do
+    `@fluentui/react-positioning` instalado. Saiu o botão "Usar o padrão"
+    (o cartão "Padrão" da lista faz o mesmo). O modal abre com o foco no
+    próprio painel, sem anel no 1º campo: o Fluent Dialog foca o 1º focável
+    (`useFocusFirstElement`, @fluentui/react-dialog 9.18) e o painel
+    `tabIndex=-1` recebe o foco um quadro depois, como o padrão de diálogo
+    modal do WAI-ARIA APG prevê; a classe `reemu-quiet-focus` entra nas
+    exceções do brilho do `index.css` (o `position: relative` tirava o
+    diálogo do `fixed`).
+  - Decorações (shaders e molduras) saiu de Aparência para Emuladores:
+    `/settings/emuladores/decoracoes`, com os endereços antigos
+    redirecionando (avisos guardados no sino continuam abrindo). Descrições
+    das categorias e do card atualizadas; a proporção fica em Sistema ›
+    Opções, então o card diz só "Shaders e molduras".
+  - Minha rede: o botão de mensagem tem a altura do cartão ao lado e a
+    largura igual (`aspect-ratio: 1`), fundo `Surface2`, e 8 px entre os dois
+    para o anel de foco (6 px para fora) não passar por baixo do vizinho.
 - **2026-12-20: Configurações › Shaders — modal "Aplicar", várias plataformas, prévia opaca e presets de domínio público embutidos**.
   - "Aplicar" na barra da prévia, depois de "Shader ligado", abre um modal
     centralizado com "Aplicar em" e "Plataformas" (escolha múltipla: o

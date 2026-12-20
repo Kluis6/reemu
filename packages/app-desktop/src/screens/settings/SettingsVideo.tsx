@@ -185,7 +185,6 @@ const useStyles = makeStyles({
   },
   // `height: auto`: o bloco tem `height: 100%` e, numa coluna, crescia até 108 px.
   scopeSelectDialog: { flex: 'none', maxWidth: 'none', width: '100%', height: 'auto', minHeight: '52px' },
-  scopeResetDialog: { alignSelf: 'flex-start' },
   scopeResetIcon: {
     flexShrink: 0,
     height: 'auto',
@@ -211,6 +210,19 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   const slide = usePanelSlideStyles()
   const btn = useModalButtonStyles()
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
+  // Ao abrir o modal, o foco fica no próprio painel, sem anel em "Aplicar em"
+  // (pedido do dono do projeto, 2026-12-20). O Fluent Dialog põe o foco no 1º
+  // focável (`useFocusFirstElement`, @fluentui/react-dialog 9.18); um quadro
+  // depois ele passa para o painel (`tabIndex=-1`), como o padrão de diálogo
+  // modal do WAI-ARIA APG prevê. O 1º Tab/controle segue para "Aplicar em".
+  const scopeSurfaceRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!scopeDialogOpen) return
+    const frame = requestAnimationFrame(() =>
+      scopeSurfaceRef.current?.focus({ preventScroll: true }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [scopeDialogOpen])
   // muda a cada parâmetro gravado → refaz a prévia do shader
   const [paramsRev, setParamsRev] = useState(0)
   const [shaderScope, setShaderScope] = useState<'default' | 'system'>('default')
@@ -537,7 +549,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
       onOpenChange={(_, d) => setScopeDialogOpen(d.open)}
       surfaceMotion={DIALOG_FADE_ONLY}
     >
-      <DialogSurface>
+      <DialogSurface ref={scopeSurfaceRef} tabIndex={-1} className="reemu-quiet-focus">
         <DialogBody>
           <DialogTitle>{t('video.applyDialogTitle')}</DialogTitle>
           <DialogContent className={st.scopeDialogStack}>
@@ -555,9 +567,12 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
                 setParamsOpen(false)
               }}
             />
-            {/* Plataforma sempre visível, desabilitada fora de "Plataforma específica". */}
+            {/* Plataforma sempre visível, desabilitada fora de "Plataforma
+                específica". Abre o card em grade do filtro de plataforma da
+                Biblioteca, sem a contagem (pedido do dono do projeto, 2026-12-20). */}
             <MultiSelectBlock
               compact
+              grid
               disabled={shaderScope !== 'system'}
               className={mergeClasses(
                 st.scopeSelectDialog,
@@ -565,26 +580,12 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
               )}
               label={t('video.platforms')}
               values={activeSystemIds}
-              options={platforms.map(([id, label]) => ({
-                value: id,
-                label: systemShaders[id] ? `${label} (${shaderLabel(systemShaders[id])})` : label,
-              }))}
+              options={platforms.map(([id, label]) => ({ value: id, label }))}
               onChange={(v) => {
                 setShaderSystemIds(v)
                 setParamsOpen(false)
               }}
             />
-            {shaderScope === 'system' && anySystemOverride && (
-              <Button
-                className={st.scopeResetDialog}
-                appearance="subtle"
-                icon={<ArrowResetRegular />}
-                disabled={pick.isPending}
-                onClick={resetToDefault}
-              >
-                {t('video.resetToDefault')}
-              </Button>
-            )}
           </DialogContent>
           <DialogActions>
             <Button

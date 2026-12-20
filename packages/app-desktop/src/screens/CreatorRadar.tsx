@@ -665,7 +665,7 @@ function RadarContent({ pane }: { pane: string }) {
         <div className={l.filters} role="search">
           <SearchBox
             data-local-search=""
-            className={l.search}
+            className={mergeClasses('reemu-no-ring reemu-list-search', l.search)}
             appearance="filled-darker"
             size="medium"
             value={query}
