@@ -224,6 +224,27 @@ Leitura de referência (não copiar código GPL): `crt-lottes` e `crt-easymode`
 
 #### 6.3 Varredura do pacote como ferramenta
 
+Leitor corrigido em 2026-12-20 com base na varredura (dos 239 presets sem
+imagem, 236 carregam; 97 dão imagem certa):
+
+- comentários (`//` e `/* */`) são apagados antes de procurar `uniform
+  sampler2D`, que pegava palavras como `parameter` e `iChannel1`;
+- `#define NOME outro_nome` é resolvido ao classificar o sampler
+  (`PastSampler`, `NNEDI3_PREV_TEXTURE`); o GLSL continua com o nome
+  declarado. O manual do GLSL não trata disso: **não verificado em
+  documento**;
+- LUT `.jpg`/`.jpeg` lido com `zune-jpeg` 0.5.17 (MIT/Apache-2.0/Zlib),
+  saída RGBA conforme <https://docs.rs/zune-jpeg/0.5.17>;
+- preset recusado chama `queue.submit([])`: a documentação de
+  `Queue::write_texture` do wgpu 31 diz que a memória de staging só é
+  liberada depois da próxima submissão. Sem isso, ~170 recusas seguidas com
+  LUTs de 3840×2160 (`scanline-classic`) esgotavam a memória.
+
+Variáveis do diagnóstico ignorado `field_preview_black_presets`:
+`REEMU_SHADER_DIR`, `REEMU_SHADER_FILTER`, `REEMU_SHADER_EXCLUDE`,
+`REEMU_SHADER_LIST` (arquivo com um caminho relativo por linha) e
+`REEMU_DIAG_OUT` (TSV). Ele imprime a memória do alocador a cada preset.
+
 - [ ] Transformar o diagnóstico da prévia (compila, gera imagem, brilho, alfa
   e tempo por preset) num teste de campo do repositório e usar o resultado
   para ampliar os atalhos curados com presets rápidos (ex.: `fxaa` e `smaa`,

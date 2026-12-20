@@ -1321,9 +1321,14 @@ impl FrameProcessor {
         let r = realize(&self.device, &self.queue, built);
         if let Some(e) = pollster::block_on(scope.pop()) {
             log::warn!("preset de shader '{name}' recusado pelo WebGPU: {e}");
+            drop(r);
+            self.release_rejected_preset();
             return Err(format!("shader: {e}"));
         }
-        let r = r.ok_or("shader: falha ao criar os pipelines")?;
+        let Some(r) = r else {
+            self.release_rejected_preset();
+            return Err("shader: falha ao criar os pipelines".into());
+        };
         self.passes = r.passes;
         self.params = r.params;
         self.param_meta = r.param_meta;
@@ -1338,6 +1343,19 @@ impl FrameProcessor {
         self.rb.invalidate();
         log::info!("preset de shader → '{}'", self.preset_name);
         Ok(())
+    }
+
+    /// Libera o que um preset recusado deixou na fila. Os LUTs já foram
+    /// enviados com `write_texture`, e o wgpu só solta a cópia de staging (e a
+    /// textura que ela segura) depois da próxima submissão — a documentação
+    /// de `Queue::write_texture`/`write_buffer` do wgpu 31 diz que a memória
+    /// "will be released after the next submission finishes" e que
+    /// `queue.submit([])` sem command buffers serve pra isso. Sem isto, uma
+    /// série de presets recusados com LUTs de 4K (scanline-classic) acumulava
+    /// centenas de MB até a criação de textura falhar por falta de memória.
+    fn release_rejected_preset(&self) {
+        self.queue.submit([]);
+        let _ = self.device.poll(wgpu::PollType::Poll);
     }
 
     /// Metadados dos parâmetros do preset atual (`#pragma parameter`).

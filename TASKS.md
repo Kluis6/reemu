@@ -555,6 +555,16 @@ arquitetura, renderizador quando aplicável e o resultado no inventário.
   - [x] `done` — **Presets de domínio público embutidos** (2026-12-20):
         `sharp-bilinear`, `sharp-shimmerless`, `crt-lottes` e cor de tela de
         GBA, GBC, DS e PSP, sem precisar do pacote.
+  - [x] `done` — **Leitor de presets** (2026-12-20): comentário não vira
+        sampler, nome de sampler por `#define` é resolvido, LUT `.jpg` lido
+        com `zune-jpeg` e preset recusado libera a memória dos LUTs. Dos 239
+        presets sem imagem, 236 carregam.
+  - [ ] `backlog` — **Prévia preta da `scanline-classic`**: 136 presets
+        carregam mas a prévia sai preta (os de N64 e PSX funcionam), além de
+        `crt-royale-intel`, `crt-royale-fake-bloom-intel` e
+        `presets/apple-monitor-II`. Suspeita não verificada: presets
+        ajustados à resolução de cada console. Os `sdr`/`steamdeck-lcd` (258)
+        são recusados pelo WebGPU (fragment lê saída que o vertex não escreve).
   - [ ] `backlog` — **`crt`**: luz linear, scanline que varia com o brilho,
         máscara e scanlines no pixel da tela (sem o alvo de 3×), brilho sem
         estourar e filtro horizontal melhor.

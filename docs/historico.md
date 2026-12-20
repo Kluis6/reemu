@@ -591,6 +591,16 @@ Infra:
     (comentário lido como sampler, nome de sampler por `#define` e textura
     `.jpg`); a correção fica para o próximo passo. O
     `MBZ__0__SMOOTH-ADV-GLASS__GDV-NTSC` derrubou a GPU.
+- **2026-12-20: Leitor de presets de shader — comentários, `#define`, JPEG e memória**.
+  Das três causas de prévia sem imagem: comentário lido como sampler e nome
+  de sampler por `#define` corrigidos em `crates/shader-slang`; LUT `.jpg`
+  lido com `zune-jpeg` 0.5.17 (docs.rs). A varredura achou outro problema:
+  preset recusado deixava os LUTs na fila do wgpu até a próxima submissão
+  (documentação de `Queue::write_texture`, wgpu 31) e ~170 recusas seguidas
+  esgotavam a memória; agora o `set_preset` chama `queue.submit([])` ao
+  recusar. Dos 239 presets sem imagem, 236 carregam; 136 da
+  `scanline-classic` ainda saem pretos (backlog). Detalhes em
+  [`docs/ai-context/29-shaders-nativos.md`](ai-context/29-shaders-nativos.md#63-varredura-do-pacote-como-ferramenta).
 - **2026-12-20: Listas de Configurações (Núcleos, BIOS, Molduras e Biblioteca)**.
   Texto informativo abaixo da lista em Núcleos, BIOS e Molduras; folga no
   fim da rolagem de 80 px para 8 px (a barra de dicas já fica fora do

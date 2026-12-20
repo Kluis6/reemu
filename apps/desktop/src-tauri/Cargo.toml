@@ -33,6 +33,9 @@ wgpu = "31"
 # MESMO VkDevice do wgpu. Mesma versao que o wgpu 31 ja resolve.
 ash = { version = "0.38", default-features = false }
 png = "0.18"
+# Texturas `.jpg` dos presets do slang-shaders (ex.: molduras do
+# scanline-classic). Licença MIT OR Apache-2.0 OR Zlib.
+zune-jpeg = "0.5.17"
 # `block_on`: abertura do device com as extensões do interop (gpu/win_interop.rs,
 # Linux) e o `pop` do escopo de erro do wgpu no `set_preset`
 pollster = "1.0"

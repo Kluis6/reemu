@@ -13,20 +13,62 @@ use std::path::{Path, PathBuf};
 const FILES: &[(&str, &str)] = &[
     ("cas/cas.slangp", include_str!("../shaders/cas/cas.slangp")),
     ("cas/cas.slang", include_str!("../shaders/cas/cas.slang")),
-    ("sharp-bilinear/sharp-bilinear.slangp", include_str!("../shaders/sharp-bilinear/sharp-bilinear.slangp")),
-    ("sharp-bilinear/sharp-bilinear-simple.slang", include_str!("../shaders/sharp-bilinear/sharp-bilinear-simple.slang")),
-    ("sharp-shimmerless/sharp-shimmerless.slangp", include_str!("../shaders/sharp-shimmerless/sharp-shimmerless.slangp")),
-    ("sharp-shimmerless/sharp-shimmerless.slang", include_str!("../shaders/sharp-shimmerless/sharp-shimmerless.slang")),
-    ("crt-lottes/crt-lottes.slangp", include_str!("../shaders/crt-lottes/crt-lottes.slangp")),
-    ("crt-lottes/crt-lottes.slang", include_str!("../shaders/crt-lottes/crt-lottes.slang")),
-    ("handheld-color/gba-color.slangp", include_str!("../shaders/handheld-color/gba-color.slangp")),
-    ("handheld-color/gba-color.slang", include_str!("../shaders/handheld-color/gba-color.slang")),
-    ("handheld-color/gbc-color.slangp", include_str!("../shaders/handheld-color/gbc-color.slangp")),
-    ("handheld-color/gbc-color.slang", include_str!("../shaders/handheld-color/gbc-color.slang")),
-    ("handheld-color/nds-color.slangp", include_str!("../shaders/handheld-color/nds-color.slangp")),
-    ("handheld-color/nds-color.slang", include_str!("../shaders/handheld-color/nds-color.slang")),
-    ("handheld-color/psp-color.slangp", include_str!("../shaders/handheld-color/psp-color.slangp")),
-    ("handheld-color/psp-color.slang", include_str!("../shaders/handheld-color/psp-color.slang")),
+    (
+        "sharp-bilinear/sharp-bilinear.slangp",
+        include_str!("../shaders/sharp-bilinear/sharp-bilinear.slangp"),
+    ),
+    (
+        "sharp-bilinear/sharp-bilinear-simple.slang",
+        include_str!("../shaders/sharp-bilinear/sharp-bilinear-simple.slang"),
+    ),
+    (
+        "sharp-shimmerless/sharp-shimmerless.slangp",
+        include_str!("../shaders/sharp-shimmerless/sharp-shimmerless.slangp"),
+    ),
+    (
+        "sharp-shimmerless/sharp-shimmerless.slang",
+        include_str!("../shaders/sharp-shimmerless/sharp-shimmerless.slang"),
+    ),
+    (
+        "crt-lottes/crt-lottes.slangp",
+        include_str!("../shaders/crt-lottes/crt-lottes.slangp"),
+    ),
+    (
+        "crt-lottes/crt-lottes.slang",
+        include_str!("../shaders/crt-lottes/crt-lottes.slang"),
+    ),
+    (
+        "handheld-color/gba-color.slangp",
+        include_str!("../shaders/handheld-color/gba-color.slangp"),
+    ),
+    (
+        "handheld-color/gba-color.slang",
+        include_str!("../shaders/handheld-color/gba-color.slang"),
+    ),
+    (
+        "handheld-color/gbc-color.slangp",
+        include_str!("../shaders/handheld-color/gbc-color.slangp"),
+    ),
+    (
+        "handheld-color/gbc-color.slang",
+        include_str!("../shaders/handheld-color/gbc-color.slang"),
+    ),
+    (
+        "handheld-color/nds-color.slangp",
+        include_str!("../shaders/handheld-color/nds-color.slangp"),
+    ),
+    (
+        "handheld-color/nds-color.slang",
+        include_str!("../shaders/handheld-color/nds-color.slang"),
+    ),
+    (
+        "handheld-color/psp-color.slangp",
+        include_str!("../shaders/handheld-color/psp-color.slangp"),
+    ),
+    (
+        "handheld-color/psp-color.slang",
+        include_str!("../shaders/handheld-color/psp-color.slang"),
+    ),
 ];
 
 /// Pasta dos shaders próprios dentro de `<dados>/shaders`.

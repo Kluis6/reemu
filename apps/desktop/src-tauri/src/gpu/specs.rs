@@ -208,7 +208,7 @@ pub(super) fn build_specs(want: &str) -> Result<BuiltSpecs, String> {
     // texturas do usuário (LUT/máscara) — decodifica agora, sobe pra GPU depois.
     let mut luts = Vec::new();
     for tex in &preset.textures {
-        match crate::decoration::decode_png(&tex.path) {
+        match crate::decoration::decode_image(&tex.path) {
             Ok((rgba, w, h)) => luts.push(LutSpec {
                 name: tex.name.clone(),
                 rgba,

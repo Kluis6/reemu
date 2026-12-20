@@ -3040,7 +3040,10 @@ fn bundled_public_domain_presets_render() {
     let dir = std::env::temp_dir().join(format!("reemu-bundled-{}", std::process::id()));
     crate::bundled_shaders::install(&dir);
     let root = crate::bundled_shaders::dir(&dir);
-    let bundled: Vec<_> = CURATED.iter().filter(|c| c.bundled && c.id != "cas").collect();
+    let bundled: Vec<_> = CURATED
+        .iter()
+        .filter(|c| c.bundled && c.id != "cas")
+        .collect();
     assert_eq!(bundled.len(), 7);
     for c in bundled {
         let preset = root.join(c.relpath);
@@ -3626,13 +3629,24 @@ fn render_still_is_opaque_when_last_pass_leaves_alpha_zero() {
         ),
     )
     .unwrap();
-    std::fs::write(&sp, "shaders = 1\nshader0 = rgb_only.slang\nscale_type0 = viewport\n").unwrap();
-    fp.set_preset(sp.to_str().unwrap()).expect("preset rgb_only");
+    std::fs::write(
+        &sp,
+        "shaders = 1\nshader0 = rgb_only.slang\nscale_type0 = viewport\n",
+    )
+    .unwrap();
+    fp.set_preset(sp.to_str().unwrap())
+        .expect("preset rgb_only");
     let (_, _, px) = fp
         .render_still(&grey_frame(64, 48, 0xC0), 128, 96, 4)
         .expect("a prévia devia gerar imagem");
-    assert!(px.chunks_exact(4).all(|p| p[3] == 0xFF), "prévia com alfa diferente de 255");
-    assert!(px.chunks_exact(4).any(|p| p[0] > 0x80), "a cor do quadro devia continuar");
+    assert!(
+        px.chunks_exact(4).all(|p| p[3] == 0xFF),
+        "prévia com alfa diferente de 255"
+    );
+    assert!(
+        px.chunks_exact(4).any(|p| p[0] > 0x80),
+        "a cor do quadro devia continuar"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -3653,6 +3667,22 @@ fn field_preview_black_presets() {
     }
     if let Ok(f) = std::env::var("REEMU_SHADER_EXCLUDE") {
         presets.retain(|p| !f.split(';').any(|x| norm(p).contains(x)));
+    }
+    // `REEMU_SHADER_LIST=<arquivo>`: só os caminhos relativos listados
+    if let Ok(f) = std::env::var("REEMU_SHADER_LIST") {
+        let want: std::collections::HashSet<String> = std::fs::read_to_string(f)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        presets.retain(|p| {
+            let rel = p
+                .strip_prefix(root)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .replace('\\', "/");
+            want.contains(&rel)
+        });
     }
     let _ = env_logger::builder().is_test(true).try_init();
     let out = std::env::var("REEMU_DIAG_OUT").unwrap();
@@ -3681,12 +3711,24 @@ fn field_preview_black_presets() {
         }
         (rgb / n, a / n, mx)
     };
-    let Some(mut fp) = FrameProcessor::new() else { return };
+    let Some(mut fp) = FrameProcessor::new() else {
+        return;
+    };
     for p in &presets {
-        let rel = p.strip_prefix(root).unwrap_or(p).display().to_string().replace('\\', "/");
+        let rel = p
+            .strip_prefix(root)
+            .unwrap_or(p)
+            .display()
+            .to_string()
+            .replace('\\', "/");
         let t0 = std::time::Instant::now();
         if let Err(e) = fp.set_preset(p.to_str().unwrap()) {
-            let e: String = e.to_string().replace(['\n', '\t'], " ").chars().take(160).collect();
+            let e: String = e
+                .to_string()
+                .replace(['\n', '\t'], " ")
+                .chars()
+                .take(160)
+                .collect();
             writeln!(file, "{rel}\tnocompile\t\t\t\t\t{e}").unwrap();
             continue;
         }
@@ -3709,9 +3751,9 @@ fn field_preview_black_presets() {
             }
             let a = last;
             let b = match a {
-                Some((rgb, _, _)) if rgb < 8.0 => {
-                    fp.render_still(&frame, 960, 720, 60).map(|(_, _, px)| stats(&px))
-                }
+                Some((rgb, _, _)) if rgb < 8.0 => fp
+                    .render_still(&frame, 960, 720, 60)
+                    .map(|(_, _, px)| stats(&px)),
                 _ => None,
             };
             (a, b)
@@ -3720,17 +3762,41 @@ fn field_preview_black_presets() {
         match run {
             Err(_) => {
                 writeln!(file, "{rel}\tdevice-lost\t\t\t\t\t").unwrap();
-                match FrameProcessor::new() { Some(n) => fp = n, None => break }
+                match FrameProcessor::new() {
+                    Some(n) => fp = n,
+                    None => break,
+                }
             }
             Ok((None, _)) => {
-                let err = fp.gpu_error.last.lock().unwrap().clone().unwrap_or_default();
-                let err: String = err.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+                let err = fp
+                    .gpu_error
+                    .last
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_default();
+                let err: String = err
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(200)
+                    .collect();
                 writeln!(file, "{rel}\tnoimage\t\t\t\t{ms}\t{err}").unwrap();
             }
             Ok((Some((rgb, a, mx)), b)) => {
                 let b = b.map(|(r, _, _)| format!("{r:.1}")).unwrap_or_default();
                 writeln!(file, "{rel}\tok\t{rgb:.1}\t{a:.1}\t{mx}\t{ms}\t{b}").unwrap();
             }
+        }
+        if let Some(r) = fp.device.generate_allocator_report() {
+            eprintln!(
+                "MEM {rel} alloc={}MB reserved={}MB",
+                r.total_allocated_bytes >> 20,
+                r.total_reserved_bytes >> 20
+            );
+        } else {
+            eprintln!("MEM {rel} (sem relatório)");
         }
         file.flush().unwrap();
     }

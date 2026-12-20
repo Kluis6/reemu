@@ -250,6 +250,17 @@ fn rewrite(glsl: &str, stage: Stage) -> (String, Vec<TextureBind>) {
     // 0. builtins do GLSL que o backend WGSL do naga não tem: injeta um
     //    equivalente e troca as chamadas.
     let glsl = patch_missing_builtins(glsl);
+    // Comentários fora antes de procurar declarações: linhas como
+    // `//  tex2D's sampler2D parameter MUST be…` (crt-royale) ou
+    // `//uniform sampler2D iChannel1;` (crt-beam-simulator) viravam um
+    // sampler a mais, de nome falso, que nenhuma textura resolvia — a chain
+    // pulava todo quadro (tela preta). Mantém bytes e linhas.
+    let glsl = blank_comments(&glsl);
+    // `#define NOME outro_nome` de uma palavra: o nome do sampler no GLSL
+    // continua o declarado, mas a SEMÂNTICA vem do nome expandido (nnedi3:
+    // `#define NNEDI3_PREV_TEXTURE nnediPass0`; koko-ambi:
+    // `#define PastSampler ambi_temporal_passFeedback`).
+    let defines = simple_word_defines(&glsl);
 
     // 1. blocos uniformes: força o binding pelo nome do bloco.
     let mut s = String::with_capacity(glsl.len() + 128);
@@ -281,7 +292,7 @@ fn rewrite(glsl: &str, stage: Stage) -> (String, Vec<TextureBind>) {
                  {indent}layout(set = 0, binding = {sb}) uniform sampler {name}_SLANG_S;\n",
             ));
             binds.push(TextureBind {
-                semantic: TextureSemantic::classify(&name),
+                semantic: TextureSemantic::classify(&expand_word_define(&defines, &name)),
                 name,
                 tex_binding: tb,
                 samp_binding: sb,
@@ -1782,6 +1793,51 @@ fn set_layout(line: &str, new: &str) -> String {
     }
 }
 
+/// `#define NOME corpo` sem parâmetros e com corpo de UMA palavra
+/// (identificador) → `NOME → corpo`. A última definição vence; `#undef` tira.
+fn simple_word_defines(src: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in src.lines() {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix("#undef") {
+            map.remove(rest.trim());
+            continue;
+        }
+        let Some(rest) = t.strip_prefix("#define") else {
+            continue;
+        };
+        if !rest.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let mut it = rest.split_whitespace();
+        let (Some(name), Some(body), None) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        let ident = |w: &str| {
+            w.chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && w.chars().all(|c| c.is_alphanumeric() || c == '_')
+        };
+        if ident(name) && ident(body) {
+            map.insert(name.to_string(), body.to_string());
+        }
+    }
+    map
+}
+
+/// Segue `NOME → corpo` (até 8 níveis, contra ciclo) e devolve o nome final.
+fn expand_word_define(defines: &std::collections::HashMap<String, String>, name: &str) -> String {
+    let mut cur = name;
+    for _ in 0..8 {
+        match defines.get(cur) {
+            Some(next) if next != cur => cur = next,
+            _ => break,
+        }
+    }
+    cur.to_string()
+}
+
 /// `... uniform sampler2D NAME;` → `Some("NAME")`.
 fn decl_combined_sampler(line: &str) -> Option<String> {
     let t = line.trim();
@@ -2483,6 +2539,50 @@ void main() { FragColor = vec4(pick(1) * texture(delta, vUV).rgb, 1.0); }
         assert_eq!(
             split_sampler_decl("\n  in sampler2D t\n  #if X\n", "t"),
             "\n  texture2D t_SLANG_T, sampler t_SLANG_S\n  #if X\n"
+        );
+    }
+
+    #[test]
+    fn commented_sampler_declarations_are_not_samplers() {
+        // crt-royale e crt-beam-simulator (slang-shaders): comentário com
+        // `sampler2D` não pode virar textura (a chain pulava todo quadro)
+        let glsl = "//  tex2D's sampler2D parameter MUST be a uniform global\n\
+                    //uniform sampler2D iChannel1;             // input channel 1\n\
+                    /* uniform sampler2D Bloco; */\n\
+                    layout(set=0,binding=2) uniform sampler2D Source;\n\
+                    void main() { FragColor = texture(Source, vUV); }\n";
+        let (_, binds) = rewrite(glsl, Stage::Fragment);
+        let names: Vec<&str> = binds.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Source"]);
+    }
+
+    #[test]
+    fn sampler_named_by_a_define_gets_the_expanded_semantic() {
+        // nnedi3 e koko-ambi (slang-shaders): o nome declarado é uma macro
+        let glsl = "#define NNEDI3_PREV_TEXTURE nnediPass0\n\
+                    #define PastSampler ambi_temporal_passFeedback\n\
+                    layout(set=0,binding=2) uniform sampler2D Source;\n\
+                    layout(set=0,binding=3) uniform sampler2D NNEDI3_PREV_TEXTURE;\n\
+                    layout(set=0,binding=4) uniform sampler2D PastSampler;\n\
+                    void main() { FragColor = texture(NNEDI3_PREV_TEXTURE, vUV) + texture(PastSampler, vUV); }\n";
+        let (out, binds) = rewrite(glsl, Stage::Fragment);
+        assert_eq!(binds.len(), 3);
+        // o GLSL continua com o nome declarado
+        assert_eq!(binds[1].name, "NNEDI3_PREV_TEXTURE");
+        assert!(out.contains("NNEDI3_PREV_TEXTURE_SLANG_T"), "{out}");
+        assert_eq!(
+            binds[1].semantic,
+            TextureSemantic::Named {
+                name: "nnediPass0".into(),
+                feedback: false
+            }
+        );
+        assert_eq!(
+            binds[2].semantic,
+            TextureSemantic::Named {
+                name: "ambi_temporal_pass".into(),
+                feedback: true
+            }
         );
     }
 
