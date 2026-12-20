@@ -24,7 +24,7 @@ continue da próxima tarefa em aberto").
 | 08 | Save States e Save RAM | `done` |
 | 09 | Scraping de Metadata (ScreenScraper) | `done` (MVP) |
 | 10 | Catálogo e Download de Cores | `done` |
-| 11 | Port Android | `todo`: adiado pelo usuário (2026-08-30) |
+| 11 | Port Android | `todo`: adiado pelo usuário (2026-08-30); replanejado com foco em TV em 2026-12-20 ([doc 37](docs/ai-context/37-apps-de-tv-android-e-webos.md)) |
 | 12 | Vulkan HW Render Fase 2 | `done`: Beetle PSX HW, flycast e mupen64plus_next (Linux 2026-09-25, Windows 2026-10-02), a fase C e o C3 (Vulkan no processo filho, Windows, 2026-10-11) |
 
 Desktop (01–10) fechado. Detalhe de cada etapa: `docs/historico.md` ›
@@ -150,6 +150,44 @@ categorias listadas, sem emulador. Plano, critérios e fontes em
 - [ ] `todo` — **4. Teste no Steam Deck (LCD e OLED):** Game Mode e Desktop Mode, suspender e retomar com jogo aberto, bateria com limite de fps, cartão SD, cores pesados, sem rede.
 - [ ] `blocked` — **5. Publicação na Steam:** conta Steamworks, página da loja, depots Linux e Windows, revisão de build; opcional Steam Cloud e teclado do Steam. Depende da etapa 0.
 - [ ] `blocked` — **6. Revisão de compatibilidade da Valve:** pedir pelo Steamworks, corrigir o que der Playable e pedir nova revisão. Depende das etapas 0 e 5.
+
+### Apps para TV: Android TV / Google TV e loja da LG (webOS)
+
+Backlog planejado em 2026-12-20. Foco em Android TV; o app nativo (emular na TV)
+só começa depois dos spikes da fase 4 e da decisão 0.2. Opções e tradeoff,
+responsividade, requisitos da LG, correções do doc 11 e fontes em
+[`docs/ai-context/37-apps-de-tv-android-e-webos.md`](docs/ai-context/37-apps-de-tv-android-e-webos.md).
+Mudança estrutural em core, Vulkan ou OpenGL (fases 4 e 5) exige aviso antes.
+
+- [ ] `blocked` — **0.1 Decisão: caminho no Android.** Recomendação do doc 37: Moonlight e cliente de TV próprio pelo PC agora; app nativo depois, com portão de desempenho.
+- [ ] `blocked` — **0.2 Decisão: distribuição do app nativo.** Google Play só aceita cores embutidos no App Bundle (baixar `.so` de fora é proibido); alternativas: Play Feature Delivery (não verificado para `.so`) ou APK por fora com o buildbot. Bloqueia a fase 5.
+- [ ] `blocked` — **0.3 Decisão: loja da LG.** Publicar ou não; vendedor pessoa física ou empresa; responsável pela política de privacidade. Bloqueia a fase 2.
+- [ ] `blocked` — **0.4 Decisão: aparelhos de referência.** Um Google TV de 2 GB, um de 4 GB e uma TV LG com webOS recente. Bloqueia 1.5, 2.3, 3.1 e a fase 4.
+- [ ] `todo` — **1.1 Moonlight no Android TV:** validar pareamento, lista, vídeo, áudio e controle com o host do `remote-play` e documentar.
+- [ ] `todo` — **1.2 Cliente de TV comum:** separar `apps/webos` em núcleo comum e adaptadores por plataforma (teclas, Voltar, descanso de tela, armazenamento), sem mudar o webOS.
+- [ ] `todo` — **1.3 Casca Android TV do cliente:** `LEANBACK_LAUNCHER`, banner 320×180, `touchscreen`/`leanback`/`gamepad` não obrigatórios, `isGame`, Voltar segundo TV-DB, tela ligada no jogo, AAB 64 bits e 16 KB, `minSdk` ≤ 31, target ≥ 34; Kotlin simples ou Tauri (decidir no começo).
+- [ ] `todo` — **1.4 Gamepad, D-pad e foco no WebView do Android TV** (Gamepad API no WebView não verificada; ponte por `InputDevice` se faltar).
+- [ ] `todo` — **1.5 Responsividade do cliente no Android TV:** matriz da seção 5.3 do doc 37.
+- [ ] `todo` — **1.6 Publicação do cliente na Play:** TV opt-in, capturas da TV, política de privacidade, instruções para a revisão (app depende de PC).
+- [ ] `todo` — **2.1 Material atual da Seller Lounge:** self-checklist, modelo de UX scenario, regra do Voltar na tela de entrada, capturas, descrição e política de privacidade.
+- [ ] `todo` — **2.2 Pendências do `apps/webos` para a loja:** splash 1920×1080 (não preta), ícone 400×400, `requiredACG` das chamadas Luna `tvpower` de descanso de tela (obrigatório a partir do webOS 27), Voltar, token do PC em texto no `localStorage`, botões ≥ 75×75 e texto ≥ 20 px em 1080p.
+- [ ] `todo` — **2.3 Testes em TVs LG por versão** (4.x/Chromium 53, 22 e 25 ou 26) e self-checklist preenchido com os resultados.
+- [ ] `todo` — **2.4 UX scenario e teste sem PC:** roteiro para o testador e forma de a LG testar o app que depende do PC (perguntar no 1:1 da Seller Lounge).
+- [ ] `blocked` — **2.5 Cadastro, envio e aprovação na LG Apps:** regra de versão (cada atualização passa de novo pela LG). Depende de 0.3.
+- [ ] `todo` — **3.1 Medir o viewport do WebView no Android TV** (CSS px e `devicePixelRatio` em 720p, 1080p e 4K).
+- [ ] `todo` — **3.2 `ui-render.py` com `devicePixelRatio` e modo só D-pad.**
+- [ ] `todo` — **3.3 Modo TV no `uiScale`** conforme a medição (zoom pela resolução física) e margem de 5% como padrão no Android TV.
+- [ ] `todo` — **3.4 Auditoria de responsividade de todas as telas do app React** (960×540, 1280×720, 1920×1080, margem 0 e 5%, D-pad/gamepad/ponteiro, claro e escuro) com correções.
+- [ ] `todo` — **3.5 Entrada sem teclado nem mouse:** teclado da TV em todo campo, nada que exija diálogo de arquivo ou navegador.
+- [ ] `todo` — **3.6 Esconder no Android as telas só de PC** (`pc-game`, Jogos de PC e afins).
+- [ ] `blocked` — **4.1 Spike: frontend no Tauri Android** (emulador de Android TV, backend falso). Depende de 0.1.
+- [ ] `blocked` — **4.2 Spike: vídeo nativo (`SurfaceView`) junto do WebView do Tauri.** Depende de 0.1; exige aviso.
+- [ ] `blocked` — **4.3 Spike: processo do core no Android** (`execve` proibido a partir do target 29: serviço em processo separado com JNI × core no mesmo processo). Depende de 0.1; exige aviso.
+- [ ] `blocked` — **4.4 Spike: GPU (EGL/GLES e Vulkan), cores HW e shaders nos aparelhos de referência.** Depende de 0.1 e 0.4; exige aviso.
+- [ ] `blocked` — **4.5 Spike: áudio AAudio/Oboe com o controle de taxa do doc 06.** Depende de 0.1.
+- [ ] `blocked` — **4.6 Portão de desempenho por sistema nos aparelhos de referência.** Depende de 0.4.
+- [ ] `blocked` — **5. App nativo MVP** (`core-loader-mobile`, cores de 8 e 16 bits, ROMs por SAF e pendrive, saves, controles, login no Alvanista pelo celular, empacotamento). Depende de 0.2 e da fase 4.
+- [ ] `blocked` — **6. Publicação do app nativo** (Play e/ou APK por fora). Depende da fase 5.
 
 ### Depende do dono do projeto
 

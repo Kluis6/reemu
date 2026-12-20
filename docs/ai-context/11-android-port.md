@@ -1,5 +1,13 @@
 # 11 — Port Android
 
+> **Revisão de 2026-12-20:** replanejado com foco em Android TV em
+> [`37-apps-de-tv-android-e-webos.md`](37-apps-de-tv-android-e-webos.md), que
+> vale onde os dois conflitam. Correções principais (fontes no doc 37, seção 3):
+> o Android 10 proíbe `execve()` no diretório do app, não o `dlopen()` de um
+> `.so` baixado; o target mínimo instalável é 24 no Android 15; a Google Play
+> exige target 34 para TV e proíbe baixar `.so` de fora da Play; e o processo
+> filho do core do desktop não passa direto para o Android.
+
 ## Objetivo desta etapa
 
 Portar o app funcional (desktop) pro Android, criando `core-loader-mobile`

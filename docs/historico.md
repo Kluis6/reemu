@@ -568,6 +568,23 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-20: Planejamento dos apps para TV (Android TV / Google TV e loja da LG)**.
+  Só documentação: [`docs/ai-context/37-apps-de-tv-android-e-webos.md`](ai-context/37-apps-de-tv-android-e-webos.md)
+  e a seção "Apps para TV" no `TASKS.md`. Opções para o Android TV (Moonlight, cliente de TV
+  próprio compartilhado com o webOS, app nativo) com o tradeoff; recomendação em fases, com o
+  app nativo só depois de spikes e de um portão de desempenho em aparelho real. O doc 11 ganhou
+  uma revisão: o Android 10 proíbe `execve()` no diretório do app, não o `dlopen()` de um `.so`
+  baixado ([behavior changes 10](https://developer.android.com/about/versions/10/behavior-changes-10));
+  o target mínimo instalável é 24 no Android 15; a Play exige target 34 para TV
+  ([Play Console Help](https://support.google.com/googleplay/android-developer/answer/11926878))
+  e proíbe baixar `.so` de fora dela
+  ([Device and Network Abuse](https://support.google.com/googleplay/android-developer/answer/16559646)).
+  Loja da LG levantada nas páginas oficiais (aprovação, self-checklist, `appinfo.json`, ACG,
+  Voltar); pendências do `apps/webos` para a loja: splash, ícone 400×400, `requiredACG` das
+  chamadas `tvpower` (obrigatório a partir do webOS 27), regra do Voltar, token em texto no
+  `localStorage` e tamanhos mínimos. Pontos sem documentação oficial ficaram marcados como
+  **não verificado** na seção 9 do doc 37.
+
 - **2026-12-19: Configurações › Shaders — prévia em 4:3, "Aplicar em" abaixo da imagem e shader ativo num badge**.
   - **Prévia (`ShaderPreview.tsx`)**: a imagem (960×720) deixa de usar `object-fit: cover`, que cortava
     as laterais numa coluna mais estreita que 4:3. Agora ocupa a largura da coluna e, se a altura não
