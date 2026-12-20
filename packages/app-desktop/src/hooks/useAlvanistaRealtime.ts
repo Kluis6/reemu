@@ -10,7 +10,7 @@ import {
   REALTIME_ROOT_KEY,
   THREADS_KEY,
   conversationsKey,
-  markDeleted,
+  deleteInCache,
   markNotificationsRead,
   markReadFrom,
   messagePreview,
@@ -244,7 +244,7 @@ export function handleRealtimeEvent(
       const m = ev.message
       if (!m) return
       for (const id of threadsOf(m, st.selfId)) {
-        updateThread(qc, id, (list, cache) => upsertMessages(list, [m], cache.otherId))
+        updateThread(qc, id, (list, cache) => upsertMessages(list, [m], cache.otherId, cache.deletedIds))
       }
       void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY })
       if (isOwnMessage(qc, m, st.selfId)) return
@@ -259,7 +259,9 @@ export function handleRealtimeEvent(
       const d = ev.deleteMessage
       if (!d) return
       for (const id of threadsOf(d, st.selfId)) {
-        updateThread(qc, id, (list) => markDeleted(list, d.messageId))
+        qc.setQueryData<ThreadCache>(threadKey(activeRealtimeAccount(qc), id), (old) =>
+          old ? deleteInCache(old, d.messageId) : old,
+        )
       }
       void qc.invalidateQueries({ queryKey: CONVERSATIONS_KEY })
       return

@@ -2455,6 +2455,20 @@ export interface PartnerNotificationsPage {
   pageSize: number
 }
 
+/**
+ * A mensagem que uma resposta cita, como o servidor a manda: `body` com até
+ * 160 caracteres em uma linha e sem as imagens (`hasImage` diz que havia).
+ * `senderId` vem vazio quando o autor foi removido; `deleted` vem com `body`
+ * vazio.
+ */
+export interface PartnerMessageQuote {
+  id: number
+  senderId: string
+  body: string
+  hasImage: boolean
+  deleted: boolean
+}
+
 export interface PartnerMessage {
   id: number
   messageId: string
@@ -2470,6 +2484,8 @@ export interface PartnerMessage {
   createdAt: string
   /** Só a linha de uma ligação de voz traz isto (`kind: "voice_call"`). */
   metadata?: Record<string, unknown> | null
+  /** Só quando a mensagem responde a outra; a lista de conversas nunca traz. */
+  replyTo?: PartnerMessageQuote | null
 }
 
 export interface PartnerConversation {
@@ -2575,9 +2591,13 @@ export const alvanistaChatThread = (
     page: args.page ?? null,
     pageSize: args.pageSize ?? null,
   })
-/** O corpo vai aparado; 1 a 4000 caracteres. */
-export const alvanistaChatSend = (recipientId: string, body: string) =>
-  invoke<PartnerMessage>('alvanista_chat_send', { recipientId, body })
+/**
+ * O corpo vai aparado; 1 a 4000 caracteres. `replyToId` (id numérico de uma
+ * mensagem desta conversa) faz a nova mensagem citá-la; sem ele o Rust recebe
+ * `null` e o corpo do envio não leva a chave `reply_to_id`.
+ */
+export const alvanistaChatSend = (recipientId: string, body: string, replyToId?: number) =>
+  invoke<PartnerMessage>('alvanista_chat_send', { recipientId, body, replyToId: replyToId ?? null })
 export const alvanistaChatMarkRead = (alvaId: string) =>
   invoke<void>('alvanista_chat_mark_read', { alvaId })
 /** Só as próprias mensagens; `messageId` é o `id` numérico. */

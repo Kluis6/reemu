@@ -433,6 +433,19 @@ pub struct PartnerNotificationsPageDto {
     pub page_size: u32,
 }
 
+/// A mensagem que uma resposta cita. `body` vem com até 160 caracteres, em
+/// uma linha e sem as imagens (`has_image` diz que havia); `sender_id` vem
+/// vazio quando o autor foi removido; `deleted` vem com `body` vazio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerQuoteDto {
+    pub id: i64,
+    pub sender_id: String,
+    pub body: String,
+    pub has_image: bool,
+    pub deleted: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartnerMessageDto {
@@ -451,6 +464,10 @@ pub struct PartnerMessageDto {
     /// servidor nao manda o de nenhuma outra mensagem de sistema.
     #[serde(default)]
     pub metadata: Option<serde_json::Value>,
+    /// So a mensagem que responde a outra traz isto; a ultima mensagem da
+    /// lista de conversas nunca traz.
+    #[serde(default)]
+    pub reply_to: Option<PartnerQuoteDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -620,6 +637,37 @@ struct PartnerMessageWire {
     created_at: String,
     #[serde(default)]
     metadata: Option<serde_json::Value>,
+    /// Lido solto (`Value`): uma citacao malformada some, mas a mensagem que
+    /// a carrega chega do mesmo jeito.
+    #[serde(default)]
+    reply_to: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct PartnerQuoteWire {
+    id: i64,
+    #[serde(default)]
+    sender_id: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    has_image: bool,
+    #[serde(default)]
+    deleted: bool,
+}
+
+impl From<PartnerQuoteWire> for PartnerQuoteDto {
+    fn from(w: PartnerQuoteWire) -> Self {
+        // Uma citacao apagada nunca mostra texto, mesmo que o servidor mande.
+        let gone = w.deleted;
+        Self {
+            id: w.id,
+            sender_id: w.sender_id,
+            body: if gone { String::new() } else { w.body },
+            has_image: !gone && w.has_image,
+            deleted: gone,
+        }
+    }
 }
 
 impl From<PartnerMessageWire> for PartnerMessageDto {
@@ -637,6 +685,10 @@ impl From<PartnerMessageWire> for PartnerMessageDto {
             deleted: w.deleted,
             created_at: w.created_at,
             metadata: w.metadata.filter(|m| !m.is_null()),
+            reply_to: w
+                .reply_to
+                .and_then(|v| serde_json::from_value::<PartnerQuoteWire>(v).ok())
+                .map(Into::into),
         }
     }
 }
@@ -1158,23 +1210,35 @@ async fn fetch_chat_thread_core(
     })
 }
 
+/// O corpo do `POST /chat/messages`. A chave `reply_to_id` so existe quando a
+/// mensagem responde a outra: o servidor trata a ausencia como "sem citacao".
+fn send_payload(recipient: &str, body: &str, reply_to_id: Option<i64>) -> serde_json::Value {
+    let mut payload = serde_json::json!({
+        "recipient_id": recipient,
+        "body": body,
+    });
+    if let (Some(id), Some(map)) = (reply_to_id, payload.as_object_mut()) {
+        map.insert("reply_to_id".into(), id.into());
+    }
+    payload
+}
+
 async fn send_chat_message_core(
     alva: &Alvanista,
     recipient_id: &str,
     body: &str,
+    reply_to_id: Option<i64>,
 ) -> Result<PartnerMessageDto, String> {
     let clean_recipient = recipient_id.trim();
     let clean_body = body.trim();
     if !is_valid_alva_id(clean_recipient)
         || clean_body.is_empty()
         || clean_body.chars().count() > 4000
+        || reply_to_id.is_some_and(|id| id < 1)
     {
         return Err("invalid_request".into());
     }
-    let payload = serde_json::json!({
-        "recipient_id": clean_recipient,
-        "body": clean_body,
-    });
+    let payload = send_payload(clean_recipient, clean_body, reply_to_id);
     let (status, val) = alva
         .partner_json(
             reqwest::Method::POST,
@@ -1317,11 +1381,12 @@ pub async fn alvanista_chat_send(
     app: AppHandle,
     recipient_id: String,
     body: String,
+    reply_to_id: Option<i64>,
 ) -> Result<PartnerMessageDto, String> {
     let alva = app
         .try_state::<Alvanista>()
         .ok_or_else(|| "no_account".to_owned())?;
-    send_chat_message_core(&alva, &recipient_id, &body).await
+    send_chat_message_core(&alva, &recipient_id, &body, reply_to_id).await
 }
 
 #[tauri::command]
@@ -1683,6 +1748,148 @@ mod tests {
             .unwrap()
             .metadata
             .is_none());
+    }
+
+    fn message_frame(extra: serde_json::Value) -> PartnerSseFrame {
+        let mut data = serde_json::json!({
+            "id": 12,
+            "message_id": "m12",
+            "sender_id": "alva_kess",
+            "recipient_id": "alva_me",
+            "body": "Bora",
+        });
+        data.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        PartnerSseFrame {
+            event_type: "new_message".into(),
+            data,
+        }
+    }
+
+    #[test]
+    fn new_message_with_reply_to_carries_the_quote() {
+        let rt = RealtimeState::new(std::env::temp_dir());
+        let frame = message_frame(serde_json::json!({
+            "reply_to": {
+                "id": 5,
+                "sender_id": "alva_me",
+                "body": "Joga hoje?",
+                "has_image": true,
+                "deleted": false
+            }
+        }));
+        let quote = rt
+            .apply_frame(&frame)
+            .unwrap()
+            .message
+            .unwrap()
+            .reply_to
+            .expect("citacao");
+        assert_eq!(
+            quote,
+            PartnerQuoteDto {
+                id: 5,
+                sender_id: "alva_me".into(),
+                body: "Joga hoje?".into(),
+                has_image: true,
+                deleted: false,
+            }
+        );
+        // No fio da tela a citacao sai em camelCase.
+        let json = serde_json::to_value(&quote).unwrap();
+        assert_eq!(json["senderId"], "alva_me");
+        assert_eq!(json["hasImage"], true);
+    }
+
+    #[test]
+    fn new_message_without_or_with_null_reply_to_has_no_quote() {
+        let rt = RealtimeState::new(std::env::temp_dir());
+        let absent = message_frame(serde_json::json!({}));
+        assert!(rt
+            .apply_frame(&absent)
+            .unwrap()
+            .message
+            .unwrap()
+            .reply_to
+            .is_none());
+        let null = message_frame(serde_json::json!({ "reply_to": null }));
+        assert!(rt
+            .apply_frame(&null)
+            .unwrap()
+            .message
+            .unwrap()
+            .reply_to
+            .is_none());
+    }
+
+    #[test]
+    fn deleted_quote_may_come_without_sender_or_body() {
+        let rt = RealtimeState::new(std::env::temp_dir());
+        let frame = message_frame(serde_json::json!({
+            "reply_to": { "id": 5, "sender_id": "", "body": "", "deleted": true }
+        }));
+        let quote = rt
+            .apply_frame(&frame)
+            .unwrap()
+            .message
+            .unwrap()
+            .reply_to
+            .unwrap();
+        assert!(quote.deleted);
+        assert!(quote.sender_id.is_empty());
+        assert!(quote.body.is_empty());
+        assert!(!quote.has_image);
+    }
+
+    #[test]
+    fn malformed_reply_to_drops_the_quote_but_keeps_the_message() {
+        let rt = RealtimeState::new(std::env::temp_dir());
+        for bad in [
+            serde_json::json!("texto"),
+            serde_json::json!({ "body": "sem id" }),
+            serde_json::json!({ "id": "5" }),
+        ] {
+            let frame = message_frame(serde_json::json!({ "reply_to": bad }));
+            let msg = rt.apply_frame(&frame).unwrap().message.unwrap();
+            assert_eq!(msg.id, 12);
+            assert!(msg.reply_to.is_none());
+        }
+    }
+
+    #[test]
+    fn send_payload_carries_reply_to_id_only_when_replying() {
+        let with = send_payload("alva_kess", "Bora", Some(5));
+        assert_eq!(with["reply_to_id"], 5);
+        assert_eq!(with["recipient_id"], "alva_kess");
+        assert_eq!(with["body"], "Bora");
+        let without = send_payload("alva_kess", "Bora", None);
+        assert!(without.get("reply_to_id").is_none());
+        assert!(!without.to_string().contains("reply_to_id"));
+    }
+
+    #[test]
+    fn reply_not_found_reaches_the_screen_as_its_own_code() {
+        assert_eq!(
+            map_non_success(400, &serde_json::json!({ "error": "reply_not_found" })),
+            "reply_not_found"
+        );
+    }
+
+    #[tokio::test]
+    async fn send_rejects_a_reply_id_below_one() {
+        use crate::alvanista::client::Client;
+        use crate::alvanista::store::test_support::{store_with, MemSecrets, SERIAL};
+
+        let _serial = SERIAL.lock().await;
+        let (store, _) = store_with(MemSecrets::default()).await;
+        let alva = Alvanista::new(Client::with_api("http://127.0.0.1:9".into(), store));
+        for bad in [0_i64, -3] {
+            let err = send_chat_message_core(&alva, "alva_kess", "Bora", Some(bad))
+                .await
+                .unwrap_err();
+            assert_eq!(err, "invalid_request");
+        }
     }
 
     #[test]
@@ -2052,7 +2259,7 @@ data: {"type":"presence_offline","data":{"user_id":"alva_f1"}}
         assert_eq!(page.items.len(), 1);
         assert_eq!(rt.snapshot().unread_notifications, 1);
 
-        let sent = send_chat_message_core(&alva, "alva_kess", "Bora jogar!")
+        let sent = send_chat_message_core(&alva, "alva_kess", "Bora jogar!", None)
             .await
             .unwrap();
         assert_eq!(sent.id, 99);
