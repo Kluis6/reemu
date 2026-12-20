@@ -151,6 +151,88 @@ tempo de resposta precisa de uma medida própria. [Roteiro de captura](../perf/R
   explícita de escolha e navegação por controle. Testar recuperação com
   `plain` se a GPU rejeitar o preset escolhido.
 
+### 6. Aprender com o pacote `slang-shaders` (2026-12-20)
+
+A revisão do pacote baixado (2.698 `.slangp`) serve para **aprender técnicas
+e melhorar os shaders que o ReEmu já tem**, não para trocá-los. Só os
+arquivos com licença de domínio público declarada no cabeçalho entram no app
+como estão; o resto (boa parte é GPL, e o ReEmu é MIT) é só leitura.
+
+#### 6.1 Presets de domínio público embutidos (feito em 2026-12-20)
+
+Copiados sem mudança para `apps/desktop/src-tauri/shaders/` e listados como
+curados com `bundled: true`: funcionam sem baixar o pacote. Todos estão no
+`docs/shaders/working-presets.txt`, e o teste
+`bundled_public_domain_presets_render` roda cada um na GPU.
+
+| Preset (id) | Origem no pacote | Para que serve |
+|---|---|---|
+| `sharp-bilinear` | `pixel-art-scaling/shaders/sharp-bilinear-simple.slang` | pixel nítido em escala não inteira |
+| `sharp-shimmerless` | `pixel-art-scaling/shaders/sharp-shimmerless.slang` | o mesmo, sem cintilar ao rolar |
+| `crt-lottes` | `crt/shaders/crt-lottes.slang` | CRT de passe único |
+| `gba-color`, `gbc-color`, `nds-color`, `psp-color` | `handheld/shaders/color/<x>-color.slang` | cor da tela do portátil |
+
+Os de cor usam só o passe da matriz de cor: o passe de LUT do pacote depende
+de imagens auxiliares e do `reshade/shaders/LUT/multiLUT.slang`, sem licença
+declarada.
+
+#### 6.2 O que aprender para os shaders do ReEmu
+
+Leitura de referência (não copiar código GPL): `crt-lottes` e `crt-easymode`
+(CRT), `sharp-bilinear-simple` e `sharp-shimmerless` (escala), `lcd-grid-v2`,
+`lcd1x` e os `gameboy*` (LCD), `rca_sharpen` e `fsr` (nitidez).
+
+- [ ] **`crt`: trabalhar em luz linear.** Hoje o passe 2 aplica `pow(col,
+  1.15)` direto sobre o sRGB e mistura scanline e máscara nesse espaço. Os
+  CRTs do pacote convertem para linear no começo e voltam para sRGB no fim, o
+  que deixa a transição das scanlines mais suave e mantém as cores.
+- [ ] **`crt`: scanline que varia com o brilho.** Hoje a scanline é um
+  `sin²` fixo de 30%. No `crt-lottes` e no `crt-easymode` o feixe é uma
+  gaussiana cuja largura cresce com o brilho do pixel: partes claras ficam
+  cheias e as escuras mostram a linha, como num tubo de verdade.
+- [ ] **`crt`: máscara e scanlines no pixel da tela.** Hoje o passe 2 roda em
+  3× fixo e o blit final reescala com filtro linear, o que gera moiré e borra
+  a máscara. Rodar o passe final no tamanho de saída (`scale_type =
+  viewport`, como o `crt-lottes`) e calcular a máscara pela coordenada do
+  pixel de saída. Isso também tira o alvo de 3×, que custa 35 MiB a partir
+  de 1280×720 de entrada (ver "Estado atual").
+- [ ] **`crt`: compensar o brilho sem estourar.** Hoje há um ganho fixo de
+  1,25 seguido de `clamp`, que queima as altas luzes. Compensar pela perda
+  média da máscara e da scanline, como os CRTs do pacote fazem com os
+  parâmetros de brilho da máscara.
+- [ ] **`crt`: filtro horizontal melhor.** Trocar o filtro de 3 amostras
+  (0,25/0,5/0,25) por um kernel com nitidez ajustável (a técnica de
+  `hardPix` do `crt-lottes`), que separa melhor pixels vizinhos de cores
+  diferentes.
+- [ ] **`plain`: escala nítida.** Aplicar a técnica do `sharp-bilinear`:
+  amplia na maior escala inteira e só interpola a borda de cada texel. Avaliar
+  se vira o comportamento do `plain` ou uma opção ao lado dele, já que o
+  `sharp-bilinear` embutido cobre o caso enquanto isso.
+- [ ] **`lcd`: grade no pixel da tela.** Hoje a grade roda em 2× e fica neutra
+  quando as amostras caem nas fases 0,25 e 0,75 (ver "Estado atual"). Os LCDs
+  do pacote calculam a distância até a borda do texel em pixels de saída e
+  desenham a grade com largura fixa em pixels da tela, então ela aparece em
+  qualquer escala.
+- [ ] **`lcd`: cor da tela por portátil.** Usar a mesma ideia das matrizes de
+  `handheld/shaders/color`: aplicar a cor da tela do aparelho (em luz linear)
+  dentro do `lcd`, escolhida pela plataforma do jogo.
+- [ ] **CAS: limitar halos.** Comparar com o `rca_sharpen` e o RCAS do `fsr`,
+  que limitam a nitidez pelo mínimo e máximo dos vizinhos e têm redução de
+  ruído; usar isso para evitar halos em texto e bordas duras (etapa 3).
+- [ ] **Medir antes e depois** com as cenas da prévia e a etapa 1, e comparar
+  lado a lado com a referência do pacote que inspirou cada mudança.
+
+#### 6.3 Varredura do pacote como ferramenta
+
+- [ ] Transformar o diagnóstico da prévia (compila, gera imagem, brilho, alfa
+  e tempo por preset) num teste de campo do repositório e usar o resultado
+  para ampliar os atalhos curados com presets rápidos (ex.: `fxaa` e `smaa`,
+  16 a 200 ms na prévia numa amostra), esconder ou marcar na biblioteca o que
+  não compila no caminho wgpu e regerar o `known_issues.txt`. Falta nele o
+  `bezel/Mega_Bezel/Presets/Base_CRT_Presets/MBZ__0__SMOOTH-ADV-GLASS__GDV-NTSC.slangp`,
+  que derrubou a GPU numa RTX 3060 em 2026-12-20. Rodar o Mega Bezel com o
+  app fechado.
+
 ## Critérios de aceite
 
 - A melhora visual deve aparecer nas capturas e nas sequências da matriz.

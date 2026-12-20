@@ -1,0 +1,8 @@
+# Cor da tela (nds-color)
+# Copiado sem mudanças do libretro/slang-shaders (handheld/color-mod/nds-color.slangp, só o passe de cor; sem o passe de LUT), licença no cabeçalho
+# do .slang: domínio público. Embutido no ReEmu (bundled_shaders.rs).
+shaders = 1
+shader0 = nds-color.slang
+filter_linear0 = false
+scale_type0 = source
+scale0 = 1.0

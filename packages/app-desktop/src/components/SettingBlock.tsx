@@ -3,6 +3,7 @@ import {
   Button,
   Caption1,
   Menu,
+  MenuItemCheckbox,
   MenuItemRadio,
   MenuList,
   MenuPopover,
@@ -249,6 +250,90 @@ export function SelectBlock({
             <MenuItemRadio key={o.value} name="value" value={o.value}>
               {o.label}
             </MenuItemRadio>
+          ))}
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  );
+}
+
+/**
+ * `SelectBlock` de escolha múltipla: a lista fica aberta enquanto se marca
+ * (`persistOnItemClick` do `Menu` do Fluent, @fluentui/react-menu 9.25) e
+ * sempre sobra ao menos um item marcado. O valor mostra os nomes marcados.
+ */
+export function MultiSelectBlock({
+  label,
+  values,
+  options,
+  disabled,
+  onChange,
+  compact,
+  className,
+}: {
+  label: string;
+  values: readonly string[];
+  options: readonly { value: string; label: string }[];
+  disabled?: boolean;
+  onChange: (values: string[]) => void;
+  compact?: boolean;
+  className?: string;
+}) {
+  const s = useStyles();
+  const [open, setOpen] = useState(false);
+  const popover = useRef<HTMLDivElement>(null);
+  const current = options
+    .filter((o) => values.includes(o.value))
+    .map((o) => o.label)
+    .join(", ");
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      popover.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  return (
+    <Menu
+      open={open}
+      onOpenChange={(_, d) => setOpen(d.open)}
+      persistOnItemClick
+      checkedValues={{ values: [...values] }}
+      onCheckedValueChange={(_, d) => {
+        // na ordem da lista; desmarcar o último não vale (fica sem escopo)
+        const next = options.map((o) => o.value).filter((v) => d.checkedItems.includes(v));
+        if (next.length > 0) onChange(next);
+      }}
+      positioning={{
+        position: "below",
+        align: "start",
+        coverTarget: true,
+        matchTargetSize: "width",
+        autoSize: "height",
+      }}
+    >
+      <MenuTrigger disableButtonEnhancement>
+        <Button
+          appearance="transparent"
+          className={mergeClasses(s.block, s.pressable, s.selectBlock, compact && s.compact, className)}
+          aria-label={`${label}: ${current}`}
+          disabled={disabled}
+        >
+          <span className={s.text}>
+            <Body1>{label}</Body1>
+            <Caption1 className={s.secondary}>{current}</Caption1>
+          </span>
+          <ChevronDownRegular className={s.chevron} />
+        </Button>
+      </MenuTrigger>
+      <MenuPopover ref={popover} className={s.popover}>
+        <MenuList>
+          {options.map((o) => (
+            <MenuItemCheckbox key={o.value} name="values" value={o.value}>
+              {o.label}
+            </MenuItemCheckbox>
           ))}
         </MenuList>
       </MenuPopover>

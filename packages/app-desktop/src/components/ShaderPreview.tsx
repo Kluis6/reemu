@@ -100,6 +100,13 @@ const useStyles = makeStyles({
   // lado (TabList medium, 42) e a imagem começando junto com a lista
   // (42 + 6 + 8 de `gap`), com os textos das duas colunas na mesma linha.
   barFill: { minHeight: '42px', marginBottom: '6px' },
+  // "Shader ligado" e o `barAction` juntos, à direita da barra.
+  barEnd: {
+    display: 'flex',
+    alignItems: 'center',
+    columnGap: tokens.spacingHorizontalS,
+    marginLeft: 'auto',
+  },
   tabs: {
     // raio padrão do ReEmu (4) no lugar da pílula do `filled-circular`
     '& .fui-Tab': { borderRadius: tokens.borderRadiusMedium },
@@ -145,6 +152,7 @@ export function ShaderPreview({
   fill = false,
   activeLabel,
   footer,
+  barAction,
 }: {
   reloadKey: string
   fill?: boolean
@@ -152,6 +160,8 @@ export function ShaderPreview({
   activeLabel?: string
   /** Conteúdo abaixo da imagem (só com `fill`), na altura de `FOOTER_H`. */
   footer?: ReactNode
+  /** Botão extra na barra de cima, à direita depois do "Shader ligado". */
+  barAction?: ReactNode
 }) {
   const { t } = useTranslation()
   const s = useStyles()
@@ -231,15 +241,18 @@ export function ShaderPreview({
         </TabList>
         {/* liga/desliga o shader já carregado: troca entre as duas imagens,
             sem renderizar de novo */}
-        <ToggleButton
-          checked={on}
-          appearance={on ? 'primary' : 'secondary'}
-          icon={on ? <EyeRegular /> : <EyeOffRegular />}
-          aria-label={t('video.preview.toggle')}
-          onClick={() => setOn((v) => !v)}
-        >
-          {on ? t('video.preview.on') : t('video.preview.off')}
-        </ToggleButton>
+        <div className={s.barEnd}>
+          <ToggleButton
+            checked={on}
+            appearance={on ? 'primary' : 'secondary'}
+            icon={on ? <EyeRegular /> : <EyeOffRegular />}
+            aria-label={t('video.preview.toggle')}
+            onClick={() => setOn((v) => !v)}
+          >
+            {on ? t('video.preview.on') : t('video.preview.off')}
+          </ToggleButton>
+          {barAction}
+        </div>
       </div>
       {frame}
       {fill && footer && <div className={s.footer}>{footer}</div>}

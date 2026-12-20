@@ -7,18 +7,25 @@ import {
   tokens,
   Subtitle2,
   Card,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
   Tooltip,
 } from '@fluentui/react-components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BezelLibrary } from '../../components/BezelLibrary'
 import { LoadingState } from '../../components/EmptyState'
-import { SelectBlock } from '../../components/SettingBlock'
+import { MultiSelectBlock, SelectBlock } from '../../components/SettingBlock'
 import { ShaderParams } from '../../components/ShaderParams'
 import { ShaderPreview } from '../../components/ShaderPreview'
 import * as M from '../../styles/metrics'
 import { TOOLTIP_POSITION } from '../../lib/tooltip'
-import { usePanelSlideStyles } from '../../lib/motion'
+import { DIALOG_FADE_ONLY, usePanelSlideStyles } from '../../lib/motion'
+import { useModalButtonStyles } from '../../styles/buttons'
 import { errorToast, sysToast, shaderIssueToast } from '../../lib/toast'
 import {
   clearDecorations,
@@ -62,6 +69,11 @@ const SHOW_BEZEL_PACK_TOOLS = false
 // Dica "Shader padrão pra todos os jogos…": escondida por ora a pedido do dono
 // do projeto (2026-12-19). O seletor "Aplicar em" foi pra baixo da prévia.
 const SHOW_SHADER_HINT = false
+
+// "Aplicar em" e "Plataforma" abaixo da prévia: escondidos a pedido do dono do
+// projeto (2026-12-20), para a imagem ocupar a largura da coluna. No lugar
+// deles fica o botão "Aplicar" (barra da prévia), que abre os dois num modal.
+const SHOW_SCOPE_UNDER_PREVIEW = false
 
 const useStyles = makeStyles({
   // Página de Shaders na altura útil do card (o SettingsLayout dá a altura).
@@ -165,6 +177,15 @@ const useStyles = makeStyles({
     '& .fui-Text, & svg': { color: tokens.colorNeutralForegroundDisabled },
   },
   // Só o ícone (o nome vem da dica), no mesmo fundo e altura dos seletores.
+  // Modal "Onde aplicar o shader": um seletor por linha, na largura do modal.
+  scopeDialogStack: {
+    display: 'flex',
+    flexDirection: 'column',
+    rowGap: tokens.spacingVerticalM,
+  },
+  // `height: auto`: o bloco tem `height: 100%` e, numa coluna, crescia até 108 px.
+  scopeSelectDialog: { flex: 'none', maxWidth: 'none', width: '100%', height: 'auto', minHeight: '52px' },
+  scopeResetDialog: { alignSelf: 'flex-start' },
   scopeResetIcon: {
     flexShrink: 0,
     height: 'auto',
@@ -188,10 +209,16 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   const push = useToastStore((s) => s.push)
   const st = useStyles()
   const slide = usePanelSlideStyles()
+  const btn = useModalButtonStyles()
+  const [scopeDialogOpen, setScopeDialogOpen] = useState(false)
   // muda a cada parâmetro gravado → refaz a prévia do shader
   const [paramsRev, setParamsRev] = useState(0)
   const [shaderScope, setShaderScope] = useState<'default' | 'system'>('default')
-  const [shaderSystemId, setShaderSystemId] = useState('')
+  // Plataformas do escopo "Plataforma específica": várias de uma vez (pedido do
+  // dono do projeto, 2026-12-20). A 1ª (na ordem da lista) é a que a página
+  // mostra: prévia, ajustes e shader marcado na lista.
+  const [shaderSystemIds, setShaderSystemIds] = useState<string[]>([])
+  const shaderSystemId = shaderSystemIds[0] ?? ''
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['shader-info'],
@@ -251,15 +278,24 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
 
   useEffect(() => {
     if (shaderScope === 'system' && !shaderSystemId && activeSystemId) {
-      setShaderSystemId(activeSystemId)
+      setShaderSystemIds([activeSystemId])
     }
   }, [shaderScope, shaderSystemId, activeSystemId])
+  const activeSystemIds = shaderSystemIds.length > 0 ? shaderSystemIds : [activeSystemId]
+  const multiSystem = shaderScope === 'system' && activeSystemIds.length > 1
+  // Com várias plataformas, a lista marca o shader só se todas usam o mesmo.
+  const commonSystemShader = activeSystemIds.every(
+    (id) => (systemShaders[id] ?? '') === (systemShaders[activeSystemIds[0]] ?? ''),
+  )
+    ? (systemShaders[activeSystemIds[0]] ?? '')
+    : ''
+  const anySystemOverride = activeSystemIds.some((id) => (systemShaders[id] ?? '') !== '')
 
   const defaultShader = assignments.data
     ? (assignments.data.atDefault ?? 'plain')
     : (data?.active ?? 'plain')
   const selectedShader =
-    shaderScope === 'default' ? defaultShader : (systemShaders[activeSystemId] ?? '')
+    shaderScope === 'default' ? defaultShader : commonSystemShader
   const resolvedShader =
     shaderScope === 'default' ? defaultShader : (selectedShader || defaultShader)
   const hasParams =
@@ -288,19 +324,21 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   }
 
   const pick = useMutation({
-    mutationFn: (name: string) =>
-      setShader(
-        name,
-        shaderScope,
-        undefined,
-        shaderScope === 'system' ? activeSystemId : undefined,
-      ),
+    // Uma plataforma por vez: cada chamada grava a configuração inteira.
+    mutationFn: async (name: string) => {
+      if (shaderScope !== 'system') return setShader(name, shaderScope)
+      let issue: Awaited<ReturnType<typeof setShader>> = null
+      for (const id of activeSystemIds) {
+        issue = (await setShader(name, shaderScope, undefined, id)) ?? issue
+      }
+      return issue
+    },
     onSuccess: (issue, name) => {
       void qc.invalidateQueries({ queryKey: ['shader-assignments'] })
       void qc.invalidateQueries({ queryKey: ['shader-info'] })
       void qc.invalidateQueries({ queryKey: ['shader-params'] })
       if (shaderScope === 'system') {
-        const platform = platformLabel(activeSystemId)
+        const platform = activeSystemIds.map(platformLabel).join(', ')
         if (!name) {
           push(sysToast(t('video.platformShaderInherited', { platform }), 'Success'))
           return
@@ -394,8 +432,12 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
   void activeCurated
   const inheritHint = shaderScope === 'system' ? t('video.shaderInheritDefault') : undefined
   // Abre os ajustes do shader escolhido neste escopo (só quando não está herdando).
+  // Ajustes são por plataforma: com várias marcadas, ficam fora (não verificado
+  // com o dono do projeto qual delas editar).
   const settingsFor = (id: string) =>
-    id !== '' && id === selectedShader && hasParams ? () => openParams(true) : undefined
+    id !== '' && id === selectedShader && hasParams && !multiSystem
+      ? () => openParams(true)
+      : undefined
   const presetPicker = (
     <ShaderPresetList
       info={data}
@@ -411,7 +453,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
     pick.mutate('')
   }
   const platformSelect = (inFooter: boolean, disabled = false) => (
-    <SelectBlock
+    <MultiSelectBlock
       compact
       disabled={disabled}
       className={mergeClasses(
@@ -419,14 +461,14 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
         inFooter && st.scopeSelectFooter,
         disabled && st.scopeSelectDisabled,
       )}
-      label={t('common.platform')}
-      value={activeSystemId}
+      label={t('video.platforms')}
+      values={activeSystemIds}
       options={platforms.map(([id, label]) => ({
         value: id,
         label: systemShaders[id] ? `${label} (${shaderLabel(systemShaders[id])})` : label,
       }))}
       onChange={(v) => {
-        setShaderSystemId(v)
+        setShaderSystemIds(v)
         setParamsOpen(false)
       }}
     />
@@ -452,7 +494,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
         // o escopo é "Todos os jogos" (pedido do dono do projeto, 2026-12-19).
         <div className={st.scopePlatformCell}>
           {platformSelect(true, shaderScope !== 'system')}
-          {shaderScope === 'system' && selectedShader !== '' && (
+          {shaderScope === 'system' && anySystemOverride && (
             <Tooltip
               content={t('video.resetToDefault')}
               relationship="label"
@@ -471,7 +513,7 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
       ) : shaderScope === 'system' && (
         <>
           {platformSelect(false)}
-          {selectedShader !== '' && (
+          {anySystemOverride && (
             <Button
               appearance="subtle"
               icon={<ArrowResetRegular />}
@@ -484,6 +526,78 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
         </>
       )}
     </div>
+  )
+
+  // Modal centralizado com "Aplicar em" e "Plataforma" (pedido do dono do projeto,
+  // 2026-12-20). Mudam na hora, como abaixo da prévia: o rodapé só tem "Fechar"
+  // (Fluent 2, Dialog: um título que diz o assunto e ações curtas no rodapé).
+  const scopeDialog = (
+    <Dialog
+      open={scopeDialogOpen}
+      onOpenChange={(_, d) => setScopeDialogOpen(d.open)}
+      surfaceMotion={DIALOG_FADE_ONLY}
+    >
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>{t('video.applyDialogTitle')}</DialogTitle>
+          <DialogContent className={st.scopeDialogStack}>
+            <SelectBlock
+              compact
+              className={st.scopeSelectDialog}
+              label={t('video.shaderScopeLabel')}
+              value={shaderScope}
+              options={[
+                { value: 'default', label: t('video.scopeDefault') },
+                { value: 'system', label: t('video.scopePlatform') },
+              ]}
+              onChange={(v) => {
+                setShaderScope(v as 'default' | 'system')
+                setParamsOpen(false)
+              }}
+            />
+            {/* Plataforma sempre visível, desabilitada fora de "Plataforma específica". */}
+            <MultiSelectBlock
+              compact
+              disabled={shaderScope !== 'system'}
+              className={mergeClasses(
+                st.scopeSelectDialog,
+                shaderScope !== 'system' && st.scopeSelectDisabled,
+              )}
+              label={t('video.platforms')}
+              values={activeSystemIds}
+              options={platforms.map(([id, label]) => ({
+                value: id,
+                label: systemShaders[id] ? `${label} (${shaderLabel(systemShaders[id])})` : label,
+              }))}
+              onChange={(v) => {
+                setShaderSystemIds(v)
+                setParamsOpen(false)
+              }}
+            />
+            {shaderScope === 'system' && anySystemOverride && (
+              <Button
+                className={st.scopeResetDialog}
+                appearance="subtle"
+                icon={<ArrowResetRegular />}
+                disabled={pick.isPending}
+                onClick={resetToDefault}
+              >
+                {t('video.resetToDefault')}
+              </Button>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button
+              appearance="secondary"
+              className={mergeClasses(btn.panel, btn.secondary)}
+              onClick={() => setScopeDialogOpen(false)}
+            >
+              {t('common.close')}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
   )
 
   return (
@@ -567,8 +681,18 @@ export function SettingsVideo({ section }: { section?: VideoSection }) {
               reloadKey={`${shaderScope}:${shaderScope === 'system' ? activeSystemId : ''}:${resolvedShader}:${activeParams.dataUpdatedAt}#${paramsRev}`}
               fill
               activeLabel={activeName}
-              footer={scopeControls(true)}
+              footer={SHOW_SCOPE_UNDER_PREVIEW ? scopeControls(true) : undefined}
+              // "Aplicar" na barra, à direita depois do "Shader ligado" (pedido
+              // do dono do projeto, 2026-12-20); abre o modal de escopo.
+              barAction={
+                SHOW_SCOPE_UNDER_PREVIEW ? undefined : (
+                  <Button appearance="primary" onClick={() => setScopeDialogOpen(true)}>
+                    {t('video.applyButton')}
+                  </Button>
+                )
+              }
             />
+            {scopeDialog}
           </div>
         </div>
       )}

@@ -568,6 +568,34 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-20: Configurações › Shaders — modal "Aplicar", várias plataformas, prévia opaca e presets de domínio público embutidos**.
+  - "Aplicar" na barra da prévia, depois de "Shader ligado", abre um modal
+    centralizado com "Aplicar em" e "Plataformas" (escolha múltipla: o
+    shader escolhido vale para todas as marcadas; com mais de uma, os
+    ajustes ficam fora porque são por plataforma). A imagem ocupa a largura
+    da coluna. Modal segundo o Dialog do Fluent 2 (título e ações curtas);
+    lista de escolha múltipla com `persistOnItemClick` do `Menu`
+    (@fluentui/react-menu 9.25).
+  - Prévia preta: presets cujo último passe não escreve o alfa
+    (`crt-geom-mini`, `anamorphic`, 79 do pacote, medidos) saíam como PNG
+    transparente. `render_still` agora entrega a imagem opaca, como o passe
+    final para a tela já fazia. O `spec/SHADER_SPEC.md` do slang-shaders não
+    fala do alfa do backbuffer: **não verificado em documento**.
+  - Sete presets de domínio público copiados do slang-shaders e embutidos
+    (sem o pacote): `sharp-bilinear`, `sharp-shimmerless`, `crt-lottes` e a
+    cor de tela de GBA, GBC, DS e PSP. Plano para melhorar `plain`, `crt`,
+    `lcd` e CAS aprendendo com o pacote em
+    [`docs/ai-context/29-shaders-nativos.md`](ai-context/29-shaders-nativos.md#6-aprender-com-o-pacote-slang-shaders-2026-12-20).
+  - Varredura da prévia (`field_preview_black_presets`, 2.037 presets sem o
+    Mega Bezel): 239 presets não geram imagem por três causas do leitor
+    (comentário lido como sampler, nome de sampler por `#define` e textura
+    `.jpg`); a correção fica para o próximo passo. O
+    `MBZ__0__SMOOTH-ADV-GLASS__GDV-NTSC` derrubou a GPU.
+- **2026-12-20: Listas de Configurações (Núcleos, BIOS, Molduras e Biblioteca)**.
+  Texto informativo abaixo da lista em Núcleos, BIOS e Molduras; folga no
+  fim da rolagem de 80 px para 8 px (a barra de dicas já fica fora do
+  cartão); 12 px entre filtros, lista e texto nas quatro telas; contador de
+  Molduras à direita, como em Núcleos.
 - **2026-12-20: Planejamento dos apps para TV (Android TV / Google TV e loja da LG)**.
   Só documentação: [`docs/ai-context/37-apps-de-tv-android-e-webos.md`](ai-context/37-apps-de-tv-android-e-webos.md)
   e a seção "Apps para TV" no `TASKS.md`. Opções para o Android TV (Moonlight, cliente de TV

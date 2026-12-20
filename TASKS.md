@@ -548,6 +548,24 @@ arquitetura, renderizador quando aplicável e o resultado no inventário.
       revisar escala e cor e medir as otimizações da prévia e apresentação.
       [Análise, etapas e critérios de aceite](docs/ai-context/29-shaders-nativos.md).
 
+- [ ] `em andamento` — **Aprender com o pacote `slang-shaders` para melhorar
+      os shaders do ReEmu** (2026-12-20). Só código de domínio público entra
+      no app; o resto (GPL) é só referência.
+      [Plano](docs/ai-context/29-shaders-nativos.md#6-aprender-com-o-pacote-slang-shaders-2026-12-20).
+  - [x] `done` — **Presets de domínio público embutidos** (2026-12-20):
+        `sharp-bilinear`, `sharp-shimmerless`, `crt-lottes` e cor de tela de
+        GBA, GBC, DS e PSP, sem precisar do pacote.
+  - [ ] `backlog` — **`crt`**: luz linear, scanline que varia com o brilho,
+        máscara e scanlines no pixel da tela (sem o alvo de 3×), brilho sem
+        estourar e filtro horizontal melhor.
+  - [ ] `backlog` — **`plain`**: escala nítida na técnica do `sharp-bilinear`.
+  - [ ] `backlog` — **`lcd`**: grade no pixel da tela e cor da tela por portátil.
+  - [ ] `backlog` — **CAS**: limitar halos como o RCAS.
+  - [ ] `backlog` — **Varredura do pacote como ferramenta**: atalhos curados
+        rápidos, marcar o que não compila e regerar o `known_issues.txt`
+        (falta o `MBZ__0__SMOOTH-ADV-GLASS__GDV-NTSC`, que travou a GPU).
+        Rodar o Mega Bezel com o app fechado.
+
 - [ ] `em andamento` — **Direct3D 11 e 12 por core no Windows** (2026-11-18,
       plano revisado em 2026-12-03). Cinco cores implementam Direct3D:
       PPSSPP e SwanStation (D3D11), Flycast (D3D11), Dolphin e

@@ -185,6 +185,58 @@ pub const CURATED: &[Curated] = &[
         relpath: "cas/cas.slangp",
         bundled: true,
     },
+    // Domínio público, copiados do libretro/slang-shaders (licença no
+    // cabeçalho de cada `.slang`) e embutidos: funcionam sem o pacote
+    // (2026-12-20). Os de cor usam só o passe da matriz, sem o de LUT.
+    Curated {
+        id: "sharp-bilinear",
+        label: "Pixel nítido (escala suave)",
+        desc: "Pixels quadrados em qualquer tamanho de tela, sem borrar nem tremer.",
+        relpath: "sharp-bilinear/sharp-bilinear.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "sharp-shimmerless",
+        label: "Pixel nítido sem cintilação",
+        desc: "Como o pixel nítido, e sem brilho piscando nas bordas ao rolar a tela.",
+        relpath: "sharp-shimmerless/sharp-shimmerless.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "crt-lottes",
+        label: "CRT leve (Lottes)",
+        desc: "Scanlines e máscara de fósforo num passe só — leve pra qualquer GPU.",
+        relpath: "crt-lottes/crt-lottes.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "gba-color",
+        label: "Cor da tela do GBA",
+        desc: "Cores como na tela do Game Boy Advance, menos saturadas.",
+        relpath: "handheld-color/gba-color.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "gbc-color",
+        label: "Cor da tela do GBC",
+        desc: "Cores como na tela do Game Boy Color.",
+        relpath: "handheld-color/gbc-color.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "nds-color",
+        label: "Cor da tela do DS",
+        desc: "Cores como na tela do Nintendo DS.",
+        relpath: "handheld-color/nds-color.slangp",
+        bundled: true,
+    },
+    Curated {
+        id: "psp-color",
+        label: "Cor da tela do PSP",
+        desc: "Cores como na tela do PSP.",
+        relpath: "handheld-color/psp-color.slangp",
+        bundled: true,
+    },
 ];
 
 pub fn curated_by_wire(wire: &str) -> Option<&'static Curated> {

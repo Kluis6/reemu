@@ -1,0 +1,6 @@
+# Escala nítida sem cintilação (sharp-shimmerless)
+# Copiado sem mudanças do libretro/slang-shaders (pixel-art-scaling/sharp-shimmerless.slangp), licença no cabeçalho
+# do .slang: domínio público. Embutido no ReEmu (bundled_shaders.rs).
+shaders = 1
+shader0 = sharp-shimmerless.slang
+filter_linear0 = true

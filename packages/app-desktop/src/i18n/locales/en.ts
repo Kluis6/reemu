@@ -1328,6 +1328,34 @@ const en: Messages = {
         label: 'Adaptive sharpening (AMD CAS)',
         desc: 'Sharpens detail based on local contrast, without upscaling — good for 3D.',
       },
+      sharp_bilinear: {
+        label: 'Sharp pixels (smooth scaling)',
+        desc: 'Square pixels at any screen size, without blur or wobble.',
+      },
+      sharp_shimmerless: {
+        label: 'Sharp pixels without shimmer',
+        desc: 'Like sharp pixels, and edges don\'t flicker while the screen scrolls.',
+      },
+      crt_lottes: {
+        label: 'Light CRT (Lottes)',
+        desc: 'Scanlines and phosphor mask in a single pass — light on any GPU.',
+      },
+      gba_color: {
+        label: 'GBA screen colors',
+        desc: 'Colors like the Game Boy Advance screen, less saturated.',
+      },
+      gbc_color: {
+        label: 'GBC screen colors',
+        desc: 'Colors like the Game Boy Color screen.',
+      },
+      nds_color: {
+        label: 'DS screen colors',
+        desc: 'Colors like the Nintendo DS screen.',
+      },
+      psp_color: {
+        label: 'PSP screen colors',
+        desc: 'Colors like the PSP screen.',
+      },
     },
     presets: {
       plain: {
@@ -1402,6 +1430,9 @@ const en: Messages = {
     aspectPlatformSaved: 'Aspect ratio for {{platform}}: {{value}}',
     aspectPlatformInherited: '{{platform}} now inherits the default aspect ratio.',
     shaderScopeLabel: 'Apply to',
+    platforms: 'Platforms',
+    applyButton: 'Apply',
+    applyDialogTitle: 'Where to apply the shader',
     scopeDefault: 'All games (default)',
     scopePlatform: 'Specific platform',
     shaderInheritDefault: 'Uses the default shader for all games.',

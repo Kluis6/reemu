@@ -1328,6 +1328,34 @@ const es: Messages = {
         label: 'Nitidez adaptativa (AMD CAS)',
         desc: 'Realza los detalles según el contraste local, sin ampliar — bueno para 3D.',
       },
+      sharp_bilinear: {
+        label: 'Píxeles nítidos (escalado suave)',
+        desc: 'Píxeles cuadrados en cualquier tamaño de pantalla, sin desenfoque ni temblor.',
+      },
+      sharp_shimmerless: {
+        label: 'Píxeles nítidos sin parpadeo',
+        desc: 'Como los píxeles nítidos, y sin bordes que parpadean al desplazar la pantalla.',
+      },
+      crt_lottes: {
+        label: 'CRT ligero (Lottes)',
+        desc: 'Scanlines y máscara de fósforo en una sola pasada — ligero para cualquier GPU.',
+      },
+      gba_color: {
+        label: 'Colores de la pantalla de GBA',
+        desc: 'Colores como en la pantalla de Game Boy Advance, menos saturados.',
+      },
+      gbc_color: {
+        label: 'Colores de la pantalla de GBC',
+        desc: 'Colores como en la pantalla de Game Boy Color.',
+      },
+      nds_color: {
+        label: 'Colores de la pantalla de DS',
+        desc: 'Colores como en la pantalla de Nintendo DS.',
+      },
+      psp_color: {
+        label: 'Colores de la pantalla de PSP',
+        desc: 'Colores como en la pantalla de PSP.',
+      },
     },
     presets: {
       plain: {
@@ -1402,6 +1430,9 @@ const es: Messages = {
     aspectPlatformSaved: 'Proporción de {{platform}}: {{value}}',
     aspectPlatformInherited: '{{platform}} volvió a usar la proporción predeterminada.',
     shaderScopeLabel: 'Aplicar en',
+    platforms: 'Plataformas',
+    applyButton: 'Aplicar',
+    applyDialogTitle: 'Dónde aplicar el shader',
     scopeDefault: 'Todos los juegos (predeterminado)',
     scopePlatform: 'Plataforma específica',
     shaderInheritDefault: 'Usa el shader predeterminado de todos los juegos.',

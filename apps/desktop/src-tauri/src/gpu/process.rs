@@ -29,6 +29,19 @@ impl FrameProcessor {
             log::warn!("preview do shader '{}' falhou: {e}", self.preset_name);
             return None;
         }
+        // Prévia opaca, como o passe final pra tela (`BLIT_WGSL` grava alfa 1).
+        // Há presets que só escrevem `FragColor.rgb` no último passe (ex.:
+        // `crt/crt-geom-mini.slangp`, medido: alfa 0 em todos os pixels); o PNG
+        // da prévia saía transparente e a tela mostrava o fundo preto da
+        // moldura. O spec do slang (spec/SHADER_SPEC.md do libretro/
+        // slang-shaders) só diz que a chain termina no "backbuffer" e não fala
+        // do alfa dele — não verificado em documento; seguimos o que a tela já
+        // faz (alfa ignorado).
+        if let Some((_, _, px)) = last.as_mut() {
+            for a in px.iter_mut().skip(3).step_by(4) {
+                *a = 0xFF;
+            }
+        }
         last
     }
 

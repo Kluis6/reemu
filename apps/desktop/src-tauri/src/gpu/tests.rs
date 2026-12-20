@@ -3028,6 +3028,34 @@ fn vk_core_in_child() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+/// Os presets embutidos copiados do `slang-shaders` (domínio público:
+/// escala nítida, CRT Lottes e cor de portáteis) compilam sem o pacote e
+/// geram imagem opaca e com cor na prévia.
+#[test]
+fn bundled_public_domain_presets_render() {
+    let Some(mut fp) = FrameProcessor::new() else {
+        eprintln!("sem adapter wgpu — pulando");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("reemu-bundled-{}", std::process::id()));
+    crate::bundled_shaders::install(&dir);
+    let root = crate::bundled_shaders::dir(&dir);
+    let bundled: Vec<_> = CURATED.iter().filter(|c| c.bundled && c.id != "cas").collect();
+    assert_eq!(bundled.len(), 7);
+    for c in bundled {
+        let preset = root.join(c.relpath);
+        fp.set_preset(preset.to_str().unwrap())
+            .unwrap_or_else(|e| panic!("{}: não compilou: {e}", c.id));
+        let (_, _, px) = fp
+            .render_still(&grey_frame(64, 48, 0xC0), 256, 192, 4)
+            .unwrap_or_else(|| panic!("{}: sem imagem", c.id));
+        let mean = px.chunks_exact(4).map(|p| p[1] as u64).sum::<u64>() / (px.len() as u64 / 4);
+        assert!(mean > 0x30, "{}: imagem escura demais (média {mean})", c.id);
+        assert!(px.chunks_exact(4).all(|p| p[3] == 0xFF), "{}: alfa", c.id);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// CAS (AMD FidelityFX, `shaders/cas`, embutido): o preset roda na GPU e cada
 /// pixel bate com uma referência em CPU das mesmas fórmulas do `ffx_cas.h`
 /// (caminho sem escala, 5 amostras, pesos do verde, gama 2.0 na entrada e
@@ -3564,4 +3592,146 @@ fn vsync_preference_picks_present_mode() {
     assert_eq!(pick(Auto, &no_mailbox, Some(Mailbox)), Fifo);
     // lista vazia não deveria vir, mas FIFO é o único modo garantido
     assert_eq!(pick(Off, &[], None), Fifo);
+}
+
+/// Regressão: preset cujo último passe não escreve o alfa (só `.rgb`, como o
+/// `crt/crt-geom-mini.slangp`) deixava a prévia de Configurações › Shaders
+/// toda preta (PNG transparente). `render_still` entrega a imagem opaca.
+#[test]
+fn render_still_is_opaque_when_last_pass_leaves_alpha_zero() {
+    if std::env::var_os("REEMU_NO_GPU").is_some() {
+        return;
+    }
+    let Some(mut fp) = FrameProcessor::new() else {
+        eprintln!("sem adapter wgpu — pulando");
+        return;
+    };
+    let dir = std::env::temp_dir().join("reemu_gpu_alpha0");
+    std::fs::create_dir_all(&dir).unwrap();
+    let sp = dir.join("rgb_only.slangp");
+    std::fs::write(
+        dir.join("rgb_only.slang"),
+        concat!(
+            "#version 450\n",
+            "#pragma stage vertex\n",
+            "layout(location=0) in vec4 Position; layout(location=1) in vec2 TexCoord;\n",
+            "layout(location=0) out vec2 vUV;\n",
+            "layout(std140, set=0, binding=0) uniform UBO { mat4 MVP; } g;\n",
+            "void main(){ gl_Position = g.MVP * Position; vUV = TexCoord; }\n",
+            "#pragma stage fragment\n",
+            "layout(location=0) in vec2 vUV;\n",
+            "layout(location=0) out vec4 c;\n",
+            "layout(set=0,binding=2) uniform sampler2D Source;\n",
+            "void main(){ c = vec4(texture(Source, vUV).rgb, 0.0); }\n",
+        ),
+    )
+    .unwrap();
+    std::fs::write(&sp, "shaders = 1\nshader0 = rgb_only.slang\nscale_type0 = viewport\n").unwrap();
+    fp.set_preset(sp.to_str().unwrap()).expect("preset rgb_only");
+    let (_, _, px) = fp
+        .render_still(&grey_frame(64, 48, 0xC0), 128, 96, 4)
+        .expect("a prévia devia gerar imagem");
+    assert!(px.chunks_exact(4).all(|p| p[3] == 0xFF), "prévia com alfa diferente de 255");
+    assert!(px.chunks_exact(4).any(|p| p[0] > 0x80), "a cor do quadro devia continuar");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Diagnóstico: renderiza cada preset como a prévia de Configurações
+/// (cena 2D 320×240 → 960×720, `render_still` com 4 passadas) e mede a saída.
+#[test]
+#[ignore]
+fn field_preview_black_presets() {
+    use std::io::Write;
+    let dir = std::env::var("REEMU_SHADER_DIR").unwrap();
+    let root = std::path::Path::new(&dir);
+    let mut presets = Vec::new();
+    collect_slangp(root, &mut presets);
+    presets.sort();
+    let norm = |p: &std::path::PathBuf| p.to_string_lossy().replace('\\', "/");
+    if let Ok(f) = std::env::var("REEMU_SHADER_FILTER") {
+        presets.retain(|p| norm(p).contains(&f));
+    }
+    if let Ok(f) = std::env::var("REEMU_SHADER_EXCLUDE") {
+        presets.retain(|p| !f.split(';').any(|x| norm(p).contains(x)));
+    }
+    let _ = env_logger::builder().is_test(true).try_init();
+    let out = std::env::var("REEMU_DIAG_OUT").unwrap();
+    let mut file = std::fs::File::create(&out).unwrap();
+    let frame = Frame {
+        origin: FrameOrigin::SoftwareRawBuffer {
+            data: crate::commands::sample_scene(),
+            pitch: 320 * 4,
+            format: SoftwarePixelFormat::Xrgb8888,
+        },
+        metadata: FrameMetadata {
+            native_width: 320,
+            native_height: 240,
+            aspect_ratio: 4.0 / 3.0,
+            rotation_degrees: 0,
+        },
+    };
+    let stats = |px: &[u8]| {
+        let n = (px.len() / 4).max(1) as f64;
+        let (mut rgb, mut a, mut mx) = (0f64, 0f64, 0u8);
+        for p in px.chunks_exact(4) {
+            let l = p[0].max(p[1]).max(p[2]);
+            rgb += (p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0;
+            a += p[3] as f64;
+            mx = mx.max(l);
+        }
+        (rgb / n, a / n, mx)
+    };
+    let Some(mut fp) = FrameProcessor::new() else { return };
+    for p in &presets {
+        let rel = p.strip_prefix(root).unwrap_or(p).display().to_string().replace('\\', "/");
+        let t0 = std::time::Instant::now();
+        if let Err(e) = fp.set_preset(p.to_str().unwrap()) {
+            let e: String = e.to_string().replace(['\n', '\t'], " ").chars().take(160).collect();
+            writeln!(file, "{rel}\tnocompile\t\t\t\t\t{e}").unwrap();
+            continue;
+        }
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            fp.set_canvas_viewport(960, 720);
+            let scope = fp.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let mut last = None;
+            let mut nones = 0;
+            for _ in 0..4 {
+                match fp.process(&frame) {
+                    Some((_, _, px)) => last = Some(stats(px)),
+                    None => nones += 1,
+                }
+            }
+            if let Some(e) = pollster::block_on(scope.pop()) {
+                *fp.gpu_error.last.lock().unwrap() = Some(format!("scope: {e}"));
+                last = None;
+            } else if last.is_none() {
+                *fp.gpu_error.last.lock().unwrap() = Some(format!("process None x{nones}"));
+            }
+            let a = last;
+            let b = match a {
+                Some((rgb, _, _)) if rgb < 8.0 => {
+                    fp.render_still(&frame, 960, 720, 60).map(|(_, _, px)| stats(&px))
+                }
+                _ => None,
+            };
+            (a, b)
+        }));
+        let ms = t0.elapsed().as_millis();
+        match run {
+            Err(_) => {
+                writeln!(file, "{rel}\tdevice-lost\t\t\t\t\t").unwrap();
+                match FrameProcessor::new() { Some(n) => fp = n, None => break }
+            }
+            Ok((None, _)) => {
+                let err = fp.gpu_error.last.lock().unwrap().clone().unwrap_or_default();
+                let err: String = err.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+                writeln!(file, "{rel}\tnoimage\t\t\t\t{ms}\t{err}").unwrap();
+            }
+            Ok((Some((rgb, a, mx)), b)) => {
+                let b = b.map(|(r, _, _)| format!("{r:.1}")).unwrap_or_default();
+                writeln!(file, "{rel}\tok\t{rgb:.1}\t{a:.1}\t{mx}\t{ms}\t{b}").unwrap();
+            }
+        }
+        file.flush().unwrap();
+    }
 }

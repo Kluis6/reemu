@@ -1,0 +1,7 @@
+# CRT Lottes
+# Copiado sem mudanças do libretro/slang-shaders (crt/crt-lottes.slangp), licença no cabeçalho
+# do .slang: domínio público. Embutido no ReEmu (bundled_shaders.rs).
+shaders = 1
+shader0 = crt-lottes.slang
+filter_linear0 = false
+scale_type0 = viewport

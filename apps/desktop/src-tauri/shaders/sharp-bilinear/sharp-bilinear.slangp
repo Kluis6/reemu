@@ -1,0 +1,7 @@
+# Escala nítida (sharp-bilinear-simple)
+# Copiado sem mudanças do libretro/slang-shaders (pixel-art-scaling/sharp-bilinear-simple.slangp), licença no cabeçalho
+# do .slang: domínio público. Embutido no ReEmu (bundled_shaders.rs).
+shaders = 1
+shader0 = sharp-bilinear-simple.slang
+filter_linear0 = true
+scale_type0 = viewport

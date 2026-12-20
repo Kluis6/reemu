@@ -227,7 +227,7 @@ describe('SettingsVideo', () => {
     expect(mocks.setAspect).toHaveBeenCalledWith('default', '', '16:9')
   })
 
-  it('hides the default shader hint and shows the scope selector and the active shader badge', async () => {
+  it('hides the default shader hint, moves the scope selectors to the Aplicar modal and shows the active shader badge', async () => {
     mocks.getShaderInfo.mockResolvedValue({
       active: 'crt',
       available: ['plain', 'crt', 'lcd'],
@@ -241,15 +241,34 @@ describe('SettingsVideo', () => {
       [...host.querySelectorAll('button')].some((b) =>
         b.getAttribute('aria-label')?.startsWith('Aplicar em:'),
       ),
-    ).toBe(true)
+    ).toBe(false)
     expect(host.querySelector('[data-testid="shader-preview-active"]')?.textContent).toBe('CRT')
-    // a plataforma aparece desabilitada enquanto o escopo é "Todos os jogos"
-    const platformBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      b.getAttribute('aria-label')?.startsWith('Plataforma:'),
+    expect(mocks.getShaderParams).toHaveBeenCalledWith('default')
+
+    // "Aplicar" abre o modal com "Aplicar em" e a plataforma desabilitada.
+    await openScopeDialog()
+    expect(document.body.textContent).toContain('Onde aplicar o shader')
+    expect(scopeButton()).toBeDefined()
+    const platformBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Plataformas:'),
     )
     expect(platformBtn?.disabled).toBe(true)
-    expect(mocks.getShaderParams).toHaveBeenCalledWith('default')
   })
+
+  /** Abre o modal do botão "Aplicar" (abaixo da prévia). */
+  const openScopeDialog = async () => {
+    const applyBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent === 'Aplicar',
+    )
+    expect(applyBtn).toBeDefined()
+    await act(async () => applyBtn!.click())
+    await settle()
+  }
+  /** "Aplicar em" dentro do modal (portal no `document.body`). */
+  const scopeButton = () =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Aplicar em:'),
+    )
 
   it('switches shader scope to a specific platform and sets or inherits shader', async () => {
     mocks.getShaderInfo.mockResolvedValue({
@@ -265,14 +284,13 @@ describe('SettingsVideo', () => {
     await mount('shaders')
 
     // Initially in 'default' scope, 'CRT' is selected
-    expect(host.textContent).toContain('Todos os jogos (padrão)')
     expect(mocks.getShaderParams).toHaveBeenCalledWith('default')
 
-    // Switch scope to 'Plataforma específica'
-    const scopeBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      b.getAttribute('aria-label')?.startsWith('Aplicar em:'),
-    )
-    expect(scopeBtn).not.toBeNull()
+    // Switch scope to 'Plataforma específica' (no modal do "Aplicar")
+    await openScopeDialog()
+    expect(document.body.textContent).toContain('Todos os jogos (padrão)')
+    const scopeBtn = scopeButton()
+    expect(scopeBtn).toBeDefined()
     await act(async () => {
       scopeBtn!.click()
     })
@@ -287,18 +305,66 @@ describe('SettingsVideo', () => {
     await settle()
 
     // 'snes' is auto-selected because it has an override ('lcd')
-    expect(host.textContent).toContain('Super Nintendo')
+    expect(document.body.textContent).toContain('Super Nintendo')
     expect(host.textContent).toContain('Padrão')
     expect(mocks.getShaderParams).toHaveBeenCalledWith('system', undefined, 'snes')
 
     // Click 'Usar o padrão' button to clear platform override
-    // botão só com ícone abaixo da prévia: o nome vem da dica (aria-label)
-    const resetBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Usar o padrão"]')
-    expect(resetBtn).not.toBeNull()
+    const resetBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent === 'Usar o padrão',
+    )
+    expect(resetBtn).toBeDefined()
     await act(async () => {
       resetBtn!.click()
     })
     expect(mocks.setShader).toHaveBeenCalledWith('', 'system', undefined, 'snes')
+  })
+
+  it('applies the picked shader to every platform checked in the Aplicar modal', async () => {
+    mocks.getShaderInfo.mockResolvedValue({
+      active: 'crt',
+      available: ['plain', 'crt', 'lcd'],
+      curated: [],
+      gpu: true,
+    })
+    mocks.getShaderAssignments.mockResolvedValue({ atDefault: 'crt', systems: { snes: 'lcd' } })
+    await mount('shaders')
+
+    await openScopeDialog()
+    await act(async () => scopeButton()!.click())
+    await settle()
+    const platformScopeItem = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ].find((el) => el.textContent === 'Plataforma específica')!
+    await act(async () => platformScopeItem.click())
+    await settle()
+
+    // Marca uma 2ª plataforma além do Super Nintendo
+    const platformsBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+      b.getAttribute('aria-label')?.startsWith('Plataformas:'),
+    )!
+    expect(platformsBtn.disabled).toBe(false)
+    await act(async () => platformsBtn.click())
+    await settle()
+    const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+    expect(items.filter((el) => el.getAttribute('aria-checked') === 'true')).toHaveLength(1)
+    const other = items.find((el) => el.getAttribute('aria-checked') === 'false')!
+    await act(async () => other.click())
+    await settle()
+    const checked = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+      .filter((el) => el.getAttribute('aria-checked') === 'true')
+    // a lista continua aberta e as duas ficam marcadas
+    expect(checked).toHaveLength(2)
+
+    // Escolhe o CRT na lista: vale para as duas plataformas
+    mocks.setShader.mockClear()
+    const crtCard = [...host.querySelectorAll<HTMLElement>('.fui-Card')].find((c) =>
+      c.textContent?.startsWith('CRT'),
+    )!
+    await act(async () => crtCard.click())
+    await settle()
+    expect(mocks.setShader).toHaveBeenCalledTimes(2)
+    expect(mocks.setShader).toHaveBeenCalledWith('crt', 'system', undefined, 'snes')
   })
 
   it('opens and resets shader parameters for a platform scope', async () => {
@@ -325,16 +391,20 @@ describe('SettingsVideo', () => {
     ])
     await mount('shaders')
 
-    // Switch scope to platform
-    const scopeBtn = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      b.getAttribute('aria-label')?.startsWith('Aplicar em:'),
-    )!
+    // Switch scope to platform (no modal do "Aplicar")
+    await openScopeDialog()
+    const scopeBtn = scopeButton()!
     await act(async () => scopeBtn.click())
     await settle()
     const platformScopeItem = [
       ...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
     ].find((el) => el.textContent === 'Plataforma específica')!
     await act(async () => platformScopeItem.click())
+    await settle()
+    const closeBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent === 'Fechar',
+    )!
+    await act(async () => closeBtn.click())
     await settle()
 
     // Open shader settings drawer from the active platform shader card
