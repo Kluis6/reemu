@@ -52,6 +52,9 @@ import { Trans, useTranslation } from 'react-i18next'
 const STATUS_W = '210px'
 
 const useStyles = makeStyles({
+  // Texto informativo abaixo da lista, como em Núcleos (teste a pedido do
+  // dono do projeto, 2026-12-20; antes ficava acima da busca).
+  introBelow: { flexShrink: 0 },
   // busca + escanear + "só da minha biblioteca", e a contagem à direita,
   // numa linha que quebra
   filters: {
@@ -226,13 +229,11 @@ export function SettingsBios() {
   const shownCount = visible.length + (showPsp ? 1 : 0)
 
   return (
-    // Cabeçalho fixo (texto, busca, filtros e o aviso do escaneamento) e a
-    // lista rolando embaixo, como em Gerenciar biblioteca (pedido do usuário).
+    // Cabeçalho fixo (busca, filtros e o aviso do escaneamento), a lista
+    // rolando embaixo, como em Gerenciar biblioteca (pedido do usuário), e o
+    // texto informativo no fim.
     <div className={catalog.root}>
       <div className={catalog.header}>
-        <Caption1>
-          <Trans i18nKey="bios.intro" components={{ b: <Text as="strong" weight="semibold" /> }} />
-        </Caption1>
         <div className={styles.filters}>
           <SearchBox
             // sem anel de foco (pedido do usuário) e com fundo/borda visíveis
@@ -412,6 +413,9 @@ export function SettingsBios() {
           )}
         </div>
       </div>
+      <Caption1 className={styles.introBelow}>
+        <Trans i18nKey="bios.intro" components={{ b: <Text as="strong" weight="semibold" /> }} />
+      </Caption1>
     </div>
   )
 }

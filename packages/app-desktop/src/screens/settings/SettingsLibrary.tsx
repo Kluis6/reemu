@@ -22,6 +22,10 @@ const useStyles = makeStyles({
   // Cabeçalho com as abas fixo e só a lista rolando, como em Núcleos
   // (pedido do usuário, 2026-12-14; `useSettingsCatalogStyles`).
   list: { rowGap: tokens.spacingVerticalM },
+  // Sem a margem do cabeçalho do modal: o `gap` da página (12 px) já separa
+  // as abas da lista, como em Núcleos e BIOS (pedido do dono do projeto,
+  // 2026-12-20; antes eram 24 px).
+  header: { marginBottom: 0 },
 });
 
 /**
@@ -57,6 +61,7 @@ export function SettingsLibrary() {
     <div className={shell.root}>
       <div className={shell.header}>
         <ManageLibraryHeader
+          className={s.header}
           state={state}
           tab={tab}
           onTab={setTab}

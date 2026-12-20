@@ -210,12 +210,14 @@ export function ManageLibraryHeader({
   onTab,
   hasGames,
   actions,
+  className,
 }: {
   state: ManageLibraryState;
   tab: ManageTab;
   onTab: (tab: ManageTab) => void;
   hasGames: boolean;
   actions?: ReactNode;
+  className?: string;
 }) {
   const { t } = useTranslation();
   const s = useStyles();
@@ -224,7 +226,7 @@ export function ManageLibraryHeader({
   const { confirm, setConfirm, purge, rescan, sources } = state;
   const confirming = confirm === "__all__";
   return (
-    <div className={s.header}>
+    <div className={mergeClasses(s.header, className)}>
       <TabList
         className={mergeClasses(tb.tabs, s.tabs)}
         selectedValue={tab}

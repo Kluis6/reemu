@@ -36,6 +36,13 @@ import { SETTINGS_LIST_STATUS_WIDTH, useSettingsCatalogStyles, useSettingsListSt
 import { useTranslation } from 'react-i18next'
 
 const useStyles = makeStyles({
+  // Texto informativo abaixo da lista, como em Núcleos e BIOS (pedido do
+  // dono do projeto, 2026-12-20; antes ficava acima da busca).
+  introBelow: { flexShrink: 0 },
+  // Como em Núcleos: "Atualizar todas" junto das abas e o contador no fim
+  // da linha, à direita (pedido do dono do projeto, 2026-12-20).
+  updateAll: { flexShrink: 0 },
+  count: { marginLeft: 'auto', flexShrink: 0, color: tokens.colorNeutralForeground3 },
   row: {
     gridTemplateColumns: `minmax(0, 1fr) ${SETTINGS_LIST_STATUS_WIDTH} ${LIST_ICON_ACTION_WIDTH}`,
     '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${LIST_ICON_ACTION_WIDTH}` },
@@ -158,7 +165,6 @@ export function BezelLibrary({ tools }: { tools?: ReactNode }) {
   return (
     <div className={shell.root}>
       <div className={shell.header}>
-        <Caption1>{t('video.bezelsHint')}</Caption1>
         <div className={shell.filterRow}>
           <Input
             className={mergeClasses(shell.search, 'reemu-no-ring reemu-list-search')}
@@ -187,12 +193,9 @@ export function BezelLibrary({ tools }: { tools?: ReactNode }) {
               </Tab>
             ))}
           </TabList>
-          <Caption1 aria-live="polite">
-            {t('bezels.count', { shown: rows.length, total: cat.data.length })}
-          </Caption1>
           {packsWithUpdates.length > 0 && (
             <Button
-              className={shell.updateAll}
+              className={s.updateAll}
               appearance="primary"
               disabled={dl.isPending}
               onClick={() => dl.mutate({ packs: packsWithUpdates, bulk: true })}
@@ -202,6 +205,9 @@ export function BezelLibrary({ tools }: { tools?: ReactNode }) {
                 : t('bezels.updateAll', { count: packsWithUpdates.length })}
             </Button>
           )}
+          <Caption1 aria-live="polite" className={s.count}>
+            {t('bezels.count', { shown: rows.length, total: cat.data.length })}
+          </Caption1>
         </div>
         {tools}
       </div>
@@ -263,6 +269,7 @@ export function BezelLibrary({ tools }: { tools?: ReactNode }) {
           )
         })}
       </div>
+      <Caption1 className={s.introBelow}>{t('video.bezelsHint')}</Caption1>
     </div>
   )
 }

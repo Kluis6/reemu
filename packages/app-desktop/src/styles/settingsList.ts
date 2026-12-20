@@ -1,5 +1,5 @@
 import { makeStyles, tokens } from '@fluentui/react-components'
-import { PAGE_PAD_B, SAFE_Y, SCROLLBAR_W } from './metrics'
+import { SCROLLBAR_W } from './metrics'
 
 export const SETTINGS_LIST_STATUS_WIDTH = '190px'
 
@@ -45,7 +45,10 @@ export const useSettingsCatalogStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
-    paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24}px`,
+    // Só o respiro pro anel de foco do último item: a folga da barra de
+    // dicas (`PAGE_PAD_B`) já fica fora do cartão, no `AppShell` (pedido do
+    // dono do projeto, 2026-12-20; antes eram 80 px dentro da rolagem).
+    paddingBottom: tokens.spacingVerticalS,
   },
 })
 

@@ -54,6 +54,9 @@ type StatusFilter = (typeof STATUS_FILTERS)[number][0]
 const useStyles = makeStyles({
   // "Atualizar todos" junto das abas; o contador fica no fim da linha.
   updateAll: { flexShrink: 0 },
+  // Texto informativo abaixo da lista (teste a pedido do dono do projeto,
+  // 2026-12-20; antes ficava acima da busca).
+  introBelow: { flexShrink: 0 },
   count: { marginLeft: 'auto', flexShrink: 0, color: tokens.colorNeutralForeground3 },
   // ícone + nome | sistemas | botões
   row: {
@@ -229,9 +232,6 @@ function Catalog() {
   return (
     <>
       <div className={shell.header}>
-        <Caption1>
-          <Trans i18nKey="cores.intro" components={{ b: <Text as="strong" weight="semibold" /> }} />
-        </Caption1>
         <div className={shell.filterRow}>
           <Input
             // sem o anel de foco (pedido do usuário; ver `reemu-no-ring` no
@@ -395,6 +395,9 @@ function Catalog() {
           </div>
         ))}
       </div>
+      <Caption1 className={styles.introBelow}>
+        <Trans i18nKey="cores.intro" components={{ b: <Text as="strong" weight="semibold" /> }} />
+      </Caption1>
       {infoCore && (
         <CoreInfoDialog
           entry={infoCore}
