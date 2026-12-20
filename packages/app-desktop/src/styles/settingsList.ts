@@ -1,5 +1,5 @@
 import { makeStyles, tokens } from '@fluentui/react-components'
-import { SCROLLBAR_W } from './metrics'
+import { PAGE_PAD_B, SAFE_Y, SCROLLBAR_W } from './metrics'
 
 export const SETTINGS_LIST_STATUS_WIDTH = '190px'
 
@@ -49,6 +49,26 @@ export const useSettingsCatalogStyles = makeStyles({
     // dicas (`PAGE_PAD_B`) já fica fora do cartão, no `AppShell` (pedido do
     // dono do projeto, 2026-12-20; antes eram 80 px dentro da rolagem).
     paddingBottom: tokens.spacingVerticalS,
+  },
+  // Lista de cartões que recebem foco inteiros (Minha rede, Artigos): o anel
+  // avança 6 px para fora do cartão (`index.css`) e a rolagem o cortava. O
+  // padding com a margem negativa abre esse espaço sem mudar onde o conteúdo
+  // fica (mesmo recurso de `xbox.ts`, corpo das abas). Embaixo valem os 8 px
+  // da lista.
+  listFocusRoom: {
+    marginTop: '-6px',
+    marginLeft: '-6px',
+    marginRight: '-6px',
+    paddingTop: '6px',
+    paddingLeft: '6px',
+    paddingRight: '6px',
+  },
+  // Com o player de podcast aberto (Minha rede, Artigos): o último item
+  // termina acima dele, na mesma altura que no `paneWithPlayer`
+  // (`pagePanel.ts`), descontados os 24 px do card fixo.
+  listWithPlayer: {
+    paddingBottom: `${PAGE_PAD_B - SAFE_Y + 92}px`,
+    scrollPaddingBottom: '140px',
   },
 })
 

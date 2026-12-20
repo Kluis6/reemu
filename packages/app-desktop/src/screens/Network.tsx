@@ -54,6 +54,7 @@ import { alvanistaCachedStatus, type PartnerFriend } from '../lib/tauri'
 import { usePodcastPlayerStore } from '../stores/usePodcastPlayerStore'
 import { useConsoleHubStyles } from '../styles/consoleHub'
 import { usePagePanelStyles } from '../styles/pagePanel'
+import { useSettingsCatalogStyles } from '../styles/settingsList'
 import { useTabStyles } from '../styles/xbox'
 import { ConnectPrompt } from './network/ConnectPrompt'
 import { PartiesTab } from './parties/PartiesTab'
@@ -67,37 +68,23 @@ const useStyles = makeStyles({
   panel: { flexDirection: 'column' },
   // As abas dentro do card geral, como em Conquistas; à direita, na mesma
   // linha, o resumo dos gamers, visível nas duas abas (pedido do usuário,
-  // 2026-12-14).
+  // 2026-12-14). O card e a rolagem seguem BIOS e Núcleos (`paneFixed` e
+  // `useSettingsCatalogStyles`, pedido do dono do projeto, 2026-12-20): 24 px
+  // nos quatro lados, abas e filtros parados e só a lista rolando.
   tabsHeader: {
-    flexShrink: 0,
-    display: 'flex',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: tokens.spacingHorizontalM,
-    // 24 px em cima e dos lados, como o resto do card geral.
-    padding: `${tokens.spacingHorizontalXXL} ${tokens.spacingHorizontalXXL} 0`,
   },
   tabs: { marginLeft: 0, flexWrap: 'wrap', flexGrow: 0 },
   tabContent: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
-  header: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spacingVerticalM,
-    flexShrink: 0,
-    maxHeight: '55%',
-    overflowY: 'auto',
-    boxSizing: 'border-box',
-    // Abaixo das abas; embaixo, a lista já começa com os 24 px do `pane` (os
-    // 4 px evitam a barra de rolagem: os ícones dos botões passam 3 px).
-    padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalXXL} ${tokens.spacingVerticalXS}`,
-    backgroundColor: 'var(--reemuSurface1)',
-  },
   filters: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
   search: { flex: '1 1 0', minWidth: 'min(220px, 100%)', maxWidth: 'none' },
-  pane: { minHeight: 0 },
-  // Uma coluna (pedido do usuário, 2026-12-14).
-  contactGrid: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  // Uma coluna (pedido do usuário, 2026-12-14); 8 px entre os cartões, como
+  // entre as linhas de BIOS e Núcleos.
+  contactGrid: { gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalS },
   empty: { minHeight: '100%', paddingBlock: tokens.spacingVerticalXL, boxSizing: 'border-box' },
   contactRow: {
     display: 'flex',
@@ -322,48 +309,54 @@ export function Network() {
   const panel = usePagePanelStyles()
   const tb = useTabStyles()
   const s = useStyles()
+  const catalog = useSettingsCatalogStyles()
   const hasPlayer = usePodcastPlayerStore((st) => st.track !== null)
   const [params, setParams] = useSearchParams()
   const tab: NetworkTab = params.get('aba') === 'partidas' ? 'partidas' : 'gamers'
   const partyInvites = useParties(usePartiesEnabled()).data?.invites.length ?? 0
   const partiesLabel = t('network.tabs.parties')
-  const pane = mergeClasses(panel.pane, s.pane, hasPlayer && panel.paneWithPlayer)
+  // A área que rola, abaixo das abas (e dos filtros, na aba Gamers).
+  const pane = mergeClasses(catalog.list, catalog.listFocusRoom, hasPlayer && catalog.listWithPlayer)
 
   return (
     <div className={panel.root} data-testid="network-screen">
       <div className={panel.page}>
         <div className={mergeClasses(panel.card, s.panel)}>
-          <header className={s.tabsHeader}>
-            <TabList
-              aria-label={t('nav.network')}
-              className={mergeClasses(tb.tabs, s.tabs)}
-              selectedValue={tab}
-              onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
-            >
-              <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
-              <Tab
-                value="partidas"
-                aria-label={
-                  partyInvites > 0
-                    ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
-                    : undefined
-                }
-              >
-                <span className={s.tabContent}>
-                  {partiesLabel}
-                  {partyInvites > 0 && (
-                    <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
-                  )}
-                </span>
-              </Tab>
-            </TabList>
-            <NetworkStats />
-          </header>
-          {tab === 'partidas' ? (
-            <PartiesTab pane={pane} />
-          ) : (
-            <NetworkDirectory pane={pane} />
-          )}
+          <div className={mergeClasses(panel.pane, panel.paneFixed)}>
+            <div className={catalog.root}>
+              <header className={mergeClasses(catalog.header, s.tabsHeader)}>
+                <TabList
+                  aria-label={t('nav.network')}
+                  className={mergeClasses(tb.tabs, s.tabs)}
+                  selectedValue={tab}
+                  onTabSelect={(_, d) => setParams(d.value === 'partidas' ? { aba: 'partidas' } : {}, { replace: true })}
+                >
+                  <Tab value="gamers">{t('network.tabs.gamers')}</Tab>
+                  <Tab
+                    value="partidas"
+                    aria-label={
+                      partyInvites > 0
+                        ? t('parties.invitesLabel', { label: partiesLabel, count: partyInvites })
+                        : undefined
+                    }
+                  >
+                    <span className={s.tabContent}>
+                      {partiesLabel}
+                      {partyInvites > 0 && (
+                        <CounterBadge aria-hidden count={partyInvites} size="small" color="brand" />
+                      )}
+                    </span>
+                  </Tab>
+                </TabList>
+                <NetworkStats />
+              </header>
+              {tab === 'partidas' ? (
+                <PartiesTab pane={pane} />
+              ) : (
+                <NetworkDirectory pane={pane} />
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -449,6 +442,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
   const { t } = useTranslation()
   const hub = useConsoleHubStyles()
   const s = useStyles()
+  const catalog = useSettingsCatalogStyles()
   const navigate = useNavigate()
   const openContact = (friend: PartnerFriend) => {
     navigate(`/rede/${encodeURIComponent(friend.id)}`)
@@ -543,7 +537,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
 
   return (
     <>
-      <header className={s.header}>
+      <header className={catalog.header}>
         <div className={s.filters}>
           <SearchBox
             className={s.search}
@@ -628,7 +622,7 @@ function NetworkDirectory({ pane }: { pane: string }) {
         </div>
       </header>
 
-      <div ref={contactsPane} className={mergeClasses(pane, hub.section)}>
+      <div ref={contactsPane} className={pane}>
         {!rawList?.length ? (
           <Text>{t('network.emptyHint')}</Text>
         ) : pageItems.length === 0 ? (

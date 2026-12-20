@@ -591,6 +591,16 @@ Infra:
     (comentário lido como sampler, nome de sampler por `#define` e textura
     `.jpg`); a correção fica para o próximo passo. O
     `MBZ__0__SMOOTH-ADV-GLASS__GDV-NTSC` derrubou a GPU.
+- **2026-12-20: Minha rede e Artigos do Alvanista no card geral de BIOS e Núcleos**.
+  O card fixo saiu do `SettingsLayout` para o `pagePanel` (`paneFixed`): 24 px
+  nos quatro lados, cabeçalho parado e só a lista rolando
+  (`useSettingsCatalogStyles`), 12 px entre filtros e lista e a rolagem
+  terminando 24 px antes da borda. Como os cartões recebem foco inteiros, a
+  lista ganha 6 px com margem negativa (`listFocusRoom`) para o anel não ser
+  cortado; com o player de podcast, `listWithPlayer`. Em Artigos: 20 px entre
+  os cards (`CARD_GAP`, o da biblioteca de jogos), capa com o raio do card
+  (no foco o `index.css` abre o `overflow` do botão e os cantos ficavam
+  retos) e o total de publicações embaixo do card, sem ícone.
 - **2026-12-20: Leitor de presets de shader — comentários, `#define`, JPEG e memória**.
   Das três causas de prévia sem imagem: comentário lido como sampler e nome
   de sampler por `#define` corrigidos em `crates/shader-slang`; LUT `.jpg`

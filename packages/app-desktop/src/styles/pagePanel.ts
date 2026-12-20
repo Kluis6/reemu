@@ -68,6 +68,19 @@ export const usePagePanelStyles = makeStyles({
     // Permite rolar os últimos controles acima da barra de atalhos.
     paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24}px`,
   },
+  // Card geral que não rola: 24 px nos quatro lados e só a lista de dentro
+  // rola (`useSettingsCatalogStyles`), com o cabeçalho parado. Padrão de
+  // BIOS, Núcleos, Molduras e Biblioteca, usado também em Minha rede e
+  // Artigos do Alvanista (pedido do dono do projeto, 2026-12-20).
+  paneFixed: {
+    minHeight: 0,
+    overflow: "hidden",
+    scrollbarGutter: "auto",
+    // A lista reserva `SCROLLBAR_W` para a barra; sem descontar aqui, o
+    // conteúdo ficava a 30 px da borda direita.
+    paddingRight: `calc(${tokens.spacingHorizontalXXL} - ${SCROLLBAR_W}px)`,
+    paddingBottom: tokens.spacingHorizontalXXL,
+  },
   paneWithPlayer: {
     paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24 + 92}px`,
     scrollPaddingBottom: "140px",
