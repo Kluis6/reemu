@@ -33,6 +33,25 @@ Desktop (01–10) fechado. Detalhe de cada etapa: `docs/historico.md` ›
 
 ## Em aberto
 
+### Levantamento de 2026-12
+
+Avaliação completa e plano em [`docs/design/levantamento-2026-12.md`](docs/design/levantamento-2026-12.md)
+(navegação por controle no padrão Xbox, arquitetura da informação, Fluent 2, desempenho,
+segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documento).
+
+- [ ] `todo` — **Cards por fileira na base 1280×720:** `CARD_W` ainda sai da conta com 1366;
+      hoje cabem 5 cards de ~208 epx, não 6 de 184. Mudança visual: decidir antes.
+- [ ] `todo` — **Categoria Acessibilidade** (modo TV, escala até 200%, interruptor da volta ao
+      início `reemu.navLoop`, repetição do direcional), oferecida no onboarding (XAG 112).
+- [ ] `todo` — **Configurações em 6 grupos** e Configurações para baixo na barra lateral.
+- [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
+- [ ] `todo` — **Auditoria das dependências npm no CI** (`pnpm audit`).
+- [ ] `todo` — **Estruturais:** foco do `index.css` para `react-tabster`/`keyborg`; projeção
+      no `moveFocus`; medições de desempenho da interface; React Compiler (dependência
+      nova, precisa de autorização).
+- [ ] `todo` — **Atualizar dependências** (só com autorização): lista do que há e do risco
+      em §8 do documento.
+
 ### Jogos Externos de PC e Consolidação do Companion no ReEmu
 
 Arquitetura, auditoria do que já existia no ReEmu vs. Alvanista Companion e plano completo em [`docs/design/external-games-integration.md`](docs/design/external-games-integration.md) (Fases 1 a 5 concluídas em 2026-12-14; registro completo e fontes em `docs/historico.md` › "Notas de progresso").
@@ -238,7 +257,9 @@ o card atual fica.
       e o recurso opcional para pacotes compactados foi desabilitado.
       Isso remove a dependência antiga e as quatro exceções de ZIP na CI.
       [Formatos oficiais do updater](https://v2.tauri.app/plugin/updater/#building).
-- [ ] `todo` — **`cargo audit`: avisos sem correção disponível** (2026-11-12). Ignorados
+- [x] `done` — **`cargo audit`: avisos sem correção disponível** (2026-11-12; fechado em
+      2026-12-24: o lock tem `libsqlite3-sys` 0.40, com a correção, e não tem mais o `rsa`;
+      os dois `--ignore` saíram do `ci.yml` e o `cargo audit` segue com saída 0). Ignorados
       no `ci.yml`, com o motivo lá: `libsqlite3-sys` 0.30 (RUSTSEC-2026-0459, CVE no SQLite
       em C; a correção pede a 0.39, que nem o sqlx 0.9.0 aceita — esperar o sqlx) e `rsa`
       0.9 (RUSTSEC-2023-0071; só está no lock como dependência opcional do driver MySQL

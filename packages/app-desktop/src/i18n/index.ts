@@ -9,10 +9,8 @@
 // `auto` segue o idioma do sistema (`navigator.languages`) → sem
 // correspondência, pt-BR.
 
-import i18n from 'i18next'
+import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import en from './locales/en'
-import es from './locales/es'
 import ptBR from './locales/pt-BR'
 import { LANGUAGES, type Language } from './types'
 
@@ -75,18 +73,48 @@ function setDocumentLang(lng: string) {
 
 i18n.on('languageChanged', setDocumentLang)
 
-void i18n.use(initReactI18next).init({
-  resources: {
-    'pt-BR': { translation: ptBR },
-    en: { translation: en },
-    es: { translation: es },
+// Só o pt-BR (origem e fallback) vai no pacote inicial; en e es viram arquivos
+// à parte e carregam quando o idioma é escolhido (i18next, "Add or load
+// translations": `partialBundledLanguages` + um backend). O backend é o plugin
+// mínimo do i18next (`BackendModule`, i18next 27): `read` faz o `import()`.
+const LOADERS: Record<Language, () => Promise<{ default: unknown }>> = {
+  'pt-BR': () => Promise.resolve({ default: ptBR }),
+  en: () => import('./locales/en'),
+  es: () => import('./locales/es'),
+}
+
+const lazyLocales: BackendModule = {
+  type: 'backend',
+  callbackApi: true,
+  init() {},
+  read(language, _namespace, callback) {
+    const load = LOADERS[language as Language]
+    if (!load) {
+      callback(null, {})
+      return
+    }
+    load().then(
+      (m) => callback(null, m.default as Record<string, unknown>),
+      (e: unknown) => callback(e instanceof Error ? e : String(e), null),
+    )
   },
-  lng: resolve(getLanguagePreference()),
-  fallbackLng: 'pt-BR',
-  supportedLngs: [...LANGUAGES],
-  // o React já escapa o que renderiza
-  interpolation: { escapeValue: false },
-})
+}
+
+/** Resolve quando o idioma da preferência está carregado: o `main.tsx` espera
+ *  por ele antes do 1º render, para a tela não abrir em pt-BR e trocar. */
+export const i18nReady = i18n
+  .use(lazyLocales)
+  .use(initReactI18next)
+  .init({
+    resources: { 'pt-BR': { translation: ptBR } },
+    partialBundledLanguages: true,
+    lng: resolve(getLanguagePreference()),
+    fallbackLng: 'pt-BR',
+    supportedLngs: [...LANGUAGES],
+    // o React já escapa o que renderiza
+    interpolation: { escapeValue: false },
+  })
+  .then(() => setDocumentLang(i18n.language))
 setDocumentLang(i18n.language)
 
 export default i18n

@@ -9,6 +9,7 @@ import {
   engagedControl,
   isAdjustable,
   moveFocus,
+  NAV_LOOP_KEY,
   navCandidates,
   navigateBack,
   navScope,
@@ -252,5 +253,108 @@ describe('fechamento de camadas e retorno de rota', () => {
     window.history.replaceState({ idx: 0 }, '')
     navigateBack(nav)
     expect(nav).toHaveBeenCalledWith('/', { replace: true })
+  })
+})
+
+describe('memória de foco por fileira', () => {
+  // Duas prateleiras: a de cima com o card a5 à direita, a de baixo só com b1.
+  const shelves = (a5x: number) => `
+    <div data-nav-group>
+      <button id="a1" data-box="0,0">a1</button>
+      <button id="a5" data-box="${a5x},0">a5</button>
+    </div>
+    <div data-nav-group>
+      <button id="b1" data-box="0,100">b1</button>
+    </div>`
+
+  it('ao voltar para a prateleira, o foco cai no card de onde saiu', () => {
+    document.body.innerHTML = shelves(400)
+    document.getElementById('a1')!.focus()
+    moveFocus('right')
+    expect(document.activeElement?.id).toBe('a5')
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('b1')
+    // pela geometria seria o a1 (mesma coluna do b1)
+    moveFocus('up')
+    expect(document.activeElement?.id).toBe('a5')
+  })
+
+  it('lembra também o card focado pelo mouse ou pelo teclado', () => {
+    document.body.innerHTML = shelves(400)
+    // focado direto (clique ou Tab), sem passar pelo controle
+    document.getElementById('a5')!.focus()
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('b1')
+    moveFocus('up')
+    expect(document.activeElement?.id).toBe('a5')
+  })
+
+  it('card lembrado fora da tela não conta: vale a geometria', () => {
+    document.body.innerHTML = shelves(5000)
+    document.getElementById('a1')!.focus()
+    moveFocus('right')
+    expect(document.activeElement?.id).toBe('a5')
+    moveFocus('down')
+    moveFocus('up')
+    expect(document.activeElement?.id).toBe('a1')
+  })
+})
+
+describe('volta ao início nas listas lineares (XAG 112)', () => {
+  const menu = `
+    <div role="menu">
+      <button id="m1" data-box="0,0">m1</button>
+      <button id="m2" data-box="0,40">m2</button>
+      <button id="m3" data-box="0,80">m3</button>
+    </div>`
+
+  afterEach(() => localStorage.removeItem(NAV_LOOP_KEY))
+
+  it('no fim do menu, descer volta ao primeiro; no começo, subir vai ao último', () => {
+    document.body.innerHTML = menu
+    document.getElementById('m3')!.focus()
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('m1')
+    moveFocus('up')
+    expect(document.activeElement?.id).toBe('m3')
+  })
+
+  it('não dá a volta no eixo que não é o da lista', () => {
+    document.body.innerHTML = menu
+    document.getElementById('m3')!.focus()
+    moveFocus('right')
+    expect(document.activeElement?.id).toBe('m3')
+  })
+
+  it('com a preferência desligada, para na ponta', () => {
+    localStorage.setItem(NAV_LOOP_KEY, 'off')
+    document.body.innerHTML = menu
+    document.getElementById('m3')!.focus()
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('m3')
+  })
+
+  it('lista horizontal marcada com data-nav-loop dá a volta na horizontal', () => {
+    document.body.innerHTML = `
+      <div data-nav-loop="horizontal">
+        <button id="h1" data-box="0,0">h1</button>
+        <button id="h2" data-box="40,0">h2</button>
+      </div>`
+    document.getElementById('h2')!.focus()
+    moveFocus('right')
+    expect(document.activeElement?.id).toBe('h1')
+  })
+
+  it('grade não dá a volta', () => {
+    document.body.innerHTML = `
+      <div data-nav-group>
+        <button id="g1" data-box="0,0">g1</button>
+        <button id="g2" data-box="40,0">g2</button>
+        <button id="g3" data-box="0,40">g3</button>
+        <button id="g4" data-box="40,40">g4</button>
+      </div>`
+    document.getElementById('g4')!.focus()
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('g4')
   })
 })

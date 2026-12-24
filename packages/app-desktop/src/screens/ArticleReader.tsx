@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 import { EmptyState } from '../components/EmptyState'
 import { parseArticleHtml, type ArticleNode } from '../lib/articleContent'
+import { EMBED_SANDBOX } from '../lib/embed'
 import { navigateBack } from '../lib/focusNav'
 import {
   alvanistaArticleDetail,
@@ -398,6 +399,7 @@ export function ArticleReader() {
         allow="encrypted-media; fullscreen; picture-in-picture"
         allowFullScreen
         referrerPolicy="origin"
+        sandbox={EMBED_SANDBOX}
       />
     ),
   }

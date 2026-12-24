@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './index.css'
 // idiomas (pt-BR/en/es) — inicializa antes do 1º render
-import './i18n'
+import { i18nReady } from './i18n'
 import { startUiScale } from './lib/uiScale'
 import { applyReduceMotion } from './lib/uiPrefs'
 
@@ -47,11 +47,15 @@ window.addEventListener(
   { capture: true },
 )
 
-// Escala modo Xbox (tela lógica de 1366×768 epx, ver lib/uiScale.ts) — aplicada
+// Escala modo Xbox (tela lógica de 1280×720 epx, ver lib/uiScale.ts) — aplicada
 // antes do 1º render, pra não piscar no tamanho errado.
 applyReduceMotion()
-startUiScale()
-  .catch((e) => reportToRust(`escala da interface: ${String(e)}`))
+// Escala e idioma prontos antes do 1º render (o idioma fora do pt-BR carrega
+// à parte, `i18n/index.ts`).
+Promise.all([
+  startUiScale().catch((e) => reportToRust(`escala da interface: ${String(e)}`)),
+  i18nReady.catch((e) => reportToRust(`idioma da interface: ${String(e)}`)),
+])
   .finally(() =>
     createRoot(document.getElementById('root')!).render(
       <StrictMode>

@@ -1,16 +1,17 @@
 // Escala da interface nas proporções do app Xbox do Windows: a interface é
-// desenhada em pixels efetivos (epx) numa tela lógica de 1366×768 — onde o
-// app Xbox desenha 1 px = 1 px, e de onde vêm as medidas de
-// styles/metrics.ts — e a TELA INTEIRA escala por igual, então as proporções
-// ficam idênticas em 720p, 1080p ou 4K.
+// desenhada em pixels efetivos (epx) numa tela lógica de 1280×720 (`BASE_W` ×
+// `BASE_H`, abaixo) e a TELA INTEIRA escala por igual, então as proporções
+// ficam idênticas em 720p, 1080p ou 4K. As medidas de styles/metrics.ts vêm
+// de capturas do app Xbox do Windows (as primeiras em 1366×768, as de
+// 2026-10-30 em 4K, que fixaram a base em 1280×720).
 //
 // Antes a referência era 960×540 (Xbox console, 1080p a 200%): com ela, em
 // 1366×768 tudo saía 1,42× maior que no app Xbox (rail de 91 px contra 68).
 //
 // O efeito vem do zoom NATIVO do webview (`setZoom`): com
-// `zoom = min(largura / 1366, altura / 768)` (tamanho lógico da janela), 1 px
-// do CSS vale 1 epx e a viewport tem sempre pelo menos 1366×768 — 1080p dá
-// zoom ~1,41, 4K dá ~2,81. Os estilos usam valores fixos em px (=
+// `zoom = min(largura / 1280, altura / 720)` (tamanho lógico da janela), 1 px
+// do CSS vale 1 epx e a viewport tem sempre pelo menos 1280×720 — 1080p dá
+// zoom 1,5, 4K dá 3. Os estilos usam valores fixos em px (=
 // epx, ver styles/metrics.ts), nunca `vw`. Telas mais largas que 16:9
 // (ultrawide) ou mais altas (16:10, 4:3) ganham espaço a mais na outra
 // dimensão, que o layout preenche (mais cards por fileira, mais linhas).

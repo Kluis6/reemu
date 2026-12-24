@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isLiveKind, resolveVideoEmbed } from '../lib/creatorRadarCatalog'
+import { EMBED_SANDBOX } from '../lib/embed'
 import { ListenTracker } from '../lib/listenTracker'
 import {
   alvanistaRadarOpenExternal,
@@ -246,6 +247,7 @@ export function CreatorVideoDialog({
               allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
               allowFullScreen
               referrerPolicy="origin"
+              sandbox={EMBED_SANDBOX}
             />
           ) : (
             <div className={s.fallbackBox}>

@@ -1,9 +1,8 @@
 /**
  * Métricas do "modo Xbox", em epx (pixel efetivo). Com a escala de
  * lib/uiScale.ts, 1 px do CSS = 1 epx e a tela lógica tem pelo menos
- * 1366×768: a mesma em que o app Xbox do Windows desenha 1 px = 1 px. Por
- * isso os valores aqui são fixos: crescem com a tela pelo zoom, nunca por
- * `vw`.
+ * 1280×720 (`BASE_W` × `BASE_H`). Por isso os valores aqui são fixos:
+ * crescem com a tela pelo zoom, nunca por `vw`.
  *
  * Os números saem das capturas do app Xbox do Windows em 1366×768 (início,
  * Game Pass e menu do perfil, 2026-10-02) — ver

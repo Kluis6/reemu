@@ -71,18 +71,19 @@ do teclado virtual dele. A etapa 0 mede o que os vídeos permitem.
 
 ### Telas menores no PC
 
-`lib/uiScale.ts` mantém uma tela lógica de 1366×768 e encolhe tudo por zoom,
-então a janela menor não reorganiza nada: só reduz o texto (valores calculados
-pela regra do código).
+`lib/uiScale.ts` mantém uma tela lógica de 1280×720 (até 2026-10-30, 1366×768)
+e aplica `zoom = max(1, min(largura / 1280, altura / 720))`: tela maior escala
+por igual; janela menor fica no zoom 1 e se reorganiza, sem encolher o texto
+(decisão de 2026-10-30, mais abaixo). Valores calculados pela regra do código,
+com a escala da interface no padrão (1):
 
 | Janela (tamanho lógico) | Zoom | 14 px vira | 12 px vira |
 |---|---|---|---|
-| 1920×1080 | 1,41 | 19,7 px | 16,9 px |
-| 1536×864 (1080p a 125%) | 1,13 | 15,8 px | 13,5 px |
-| 1366×768 | 1,00 | 14 px | 12 px |
-| 1024×640 | 0,75 | 10,5 px | 9 px |
-| 960×1040 (meia tela) | 0,70 | 9,8 px | 8,4 px |
-| 800×600 (mínimo do app) | 0,59 | 8,2 px | 7 px |
+| 3840×2160 (4K a 100%) | 3,00 | 42 px | 36 px |
+| 1920×1080 | 1,50 | 21 px | 18 px |
+| 1536×864 (1080p a 125%) | 1,20 | 16,8 px | 14,4 px |
+| 1280×720 | 1,00 | 14 px | 12 px |
+| 1024×640, 960×1040, 800×600 (mínimo do app) | 1,00 | 14 px | 12 px (a tela se reorganiza) |
 
 Medido com o zoom desligado e sem texto maior (`ui-smoke.py`, `ui-render.py`):
 

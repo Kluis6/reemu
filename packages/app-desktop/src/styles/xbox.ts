@@ -22,7 +22,7 @@ import { CARD_SHADOW } from "./elevation";
 // styles/themes.ts) — trocar de tema reajusta tudo.
 //
 // Medidas em epx (styles/metrics.ts): a tela lógica tem sempre pelo menos
-// 1366×768, como o app Xbox do Windows, e cresce com a resolução pelo zoom da tela inteira
+// 1280×720 (lib/uiScale.ts) e cresce com a resolução pelo zoom da tela inteira
 // (lib/uiScale.ts) — por isso nada aqui usa `vw`.
 export const shell = {
   radius: `${M.RADIUS}px`,

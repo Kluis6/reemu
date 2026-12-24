@@ -36,11 +36,16 @@ do perfil, 2026-10-02), mais as regras de Microsoft, [Designing for Xbox and TV]
 que continuam valendo (alvo ≥ 32 epx, 6 cards por fileira).
 
 - A interface é desenhada em pixels efetivos (epx) numa tela lógica de
-  **1366×768**, a resolução em que o app Xbox desenha 1 px = 1 px, e escala
-  por igual com o zoom nativo do webview (`lib/uiScale.ts`):
-  `zoom = min(largura / 1366, altura / 768)` → zoom ~1,41 em 1080p, ~2,81 em
-  4K. Telas mais largas (21:9) ou mais altas (16:10, 4:3) só ganham espaço
-  na outra dimensão. **Nada de `vw`/`clamp()` pra tamanho de componente.**
+  **1280×720** (`BASE_W` × `BASE_H` em `lib/uiScale.ts`) e escala por igual
+  com o zoom nativo do webview:
+  `zoom = max(1, min(largura / 1280, altura / 720))` → zoom 1,5 em 1080p, 3
+  em 4K; janela menor que a base não encolhe, reorganiza. Telas mais largas
+  (21:9) ou mais altas (16:10, 4:3) só ganham espaço na outra dimensão.
+  **Nada de `vw`/`clamp()` pra tamanho de componente.**
+- De 2026-10-02 a 2026-10-30 a base era **1366×768**, a resolução das
+  primeiras capturas abaixo; as capturas em 4K de 2026-10-30 mostraram que o
+  app Xbox bate com 1280×720, com diferença de até 3%
+  (`docs/ai-context/18-experiencia-console-tv.md`).
 - Até 2026-10-01 a referência era 960×540 (console, 1080p a 200%): em
   1366×768 tudo saía 1,42× maior que no app Xbox.
 - Métricas em `styles/metrics.ts`, medidas nas capturas:
@@ -48,8 +53,11 @@ que continuam valendo (alvo ≥ 32 epx, 6 cards por fileira).
     de 24; avatar de 32 centrado em y = 31;
   - topbar: controles de 32 a partir de y = 32; "voltar" 17 epx depois da
     rail; busca de 500 centralizada; à direita termina a 36 da borda;
-  - conteúdo com 47 epx de margem dos dois lados (área de 1204 epx);
-  - cards de 184 com 20 entre eles (6 por fileira);
+  - conteúdo com 47 epx de margem dos dois lados (área de 1204 epx a
+    1366×768; na base atual de 1280×720 a área é de 1118 epx);
+  - cards de 184 com 20 entre eles (6 por fileira a 1366×768). O `CARD_W`
+    ainda sai da conta com 1366: na base de 1280×720 cabem 5 cards de
+    ~208 epx por fileira (ver `docs/design/levantamento-2026-12.md`);
   - título de seção 24 semibold, 20 até os cards;
   - texto do corpo 14 (padrão do Fluent), o menor 12.
 - Preferência do usuário (Aparência › Tamanho da interface) multiplica o

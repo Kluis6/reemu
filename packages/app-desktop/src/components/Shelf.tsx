@@ -59,7 +59,14 @@ export function Shelf({
 
   return (
     <div className={s.wrap}>
-      <div ref={ref} className={mergeClasses(s.shelf, fill && s.shelfFit)} style={style}>
+      {/* `data-nav-group`: a prateleira lembra o último card focado e, ao
+          voltar a ela pelo controle, o foco cai nele (`lib/focusNav.ts`). */}
+      <div
+        ref={ref}
+        className={mergeClasses(s.shelf, fill && s.shelfFit)}
+        style={style}
+        data-nav-group
+      >
         {shown}
         {tail}
       </div>

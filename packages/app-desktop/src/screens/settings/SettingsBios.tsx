@@ -72,7 +72,7 @@ const useStyles = makeStyles({
   scanReport: { display: 'flex', flexDirection: 'column', overflowWrap: 'anywhere' },
   // Um bloco por sistema numa coluna só; 2 COLUNAS CORRIDAS só em tela
   // grande (≥ 1600 px úteis: interface Compacta ou monitor ultrawide — num
-  // 16:9 o zoom da interface mantém ~1366). Colunas corridas e não grade:
+  // 16:9 o zoom da interface mantém ~1280). Colunas corridas e não grade:
   // cada coluna empilha os blocos direto, sem o buraco que a grade deixava
   // embaixo do bloco menor.
   groups: {

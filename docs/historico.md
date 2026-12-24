@@ -568,6 +568,36 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: levantamento do projeto e itens rápidos** ([`docs/design/levantamento-2026-12.md`](design/levantamento-2026-12.md)).
+  - Memória de foco por fileira (`data-nav-group` nas prateleiras): ao voltar
+    para uma fileira, o foco cai no item de onde saiu, se ele ainda estiver na
+    tela; o item é guardado ao sair, venha o foco do controle, do mouse ou do
+    teclado. Fonte: WinUI, foco por teclado e navegação XY ("last known value";
+    a navegação XY considera o elemento focado antes).
+  - Volta ao início nas listas lineares (menus, `listbox`, `data-nav-loop`), só
+    no eixo da lista; grades não dão a volta. Fonte: Xbox Accessibility
+    Guideline 112. Desliga com `reemu.navLoop = off`; o interruptor entra com a
+    categoria Acessibilidade.
+  - Só o idioma ativo no pacote: pt-BR embutido, en e es por `import()` num
+    backend do i18next (`callbackApi`, `partialBundledLanguages`); o 1º render
+    espera o `i18nReady`. Fontes: i18next, opções de configuração e criação de
+    plugins. Pacote inicial de 1.921 kB para 1.640 kB (gzip 571 → 476 kB).
+  - `sandbox="allow-scripts allow-same-origin allow-presentation"` nos players
+    do YouTube e da Twitch (`lib/embed.ts`). Fontes: HTML Living Standard e MDN
+    (atributo `sandbox`); o aviso sobre `allow-scripts` + `allow-same-origin`
+    vale para conteúdo da mesma origem, e os players são de outra. A
+    documentação do YouTube e da Twitch não fala de `sandbox`: os dois players
+    carregaram iguais no Chromium (não verificado no WebView2 dentro do app).
+  - Limite de tamanho do JavaScript carregado ao abrir (`scripts/bundle-budget.mjs`,
+    passo "bundle budget" do CI): 1.750 kB e 520 kB gzip. O
+    `build.chunkSizeWarningLimit` do Vite só avisa e mede cada arquivo sem
+    compressão.
+  - `cargo audit` sem `--ignore`: o lock já tem `libsqlite3-sys` 0.40
+    (corrige o RUSTSEC-2026-0459) e não tem mais o `rsa` (RUSTSEC-2023-0071).
+  - Documentos e comentários com a base de 1280×720. Achado: `CARD_W` ainda
+    sai da conta com 1366 (5 cards por fileira na base atual); fica no `TASKS.md`.
+  - Dependências só verificadas, sem atualizar (§8 do levantamento).
+
 - **2026-12-20: Conquistas no card geral, Em destaque com o último artigo, buscas iguais, plataformas em grade no modal de shaders, Decorações em Emuladores e botão de mensagem em Minha rede**.
   - Conquistas segue o card geral de BIOS e Núcleos (`paneFixed`,
     `useSettingsCatalogStyles`, `listFocusRoom`), com `data-local-search`

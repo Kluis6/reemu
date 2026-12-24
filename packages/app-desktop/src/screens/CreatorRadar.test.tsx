@@ -249,6 +249,8 @@ describe('CreatorRadar screen and notifications', () => {
     const iframe = document.body.querySelector('iframe[title="Maratona Chrono Trigger 100%"]')
     expect(iframe).not.toBeNull()
     expect(iframe?.getAttribute('src')).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ')
+    // Sandbox sem navegação do topo nem pop-ups (lib/embed.ts).
+    expect(iframe?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin allow-presentation')
     expect(usePodcastPlayerStore.getState().playing).toBe(false)
 
     // Notificacao de novo video vinda do Rust entra no NotificationBell e na fila de toasts

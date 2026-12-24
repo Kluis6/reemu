@@ -170,6 +170,9 @@ export function moveFocus(dir: NavDir) {
     focusAndReveal(els.find((el) => el.closest(NAV_CONTENT)) ?? els[0])
     return
   }
+  // Guarda o item de onde o foco sai, venha ele do controle, do mouse ou do
+  // teclado: é para ele que a fileira volta (`rememberedIn`).
+  rememberFocus(cur)
   const c = cur.getBoundingClientRect()
   const cx = c.left + c.width / 2
   const cy = c.top + c.height / 2
@@ -201,8 +204,90 @@ export function moveFocus(dir: NavDir) {
   // primeiro por dentro: um item rolado para fora da vista fica longe demais
   // e perderia para um botão fixo do rodapé. Sem alvo no grupo, vale a tela.
   const group = cur.closest<HTMLElement>('[data-nav-group]')
-  const best = (group ? pick(els.filter((el) => group.contains(el))) : null) ?? pick(els)
-  if (best) focusAndReveal(best)
+  const inGroup = group ? pick(els.filter((el) => group.contains(el))) : null
+  if (inGroup) {
+    focusAndReveal(inGroup)
+    return
+  }
+  // Lista linear no fim: volta ao começo (e vice-versa), XAG 112.
+  const looped = loopTarget(cur, dir, els)
+  if (looped) {
+    focusAndReveal(looped)
+    return
+  }
+  const best = pick(els)
+  if (best) focusAndReveal(rememberedIn(best, cur, els) ?? best)
+}
+
+/**
+ * Memória de foco por fileira: o último item focado em cada `data-nav-group`
+ * (uma prateleira, uma grade, uma barra de filtros). Ao entrar de novo num
+ * grupo vindo de fora, o foco volta a ele, como no Xbox: o XY do WinUI considera
+ * "o elemento focado antes" e o teclado volta ao "último valor conhecido" de um
+ * controle (Microsoft Learn, "Programmatic focus navigation" e "Keyboard
+ * interactions"). Fora da tela (a página rolou), vale a geometria.
+ */
+const groupMemory = new WeakMap<HTMLElement, HTMLElement>()
+
+function rememberFocus(el: HTMLElement) {
+  const group = el.closest<HTMLElement>('[data-nav-group]')
+  if (group) groupMemory.set(group, el)
+}
+
+function onScreen(el: HTMLElement): boolean {
+  const r = el.getBoundingClientRect()
+  return r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth
+}
+
+/** O item lembrado do grupo de `target`, se o foco está entrando nele agora. */
+function rememberedIn(target: HTMLElement, cur: HTMLElement, els: HTMLElement[]) {
+  const group = target.closest<HTMLElement>('[data-nav-group]')
+  if (!group || group.contains(cur)) return null
+  const saved = groupMemory.get(group)
+  if (!saved || saved === target || !saved.isConnected || !els.includes(saved)) return null
+  return onScreen(saved) ? saved : null
+}
+
+/** Preferência da volta ao início nas listas lineares (XAG 112 pede que dê para
+ *  desligar). Ligada por padrão; `'off'` desliga. O interruptor na interface
+ *  entra com a categoria Acessibilidade (docs/design/levantamento-2026-12.md). */
+export const NAV_LOOP_KEY = 'reemu.navLoop'
+
+function loopEnabled(): boolean {
+  try {
+    return localStorage.getItem(NAV_LOOP_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+/** Listas lineares: menus, `listbox` e grupos com `data-nav-loop`
+ *  (`vertical`, o padrão, ou `horizontal`). Grades não dão a volta (XAG 112). */
+const LOOP = '[data-nav-loop], [role="menu"], [role="listbox"]'
+
+/**
+ * Na ponta de uma lista linear, o item da outra ponta. Só no eixo da lista
+ * e só quando não há mais nada naquela direção dentro dela.
+ */
+function loopTarget(cur: HTMLElement, dir: NavDir, els: HTMLElement[]): HTMLElement | null {
+  if (!loopEnabled()) return null
+  const list = cur.closest<HTMLElement>(LOOP)
+  if (!list) return null
+  const axis = list.getAttribute('data-nav-loop') === 'horizontal' ? 'horizontal' : 'vertical'
+  const along = axis === 'vertical' ? dir === 'up' || dir === 'down' : dir === 'left' || dir === 'right'
+  if (!along) return null
+  const items = els.filter((el) => el !== cur && list.contains(el))
+  if (items.length === 0) return null
+  const pos = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect()
+    return axis === 'vertical' ? r.top + r.height / 2 : r.left + r.width / 2
+  }
+  const here = pos(cur)
+  const forward = dir === 'down' || dir === 'right'
+  // Ainda há item à frente: não é a ponta (o `pick` só não o achou pela regra
+  // de distância). Não dá a volta.
+  if (items.some((el) => (forward ? pos(el) - here : here - pos(el)) > 2)) return null
+  return items.reduce((a, b) => (forward ? (pos(b) < pos(a) ? b : a) : pos(b) > pos(a) ? b : a))
 }
 
 /** LT/RT: pula cerca de uma tela, para o item mais próximo daquela altura. */
@@ -352,6 +437,7 @@ export function focusFromNav(el: HTMLElement) {
  */
 function focusAndReveal(el: HTMLElement) {
   el.focus({ preventScroll: true })
+  rememberFocus(el)
   const carousel = el.closest<HTMLElement>('.fui-Carousel')
   // O foco de um card selecionável ou de um `<label>` fica num `input` por dentro:
   // revelar só ele deixava o resto do card cortado.
