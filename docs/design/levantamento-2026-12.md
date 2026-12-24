@@ -134,10 +134,11 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
       e 520 kB gzip do que carrega ao abrir).
 - [x] Documentos com a base 1280×720 (`uiScale.ts`, `metrics.ts`, `xbox.ts`,
       `xbox-mode-reference.md`, `18-experiencia-console-tv.md`, `36-steam-deck.md`).
-- [ ] **Achado ao corrigir os documentos:** `CARD_W` (`styles/metrics.ts`) ainda sai da
-      conta com 1366. Na base de 1280×720 cabem 5 cards de ~208 epx por fileira, não os
-      6 de 184 do comentário (e do teste `shelf.test.ts`). Mudar é mudança visual:
-      decidir antes entre 5 cards maiores (como hoje) e 6 como no app Xbox.
+- [x] **Achado ao corrigir os documentos:** `CARD_W` (`styles/metrics.ts`) saía da conta
+      com 1366, e na base de 1280×720 cabiam só 5 cards de ~208 epx. Decisão do dono do
+      projeto: 6 por fileira, como no Xbox. Agora `CARD_W` = 168 (conta com `BASE_W`) e a
+      prateleira estica os 6 até ~170 epx; janela menor ou escala maior mostram menos
+      cards, sem encolher abaixo de 168.
 
 **Médios**
 

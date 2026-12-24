@@ -55,9 +55,9 @@ que continuam valendo (alvo ≥ 32 epx, 6 cards por fileira).
     rail; busca de 500 centralizada; à direita termina a 36 da borda;
   - conteúdo com 47 epx de margem dos dois lados (área de 1204 epx a
     1366×768; na base atual de 1280×720 a área é de 1118 epx);
-  - cards de 184 com 20 entre eles (6 por fileira a 1366×768). O `CARD_W`
-    ainda sai da conta com 1366: na base de 1280×720 cabem 5 cards de
-    ~208 epx por fileira (ver `docs/design/levantamento-2026-12.md`);
+  - cards de 184 com 20 entre eles (6 por fileira a 1366×768). Na base de
+    1280×720 o `CARD_W` é 168 e a prateleira estica os 6 até ~170 epx
+    (desde 2026-12-24; antes a conta usava 1366 e cabiam 5 de ~208);
   - título de seção 24 semibold, 20 até os cards;
   - texto do corpo 14 (padrão do Fluent), o menor 12.
 - Preferência do usuário (Aparência › Tamanho da interface) multiplica o

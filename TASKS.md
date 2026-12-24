@@ -39,8 +39,8 @@ Avaliação completa e plano em [`docs/design/levantamento-2026-12.md`](docs/des
 (navegação por controle no padrão Xbox, arquitetura da informação, Fluent 2, desempenho,
 segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documento).
 
-- [ ] `todo` — **Cards por fileira na base 1280×720:** `CARD_W` ainda sai da conta com 1366;
-      hoje cabem 5 cards de ~208 epx, não 6 de 184. Mudança visual: decidir antes.
+- [x] `done` — **Cards por fileira na base 1280×720** (2026-12-24): 6 por fileira, como no Xbox
+      (`CARD_W` = 168 com `BASE_W`; antes a conta usava 1366 e cabiam 5).
 - [ ] `todo` — **Categoria Acessibilidade** (modo TV, escala até 200%, interruptor da volta ao
       início `reemu.navLoop`, repetição do direcional), oferecida no onboarding (XAG 112).
 - [ ] `todo` — **Configurações em 6 grupos** e Configurações para baixo na barra lateral.

@@ -568,6 +568,12 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: 6 cards por fileira na base de 1280×720** (decisão do dono do projeto).
+  `CARD_W` passou a sair da conta com `BASE_W` (168 epx; a prateleira estica os 6 até
+  ~170). Antes a conta usava 1366, e na base atual só cabiam 5 cards de ~208. Medido no
+  Vite de teste: 6 cards de 169,7 epx em 1280×720 e 4 de 194,5 em janela de 1000×700
+  (reorganiza, não encolhe); em 4K 16:9 o zoom é 3 e continuam 6.
+
 - **2026-12-24: levantamento do projeto e itens rápidos** ([`docs/design/levantamento-2026-12.md`](design/levantamento-2026-12.md)).
   - Memória de foco por fileira (`data-nav-group` nas prateleiras): ao voltar
     para uma fileira, o foco cai no item de onde saiu, se ele ainda estiver na

@@ -4,10 +4,11 @@ import { SHELF_GAP, shelfCapacity, shelfFillWidth } from './shelf'
 
 describe('CARD_W', () => {
   it('cabem 6 cards numa fileira da tela de referência 16:9 (regra dos 6 cliques)', () => {
-    // 1366 − rail (68) − paddings (47 + 47) = 1204 epx, a área dos cards do
-    // app Xbox em 1366×768
-    expect(shelfCapacity(1204)).toBe(6)
-    expect(shelfFillWidth(1204, 6)).toBe(184)
+    // 1280 − rail (68) − paddings (47 + 47) = 1118 epx, a área dos cards na
+    // tela lógica de 1280×720 (lib/uiScale.ts)
+    expect(CARD_W).toBe(168)
+    expect(shelfCapacity(1118)).toBe(6)
+    expect(shelfFillWidth(1118, 6)).toBe(169.66)
   })
 })
 

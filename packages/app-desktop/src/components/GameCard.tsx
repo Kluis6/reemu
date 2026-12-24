@@ -43,7 +43,7 @@ const useLocalStyles = makeStyles({
     display: "grid",
     alignItems: "center",
     justifyItems: "center",
-    // Card de ~184 epx (6 por fileira, ver styles/metrics.ts): 28 com ícone
+    // Card de ~170 epx (6 por fileira, ver styles/metrics.ts): 28 com ícone
     // de 16 (múltiplo de 4, o SVG não borra) — antes 20/12, pequeno demais.
     width: "28px",
     height: "28px",

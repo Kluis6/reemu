@@ -11,6 +11,8 @@
  * por fileira; a área segura e a rampa de texto passam a ser as do app.
  */
 
+import { BASE_W } from "../lib/uiScale";
+
 /** Margem lateral do conteúdo: 47 epx dos dois lados, como os cards do
  *  Xbox (da rail até o 1º card e do último card até a borda). */
 export const SAFE_X = 47;
@@ -64,12 +66,14 @@ export const PAGE_PAD_B = SAFE_Y + TARGET_MIN + 24;
 /** Espaço entre cards de jogo. */
 export const CARD_GAP = 20;
 
-/** Largura nominal de um card: 6 por fileira na tela de referência (184
- *  epx, como no Xbox). Conteúdo = 1366 − rail − paddings = 1204. O `- 1` é
- *  folga pro arredondamento do zoom: a prateleira estica o card até
- *  encher a linha (lib/shelf.ts), então ele volta a 184. */
+/** Largura nominal de um card: 6 por fileira na tela lógica de 1280×720
+ *  (`BASE_W`), como no app Xbox. Conteúdo = 1280 − rail − paddings = 1118,
+ *  então 168 epx; a prateleira estica o card até encher a linha
+ *  (lib/shelf.ts), ~169,7. O `- 1` é folga pro arredondamento do zoom.
+ *  Até 2026-12-24 a conta usava 1366 (184 epx) e na base de 1280 só
+ *  cabiam 5 cards de ~208 por fileira. */
 export const CARD_W =
-  Math.floor((1366 - RAIL_W - PAGE_PAD_L - PAGE_PAD_R - 5 * CARD_GAP) / 6) - 1;
+  Math.floor((BASE_W - RAIL_W - PAGE_PAD_L - PAGE_PAD_R - 5 * CARD_GAP) / 6) - 1;
 
 /** Cabeçalho de prateleira, medido num print do app Xbox na tela de
  *  referência (1366×768, "Jogos principais pagos"), com a largura do texto
