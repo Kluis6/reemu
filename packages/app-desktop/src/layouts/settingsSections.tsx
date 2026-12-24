@@ -14,7 +14,7 @@ import {
   TrophyRegular,
   TvRegular,
   CastRegular,
-  XboxConsoleRegular,
+  XboxOneConsoleRegular,
   WindowAppsRegular,
   XboxControllerRegular,
 } from "@fluentui/react-icons";
@@ -38,7 +38,7 @@ export const SETTINGS_SECTIONS = [
   { key: "tv", id: "remotePlay", Icon: CastRegular },
   { key: "jogo-online", id: "netplay", Icon: GlobeRegular },
   // Núcleos e BIOS ficam dentro (`/settings/emuladores/nucleos` e `/bios`).
-  { key: "emuladores", id: "emulators", Icon: XboxConsoleRegular },
+  { key: "emuladores", id: "emulators", Icon: XboxOneConsoleRegular },
   // Shaders e molduras: subiu de Emuladores para o grupo (2026-12-24).
   { key: "decoracoes", id: "video", Icon: TvRegular },
   { key: "sistema", id: "system", Icon: DesktopRegular },

@@ -568,6 +568,11 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: ícone de Emuladores**: o console de pé (`XboxConsole`, Series X) parecia uma caixa
+  alta na grade de Jogos e emuladores; passou para o console deitado (`XboxOneConsole`, Fluent
+  System Icons). Continua a metáfora literal de console sem repetir o controle de Controles e do
+  grupo. O contador de plataformas de Minha rede segue com o `XboxConsole`.
+
 - **2026-12-24: Configurações embaixo na barra lateral**, entre o sino e a energia, como o item
   de Configurações do NavigationView do Windows (o último do painel; Microsoft Learn,
   "Navigation view"). Ordem: perfil · Início · Biblioteca │ Minha rede · Radar · Mensagens ·

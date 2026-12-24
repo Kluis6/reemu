@@ -214,7 +214,7 @@ Fluent System Icons, que o ReEmu já usa.
   armazenamento, atualizações).
 - **Ícones (Fluent 2):** Regular para o que se escolhe; Filled para o item selecionado (a barra
   lateral já faz isso); metáforas literais ("Shield, not security").
-- **Ajustado:** Emuladores com o console (`XboxConsole`, o mesmo de "plataformas" em Minha rede),
+- **Ajustado:** Emuladores com o console (`XboxOneConsole`, deitado; o de pé lia como caixa alta),
   Núcleos com a peça de quebra-cabeça (complementos) e BIOS com o chip; antes Emuladores e
   Núcleos repetiam o chip. Acessibilidade com os grupos do Windows: Visão (tamanho, alto
   contraste, reduzir movimento) e Interação (voltar ao início).
