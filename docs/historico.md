@@ -568,6 +568,11 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: Configurações embaixo na barra lateral**, entre o sino e a energia, como o item
+  de Configurações do NavigationView do Windows (o último do painel; Microsoft Learn,
+  "Navigation view"). Ordem: perfil · Início · Biblioteca │ Minha rede · Radar · Mensagens ·
+  Notificações · Configurações │ Energia (`AppShell.tsx`, `renderRailItem`).
+
 - **2026-12-24: Configurações em 6 grupos** (§9 do levantamento), no modelo do Xbox com nomes do
   Windows 11: Conta (Perfil, Sincronização, Conquistas), Personalização (a antiga Aparência),
   Acessibilidade, Dispositivos e conexões (Controles, Atalhos, Áudio, TV e Transmissão, Jogo

@@ -152,7 +152,8 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
       200% (52 px) não cabe no layout de 1280×720 sem reorganizar as telas.
 - [x] Configurações em 6 grupos (2026-12-24, §9): Conta, Personalização, Acessibilidade,
       Dispositivos e conexões, Jogos e emuladores, Sistema. As rotas das categorias não mudaram.
-- [ ] Configurações para baixo na barra lateral.
+- [x] Configurações para baixo na barra lateral (2026-12-24): entre o sino e a energia, como o
+      item de Configurações do NavigationView do Windows (o último do painel).
 - [ ] `AppManifest::commands` (lista explícita dos comandos).
 - [x] Auditoria das dependências npm no CI (job `npm (pnpm audit)`, falha a partir de
       "high"; 2026-12-24).

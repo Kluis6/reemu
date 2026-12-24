@@ -295,6 +295,44 @@ export function AppShell() {
       />
     </Tooltip>
   );
+  const renderRailItem = (it: (typeof RAIL)[number]) => {
+    const count =
+      it.to === "/settings"
+        ? settingsCount
+        : it.to === "/radar"
+          ? radarBadgeCount
+          : it.to === "/mensagens"
+            ? messagesBadgeCount
+            : it.to === "/rede"
+              ? partyInvites
+              : 0;
+    const label =
+      it.to === "/settings" && count > 0
+        ? t("shell.settingsUpdates", { label: t(it.label), count })
+        : it.to === "/mensagens" && count > 0
+          ? t("chat.railUnread", { count })
+          : it.to === "/rede" && count > 0
+            ? t("parties.invitesLabel", { label: t(it.label), count })
+            : t(it.label);
+    return (
+      <Fragment key={it.to}>
+        {it.to === "/rede" && <div className={s.railSep} aria-hidden />}
+        <Tooltip positioning={TOOLTIP_POSITION} content={label} relationship="label">
+          <NavLink
+            to={it.to}
+            end={it.end}
+            className={mergeClasses(s.railItem, it.to === "/rede" && l.railNetworkIcon)}
+            aria-label={label}
+          >
+            {({ isActive }) => (
+              <RailIconBadge count={count}>{isActive ? it.activeIcon : it.icon}</RailIconBadge>
+            )}
+          </NavLink>
+        </Tooltip>
+      </Fragment>
+    );
+  };
+
   return (
     <div className={mergeClasses("reemu-app", s.app)}>
       {/* Papel de parede: só na tela inicial ou em todas as telas (escolha em
@@ -328,48 +366,15 @@ export function AppShell() {
           />
         </Button>
 
-        {RAIL.map((it) => {
-          const count =
-            it.to === "/settings"
-              ? settingsCount
-              : it.to === "/radar"
-                ? radarBadgeCount
-                : it.to === "/mensagens"
-                  ? messagesBadgeCount
-                  : it.to === "/rede"
-                    ? partyInvites
-                    : 0;
-          const label =
-            it.to === "/settings" && count > 0
-              ? t("shell.settingsUpdates", { label: t(it.label), count })
-              : it.to === "/mensagens" && count > 0
-                ? t("chat.railUnread", { count })
-                : it.to === "/rede" && count > 0
-                  ? t("parties.invitesLabel", { label: t(it.label), count })
-                  : t(it.label);
-          return (
-            <Fragment key={it.to}>
-              {it.to === "/rede" && <div className={s.railSep} aria-hidden />}
-              <Tooltip positioning={TOOLTIP_POSITION} content={label} relationship="label">
-                <NavLink
-                  to={it.to}
-                  end={it.end}
-                  className={mergeClasses(s.railItem, it.to === "/rede" && l.railNetworkIcon)}
-                  aria-label={label}
-                >
-                  {({ isActive }) => (
-                    <RailIconBadge count={count}>{isActive ? it.activeIcon : it.icon}</RailIconBadge>
-                  )}
-                </NavLink>
-              </Tooltip>
-            </Fragment>
-          );
-        })}
+        {RAIL.filter((it) => it.to !== "/settings").map(renderRailItem)}
         <div className={s.railSpacer} />
 
+        {/* Configurações embaixo, como o item de Configurações do NavigationView
+            do Windows (o último do painel). */}
         <NotificationBell
           className={mergeClasses(s.railItem, s.railButtonIcon)}
         />
+        {renderRailItem(RAIL.find((it) => it.to === "/settings")!)}
         <div className={s.railSep} />
         <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.shutdown")} relationship="label">
           <Button

@@ -47,7 +47,7 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
       direcional (backend, `gamepad.rs`); texto até 200% (XAG 101), que pede reorganizar as telas.
 - [x] `done` — **Configurações em 6 grupos** (2026-12-24): `SETTINGS_GROUPS` em
       `layouts/settingsSections.tsx`; grades em `/settings/conta`, `/dispositivos` e `/jogos`.
-- [ ] `todo` — **Configurações para baixo na barra lateral** (junto do sino e da energia).
+- [x] `done` — **Configurações para baixo na barra lateral** (2026-12-24), entre o sino e a energia.
 - [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
 - [x] `done` — **Auditoria das dependências npm no CI** (2026-12-24): job `npm (pnpm audit)`,
       `--audit-level high`, workspace inteiro (app e site).
