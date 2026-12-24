@@ -150,7 +150,9 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
       `crates/input-desktop/src/gamepad.rs`, mexe no backend); texto até 200% (XAG 101): a
       escala "Maior" (1,3) já dá 27 px no corpo em 1080p, acima dos 26 px de console, mas
       200% (52 px) não cabe no layout de 1280×720 sem reorganizar as telas.
-- [ ] Configurações em 6 grupos; Configurações para baixo na barra lateral.
+- [x] Configurações em 6 grupos (2026-12-24, §9): Conta, Personalização, Acessibilidade,
+      Dispositivos e conexões, Jogos e emuladores, Sistema. As rotas das categorias não mudaram.
+- [ ] Configurações para baixo na barra lateral.
 - [ ] `AppManifest::commands` (lista explícita dos comandos).
 - [x] Auditoria das dependências npm no CI (job `npm (pnpm audit)`, falha a partir de
       "high"; 2026-12-24).
@@ -215,10 +217,11 @@ Fluent System Icons, que o ReEmu já usa.
   Núcleos com a peça de quebra-cabeça (complementos) e BIOS com o chip; antes Emuladores e
   Núcleos repetiam o chip. Acessibilidade com os grupos do Windows: Visão (tamanho, alto
   contraste, reduzir movimento) e Interação (voltar ao início).
-- **Proposta de agrupamento (falta decidir):** Conta (Perfil, Sincronização, Conquistas) ·
+- **Agrupamento (feito em 2026-12-24):** Conta (Perfil, Sincronização, Conquistas) ·
   Personalização (Aparência) · Acessibilidade · Dispositivos e conexões (Controles, Atalhos,
-  Áudio, TV e Transmissão, Jogo online) · Jogos e emuladores (Biblioteca, Metadados, Jogos do PC,
-  Emuladores) · Sistema (idioma, hardware, sobre).
+  Áudio, TV e Transmissão, Jogo online) · Jogos e emuladores (Biblioteca, Informações dos jogos,
+  Jogos do PC, Emuladores, Decorações) · Sistema (idioma, hardware, sobre). Decorações subiu de
+  dentro de Emuladores para o grupo (`/settings/decoracoes`; os endereços antigos redirecionam).
 
 ---
 

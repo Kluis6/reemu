@@ -14,7 +14,7 @@ import { listCoreCatalog } from "../lib/tauri";
 import { PAGE_TOP, TARGET_MIN, TOPBAR_TOP } from "../styles/metrics";
 import { usePagePanelStyles } from "../styles/pagePanel";
 import type { AppShellOutletContext } from "./AppShell";
-import { SETTINGS_SECTIONS } from "./settingsSections";
+import { groupOfSection, hubGroup, SETTINGS_SECTIONS } from "./settingsSections";
 
 const useStyles = makeStyles({
   header: {
@@ -77,7 +77,7 @@ const useStyles = makeStyles({
 });
 
 /** Categorias que abrem numa grade de cards (subcategorias). */
-const HUB_SECTIONS = new Set(["aparencia", "sistema", "emuladores"]);
+const HUB_SECTIONS = new Set(["aparencia", "sistema", "emuladores", "decoracoes"]);
 
 export function SettingsLayout() {
   const { t } = useTranslation();
@@ -89,15 +89,20 @@ export function SettingsLayout() {
   // mesma condição da barra de dicas (`ButtonHints`)
   const [, , catKey, sub, detail] = pathname.split("/");
   const section = SETTINGS_SECTIONS.find((s) => s.key === catKey);
+  // Grade de um grupo (`/settings/conta`...) e o grupo da categoria aberta.
+  const groupHub = section ? undefined : hubGroup(catKey);
+  const group = section ? groupOfSection(section.key) : groupHub;
+  const inside = !!section || !!groupHub;
   const coreList = catKey === "emuladores" && sub === "nucleos" && !detail;
-  const decorations = catKey === "emuladores" && sub === "decoracoes";
+  // Decorações: `/settings/decoracoes` (hub) e `/shaders` ou `/molduras`.
+  const decorations = catKey === "decoracoes";
   // Lista que rola por dentro, com o cabeçalho (busca, abas) parado.
-  const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && detail === "molduras") ||
+  const fixedCatalog = coreList || catKey === "biblioteca" || (decorations && sub === "molduras") ||
     (catKey === "emuladores" && sub === "bios");
-  const shadersPage = decorations && detail === "shaders";
+  const shadersPage = decorations && sub === "shaders";
   const fillPane = fixedCatalog || shadersPage ||
     (catKey === "aparencia" && (sub === "temas" || sub === "papel-de-parede"));
-  const crumbButton = mergeClasses(styles.crumbButton, decorations && !!detail && styles.crumbButtonCompact);
+  const crumbButton = mergeClasses(styles.crumbButton, decorations && !!sub && styles.crumbButtonCompact);
   // nome do core no caminho de Configurações › Cores › core
   const catalog = useQuery({
     queryKey: ["core-catalog"],
@@ -112,17 +117,19 @@ export function SettingsLayout() {
   // ficam no mesmo lugar (antes o hub usava um `Title2` 8 px mais alto e os
   // cards subiam 18 px — pedido do usuário).
   const crumbs: { label: string; to?: string }[] = [
-    { label: t("settings.title"), to: section ? "/settings" : undefined },
+    { label: t("settings.title"), to: inside ? "/settings" : undefined },
   ];
+  if (group) {
+    crumbs.push({
+      label: t(`settings.groups.${group.id}` as "settings.groups.account"),
+      to: section ? `/settings/${group.key}` : undefined,
+    });
+  }
   if (section) {
     const label = t(`settings.tabs.${section.id}`);
     if (decorations) {
-      crumbs.push({ label, to: "/settings/emuladores" });
-      crumbs.push({
-        label: t("settings.tabs.video"),
-        to: detail ? "/settings/emuladores/decoracoes" : undefined,
-      });
-      if (detail) {
+      crumbs.push({ label, to: sub ? "/settings/decoracoes" : undefined });
+      if (sub) {
         crumbs.push({
           label: shadersPage ? t("video.tabShaders") : t("video.tabBezels"),
         });
@@ -166,6 +173,9 @@ export function SettingsLayout() {
       crumbs.push({ label });
     }
   }
+  // Caminho longo (Decorações › Shaders, Núcleos › núcleo): sem o grupo, para
+  // caber numa linha; a categoria continua levando de volta à grade dela.
+  if (group && section && crumbs.length > 4) crumbs.splice(1, 1);
 
   return (
     <div className={panel.root}>
@@ -176,7 +186,7 @@ export function SettingsLayout() {
             className={styles.crumbs}
             // Na raiz (`/settings`) o título é estático e o foco entra direto nos cards;
             // dentro de uma subpágina o caminho continua alcançável também pelo controle.
-            data-nav-skip={!section ? "" : undefined}
+            data-nav-skip={!inside ? "" : undefined}
             size="large"
             aria-label={t("settings.title")}
           >
@@ -213,7 +223,7 @@ export function SettingsLayout() {
               {/* Entrada de uma subcategoria (Aparência, Decorações): os cards
                   das opções direto na página, sem o card geral — ele só
                   aparece dentro da opção escolhida. */}
-              {(HUB_SECTIONS.has(section.key) && !sub) || (decorations && !detail) ? (
+              {HUB_SECTIONS.has(section.key) && !sub ? (
                 <Outlet />
               ) : (
                 <div className={panel.card}>

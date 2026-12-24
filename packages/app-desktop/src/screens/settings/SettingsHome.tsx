@@ -11,7 +11,13 @@ import { Link, useResolvedPath } from "react-router-dom";
 import { ProfileAvatar } from "../../components/ProfileAvatar";
 import { useEffectiveProfile } from "../../hooks/useEffectiveProfile";
 import { useSettingsBadges } from "../../hooks/useSettingsBadges";
-import { SETTINGS_SECTIONS } from "../../layouts/settingsSections";
+import { PersonRegular } from "@fluentui/react-icons";
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+  hubGroup,
+  type SettingsGroup,
+} from "../../layouts/settingsSections";
 
 // Folga pro anel de foco (3 de vão + 3 de traço) e o brilho de fora (~12)
 // não serem cortados pela borda da grade, que rola se a tela for baixa
@@ -20,7 +26,7 @@ const RING = 20;
 const GRID_GAP = tokens.spacingHorizontalS;
 
 function cardRowHeight(columns: number): string {
-  const rows = Math.ceil(SETTINGS_SECTIONS.length / columns);
+  const rows = Math.ceil(SETTINGS_GROUPS.length / columns);
   return `clamp(72px, calc((100% - ${GRID_GAP} * ${rows - 1}) / ${rows}), 104px)`;
 }
 
@@ -168,7 +174,11 @@ export function SettingsHubCards({ items, label }: { items: SettingsHubItem[]; l
         <Link key={it.to} to={it.to} className={s.card} style={{ animationDelay: `${i * 30}ms` }}>
           <span className={s.icon}>{it.icon}</span>
           <span className={s.text}>
-            <SettingsCardTitle title={it.title} count={countFor(parent + "/" + it.to)} />
+            {/* `to` absoluto: categoria de um grupo (`/settings/perfil`). */}
+            <SettingsCardTitle
+              title={it.title}
+              count={countFor(it.to.startsWith("/") ? it.to : parent + "/" + it.to)}
+            />
             <Body1 className={s.desc}>{it.description}</Body1>
           </span>
         </Link>
@@ -177,10 +187,18 @@ export function SettingsHubCards({ items, label }: { items: SettingsHubItem[]; l
   );
 }
 
+/** Nome e descrição de um grupo: o de várias categorias tem os seus; o de
+ *  uma categoria só usa os da categoria. */
+function groupText(t: (k: string) => string, g: SettingsGroup) {
+  return g.sections.length > 1
+    ? { title: t(`settings.groups.${g.id}`), description: t(`settings.groupDesc.${g.id}`) }
+    : { title: t(`settings.tabs.${g.id}`), description: t(`settings.desc.${g.id}`) };
+}
+
 /**
- * Entrada das Configurações: um card por categoria em 2 colunas, como as
- * Configurações do Xbox. O card de Perfil mostra o avatar e o nome no lugar
- * do ícone e do nome da categoria; os outros, ícone, nome e o que tem dentro.
+ * Entrada das Configurações: os 6 grupos em 2 colunas, como as Configurações
+ * do Xbox (`SETTINGS_GROUPS`). O card de Conta mostra o avatar no lugar do
+ * ícone; o contador soma as pendências das categorias do grupo.
  */
 export function SettingsHome() {
   const { t } = useTranslation();
@@ -190,42 +208,54 @@ export function SettingsHome() {
 
   return (
     <nav className={s.grid} aria-label={t("settings.title")}>
-      {SETTINGS_SECTIONS.map(({ key, id, Icon }, i) => {
-        const delay = { animationDelay: `${i * 30}ms` };
-        if (id === "profile") {
-          const name = profile?.name ?? "";
-          return (
-            <Link key={key} to={key} className={s.card} style={delay}>
-              <span className={s.icon}>
-                {profile ? (
-                  <ProfileAvatar profile={profile} size={32} tier={profile.tierColors} />
-                ) : (
-                  <Icon />
-                )}
-              </span>
-              <span className={s.text}>
-                <Subtitle2 className={s.ellipsis}>{name || t("settings.tabs.profile")}</Subtitle2>
-                <Body1 className={s.desc}>
-                  {name
-                    ? `${t("settings.tabs.profile")} · ${t("settings.desc.profile")}`
-                    : t("settings.desc.profile")}
-                </Body1>
-              </span>
-            </Link>
-          );
-        }
+      {SETTINGS_GROUPS.map((g, i) => {
+        const { title, description } = groupText(t as (k: string) => string, g);
+        const count = g.sections.reduce((n, key) => n + countFor("/settings/" + key), 0);
         return (
-          <Link key={key} to={key} className={s.card} style={delay}>
+          <Link key={g.key} to={g.key} className={s.card} style={{ animationDelay: `${i * 30}ms` }}>
             <span className={s.icon}>
-              <Icon />
+              {g.id === "account" && profile ? (
+                <ProfileAvatar profile={profile} size={32} tier={profile.tierColors} />
+              ) : (
+                <g.Icon />
+              )}
             </span>
             <span className={s.text}>
-              <SettingsCardTitle title={t(`settings.tabs.${id}`)} count={countFor("/settings/" + key)} />
-              <Body1 className={s.desc}>{t(`settings.desc.${id}`)}</Body1>
+              <SettingsCardTitle title={title} count={count} />
+              <Body1 className={s.desc}>{description}</Body1>
             </span>
           </Link>
         );
       })}
     </nav>
   );
+}
+
+/** Grade de um grupo de várias categorias (`/settings/conta`, `/dispositivos`,
+ *  `/jogos`): um card por categoria, com o mesmo visual da entrada. */
+export function SettingsGroupHub({ groupKey }: { groupKey: "conta" | "dispositivos" | "jogos" }) {
+  const { t } = useTranslation();
+  const profile = useEffectiveProfile();
+  const group = hubGroup(groupKey)!;
+  const items: SettingsHubItem[] = group.sections.map((key) => {
+    const section = SETTINGS_SECTIONS.find((x) => x.key === key)!;
+    const Icon = section.Icon;
+    const isProfile = section.id === "profile";
+    return {
+      to: "/settings/" + key,
+      icon:
+        isProfile && profile ? (
+          <ProfileAvatar profile={profile} size={32} tier={profile.tierColors} />
+        ) : isProfile ? (
+          <PersonRegular />
+        ) : (
+          <Icon />
+        ),
+      title: isProfile && profile?.name ? profile.name : t(`settings.tabs.${section.id}`),
+      description: isProfile && profile?.name
+        ? `${t("settings.tabs.profile")} · ${t("settings.desc.profile")}`
+        : t(`settings.desc.${section.id}`),
+    };
+  });
+  return <SettingsHubCards items={items} label={t(`settings.groups.${group.id}` as "settings.groups.account")} />;
 }

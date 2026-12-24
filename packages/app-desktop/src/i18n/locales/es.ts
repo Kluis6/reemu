@@ -64,13 +64,23 @@ const es: Messages = {
   },
   settings: {
     title: 'Configuración',
+    groups: {
+      account: 'Cuenta',
+      devices: 'Dispositivos y conexiones',
+      games: 'Juegos y emuladores',
+    },
+    groupDesc: {
+      account: 'Perfil, sincronización y logros',
+      devices: 'Mandos, atajos, audio, TV y juego en línea',
+      games: 'Biblioteca, información de juegos, juegos de PC, emuladores y decoraciones',
+    },
     tabs: {
       profile: 'Perfil',
-      appearance: 'Apariencia',
-      library: 'Administrar biblioteca',
+      appearance: 'Personalización',
+      library: 'Biblioteca',
       audio: 'Audio',
       video: 'Decoraciones',
-      metadata: 'Metadatos',
+      metadata: 'Información de juegos',
       hotkeys: 'Atajos',
       controllers: 'Controles',
       remotePlay: 'TV y transmisión',
@@ -97,7 +107,7 @@ const es: Messages = {
       netplay: 'Retraso de entrada, privacidad de IP (solo relay) y HUD de conexión',
       cores: 'Emuladores instalados y catálogo',
       bios: 'Archivos de BIOS de los sistemas',
-      emulators: 'Núcleos, BIOS y decoraciones',
+      emulators: 'Núcleos y BIOS',
       system: 'Idioma, interfaz y hardware',
       sync: 'Saves, estados y ajustes en tu cuenta de Alvanista',
       achievements: 'Cuenta y modo Hardcore de RetroAchievements',
@@ -326,7 +336,7 @@ const es: Messages = {
     fix: {
       cores: 'Abrir Núcleos',
       bios: 'Abrir BIOS',
-      metadata: 'Abrir Metadatos',
+      metadata: 'Abrir Información de juegos',
       library: 'Abrir biblioteca',
     },
     rules: {
@@ -348,7 +358,7 @@ const es: Messages = {
       },
       authFailed: {
         title: 'El servidor rechazó el inicio de sesión o la clave de acceso',
-        hint: 'Revisa el usuario, la contraseña o la clave en Configuración › Metadatos.',
+        hint: 'Revisa el usuario, la contraseña o la clave en Configuración › Información de juegos.',
       },
       offline: {
         title: 'Sin conexión a internet, o el servidor no respondió',
@@ -684,7 +694,7 @@ const es: Messages = {
     rescrape: 'Buscar datos de nuevo',
     rescraping: 'Buscando…',
     rescrapeAuto: 'Datos del juego actualizados.',
-    rescrapePending: 'Encontramos un resultado incierto: revísalo en Configuración › Metadatos.',
+    rescrapePending: 'Encontramos un resultado incierto: revísalo en Configuración › Información de juegos.',
     rescrapeNone: 'Ningún proveedor encontró este juego.',
     source: 'Fuente de los datos',
     description: 'Descripción',
@@ -1727,7 +1737,7 @@ const es: Messages = {
     refreshEmpty: 'No hay un nuevo resultado. Se conservó la sugerencia anterior.',
     refreshSuccess: 'Se actualizó la sugerencia.',
     compareUnavailable: 'No se pudieron cargar los datos para la comparación.',
-    started: 'Búsqueda de metadatos iniciada — el progreso aparece en Configuración › Metadatos.',
+    started: 'Búsqueda de metadatos iniciada — el progreso aparece en Configuración › Información de juegos.',
     filterPlaceholder: 'Filtrar por título o nombre de archivo…',
     allProviders: 'Todos los proveedores ({{count}})',
     providerOption: '{{provider}} ({{count}})',
@@ -2019,7 +2029,7 @@ const es: Messages = {
     shaderPackUpdateSummary: 'Mira en Configuración › Decoraciones › Shaders',
     communityWallpaperUpdatesTitle_one: '{{count}} fondo de la comunidad tiene actualización',
     communityWallpaperUpdatesTitle_other: '{{count}} fondos de la comunidad tienen actualización',
-    communityWallpaperUpdatesSummary: 'Mira en Configuración › Apariencia › Fondo de pantalla',
+    communityWallpaperUpdatesSummary: 'Mira en Configuración › Personalización › Fondo de pantalla',
     reemuSection: 'ReEmu',
     alvanistaSection: 'Alvanista',
     tabUnread_one: '{{label}}, {{count}} notificación sin leer',
@@ -2951,7 +2961,7 @@ const es: Messages = {
     mark: {
       button: 'Programar partida',
       title: 'Programar partida de {{game}}',
-      needsIdentity: 'Este juego aún no fue identificado en Alvanista. Activa el catálogo de Alvanista en Configuración › Metadatos para identificarlo.',
+      needsIdentity: 'Este juego aún no fue identificado en Alvanista. Activa el catálogo de Alvanista en Configuración › Información de juegos para identificarlo.',
       needsIdentityPick: 'Identifica el juego antes de programar: Información completa › Elegir juego.',
       who: {
         label: 'Con quién',

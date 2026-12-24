@@ -64,13 +64,23 @@ const en: Messages = {
   },
   settings: {
     title: 'Settings',
+    groups: {
+      account: 'Account',
+      devices: 'Devices & connections',
+      games: 'Games & emulators',
+    },
+    groupDesc: {
+      account: 'Profile, sync and achievements',
+      devices: 'Controllers, shortcuts, audio, TV and online play',
+      games: 'Library, game info, PC games, emulators and decorations',
+    },
     tabs: {
       profile: 'Profile',
-      appearance: 'Appearance',
-      library: 'Manage library',
+      appearance: 'Personalization',
+      library: 'Library',
       audio: 'Audio',
       video: 'Decorations',
-      metadata: 'Metadata',
+      metadata: 'Game info',
       hotkeys: 'Hotkeys',
       controllers: 'Controllers',
       remotePlay: 'TV & Streaming',
@@ -97,7 +107,7 @@ const en: Messages = {
       netplay: 'Input delay, IP privacy (relay only) and connection HUD',
       cores: 'Installed emulators and catalog',
       bios: 'System BIOS files',
-      emulators: 'Cores, BIOS and decorations',
+      emulators: 'Cores and BIOS',
       system: 'Language, interface and hardware',
       sync: 'Saves, states and settings in your Alvanista account',
       achievements: 'RetroAchievements account and Hardcore mode',
@@ -326,7 +336,7 @@ const en: Messages = {
     fix: {
       cores: 'Open Cores',
       bios: 'Open BIOS',
-      metadata: 'Open Metadata',
+      metadata: 'Open Game info',
       library: 'Open library',
     },
     rules: {
@@ -348,7 +358,7 @@ const en: Messages = {
       },
       authFailed: {
         title: 'The server rejected the login or the access key',
-        hint: 'Check the username, password or key in Settings › Metadata.',
+        hint: 'Check the username, password or key in Settings › Game info.',
       },
       offline: {
         title: 'No internet connection, or the server didn\'t respond',
@@ -684,7 +694,7 @@ const en: Messages = {
     rescrape: 'Fetch data again',
     rescraping: 'Fetching…',
     rescrapeAuto: 'Game data updated.',
-    rescrapePending: 'Found an uncertain match: review it in Settings › Metadata.',
+    rescrapePending: 'Found an uncertain match: review it in Settings › Game info.',
     rescrapeNone: 'No provider found this game.',
     source: 'Data source',
     description: 'Description',
@@ -1727,7 +1737,7 @@ const en: Messages = {
     refreshEmpty: 'No new match. The previous suggestion was kept.',
     refreshSuccess: 'The suggestion was updated.',
     compareUnavailable: 'Could not load the data for comparison.',
-    started: 'Metadata search started — progress shows in Settings › Metadata.',
+    started: 'Metadata search started — progress shows in Settings › Game info.',
     filterPlaceholder: 'Filter by title or filename…',
     allProviders: 'All providers ({{count}})',
     providerOption: '{{provider}} ({{count}})',
@@ -2019,7 +2029,7 @@ const en: Messages = {
     shaderPackUpdateSummary: 'See Settings › Decorations › Shaders',
     communityWallpaperUpdatesTitle_one: '{{count}} community wallpaper has an update',
     communityWallpaperUpdatesTitle_other: '{{count}} community wallpapers have an update',
-    communityWallpaperUpdatesSummary: 'See Settings › Appearance › Wallpaper',
+    communityWallpaperUpdatesSummary: 'See Settings › Personalization › Wallpaper',
     reemuSection: 'ReEmu',
     alvanistaSection: 'Alvanista',
     tabUnread_one: '{{label}}, {{count}} unread notification',
@@ -2951,7 +2961,7 @@ const en: Messages = {
     mark: {
       button: 'Schedule party',
       title: 'Schedule a {{game}} party',
-      needsIdentity: 'This game has not been identified on Alvanista yet. Turn on the Alvanista catalog in Settings › Metadata to identify it.',
+      needsIdentity: 'This game has not been identified on Alvanista yet. Turn on the Alvanista catalog in Settings › Game info to identify it.',
       needsIdentityPick: 'Identify the game before scheduling: Full details › Choose game.',
       who: {
         label: 'With whom',

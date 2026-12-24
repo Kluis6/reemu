@@ -1,4 +1,4 @@
-import { DeveloperBoardRegular, PuzzlePieceRegular, TvRegular } from "@fluentui/react-icons";
+import { DeveloperBoardRegular, PuzzlePieceRegular } from "@fluentui/react-icons";
 import { useTranslation } from "react-i18next";
 import { SettingsHubCards } from "./SettingsHome";
 
@@ -24,12 +24,6 @@ export function SettingsEmulators() {
           icon: <DeveloperBoardRegular />,
           title: t("settings.tabs.bios"),
           description: t("settings.desc.bios"),
-        },
-        {
-          to: "decoracoes",
-          icon: <TvRegular />,
-          title: t("settings.tabs.video"),
-          description: t("settings.desc.video"),
         },
       ]}
     />

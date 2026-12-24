@@ -65,13 +65,23 @@ const ptBR = {
   },
   settings: {
     title: 'Configurações',
+    groups: {
+      account: 'Conta',
+      devices: 'Dispositivos e conexões',
+      games: 'Jogos e emuladores',
+    },
+    groupDesc: {
+      account: 'Perfil, sincronização e conquistas',
+      devices: 'Controles, atalhos, áudio, TV e jogo online',
+      games: 'Biblioteca, informações dos jogos, jogos do PC, emuladores e decorações',
+    },
     tabs: {
       profile: 'Perfil',
-      appearance: 'Aparência',
-      library: 'Gerenciar biblioteca',
+      appearance: 'Personalização',
+      library: 'Biblioteca',
       audio: 'Áudio',
       video: 'Decorações',
-      metadata: 'Metadados',
+      metadata: 'Informações dos jogos',
       hotkeys: 'Atalhos',
       controllers: 'Controles',
       remotePlay: 'TV e Transmissão',
@@ -98,7 +108,7 @@ const ptBR = {
       netplay: 'Atraso de input, privacidade de IP (só relay) e HUD de conexão',
       cores: 'Emuladores instalados e catálogo',
       bios: 'Arquivos de BIOS dos sistemas',
-      emulators: 'Núcleos, BIOS e decorações',
+      emulators: 'Núcleos e BIOS',
       system: 'Idioma, interface e hardware',
       sync: 'Saves, states e configurações na sua conta do Alvanista',
       achievements: 'Conta e modo Hardcore do RetroAchievements',
@@ -327,7 +337,7 @@ const ptBR = {
     fix: {
       cores: 'Abrir Núcleos',
       bios: 'Abrir BIOS',
-      metadata: 'Abrir Metadados',
+      metadata: 'Abrir Informações dos jogos',
       library: 'Abrir biblioteca',
     },
     rules: {
@@ -349,7 +359,7 @@ const ptBR = {
       },
       authFailed: {
         title: 'O servidor recusou o login ou a chave de acesso',
-        hint: 'Confira usuário, senha ou chave em Configurações › Metadados.',
+        hint: 'Confira usuário, senha ou chave em Configurações › Informações dos jogos.',
       },
       offline: {
         title: 'Sem conexão com a internet, ou o servidor não respondeu',
@@ -685,7 +695,7 @@ const ptBR = {
     rescrape: 'Buscar dados de novo',
     rescraping: 'Buscando…',
     rescrapeAuto: 'Dados do jogo atualizados.',
-    rescrapePending: 'Achamos um resultado incerto: confira em Configurações › Metadados.',
+    rescrapePending: 'Achamos um resultado incerto: confira em Configurações › Informações dos jogos.',
     rescrapeNone: 'Nenhum provedor encontrou este jogo.',
     source: 'Fonte dos dados',
     description: 'Descrição',
@@ -1730,7 +1740,7 @@ const ptBR = {
     refreshEmpty: 'Nenhum novo resultado. A sugestão anterior foi mantida.',
     refreshSuccess: 'A sugestão foi atualizada.',
     compareUnavailable: 'Não foi possível carregar os dados para comparação.',
-    started: 'Busca de metadados iniciada — o progresso aparece em Configurações › Metadados.',
+    started: 'Busca de metadados iniciada — o progresso aparece em Configurações › Informações dos jogos.',
     filterPlaceholder: 'Filtrar por título ou nome do arquivo…',
     allProviders: 'Todos os provedores ({{count}})',
     providerOption: '{{provider}} ({{count}})',
@@ -2022,7 +2032,7 @@ const ptBR = {
     shaderPackUpdateSummary: 'Veja em Configurações › Decorações › Shaders',
     communityWallpaperUpdatesTitle_one: '{{count}} fundo da comunidade tem atualização',
     communityWallpaperUpdatesTitle_other: '{{count}} fundos da comunidade têm atualização',
-    communityWallpaperUpdatesSummary: 'Veja em Configurações › Aparência › Plano de fundo',
+    communityWallpaperUpdatesSummary: 'Veja em Configurações › Personalização › Plano de fundo',
     reemuSection: 'ReEmu',
     alvanistaSection: 'Alvanista',
     tabUnread_one: '{{label}}, {{count}} notificação não lida',
@@ -2954,7 +2964,7 @@ const ptBR = {
     mark: {
       button: 'Marcar partida',
       title: 'Marcar partida de {{game}}',
-      needsIdentity: 'Este jogo ainda não foi identificado no Alvanista. Ligue o catálogo do Alvanista em Configurações › Metadados para identificá-lo.',
+      needsIdentity: 'Este jogo ainda não foi identificado no Alvanista. Ligue o catálogo do Alvanista em Configurações › Informações dos jogos para identificá-lo.',
       needsIdentityPick: 'Identifique o jogo antes de marcar: Informações completas › Escolher o jogo.',
       who: {
         label: 'Com quem',

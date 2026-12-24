@@ -568,6 +568,18 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: Configurações em 6 grupos** (§9 do levantamento), no modelo do Xbox com nomes do
+  Windows 11: Conta (Perfil, Sincronização, Conquistas), Personalização (a antiga Aparência),
+  Acessibilidade, Dispositivos e conexões (Controles, Atalhos, Áudio, TV e Transmissão, Jogo
+  online), Jogos e emuladores (Biblioteca, Informações dos jogos, Jogos do PC, Emuladores,
+  Decorações) e Sistema. `SETTINGS_GROUPS` em `layouts/settingsSections.tsx`; grades em
+  `/settings/conta`, `/dispositivos` e `/jogos`; o caminho do topo mostra o grupo (some nos
+  caminhos com mais de 4 níveis). As rotas das categorias não mudaram, exceto Decorações, que
+  subiu de Emuladores para o grupo (`/settings/decoracoes`, com redirecionamento dos endereços
+  antigos e dos avisos de pacotes). Nomes: "Gerenciar biblioteca" → Biblioteca, "Metadados" →
+  Informações dos jogos, "Aparência" → Personalização. Fontes: "Exploring Windows Settings"
+  (Microsoft Support) e os caminhos das páginas de suporte do Xbox.
+
 - **2026-12-24: ícones e grupos comparados com o Windows 11 e o Xbox** (§9 do levantamento).
   Emuladores com o console (`XboxConsole`), Núcleos com a peça de quebra-cabeça (complementos) e
   BIOS com o chip; antes Emuladores e Núcleos repetiam o chip. Acessibilidade com os grupos do
