@@ -18,7 +18,7 @@ import {
   CheckmarkCircleFilled,
   CloudArrowDownRegular,
   DeleteRegular,
-  PuzzlePieceRegular,
+  DeveloperBoardRegular,
   WarningFilled,
 } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -297,7 +297,7 @@ export function SettingsBios() {
                   <div className={styles.row}>
                     <span className={styles.lead}>
                       <span className={itemStyles.tile} aria-hidden>
-                        <PuzzlePieceRegular />
+                        <DeveloperBoardRegular />
                       </span>
                       <span className={styles.meta}>
                         <Body1 className={itemStyles.titleName}>
@@ -329,7 +329,7 @@ export function SettingsBios() {
                     <div key={f.filename} className={styles.row}>
                       <span className={styles.lead}>
                         <span className={itemStyles.tile} aria-hidden>
-                          <PuzzlePieceRegular />
+                          <DeveloperBoardRegular />
                         </span>
                         <span className={styles.meta}>
                           <Body1 className={itemStyles.titleLine}>
@@ -387,7 +387,7 @@ export function SettingsBios() {
             <div className={styles.row}>
               <span className={styles.lead}>
                 <span className={itemStyles.tile} aria-hidden>
-                  <PuzzlePieceRegular />
+                  <DeveloperBoardRegular />
                 </span>
                 <span className={styles.meta}>
                   <Body1 className={itemStyles.titleName}>

@@ -17,7 +17,7 @@ import {
   CheckmarkCircleFilled,
   CloudArrowDownRegular,
   DeleteRegular,
-  DeveloperBoardRegular,
+  PuzzlePieceRegular,
   HistoryRegular,
   InfoRegular,
   SettingsRegular,
@@ -294,7 +294,7 @@ function Catalog() {
           <div key={c.coreId} className={mergeClasses(itemStyles.row, styles.row)}>
             <span className={itemStyles.lead}>
               <span className={itemStyles.tile} aria-hidden>
-                <DeveloperBoardRegular />
+                <PuzzlePieceRegular />
               </span>
               <span className={styles.meta}>
                 <Body1 className={itemStyles.titleLine}>

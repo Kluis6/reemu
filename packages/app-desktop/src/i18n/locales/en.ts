@@ -1170,8 +1170,7 @@ const en: Messages = {
   },
   accessibility: {
     vision: 'Vision',
-    motion: 'Motion',
-    navigation: 'Navigation',
+    interaction: 'Interaction',
     highContrast: 'High contrast',
     highContrastHint: 'Uses the high contrast theme. Turning it off brings back the theme you had before.',
     navLoop: 'Wrap around in lists',

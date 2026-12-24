@@ -193,6 +193,33 @@ Só verificado, nada atualizado (atualizar pede autorização). Fontes: `pnpm ou
   `libsqlite3-sys` 0.40 (corrige o RUSTSEC-2026-0459), e o `rsa` (RUSTSEC-2023-0071) não
   está mais nele; sem os dois `--ignore`, o `cargo audit` continua com saída 0.
 
+## 9. Configurações e ícones comparados com o Windows 11 e o Xbox (2026-12-24)
+
+Fontes: [Exploring Windows Settings](https://support.microsoft.com/en-us/windows/experience/exploring-windows-settings),
+[Understand and explore Windows Settings](https://support.microsoft.com/en-us/accessibility/windows/understand-and-explore-windows-settings),
+[Fluent 2 Iconography](https://fluent2.microsoft.design/iconography) e os trechos das páginas de
+suporte do Xbox (as páginas em si não abrem fora do navegador; a lista do Xbox abaixo vem dos
+caminhos citados nelas, como "Profile & system > Settings > General > Network settings").
+Os ícones do console Xbox não têm documentação pública; o equivalente aberto da Microsoft são os
+Fluent System Icons, que o ReEmu já usa.
+
+- **Windows 11:** System · Bluetooth & devices · Network & internet · Personalization · Apps ·
+  Accounts · Time & language · Gaming · Accessibility (Vision, Hearing, Interaction) · Privacy &
+  security · Windows Update.
+- **Xbox:** General (rede, personalização, energia) · Account (entrada, segurança) · Accessibility
+  · Devices & connections (acessórios, disco e Blu-ray) · System (idioma, local, hora,
+  armazenamento, atualizações).
+- **Ícones (Fluent 2):** Regular para o que se escolhe; Filled para o item selecionado (a barra
+  lateral já faz isso); metáforas literais ("Shield, not security").
+- **Ajustado:** Emuladores com o console (`XboxConsole`, o mesmo de "plataformas" em Minha rede),
+  Núcleos com a peça de quebra-cabeça (complementos) e BIOS com o chip; antes Emuladores e
+  Núcleos repetiam o chip. Acessibilidade com os grupos do Windows: Visão (tamanho, alto
+  contraste, reduzir movimento) e Interação (voltar ao início).
+- **Proposta de agrupamento (falta decidir):** Conta (Perfil, Sincronização, Conquistas) ·
+  Personalização (Aparência) · Acessibilidade · Dispositivos e conexões (Controles, Atalhos,
+  Áudio, TV e Transmissão, Jogo online) · Jogos e emuladores (Biblioteca, Metadados, Jogos do PC,
+  Emuladores) · Sistema (idioma, hardware, sobre).
+
 ---
 
 ## Fontes

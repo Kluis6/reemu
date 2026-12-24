@@ -2,7 +2,6 @@ import {
   AccessibilityRegular,
   CloudSyncRegular,
   DesktopRegular,
-  DeveloperBoardRegular,
   GamesRegular,
   GlobeRegular,
   KeyboardRegular,
@@ -13,6 +12,7 @@ import {
   TagMultipleRegular,
   TrophyRegular,
   CastRegular,
+  XboxConsoleRegular,
   XboxControllerRegular,
 } from "@fluentui/react-icons";
 import type { FluentIcon } from "@fluentui/react-icons";
@@ -35,7 +35,7 @@ export const SETTINGS_SECTIONS = [
   { key: "tv", id: "remotePlay", Icon: CastRegular },
   { key: "jogo-online", id: "netplay", Icon: GlobeRegular },
   // Núcleos e BIOS ficam dentro (`/settings/emuladores/nucleos` e `/bios`).
-  { key: "emuladores", id: "emulators", Icon: DeveloperBoardRegular },
+  { key: "emuladores", id: "emulators", Icon: XboxConsoleRegular },
   { key: "sistema", id: "system", Icon: DesktopRegular },
 ] as const satisfies readonly {
   key: string;

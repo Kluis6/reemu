@@ -568,6 +568,13 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: ícones e grupos comparados com o Windows 11 e o Xbox** (§9 do levantamento).
+  Emuladores com o console (`XboxConsole`), Núcleos com a peça de quebra-cabeça (complementos) e
+  BIOS com o chip; antes Emuladores e Núcleos repetiam o chip. Acessibilidade com os grupos do
+  Windows 11: Visão (tamanho, alto contraste, reduzir movimento) e Interação (voltar ao início).
+  Fontes: Fluent 2 Iconography, "Exploring Windows Settings" e "Understand and explore Windows
+  Settings" (Microsoft Support). Os ícones do console Xbox não têm documentação pública.
+
 - **2026-12-24: categoria Acessibilidade nas Configurações** (`/settings/acessibilidade`,
   `SettingsAccessibility.tsx`). Visão: tamanho da interface (XAG 101) e alto contraste (XAG
   102; liga o tema `alto-contraste` e, ao desligar, devolve o tema de antes,

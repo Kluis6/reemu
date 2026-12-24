@@ -20,12 +20,13 @@ const useStyles = makeStyles({
 });
 
 /**
- * Acessibilidade, numa categoria própria como nas Configurações do Xbox. Cada
- * opção segue uma Xbox Accessibility Guideline:
- * - Visão: tamanho da interface (XAG 101, texto redimensionável) e alto
- *   contraste (XAG 102);
- * - Movimento: reduzir animações e transições (XAG 117);
- * - Navegação: voltar ao início nas listas lineares, com opção de desligar
+ * Acessibilidade, numa categoria própria como no Windows 11 e no Xbox, com os
+ * grupos do Windows 11 (Visão, Audição, Interação; aqui ainda sem Audição).
+ * Cada opção segue uma Xbox Accessibility Guideline:
+ * - Visão: tamanho da interface (XAG 101, texto redimensionável), alto
+ *   contraste (XAG 102) e reduzir movimento (XAG 117; no Windows, "efeitos
+ *   visuais" fica em Visão);
+ * - Interação: voltar ao início nas listas lineares, com opção de desligar
  *   (XAG 112).
  * O tamanho da interface e "Reduzir movimento" ficavam em Sistema › Opções.
  */
@@ -61,9 +62,6 @@ export function SettingsAccessibility() {
           checked={highContrast}
           onChange={setHighContrast}
         />
-      </BlockGroup>
-
-      <BlockGroup title={t("accessibility.motion")}>
         <ToggleBlock
           label={t("system.reduceMotion")}
           description={t("system.reduceMotionHint")}
@@ -75,7 +73,7 @@ export function SettingsAccessibility() {
         />
       </BlockGroup>
 
-      <BlockGroup title={t("accessibility.navigation")}>
+      <BlockGroup title={t("accessibility.interaction")}>
         <ToggleBlock
           label={t("accessibility.navLoop")}
           description={t("accessibility.navLoopHint")}

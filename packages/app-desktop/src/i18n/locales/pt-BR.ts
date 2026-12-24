@@ -1172,8 +1172,7 @@ const ptBR = {
   },
   accessibility: {
     vision: 'Visão',
-    motion: 'Movimento',
-    navigation: 'Navegação',
+    interaction: 'Interação',
     highContrast: 'Alto contraste',
     highContrastHint: 'Usa o tema de alto contraste. Ao desligar, volta o tema que estava antes.',
     navLoop: 'Voltar ao início nas listas',

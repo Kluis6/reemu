@@ -15,13 +15,13 @@ export function SettingsEmulators() {
       items={[
         {
           to: "nucleos",
-          icon: <DeveloperBoardRegular />,
+          icon: <PuzzlePieceRegular />,
           title: t("settings.tabs.cores"),
           description: t("settings.desc.cores"),
         },
         {
           to: "bios",
-          icon: <PuzzlePieceRegular />,
+          icon: <DeveloperBoardRegular />,
           title: t("settings.tabs.bios"),
           description: t("settings.desc.bios"),
         },
