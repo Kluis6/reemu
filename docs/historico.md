@@ -568,6 +568,10 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: `pnpm audit` no CI.** Job `npm (pnpm audit)` com `--audit-level high`, contra o
+  `pnpm-lock.yaml` do workspace (app e site), sem instalar nada. Fonte: `pnpm audit --help`
+  do pnpm 12.26 e <https://pnpm.io/cli/audit>. Na data, nenhum aviso.
+
 - **2026-12-24: título do card de jogo em uma linha** (pedido do dono do projeto). Com e sem
   capa (`titleText` em `styles/xbox.ts`, antes 2 linhas; `noArtTitle` em `GameCard.tsx`,
   antes 3), com reticências; o nome inteiro segue no `aria-label` do card.

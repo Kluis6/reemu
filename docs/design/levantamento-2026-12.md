@@ -146,7 +146,8 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
       direcional; oferecida no onboarding.
 - [ ] Configurações em 6 grupos; Configurações para baixo na barra lateral.
 - [ ] `AppManifest::commands` (lista explícita dos comandos).
-- [ ] Auditoria das dependências npm no CI.
+- [x] Auditoria das dependências npm no CI (job `npm (pnpm audit)`, falha a partir de
+      "high"; 2026-12-24).
 
 **Estruturais**
 

@@ -45,7 +45,8 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
       início `reemu.navLoop`, repetição do direcional), oferecida no onboarding (XAG 112).
 - [ ] `todo` — **Configurações em 6 grupos** e Configurações para baixo na barra lateral.
 - [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
-- [ ] `todo` — **Auditoria das dependências npm no CI** (`pnpm audit`).
+- [x] `done` — **Auditoria das dependências npm no CI** (2026-12-24): job `npm (pnpm audit)`,
+      `--audit-level high`, workspace inteiro (app e site).
 - [ ] `todo` — **Estruturais:** foco do `index.css` para `react-tabster`/`keyborg`; projeção
       no `moveFocus`; medições de desempenho da interface; React Compiler (dependência
       nova, precisa de autorização).

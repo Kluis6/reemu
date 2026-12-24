@@ -96,6 +96,22 @@ jobs:
       - name: cargo audit
         run: cargo audit
 
+  npm-audit:
+    name: npm (pnpm audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # Consulta os avisos do registro npm contra o pnpm-lock.yaml do
+      # workspace (app e site), sem instalar nada. Falha a partir de "high";
+      # os moderados aparecem no `pnpm audit` local e no levantamento.
+      # https://pnpm.io/cli/audit
+      - name: pnpm audit
+        run: pnpm audit --audit-level high
+
   windows-check:
     name: Windows (cargo check cruzado)
     runs-on: ubuntu-24.04
