@@ -83,6 +83,7 @@ const ptBR = {
       sync: 'Sincronização',
       achievements: 'Conquistas',
       pcGames: 'Jogos do PC',
+      accessibility: 'Acessibilidade',
     },
     desc: {
       profile: 'Nome, avatar e bio',
@@ -102,6 +103,7 @@ const ptBR = {
       sync: 'Saves, states e configurações na sua conta do Alvanista',
       achievements: 'Conta e modo Hardcore do RetroAchievements',
       pcGames: 'Detecção de jogos rodando no PC, presença e check-in automático',
+      accessibility: 'Tamanho da interface, alto contraste, movimento e navegação',
     },
   },
   language: {
@@ -1167,6 +1169,15 @@ const ptBR = {
     disableHardcore: 'Sair do Hardcore',
     searchPlaceholder: 'Filtrar cheats por nome ou código…',
     noSearchMatch: 'Nenhum cheat corresponde a "{{query}}".',
+  },
+  accessibility: {
+    vision: 'Visão',
+    motion: 'Movimento',
+    navigation: 'Navegação',
+    highContrast: 'Alto contraste',
+    highContrastHint: 'Usa o tema de alto contraste. Ao desligar, volta o tema que estava antes.',
+    navLoop: 'Voltar ao início nas listas',
+    navLoopHint: 'Nos menus e listas, passar do último item leva ao primeiro (e do primeiro ao último). Grades não dão a volta.',
   },
   system: {
     feedback: 'Som e movimento',

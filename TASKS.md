@@ -41,8 +41,10 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
 
 - [x] `done` — **Cards por fileira na base 1280×720** (2026-12-24): 6 por fileira, como no Xbox
       (`CARD_W` = 168 com `BASE_W`; antes a conta usava 1366 e cabiam 5).
-- [ ] `todo` — **Categoria Acessibilidade** (modo TV, escala até 200%, interruptor da volta ao
-      início `reemu.navLoop`, repetição do direcional), oferecida no onboarding (XAG 112).
+- [x] `done` — **Categoria Acessibilidade** (2026-12-24): tamanho da interface, alto contraste,
+      reduzir movimento e volta ao início nas listas.
+- [ ] `todo` — **Acessibilidade, o que falta:** oferecer no onboarding (XAG 112); repetição do
+      direcional (backend, `gamepad.rs`); texto até 200% (XAG 101), que pede reorganizar as telas.
 - [ ] `todo` — **Configurações em 6 grupos** e Configurações para baixo na barra lateral.
 - [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
 - [x] `done` — **Auditoria das dependências npm no CI** (2026-12-24): job `npm (pnpm audit)`,

@@ -1,4 +1,5 @@
 import {
+  AccessibilityRegular,
   CloudSyncRegular,
   DesktopRegular,
   DeveloperBoardRegular,
@@ -25,6 +26,7 @@ export const SETTINGS_SECTIONS = [
   { key: "jogos-pc", id: "pcGames", Icon: GamesRegular },
   { key: "conquistas", id: "achievements", Icon: TrophyRegular },
   { key: "aparencia", id: "appearance", Icon: PaintBrushRegular },
+  { key: "acessibilidade", id: "accessibility", Icon: AccessibilityRegular },
   { key: "biblioteca", id: "library", Icon: LibraryRegular },
   { key: "audio", id: "audio", Icon: Speaker2Regular },
   { key: "metadata", id: "metadata", Icon: TagMultipleRegular },

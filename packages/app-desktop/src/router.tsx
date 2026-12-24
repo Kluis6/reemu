@@ -78,6 +78,7 @@ export const router = createHashRouter([
                   { path: 'aparencia/decoracoes/proporcao', element: <Navigate to="/settings/sistema/opcoes" replace /> },
                   { path: 'aparencia/decoracoes/shaders', element: <Navigate to="/settings/emuladores/decoracoes/shaders" replace /> },
                   { path: 'aparencia/decoracoes/molduras', element: <Navigate to="/settings/emuladores/decoracoes/molduras" replace /> },
+                  { path: 'acessibilidade', lazy: page(() => import('./screens/settings/SettingsAccessibility'), (m) => m.SettingsAccessibility) },
                   { path: 'biblioteca', lazy: page(() => import('./screens/settings/SettingsLibrary'), (m) => m.SettingsLibrary) },
                   { path: 'audio', lazy: page(() => import('./screens/settings/SettingsAudio'), (m) => m.SettingsAudio) },
                   { path: 'video', element: <Navigate to="/settings/emuladores/decoracoes" replace /> },

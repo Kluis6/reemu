@@ -568,6 +568,14 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: categoria Acessibilidade nas Configurações** (`/settings/acessibilidade`,
+  `SettingsAccessibility.tsx`). Visão: tamanho da interface (XAG 101) e alto contraste (XAG
+  102; liga o tema `alto-contraste` e, ao desligar, devolve o tema de antes,
+  `lib/highContrast.ts`). Movimento: reduzir movimento (XAG 117). Navegação: voltar ao início
+  nas listas (XAG 112, `reemu.navLoop`). Tamanho e movimento saíram de Sistema › Opções.
+  Fontes: Xbox Accessibility Guidelines 101, 102, 112 e 117 (Microsoft Learn). Falta:
+  oferecer no onboarding, repetição do direcional (backend) e texto até 200%.
+
 - **2026-12-24: `pnpm audit` no CI.** Job `npm (pnpm audit)` com `--audit-level high`, contra o
   `pnpm-lock.yaml` do workspace (app e site), sem instalar nada. Fonte: `pnpm audit --help`
   do pnpm 12.26 e <https://pnpm.io/cli/audit>. Na data, nenhum aviso.

@@ -1,0 +1,91 @@
+import { makeStyles, tokens } from "@fluentui/react-components";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { BlockGroup, SelectBlock, ToggleBlock } from "../../components/SettingBlock";
+import { getNavLoop, setNavLoop } from "../../lib/focusNav";
+import { isHighContrast, setHighContrast } from "../../lib/highContrast";
+import { errorToast } from "../../lib/toast";
+import { getReduceMotion, setReduceMotion } from "../../lib/uiPrefs";
+import { getUiScale, setUiScale, UI_SCALES } from "../../lib/uiScale";
+import { useThemeStore } from "../../stores/useThemeStore";
+import { useToastStore } from "../../stores/useToastStore";
+
+const useStyles = makeStyles({
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    rowGap: tokens.spacingVerticalXXL,
+    maxWidth: "1120px",
+  },
+});
+
+/**
+ * Acessibilidade, numa categoria própria como nas Configurações do Xbox. Cada
+ * opção segue uma Xbox Accessibility Guideline:
+ * - Visão: tamanho da interface (XAG 101, texto redimensionável) e alto
+ *   contraste (XAG 102);
+ * - Movimento: reduzir animações e transições (XAG 117);
+ * - Navegação: voltar ao início nas listas lineares, com opção de desligar
+ *   (XAG 112).
+ * O tamanho da interface e "Reduzir movimento" ficavam em Sistema › Opções.
+ */
+export function SettingsAccessibility() {
+  const { t } = useTranslation();
+  const s = useStyles();
+  const push = useToastStore((st) => st.push);
+  const highContrast = useThemeStore((st) => isHighContrast(st.selection));
+  const [uiScale, setUiScaleState] = useState(getUiScale);
+  const [reduceMotion, setReduceMotionState] = useState(getReduceMotion);
+  const [navLoop, setNavLoopState] = useState(getNavLoop);
+
+  return (
+    <div className={s.root}>
+      <BlockGroup title={t("accessibility.vision")}>
+        <SelectBlock
+          label={t("appearance.uiScale.title")}
+          description={t("appearance.uiScale.description")}
+          value={String(uiScale)}
+          options={UI_SCALES.map((o) => ({
+            value: String(o.value),
+            label: `${t(o.label)} (${Math.round(o.value * 100)}%)`,
+          }))}
+          onChange={(value) => {
+            const v = Number(value);
+            setUiScaleState(v);
+            setUiScale(v).catch((e) => push(errorToast(e, "changeUiScale")));
+          }}
+        />
+        <ToggleBlock
+          label={t("accessibility.highContrast")}
+          description={t("accessibility.highContrastHint")}
+          checked={highContrast}
+          onChange={setHighContrast}
+        />
+      </BlockGroup>
+
+      <BlockGroup title={t("accessibility.motion")}>
+        <ToggleBlock
+          label={t("system.reduceMotion")}
+          description={t("system.reduceMotionHint")}
+          checked={reduceMotion}
+          onChange={(on) => {
+            setReduceMotionState(on);
+            setReduceMotion(on);
+          }}
+        />
+      </BlockGroup>
+
+      <BlockGroup title={t("accessibility.navigation")}>
+        <ToggleBlock
+          label={t("accessibility.navLoop")}
+          description={t("accessibility.navLoopHint")}
+          checked={navLoop}
+          onChange={(on) => {
+            setNavLoopState(on);
+            setNavLoop(on);
+          }}
+        />
+      </BlockGroup>
+    </div>
+  );
+}

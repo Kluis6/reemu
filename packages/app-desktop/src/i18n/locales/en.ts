@@ -82,6 +82,7 @@ const en: Messages = {
       sync: 'Sync',
       achievements: 'Achievements',
       pcGames: 'PC Games',
+      accessibility: 'Accessibility',
     },
     desc: {
       profile: 'Name, avatar and bio',
@@ -101,6 +102,7 @@ const en: Messages = {
       sync: 'Saves, states and settings in your Alvanista account',
       achievements: 'RetroAchievements account and Hardcore mode',
       pcGames: 'Running PC game detection, presence and automatic check-in',
+      accessibility: 'Interface size, high contrast, motion and navigation',
     },
   },
   language: {
@@ -1165,6 +1167,15 @@ const en: Messages = {
     disableHardcore: 'Turn off Hardcore',
     searchPlaceholder: 'Filter cheats by name or code…',
     noSearchMatch: 'No cheats match "{{query}}".',
+  },
+  accessibility: {
+    vision: 'Vision',
+    motion: 'Motion',
+    navigation: 'Navigation',
+    highContrast: 'High contrast',
+    highContrastHint: 'Uses the high contrast theme. Turning it off brings back the theme you had before.',
+    navLoop: 'Wrap around in lists',
+    navLoopHint: 'In menus and lists, moving past the last item goes to the first (and from the first to the last). Grids don’t wrap.',
   },
   system: {
     feedback: 'Sound and motion',

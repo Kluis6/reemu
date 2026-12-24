@@ -47,21 +47,9 @@ import {
   type SystemSettings,
 } from "../../lib/tauri";
 import { formatDiagnostics } from "../../lib/diagnostics";
-import {
-  getReduceMotion,
-  getUiSounds,
-  setReduceMotion,
-  setUiSounds,
-} from "../../lib/uiPrefs";
+import { getUiSounds, setUiSounds } from "../../lib/uiPrefs";
 import { errorToast, sysToast } from "../../lib/toast";
-import {
-  OVERSCANS,
-  UI_SCALES,
-  getOverscan,
-  getUiScale,
-  setOverscan,
-  setUiScale,
-} from "../../lib/uiScale";
+import { OVERSCANS, getOverscan, setOverscan } from "../../lib/uiScale";
 import { useNotificationStore } from "../../stores/useNotificationStore";
 import { useToastStore } from "../../stores/useToastStore";
 import { useModalButtonStyles } from "../../styles/buttons";
@@ -165,10 +153,8 @@ export function SettingsSystem({
   const [langPref, setLangPref] = useState<LanguagePreference>(
     getLanguagePreference,
   );
-  const [uiScale, setUiScaleState] = useState(getUiScale);
   const [overscan, setOverscanState] = useState(getOverscan);
   const [uiSounds, setUiSoundsState] = useState(getUiSounds);
-  const [reduceMotion, setReduceMotionState] = useState(getReduceMotion);
   const diagnostics = useMutation({
     mutationFn: async () => {
       const [appVersion, hw, cores, video] = await Promise.all([
@@ -334,20 +320,7 @@ export function SettingsSystem({
                 void setLanguagePreference(v);
               }}
             />
-            <SelectBlock
-              label={t("appearance.uiScale.title")}
-              description={t("appearance.uiScale.description")}
-              value={String(uiScale)}
-              options={UI_SCALES.map((o) => ({
-                value: String(o.value),
-                label: `${t(o.label)} (${Math.round(o.value * 100)}%)`,
-              }))}
-              onChange={(value) => {
-                const v = Number(value);
-                setUiScaleState(v);
-                setUiScale(v).catch((e) => push(errorToast(e, "changeUiScale")));
-              }}
-            />
+            {/* Tamanho da interface e "Reduzir movimento": em Acessibilidade. */}
             <SelectBlock
               label={t("appearance.overscan.title")}
               description={t("appearance.overscan.description")}
@@ -380,15 +353,6 @@ export function SettingsSystem({
               onChange={(on) => {
                 setUiSoundsState(on);
                 setUiSounds(on);
-              }}
-            />
-            <ToggleBlock
-              label={t("system.reduceMotion")}
-              description={t("system.reduceMotionHint")}
-              checked={reduceMotion}
-              onChange={(on) => {
-                setReduceMotionState(on);
-                setReduceMotion(on);
               }}
             />
           </BlockGroup>

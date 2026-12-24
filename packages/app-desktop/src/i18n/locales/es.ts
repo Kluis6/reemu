@@ -82,6 +82,7 @@ const es: Messages = {
       sync: 'Sincronización',
       achievements: 'Logros',
       pcGames: 'Juegos de PC',
+      accessibility: 'Accesibilidad',
     },
     desc: {
       profile: 'Nombre, avatar y bio',
@@ -101,6 +102,7 @@ const es: Messages = {
       sync: 'Saves, estados y ajustes en tu cuenta de Alvanista',
       achievements: 'Cuenta y modo Hardcore de RetroAchievements',
       pcGames: 'Detección de juegos en PC, presencia y check-in automático',
+      accessibility: 'Tamaño de la interfaz, alto contraste, movimiento y navegación',
     },
   },
   language: {
@@ -1165,6 +1167,15 @@ const es: Messages = {
     disableHardcore: 'Salir de Hardcore',
     searchPlaceholder: 'Filtrar trucos por nombre o código…',
     noSearchMatch: 'Ningún truco coincide con "{{query}}".',
+  },
+  accessibility: {
+    vision: 'Visión',
+    motion: 'Movimiento',
+    navigation: 'Navegación',
+    highContrast: 'Alto contraste',
+    highContrastHint: 'Usa el tema de alto contraste. Al desactivarlo, vuelve el tema que tenías antes.',
+    navLoop: 'Volver al inicio en las listas',
+    navLoopHint: 'En los menús y listas, pasar del último elemento lleva al primero (y del primero al último). Las cuadrículas no dan la vuelta.',
   },
   system: {
     feedback: 'Sonido y movimiento',

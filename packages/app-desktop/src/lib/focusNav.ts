@@ -249,17 +249,28 @@ function rememberedIn(target: HTMLElement, cur: HTMLElement, els: HTMLElement[])
 }
 
 /** Preferência da volta ao início nas listas lineares (XAG 112 pede que dê para
- *  desligar). Ligada por padrão; `'off'` desliga. O interruptor na interface
- *  entra com a categoria Acessibilidade (docs/design/levantamento-2026-12.md). */
+ *  desligar). Ligada por padrão; `'off'` desliga. Interruptor em
+ *  Configurações › Acessibilidade. */
 export const NAV_LOOP_KEY = 'reemu.navLoop'
 
-function loopEnabled(): boolean {
+export function getNavLoop(): boolean {
   try {
     return localStorage.getItem(NAV_LOOP_KEY) !== 'off'
   } catch {
     return true
   }
 }
+
+export function setNavLoop(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(NAV_LOOP_KEY)
+    else localStorage.setItem(NAV_LOOP_KEY, 'off')
+  } catch {
+    // sem armazenamento, vale o padrão (ligado)
+  }
+}
+
+const loopEnabled = getNavLoop
 
 /** Listas lineares: menus, `listbox` e grupos com `data-nav-loop`
  *  (`vertical`, o padrão, ou `horizontal`). Grades não dão a volta (XAG 112). */

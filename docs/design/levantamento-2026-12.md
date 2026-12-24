@@ -142,8 +142,14 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
 
 **Médios**
 
-- [ ] Categoria Acessibilidade: modo TV, escala até 200%, volta ao início, repetição do
-      direcional; oferecida no onboarding.
+- [x] Categoria Acessibilidade (2026-12-24), em `/settings/acessibilidade`: tamanho da
+      interface (XAG 101) e alto contraste (XAG 102) em Visão; reduzir movimento (XAG 117);
+      volta ao início nas listas (XAG 112). Tamanho e movimento saíram de Sistema › Opções.
+- [ ] Acessibilidade, o que falta: oferecer a categoria no onboarding (XAG 112 pede as
+      opções na primeira tela); repetição do direcional (380/150 ms em
+      `crates/input-desktop/src/gamepad.rs`, mexe no backend); texto até 200% (XAG 101): a
+      escala "Maior" (1,3) já dá 27 px no corpo em 1080p, acima dos 26 px de console, mas
+      200% (52 px) não cabe no layout de 1280×720 sem reorganizar as telas.
 - [ ] Configurações em 6 grupos; Configurações para baixo na barra lateral.
 - [ ] `AppManifest::commands` (lista explícita dos comandos).
 - [x] Auditoria das dependências npm no CI (job `npm (pnpm audit)`, falha a partir de

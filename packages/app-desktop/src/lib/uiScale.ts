@@ -16,7 +16,7 @@
 // (ultrawide) ou mais altas (16:10, 4:3) ganham espaço a mais na outra
 // dimensão, que o layout preenche (mais cards por fileira, mais linhas).
 //
-// A preferência em Configurações › Sistema só multiplica esse zoom.
+// A preferência em Configurações › Acessibilidade só multiplica esse zoom.
 //
 // Janela menor que a tela lógica não encolhe: o zoom para em 1 e a tela se
 // reorganiza. Janela maior escala igual em tela cheia e em janela, como o app Xbox
