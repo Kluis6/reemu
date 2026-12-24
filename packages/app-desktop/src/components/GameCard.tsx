@@ -83,8 +83,9 @@ const useLocalStyles = makeStyles({
     fontSize: tokens.fontSizeBase400,
     lineHeight: tokens.lineHeightBase400,
     overflowWrap: "anywhere",
+    // Uma linha, como o título sobre a capa (`titleText` em styles/xbox.ts).
     display: "-webkit-box",
-    WebkitLineClamp: "3",
+    WebkitLineClamp: "1",
     WebkitBoxOrient: "vertical",
     overflow: "hidden",
   },

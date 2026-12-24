@@ -916,8 +916,10 @@ export const useCardStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
     lineHeight: tokens.lineHeightBase400,
     color: "#ffffff",
+    // Uma linha com reticências (pedido do dono do projeto, 2026-12-24); o
+    // nome inteiro fica no `aria-label` do card.
     display: "-webkit-box",
-    WebkitLineClamp: 2,
+    WebkitLineClamp: 1,
     WebkitBoxOrient: "vertical",
     overflowX: "hidden",
     overflowY: "hidden",

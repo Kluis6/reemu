@@ -568,6 +568,10 @@ Infra:
 
 ## Notas de progresso
 
+- **2026-12-24: título do card de jogo em uma linha** (pedido do dono do projeto). Com e sem
+  capa (`titleText` em `styles/xbox.ts`, antes 2 linhas; `noArtTitle` em `GameCard.tsx`,
+  antes 3), com reticências; o nome inteiro segue no `aria-label` do card.
+
 - **2026-12-24: 6 cards por fileira na base de 1280×720** (decisão do dono do projeto).
   `CARD_W` passou a sair da conta com `BASE_W` (168 epx; a prateleira estica os 6 até
   ~170). Antes a conta usava 1366, e na base atual só cabiam 5 cards de ~208. Medido no
