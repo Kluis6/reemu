@@ -4145,11 +4145,11 @@ dependencies = [
 
 [[package]]
 name = "livekit-common"
-version = "0.2.4"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b237a7adaceb23f900b98e10889dca033996e074d1e07ffc544c919f9fa36f5"
+checksum = "17a7c77b901a1fa806f56df44a469c8fb53dc45a6aa94f732e2bdbb66f72fbc5"
 dependencies = [
- "livekit-protocol 0.13.0",
+ "livekit-protocol 0.11.0",
 ]
 
 [[package]]
@@ -4266,9 +4266,9 @@ dependencies = [
 
 [[package]]
 name = "livekit-signaling"
-version = "0.4.3"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3826622763d4f8d7842a75649a0bf2bccb6cef3a125da0b12368992c524922af"
+checksum = "16e7ff2edb65ab05f3da9b5e16177627ca79c27a2c64d55ddc8ea4d7319c7556"
 dependencies = [
  "base64 0.21.7",
  "device-info",
@@ -4276,7 +4276,7 @@ dependencies = [
  "http",
  "livekit-common",
  "livekit-net",
- "livekit-protocol 0.13.0",
+ "livekit-protocol 0.11.0",
  "livekit-region",
  "log",
  "os_info",
