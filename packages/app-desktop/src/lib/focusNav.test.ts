@@ -18,11 +18,12 @@ import {
   topmostOverlay,
 } from './focusNav'
 
-/** jsdom não faz layout: cada elemento recebe uma caixa em `data-box` (x,y). */
+/** jsdom não faz layout: cada elemento recebe uma caixa em `data-box`
+ *  (x,y e, opcional, largura,altura; sem elas, 10×10). */
 function withBoxes() {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const [x, y] = (this.getAttribute('data-box') ?? '0,0').split(',').map(Number)
-    return { left: x, top: y, right: x + 10, bottom: y + 10, width: 10, height: 10, x, y, toJSON() {} }
+    const [x, y, w = 10, h = 10] = (this.getAttribute('data-box') ?? '0,0').split(',').map(Number)
+    return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y, toJSON() {} }
   })
   Element.prototype.scrollIntoView = () => {}
 }
@@ -87,6 +88,25 @@ describe('grupo de navegação', () => {
     document.getElementById('a')!.focus()
     moveFocus('down')
     expect(document.activeElement?.id).toBe('rodape')
+  })
+
+  it('bloco de opção conta pela caixa dele, não pelo interruptor da ponta', () => {
+    // medidas do passo de Acessibilidade do onboarding em 1280×720: pelo
+    // interruptor, o bloco de baixo ganhava do vizinho da direita (514 × 527)
+    document.body.innerHTML = `
+      <button id="tamanho" data-box="76,230,365,82">tamanho</button>
+      <label class="reemu-block" data-box="453,230,365,82">
+        <input id="contraste" type="checkbox" role="switch" data-box="763,262,40,20" />
+      </label>
+      <label class="reemu-block" data-box="76,368,365,100">
+        <input id="volta" type="checkbox" role="switch" data-box="385,408,40,20" />
+      </label>`
+    document.getElementById('tamanho')!.focus()
+    moveFocus('right')
+    expect(document.activeElement?.id).toBe('contraste')
+    document.getElementById('tamanho')!.focus()
+    moveFocus('down')
+    expect(document.activeElement?.id).toBe('volta')
   })
 
   it('o fim do grupo cai no botão de fora', () => {

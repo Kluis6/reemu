@@ -161,6 +161,17 @@ export function navCandidates(scope: ParentNode = navScope()): HTMLElement[] {
 }
 
 /** Move o foco do DOM geometricamente na direção dada (bom pra grades). */
+/**
+ * Onde um item está para a navegação. Num bloco de opção (`label.reemu-block`:
+ * texto à esquerda, interruptor na ponta direita) vale a caixa do bloco, que é
+ * o que se vê focado (o anel fica nele): medido pelo interruptor, um bloco da
+ * linha de baixo parecia "à direita" e ganhava do vizinho do lado. O `label`
+ * tem um controle só, então dois itens nunca dividem a mesma caixa.
+ */
+function navRect(el: HTMLElement): DOMRect {
+  return (el.closest<HTMLElement>('label.reemu-block') ?? el).getBoundingClientRect()
+}
+
 export function moveFocus(dir: NavDir) {
   markNavFocus()
   const els = navCandidates()
@@ -173,7 +184,7 @@ export function moveFocus(dir: NavDir) {
   // Guarda o item de onde o foco sai, venha ele do controle, do mouse ou do
   // teclado: é para ele que a fileira volta (`rememberedIn`).
   rememberFocus(cur)
-  const c = cur.getBoundingClientRect()
+  const c = navRect(cur)
   const cx = c.left + c.width / 2
   const cy = c.top + c.height / 2
   const vertical = dir === 'up' || dir === 'down'
@@ -186,7 +197,7 @@ export function moveFocus(dir: NavDir) {
       // Só se entra e sai da barra lateral na horizontal: no fim do conteúdo, descer
       // pararia no sino, lá embaixo na barra.
       if (vertical && !!el.closest('[data-nav-rail]') !== inRail) continue
-      const r = el.getBoundingClientRect()
+      const r = navRect(el)
       const dx = r.left + r.width / 2 - cx
       const dy = r.top + r.height / 2 - cy
       const forward = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx
@@ -290,7 +301,7 @@ function loopTarget(cur: HTMLElement, dir: NavDir, els: HTMLElement[]): HTMLElem
   const items = els.filter((el) => el !== cur && list.contains(el))
   if (items.length === 0) return null
   const pos = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect()
+    const r = navRect(el)
     return axis === 'vertical' ? r.top + r.height / 2 : r.left + r.width / 2
   }
   const here = pos(cur)
@@ -310,7 +321,7 @@ export function pageFocus(step: -1 | 1) {
     moveFocus(step < 0 ? 'up' : 'down')
     return
   }
-  const c = cur.getBoundingClientRect()
+  const c = navRect(cur)
   const cx = c.left + c.width / 2
   const targetY = c.top + c.height / 2 + step * window.innerHeight * 0.8
   let best: HTMLElement | null = null
@@ -318,7 +329,7 @@ export function pageFocus(step: -1 | 1) {
   for (const el of els) {
     // o salto vale só para o conteúdo: a barra lateral fica fora da rolagem
     if (el === cur || !el.closest(NAV_CONTENT)) continue
-    const r = el.getBoundingClientRect()
+    const r = navRect(el)
     const dy = (r.top + r.height / 2 - (c.top + c.height / 2)) * step
     if (dy <= 2) continue
     const score =

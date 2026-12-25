@@ -7,6 +7,7 @@ import {
 } from '@fluentui/react-icons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
+import { TbXboxB, TbXboxX, TbXboxY } from 'react-icons/tb'
 import { useTranslation } from 'react-i18next'
 import { useSearchStore, type KeyboardField } from '../stores/useSearchStore'
 import { CloseButton } from './CloseButton'
@@ -87,7 +88,12 @@ const starts = (rows: KeyDef[][]) =>
   })
 
 /** Glifo do botão do controle que faz o mesmo que a tecla. */
-const PAD_GLYPH: Partial<Record<Action, string>> = { back: 'B', space: 'X', shift: 'Y', done: 'MENU' }
+const PAD_GLYPH: Partial<Record<Action, 'B' | 'X' | 'Y' | 'MENU'>> = {
+  back: 'B',
+  space: 'X',
+  shift: 'Y',
+  done: 'MENU',
+}
 
 const useStyles = makeStyles({
   // Painel flutuante preso embaixo, no meio da área de conteúdo, como o
@@ -187,25 +193,30 @@ const useStyles = makeStyles({
     lineHeight: 1,
     color: tokens.colorNeutralForeground3,
   },
-  // glifo do botão do controle no canto de cima à direita
+  // Glifo do botão do controle no canto de cima à direita, o mesmo da barra
+  // de dicas (`ButtonHints`): o botão do Xbox na cor dele e o menu num
+  // círculo da cor do texto (branco na barra escura ficaria apagado na tecla
+  // clara dos temas claros). Antes era uma letra na cor `colorNeutralBackground1`
+  // sobre um círculo cinza; nos temas em que esse fundo é translúcido (8%) a
+  // letra sumia (print do usuário, 2026-12-24).
   pad: {
     position: 'absolute',
-    top: '5px',
-    right: '6px',
-    minWidth: '14px',
-    height: '14px',
-    paddingLeft: '2px',
-    paddingRight: '2px',
-    boxSizing: 'border-box',
+    top: '4px',
+    right: '5px',
+    width: '18px',
+    height: '18px',
     borderRadius: tokens.borderRadiusCircular,
     display: 'grid',
     placeItems: 'center',
-    fontSize: '9px',
-    fontWeight: tokens.fontWeightBold,
-    lineHeight: 1,
-    backgroundColor: tokens.colorNeutralForeground2,
-    color: tokens.colorNeutralBackground1,
-    '& svg': { width: '10px', height: '10px' },
+    '& svg': { width: '18px', height: '18px' },
+  },
+  padB: { color: '#ff0000' },
+  padX: { color: '#0078d4' },
+  padY: { color: '#ffb900' },
+  padMenu: {
+    backgroundColor: tokens.colorNeutralForeground1,
+    color: tokens.colorNeutralForegroundInverted,
+    '& svg': { width: '12px', height: '12px' },
   },
 })
 
@@ -416,9 +427,17 @@ export function OnScreenKeyboard() {
   const padGlyph = (a: Action) => {
     const g = PAD_GLYPH[a]
     if (!g) return null
+    const face = { B: [TbXboxB, s.padB], X: [TbXboxX, s.padX], Y: [TbXboxY, s.padY] } as const
+    if (g === 'MENU')
+      return (
+        <span className={mergeClasses(s.pad, s.padMenu)} aria-hidden>
+          <LineHorizontal3Regular />
+        </span>
+      )
+    const [Icon, color] = face[g]
     return (
-      <span className={s.pad} aria-hidden>
-        {g === 'MENU' ? <LineHorizontal3Regular /> : g}
+      <span className={mergeClasses(s.pad, color)} aria-hidden>
+        <Icon />
       </span>
     )
   }

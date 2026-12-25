@@ -157,6 +157,24 @@ kbd {
   box-shadow: none !important;
 }
 
+/* O Fluent troca o raio do botão no foco de teclado conforme o tamanho:
+   `small` vai para `borderRadiusSmall` e `large` para `borderRadiusLarge`,
+   mas em repouso os dois usam `borderRadiusMedium` (@fluentui/react-button
+   9.11, `useButtonStyles.styles.raw.js`: `rootStyles.large` e
+   `rootFocusStyles.small/large`). No Fluent o anel é por dentro e quase não
+   se nota; aqui o anel é um `outline` afastado, que segue o raio do botão, e
+   o botão mudava de forma ao receber o foco (o controle também liga o foco
+   de teclado) — print do usuário, 2026-12-24.
+   `.ft85np5` é a classe atômica do Griffel para `border-radius:
+   var(--borderRadiusMedium)`, o raio de repouso do Fluent. Quando o app dá
+   outro raio ao botão, o `mergeClasses` tira essa classe; então ela só fica
+   em quem usa o raio padrão, e só neles o foco mantém o Medium. Quem escolheu
+   o raio (ex.: os botões da página do jogo) fica como está.
+   `buttonFocusRadius.test.tsx` falha se o Fluent mudar o nome da classe. */
+:is(.fui-Button, .fui-MenuButton, .fui-ToggleButton).ft85np5[data-fui-focus-visible] {
+  border-radius: var(--borderRadiusMedium);
+}
+
 /* 1b. Botões com o MESMO foco dos cards de jogo (pedido do usuário,
    2026-10-29; o card está em `useGameCardStyles`/`FOCUS_GLOW`): anel de 3 px
    afastado 3 px, vão transparente e um brilho por fora — no mouse em cima,
@@ -223,6 +241,20 @@ html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus:
 html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):not(.fui-Card, .fui-Dropdown__button, [role="tabpanel"]):focus,
 html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):focus-within,
 html[data-nav-focus] .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus) {
+  outline: 3px solid var(--colorBrandStroke1) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+/* 2b. Foco de TECLADO (`:focus-visible`) em botões e links que não são do
+   Fluent (linhas e cards-botão, chips): o mesmo anel do controle. Sem esta
+   regra eles ganhavam só o brilho (regra 4) e o contorno escuro padrão do
+   navegador (print do usuário, 2026-12-24, lista de núcleos do onboarding).
+   Os de fora são os mesmos do hover (regra 5): os do Fluent têm a 1b, e
+   itens de menu, carrossel e campos têm anel próprio. */
+:is(a[href], button, [role="button"], [role="tab"]):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
+  .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
+  [role="menuitemcheckbox"], [role="option"], [role="treeitem"], [role="tabpanel"], .reemu-quiet-focus):focus-visible {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
   box-shadow: none !important;
