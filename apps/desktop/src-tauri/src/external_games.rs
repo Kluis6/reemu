@@ -65,7 +65,10 @@ fn is_valid_uuid(raw: &str) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalGamesPrefs {
-    #[serde(default = "default_true")]
+    /// Desligado por padrão (pedido do usuário, 2026-12-24): o scan de jogos
+    /// do PC só começa quando a pessoa liga em Configurações › Jogos do PC.
+    /// Quem já tem o arquivo guarda o valor escrito nele.
+    #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_true")]
     pub show_in_library: bool,
@@ -90,7 +93,7 @@ pub struct ExternalGamesPrefs {
 impl Default for ExternalGamesPrefs {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             show_in_library: true,
             share_presence: false,
             auto_link_catalog: false,
@@ -1811,11 +1814,13 @@ mod tests {
     #[test]
     fn default_prefs_keep_all_network_exports_disabled_until_user_opts_in() {
         let p = ExternalGamesPrefs::default();
+        assert!(!p.enabled);
         assert!(!p.share_presence);
         assert!(!p.auto_link_catalog);
         assert!(!p.auto_checkin);
         assert!(!p.auto_upload_screenshots);
         let from_empty: ExternalGamesPrefs = serde_json::from_str("{}").unwrap();
+        assert!(!from_empty.enabled);
         assert!(!from_empty.share_presence);
         assert!(!from_empty.auto_link_catalog);
         assert!(!from_empty.auto_checkin);
