@@ -37,9 +37,7 @@ fn path_for(system_dir: &Path, file: &BiosFile) -> PathBuf {
 
 fn md5_hex(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
-    let mut hasher = Md5::new();
-    hasher.update(&bytes);
-    Some(format!("{:x}", hasher.finalize()))
+    Some(hex::encode(Md5::digest(&bytes)))
 }
 
 #[derive(Default, serde::Serialize)]
@@ -132,7 +130,7 @@ fn scan_bios(
                 continue;
             }
         };
-        let hash = loaded.then(|| format!("{:x}", Md5::digest(&data)));
+        let hash = loaded.then(|| hex::encode(Md5::digest(&data)));
         let Some((&hash, targets)) = hash.as_deref().and_then(|h| by_hash.get_key_value(h)) else {
             if known_names.contains(&name.to_ascii_lowercase()) {
                 review.insert(name.into_owned());
@@ -168,8 +166,7 @@ fn scan_bios(
             if dst.symlink_metadata().is_ok() {
                 return Ok(false);
             }
-            if !read_scan_candidate(&src, &mut data)? || format!("{:x}", Md5::digest(&data)) != hash
-            {
+            if !read_scan_candidate(&src, &mut data)? || hex::encode(Md5::digest(&data)) != hash {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "Arquivo mudou durante a busca de BIOS",
