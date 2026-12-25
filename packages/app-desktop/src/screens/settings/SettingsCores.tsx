@@ -1,5 +1,4 @@
 import {
-  Badge,
   Body1,
   Button,
   Caption1,
@@ -14,10 +13,8 @@ import {
 } from '@fluentui/react-components'
 import {
   ArrowCircleUpRegular,
-  CheckmarkCircleFilled,
   CloudArrowDownRegular,
   DeleteRegular,
-  PuzzlePieceRegular,
   HistoryRegular,
   InfoRegular,
   SettingsRegular,
@@ -37,9 +34,10 @@ import {
   type CatalogCore,
 } from '../../lib/tauri'
 import { useToastStore } from '../../stores/useToastStore'
-import { useSettingsCatalogStyles, useSettingsListStyles } from '../../styles/settingsList'
+import { useCoreRowStyles, useSettingsCatalogStyles, useSettingsListStyles } from '../../styles/settingsList'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { CoreLead, CoreSystems } from '../../components/CoreSummary'
 import { CoreInfoDialog } from './CoreInfo'
 
 // Até quatro ações por linha, incluindo Atualizar ou Versão anterior.
@@ -58,55 +56,9 @@ const useStyles = makeStyles({
   // 2026-12-20; antes ficava acima da busca).
   introBelow: { flexShrink: 0 },
   count: { marginLeft: 'auto', flexShrink: 0, color: tokens.colorNeutralForeground3 },
-  // ícone + nome | sistemas | botões
-  row: {
-    // Nome numa linha só, até o mais longo do catálogo ("nSide (Super
-    // Famicom Balanced)") e os três selos; botões só com a largura que usam,
-    // à direita; os sistemas ficam com o resto, para a lista mais longa
-    // (Mesen 2) caber em duas linhas. Sem coluna de situação: o check ao lado
-    // do nome diz que está instalado e o botão Atualizar, que há atualização
-    // (pedido do usuário, 2026-12-14). Cada linha é uma grade própria: o nome
-    // em % da largura mantém os sistemas alinhados entre as linhas.
-    gridTemplateColumns: `max(310px, 26%) minmax(0, 1fr) auto`,
-    // janela estreita / interface grande: os sistemas vão pra
-    // baixo do nome
-    '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${ACTIONS_W}` },
-  },
-  // `minWidth: 0` deixa o texto quebrar dentro da coluna
-  meta: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '2px',
-    minWidth: 0,
-    overflowWrap: 'anywhere',
-  },
-  sub: { color: tokens.colorNeutralForeground3 },
-  // colunas do meio: some na janela estreita (o nome mostra os sistemas)
-  col: {
-    minWidth: 0,
-    overflowWrap: 'anywhere',
-    '@media (max-width: 900px)': { display: 'none' },
-  },
-  // Sistemas: folga antes da coluna de situação e quebra só entre um sistema
-  // e outro (pedido do usuário, 2026-12-14), nunca no meio do nome.
-  systems: { paddingInlineEnd: tokens.spacingHorizontalXXL },
-  system: { whiteSpace: 'nowrap' },
-  narrowOnly: { display: 'none', '@media (max-width: 900px)': { display: 'inline' } },
-  // Selo da API de vídeo do core, preenchido (pedido do usuário, 2026-11-06):
-  // Vulkan em vermelho (`danger` do Fluent), DirectX em verde (`success`),
-  // OpenGL em azul. O azul é fixo da
-  // paleta do Fluent, não a cor de destaque, que muda com o tema; com o texto
-  // branco passa de 4.5:1.
-  hwOpenGl: {
-    backgroundColor: tokens.colorPaletteBlueBorderActive,
-    color: tokens.colorNeutralForegroundOnBrand,
-  },
-  // Core só por software: selo preto "CPU" (pedido do usuário, 2026-12-14),
-  // com a borda transparente padrão do Badge, como os outros selos da lista.
-  cpu: {
-    backgroundColor: '#000000',
-    color: '#ffffff',
-  },
+  // Grade da linha em `useCoreRowStyles`; aqui só a coluna dos botões na
+  // janela estreita, com a largura das quatro ações.
+  row: { '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${ACTIONS_W}` } },
   actions: {
     display: 'flex',
     justifyContent: 'flex-end',
@@ -128,6 +80,7 @@ function Catalog() {
   const styles = useStyles()
   const shell = useSettingsCatalogStyles()
   const itemStyles = useSettingsListStyles()
+  const coreRow = useCoreRowStyles()
   const qc = useQueryClient()
   const push = useToastStore((s) => s.push)
   const navigate = useNavigate()
@@ -291,54 +244,9 @@ function Catalog() {
             : <Caption1>{t(statusFilter === 'updates' && updates.isError ? 'cores.updatesUnavailable' : 'cores.noneFound')}</Caption1>
         )}
         {sorted.map((c: CatalogCore) => (
-          <div key={c.coreId} className={mergeClasses(itemStyles.row, styles.row)}>
-            <span className={itemStyles.lead}>
-              <span className={itemStyles.tile} aria-hidden>
-                <PuzzlePieceRegular />
-              </span>
-              <span className={styles.meta}>
-                <Body1 className={itemStyles.titleLine}>
-                  <span className={itemStyles.titleName}>
-                    <Text as="strong" weight="semibold">{c.name}</Text>
-                    {c.installed && <CheckmarkCircleFilled className={itemStyles.installedCheck} aria-hidden />}
-                  </span>
-                </Body1>
-                {/* A licença fica só no diálogo de informações (pedido do
-                    usuário, 2026-12-14); aqui, abaixo do nome, vão os selos
-                    da API de vídeo. */}
-                <Caption1 className={mergeClasses(itemStyles.titleLine, styles.sub)}>
-                  <span className={styles.narrowOnly}>{c.systems}</span>
-                  {c.renderers.map((r) =>
-                    r === 'opengl' ? (
-                      <Badge key={r} appearance="filled" className={styles.hwOpenGl}>
-                        OpenGL
-                      </Badge>
-                    ) : r === 'vulkan' ? (
-                      <Badge key={r} appearance="filled" color="danger">
-                        Vulkan
-                      </Badge>
-                    ) : (
-                      <Badge key={r} appearance="filled" color="success">
-                        DirectX
-                      </Badge>
-                    ),
-                  )}
-                  {c.renderers.length === 0 && (
-                    <Badge appearance="filled" className={styles.cpu}>
-                      {t('cores.cpuBadge')}
-                    </Badge>
-                  )}
-                </Caption1>
-              </span>
-            </span>
-            <Body1 className={mergeClasses(styles.col, styles.systems)}>
-              {c.systems.split(' / ').map((name, i, all) => (
-                <span key={i} className={styles.system}>
-                  {name}
-                  {i < all.length - 1 && ' /'}
-                </span>
-              )).flatMap((el, i) => (i === 0 ? [el] : [' ', el]))}
-            </Body1>
+          <div key={c.coreId} className={mergeClasses(itemStyles.row, coreRow.row, styles.row)}>
+            <CoreLead core={c} />
+            <CoreSystems systems={c.systems} />
             <span className={styles.actions}>
               {c.installed && outdatedIds.has(c.coreId) ? (
                 <ListIconAction

@@ -1,4 +1,4 @@
-import { makeStyles, tokens } from "@fluentui/react-components";
+import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BlockGroup, SelectBlock, ToggleBlock } from "../../components/SettingBlock";
@@ -31,6 +31,15 @@ const useStyles = makeStyles({
  * O tamanho da interface e "Reduzir movimento" ficavam em Sistema › Opções.
  */
 export function SettingsAccessibility() {
+  return <AccessibilityOptions />;
+}
+
+/**
+ * As opções de Acessibilidade, sem a página em volta: a categoria das
+ * Configurações e o passo do onboarding usam as mesmas (XAG 112: configurar
+ * a acessibilidade logo na primeira abertura). Cada mudança vale na hora.
+ */
+export function AccessibilityOptions({ className }: { className?: string }) {
   const { t } = useTranslation();
   const s = useStyles();
   const push = useToastStore((st) => st.push);
@@ -40,7 +49,7 @@ export function SettingsAccessibility() {
   const [navLoop, setNavLoopState] = useState(getNavLoop);
 
   return (
-    <div className={s.root}>
+    <div className={mergeClasses(s.root, className)}>
       <BlockGroup title={t("accessibility.vision")}>
         <SelectBlock
           label={t("appearance.uiScale.title")}

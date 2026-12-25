@@ -118,3 +118,21 @@ export const useSettingsListStyles = makeStyles({
     flexShrink: 0,
   },
 })
+
+/** Linha de núcleo do catálogo (`components/CoreSummary.tsx`). */
+export const useCoreRowStyles = makeStyles({
+  // ícone + nome | sistemas | botões
+  row: {
+    // Nome numa linha só, até o mais longo do catálogo ("nSide (Super
+    // Famicom Balanced)") e os três selos; botões só com a largura que usam,
+    // à direita; os sistemas ficam com o resto, para a lista mais longa
+    // (Mesen 2) caber em duas linhas. Sem coluna de situação: o check ao lado
+    // do nome diz que está instalado e o botão Atualizar, que há atualização
+    // (pedido do usuário, 2026-12-14). Cada linha é uma grade própria: o nome
+    // em % da largura mantém os sistemas alinhados entre as linhas.
+    gridTemplateColumns: `max(310px, 26%) minmax(0, 1fr) auto`,
+    // janela estreita / interface grande: os sistemas vão pra
+    // baixo do nome
+    '@media (max-width: 900px)': { gridTemplateColumns: 'minmax(0, 1fr) auto' },
+  },
+})

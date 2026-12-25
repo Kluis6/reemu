@@ -1,18 +1,9 @@
 import { Tooltip } from "@fluentui/react-components";
 import { Wifi1Regular, WifiOffRegular } from "@fluentui/react-icons";
-import { useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { useOnline } from "../hooks/useOnline";
 import { TOOLTIP_POSITION } from "../lib/tooltip";
 import { useShellStyles } from "../styles/xbox";
-
-function subscribe(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
 
 /**
  * Ícone na topbar, ao lado do relógio. Vem de `navigator.onLine`, sem consultar
@@ -22,7 +13,7 @@ function subscribe(onChange: () => void) {
 export function NetworkStatus() {
   const { t } = useTranslation();
   const s = useShellStyles();
-  const online = useSyncExternalStore(subscribe, () => navigator.onLine);
+  const online = useOnline();
   const label = t(online ? "shell.networkOnline" : "shell.networkOffline");
 
   return (

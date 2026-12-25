@@ -220,6 +220,9 @@ export const useShellStyles = makeStyles({
   railItem: {
     position: "relative",
     borderRadius: tokens.borderRadiusLarge,
+    // No foco de teclado (que o controle também liga) o Fluent volta o raio
+    // para o dele (`borderRadiusMedium`); o mesmo raio aqui mantém a forma.
+    "&[data-fui-focus-visible]": { borderRadius: tokens.borderRadiusLarge },
     "--reemuFocusRadius": tokens.borderRadiusLarge,
     // !important: essa classe também vai num <Button> do Fluent (botão de
     // fechar) — o Button tem width/height/padding/minWidth próprios (do
@@ -361,6 +364,9 @@ export const useShellStyles = makeStyles({
   // classe.
   navIconBtn: {
     borderRadius: tokens.borderRadiusLarge,
+    // No foco de teclado (que o controle também liga) o Fluent volta o raio
+    // para o dele (`borderRadiusMedium`); o mesmo raio aqui mantém a forma.
+    "&[data-fui-focus-visible]": { borderRadius: tokens.borderRadiusLarge },
     "--reemuFocusRadius": tokens.borderRadiusLarge,
     width: `${M.TARGET_MIN}px !important`,
     height: `${M.TARGET_MIN}px !important`,
@@ -975,12 +981,6 @@ export const useHintStyles = makeStyles({
   },
   // Variante no meio da tela, embaixo (onboarding: o modal ocupa o centro e
   // o canto direito ficava colado nele — pedido do usuário).
-  hintsCentered: {
-    right: "auto",
-    left: "50%",
-    bottom: "12px",
-    transform: "translateX(-50%)",
-  },
   hintsInline: {
     position: "static",
     height: "auto",
@@ -1356,6 +1356,9 @@ export const useDetailStyles = makeStyles({
     // padrão do reemu direto no `:focus` (não só `:focus-visible`: o pulso
     // do gamepad foca via `.focus()` sem keydown).
     "& .fui-Button[data-fui-focus-visible]": {
+      // o raio de repouso daqui (o do botão é o padrão do Fluent, então a
+      // regra do index.css o levaria ao Medium no foco)
+      borderRadius: `${tokens.borderRadiusLarge} !important`,
       border: "1px solid var(--reemuHeroActionBorder, transparent) !important",
       boxShadow: "none !important",
     },

@@ -592,11 +592,34 @@ const en: Messages = {
     hello: 'Welcome',
     chooseLanguage: 'Choose your language',
     continue: 'Continue',
+    accessibilityText:
+      'Adjust size, contrast and motion before you continue. You can change them later in Settings › Accessibility.',
     profileTitle: 'What should we call you?',
     profileText: 'Pick a name and an avatar.',
+    libraryTitle: 'Where are your games?',
+    libraryText:
+      'Add the folder with your ROMs. ReEmu looks for games in its subfolders in the background and sorts each one by platform. You can add more later in Settings › Library.',
+    libraryAdd: 'Add folder',
+    libraryFolders: 'Library folders',
+    libraryEmpty: 'No folders added yet.',
+    coresTitle: 'Choose your cores',
+    coresText:
+      'Cores are the emulators for each platform. Select the ones you want to download: the download keeps going while you finish. You can install others later in Settings › Emulators › Cores.',
+    // i18next usa o _zero com count 0 (antes do plural da língua)
+    coresSelected_zero: 'None selected',
+    coresSelected_one: '{{count}} selected',
+    coresSelected_other: '{{count}} selected',
+    coreInstalled: 'Installed',
+    coresDownload_one: 'Download {{count}} and continue',
+    coresDownload_other: 'Download {{count}} and continue',
+    coresDownloading: 'Downloading cores ({{current}}/{{total}})…',
+    coresInstalled_one: '{{count}} core installed',
+    coresInstalled_other: '{{count}} cores installed',
     accountsTitle: 'Connect accounts and stores (optional)',
     accountsText:
       'Connect your accounts now or skip to configure them anytime in Settings.',
+    accountsOffline:
+      'No internet connection. Connect your accounts and stores later, in Settings.',
     skipForNow: 'Skip for now',
     connectedBadge: 'Connected',
     alvanistaTitle: 'Alvanista',
@@ -614,6 +637,9 @@ const en: Messages = {
     pcStoresTitle: 'PC stores (Steam, Xbox, Epic, GOG)',
     pcStoresDesc:
       'Displays locally installed PC games in your Library. No PC game data is sent to the server unless you opt in.',
+    pcStoresTab: 'PC stores',
+    alvanistaArtAlt:
+      'The Alvanista mascot shows a ranking, a game collection and a feed with likes and comments',
     pcStoresToggle: 'Scan local PC games',
     pcStoresFoundBadge: '{{count}} found',
     welcomeUser: 'Welcome, {{name}}!',
@@ -1028,7 +1054,7 @@ const en: Messages = {
     up: 'Up one folder',
     empty: 'This folder is empty.',
     error: 'This folder could not be opened.',
-    chooseFolder: 'Choose this folder',
+    chooseFolder: 'Select folder',
   },
   dialogs: {
     pickBios: 'Choose the BIOS file',

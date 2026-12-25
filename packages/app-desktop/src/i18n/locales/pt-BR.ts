@@ -593,11 +593,34 @@ const ptBR = {
     hello: 'Bem-vindo',
     chooseLanguage: 'Escolha o idioma',
     continue: 'Continuar',
+    accessibilityText:
+      'Ajuste o tamanho, o contraste e o movimento antes de continuar. Dá para mudar depois em Configurações › Acessibilidade.',
     profileTitle: 'Como podemos te chamar?',
     profileText: 'Escolha um nome e um avatar.',
+    libraryTitle: 'Onde estão seus jogos?',
+    libraryText:
+      'Adicione a pasta das suas ROMs. O ReEmu procura os jogos nas subpastas, em segundo plano, e separa cada um pela plataforma. Dá para adicionar outras depois em Configurações › Biblioteca.',
+    libraryAdd: 'Adicionar pasta',
+    libraryFolders: 'Pastas da biblioteca',
+    libraryEmpty: 'Nenhuma pasta adicionada ainda.',
+    coresTitle: 'Escolha os núcleos',
+    coresText:
+      'Os núcleos são os emuladores de cada plataforma. Marque os que quer baixar: o download continua enquanto você termina. Dá para instalar outros depois em Configurações › Emuladores › Núcleos.',
+    // i18next usa o _zero com count 0 (antes do plural da língua)
+    coresSelected_zero: 'Nenhum marcado',
+    coresSelected_one: '{{count}} marcado',
+    coresSelected_other: '{{count}} marcados',
+    coreInstalled: 'Instalado',
+    coresDownload_one: 'Baixar {{count}} e continuar',
+    coresDownload_other: 'Baixar {{count}} e continuar',
+    coresDownloading: 'Baixando núcleos ({{current}}/{{total}})…',
+    coresInstalled_one: '{{count}} núcleo instalado',
+    coresInstalled_other: '{{count}} núcleos instalados',
     accountsTitle: 'Conectar contas e lojas (opcional)',
     accountsText:
       'Conecte suas contas agora ou pule para configurar depois em Configurações.',
+    accountsOffline:
+      'Sem conexão com a internet. Conecte suas contas e lojas depois, em Configurações.',
     skipForNow: 'Pular por agora',
     connectedBadge: 'Conectado',
     alvanistaTitle: 'Alvanista',
@@ -615,6 +638,9 @@ const ptBR = {
     pcStoresTitle: 'Lojas do PC (Steam, Xbox, Epic, GOG)',
     pcStoresDesc:
       'Mostra seus jogos instalados localmente na Biblioteca. Nenhum dado de jogos do PC é enviado ao servidor sem sua permissão.',
+    pcStoresTab: 'Lojas do PC',
+    alvanistaArtAlt:
+      'A mascote do Alvanista mostra um ranking, uma coleção de jogos e um feed com curtidas e comentários',
     pcStoresToggle: 'Mapear jogos locais do PC',
     pcStoresFoundBadge: '{{count}} encontrados',
     welcomeUser: 'Bem-vindo, {{name}}!',
@@ -1029,7 +1055,7 @@ const ptBR = {
     up: 'Pasta acima',
     empty: 'Esta pasta está vazia.',
     error: 'Não foi possível abrir esta pasta.',
-    chooseFolder: 'Escolher esta pasta',
+    chooseFolder: 'Selecionar pasta',
   },
   dialogs: {
     pickBios: 'Escolha o arquivo de BIOS',

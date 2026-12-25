@@ -14,27 +14,36 @@ import {
   Portal,
   Subtitle2,
   Switch,
+  Tab,
+  TabList,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkRegular, DesktopRegular, TrophyRegular } from '@fluentui/react-icons'
+import { DesktopRegular, TrophyRegular } from '@fluentui/react-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import alvanistaArt from '../assets/alvanista-mascote.webp'
+import alvanistaSymbol from '../assets/alvanista-symbol.svg'
 import { AlvanistaButton } from '../components/AlvanistaButton'
 import { AnimatedBackground } from '../components/AnimatedBackground'
 import { ButtonHints, type Hint } from '../components/ButtonHints'
 import { useAlvanistaConnect } from '../hooks/useAlvanistaConnect'
 import { ALVANISTA_CACHED_KEY } from '../hooks/useEffectiveProfile'
 import { REEMU_ONBOARDING_BACK } from '../hooks/useMenuNav'
+import { useOnline } from '../hooks/useOnline'
 import { RA_STATUS_KEY } from '../hooks/useRetroAchievements'
 import { useSearchStore } from '../stores/useSearchStore'
 import { useModalButtonStyles } from '../styles/buttons'
+import { useTabStyles } from '../styles/xbox'
 import { LoadingState } from '../components/EmptyState'
 import { ProfileAvatar } from '../components/ProfileAvatar'
 import { ProfileForm } from '../components/ProfileForm'
+import { AccessibilityOptions } from './settings/SettingsAccessibility'
+import { OnboardingCores } from './onboarding/OnboardingCores'
+import { OnboardingLibrary } from './onboarding/OnboardingLibrary'
 import {
   getLanguagePreference,
   LANGUAGES,
@@ -100,9 +109,11 @@ const useStyles = makeStyles({
   surface: {
     width: 'min(1200px, 92vw)',
     maxWidth: 'none',
-    // 82vh: a barra de dicas do controle (centro, embaixo) cabe abaixo do
-    // modal sem encostar nele
-    height: 'min(760px, 82vh)',
+    // A barra de dicas do controle fica no canto inferior direito, como no
+    // resto do app (pedido do usuário): 25px da borda + 42px de altura. O
+    // modal é centralizado, então a altura deixa 79px livres embaixo
+    // (25 + 42 + 12 de folga) dos dois lados: 100vh - 2 × 79.
+    height: 'min(760px, calc(100vh - 158px))',
     boxSizing: 'border-box',
     display: 'flex',
   },
@@ -242,20 +253,53 @@ const useStyles = makeStyles({
   },
   muted: { color: tokens.colorNeutralForeground3, maxWidth: '520px' },
   hintsLayer: { zIndex: '1000001 !important' },
-  // Perfil: o formulário ocupa a altura livre e a coluna dos avatares fica
-  // no meio dela (a linha do grid estica até a altura; o nome continua no
-  // topo da coluna dele) — pedido do usuário.
+  // Perfil: o formulário ocupa a altura livre; o nome fica à esquerda, no
+  // topo, e a coluna dos avatares à direita, no meio da altura (a linha do
+  // grid estica até a altura) — pedidos do usuário.
   profileForm: {
     flexGrow: 1,
-    '& > :first-child': { alignSelf: 'center' },
+    '& > :last-child': { alignSelf: 'center' },
   },
-  accountsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-    gap: tokens.spacingHorizontalL,
+  // Contas em abas (pedido do usuário): as abas no meio, acima do conteúdo.
+  // O `useTabStyles` recua a lista 15px para alinhar o texto à esquerda;
+  // centralizada, o recuo sai.
+  accountTabs: {
+    alignSelf: 'center',
+    marginLeft: 0,
+  },
+  tabSymbol: { width: '20px', height: '20px', display: 'block' },
+  accountPanel: {
+    display: 'flex',
+    flexDirection: 'column',
     flexGrow: 1,
-    alignContent: 'start',
+    minHeight: 0,
   },
+  // Alvanista: a arte do site à esquerda, o cartão com o login à direita.
+  alvaPane: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)',
+    gap: tokens.spacingHorizontalXL,
+    flexGrow: 1,
+    minHeight: 0,
+    '@media (max-width: 860px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+  },
+  alvaArt: {
+    display: 'block',
+    width: '100%',
+    height: '100%',
+    minHeight: 0,
+    objectFit: 'cover',
+    borderRadius: tokens.borderRadiusLarge,
+    '@media (max-width: 860px)': { display: 'none' },
+  },
+  // RetroAchievements e lojas do PC: um cartão só, no meio da largura.
+  singleCard: {
+    alignSelf: 'center',
+    width: 'min(560px, 100%)',
+    boxSizing: 'border-box',
+    justifyContent: 'flex-start',
+  },
+  accountText: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
   accountCard: {
     display: 'flex',
     flexDirection: 'column',
@@ -300,12 +344,17 @@ const useStyles = makeStyles({
   },
 })
 
-type Step = 'welcome' | 'profile' | 'accounts' | 'done'
+/** Abas do passo de contas: uma conta ou loja por aba (pedido do usuário). */
+type AccountTab = 'alvanista' | 'ra' | 'pc'
+type Step = 'welcome' | 'accessibility' | 'profile' | 'library' | 'cores' | 'accounts' | 'done'
 type Draft = Pick<Profile, 'name' | 'bio' | 'avatar'>
 
 /**
- * Primeira execução, em três modais do mesmo tamanho sobre o fundo do tema:
- * boas-vindas (várias línguas + escolha do idioma), nome e avatar, e a
+ * Primeira execução, em modais do mesmo tamanho sobre o fundo do tema:
+ * boas-vindas (várias línguas + escolha do idioma), acessibilidade (logo
+ * depois do idioma, antes de tudo o mais: XAG 112, "prompting players to
+ * configure accessibility settings as the first screen"), nome e avatar,
+ * contas, e a
  * animação de boas-vindas com o avatar e o nome, com o botão "Tudo pronto
  * para começar". Seguindo o Dialog do Fluent 2: título em cada passo, ações
  * no rodapé, um modal fecha antes do próximo abrir (sem aninhar) e `alert`
@@ -318,6 +367,7 @@ export function Onboarding() {
   const { t } = useTranslation()
   const s = useStyles()
   const btn = useModalButtonStyles()
+  const tb = useTabStyles()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const push = useToastStore((st) => st.push)
@@ -327,6 +377,13 @@ export function Onboarding() {
   const [open, setOpen] = useState(true)
   const [lang, setLang] = useState<LanguagePreference>(getLanguagePreference)
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [accountTab, setAccountTab] = useState<AccountTab>('alvanista')
+  // pastas escolhidas no passo da biblioteca (sobrevivem ao Voltar)
+  const [libraryDirs, setLibraryDirs] = useState<string[]>([])
+  // Contas (Alvanista, RetroAchievements, lojas do PC) só com rede: sem ela o
+  // passo é pulado (pedido do usuário). Se a rede cair com o passo aberto, ele
+  // mostra o aviso no lugar das abas.
+  const online = useOnline()
   const onDraft = useCallback((v: Draft) => setDraft(v), [])
 
   // Fecha o passo atual e abre o próximo depois da animação de saída.
@@ -349,8 +406,11 @@ export function Onboarding() {
     const back = () => {
       const prev: Record<Step, Step | null> = {
         welcome: null,
-        profile: 'welcome',
-        accounts: 'profile',
+        accessibility: 'welcome',
+        profile: 'accessibility',
+        library: 'profile',
+        cores: 'library',
+        accounts: 'cores',
         done: null,
       }
       const to = prev[stepRef.current]
@@ -365,14 +425,14 @@ export function Onboarding() {
   const keyboard = useSearchStore((st) => st.keyboard)
   const hints: Hint[] = [
     { glyph: 'A', label: t('hints.select') },
-    ...(step === 'profile' || step === 'accounts'
+    ...(step !== 'welcome' && step !== 'done'
       ? [{ glyph: 'B' as const, label: t('hints.back') }]
       : []),
   ]
 
   const finish = useMutation({
     mutationFn: (d: Draft) => setProfile(d.name, d.bio, d.avatar),
-    onSuccess: () => go('accounts'),
+    onSuccess: () => go('library'),
     onError: (e) => push(errorToast(e, 'saveProfile')),
   })
 
@@ -486,7 +546,8 @@ export function Onboarding() {
                     </Subtitle2>
                     {/* Escolha única em botões grandes: o grupo é um
                         `radiogroup` e cada botão um `radio` (leitor de tela);
-                        o escolhido fica em destaque, com o check. */}
+                        o escolhido fica em destaque, sem ícone de check
+                        (pedido do usuário). */}
                     <div
                       role="radiogroup"
                       aria-labelledby="onboarding-lang"
@@ -499,8 +560,6 @@ export function Onboarding() {
                           role="radio"
                           aria-checked={lang === l}
                           appearance={lang === l ? 'primary' : 'secondary'}
-                          icon={lang === l ? <CheckmarkRegular /> : undefined}
-                          iconPosition="after"
                           // não escolhido: o secundário preenchido dos modais
                           className={mergeClasses(s.langBtn, lang !== l && btn.secondary)}
                           onClick={() => {
@@ -535,6 +594,30 @@ export function Onboarding() {
                   </div>
                 </DialogContent>
                 <DialogActions>
+                  <Button appearance="primary" size="large" onClick={() => go('accessibility')}>
+                    {t('onboarding.continue')}
+                  </Button>
+                </DialogActions>
+              </>
+            )}
+
+            {step === 'accessibility' && (
+              <>
+                <DialogTitle>{t('settings.tabs.accessibility')}</DialogTitle>
+                <DialogContent className={s.content}>
+                  <Body1 className={s.muted}>{t('onboarding.accessibilityText')}</Body1>
+                  {/* as mesmas opções de Configurações › Acessibilidade */}
+                  <AccessibilityOptions />
+                </DialogContent>
+                <DialogActions>
+                  <Button
+                    appearance="secondary"
+                    size="large"
+                    className={btn.secondary}
+                    onClick={() => go('welcome')}
+                  >
+                    {t('common.back')}
+                  </Button>
                   <Button appearance="primary" size="large" onClick={() => go('profile')}>
                     {t('onboarding.continue')}
                   </Button>
@@ -553,6 +636,7 @@ export function Onboarding() {
                     initial={initial}
                     showBio={false}
                     layout="columns"
+                    avatarSide="end"
                     inputSize="large"
                     className={s.profileForm}
                     onChange={onDraft}
@@ -563,7 +647,7 @@ export function Onboarding() {
                     appearance="secondary"
                     size="large"
                     className={btn.secondary}
-                    onClick={() => go('welcome')}
+                    onClick={() => go('accessibility')}
                   >
                     {t('common.back')}
                   </Button>
@@ -579,140 +663,215 @@ export function Onboarding() {
               </>
             )}
 
+            {step === 'library' && (
+              <OnboardingLibrary
+                dirs={libraryDirs}
+                onAdd={(dir) => setLibraryDirs((cur) => [...cur, dir])}
+                onBack={() => go('profile')}
+                onNext={() => go('cores')}
+              />
+            )}
+
+            {step === 'cores' && (
+              <OnboardingCores
+                onBack={() => go('library')}
+                onNext={() => go(online ? 'accounts' : 'done')}
+              />
+            )}
+
             {step === 'accounts' && (
               <>
                 <DialogTitle>{t('onboarding.accountsTitle')}</DialogTitle>
                 <DialogContent className={s.content}>
-                  <Body1 className={s.muted}>{t('onboarding.accountsText')}</Body1>
+                  <Body1 className={s.muted}>
+                    {t(online ? 'onboarding.accountsText' : 'onboarding.accountsOffline')}
+                  </Body1>
 
-                  <div className={s.accountsGrid} data-nav-group>
-                    <div className={s.accountCard}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div className={s.accountHeader}>
-                          <Body1Strong>{t('onboarding.alvanistaTitle')}</Body1Strong>
-                          {alvaCached.data?.connected && (
-                            <Badge appearance="filled" color="success">
-                              {alvaCached.data.username
-                                ? `@${alvaCached.data.username}`
-                                : t('onboarding.connectedBadge')}
-                            </Badge>
-                          )}
-                        </div>
-                        <Caption1 className={s.accountDesc}>
-                          {t('onboarding.alvanistaDesc')}
-                        </Caption1>
-                      </div>
+                  {online && (
+                    <>
+                  <TabList
+                    aria-label={t('onboarding.accountsTitle')}
+                    className={mergeClasses(tb.tabs, s.accountTabs)}
+                    selectedValue={accountTab}
+                    onTabSelect={(_, d) => setAccountTab(d.value as AccountTab)}
+                  >
+                    <Tab
+                      value="alvanista"
+                      id="onboarding-tab-alvanista"
+                      aria-controls="onboarding-account-panel"
+                      icon={<img src={alvanistaSymbol} alt="" className={s.tabSymbol} />}
+                    >
+                      {t('onboarding.alvanistaTitle')}
+                    </Tab>
+                    <Tab
+                      value="ra"
+                      id="onboarding-tab-ra"
+                      aria-controls="onboarding-account-panel"
+                      icon={<TrophyRegular />}
+                    >
+                      {t('onboarding.raTitle')}
+                    </Tab>
+                    <Tab
+                      value="pc"
+                      id="onboarding-tab-pc"
+                      aria-controls="onboarding-account-panel"
+                      icon={<DesktopRegular />}
+                    >
+                      {t('onboarding.pcStoresTab')}
+                    </Tab>
+                  </TabList>
 
-                      <div className={s.accountActions}>
-                        {alvaCached.data?.connected ? (
-                          <Caption1 className={s.accountDesc}>
-                            {t('onboarding.alvanistaConnectedHint')}
-                          </Caption1>
-                        ) : connectingAlva ? (
-                          <>
+                  <div
+                    key={accountTab}
+                    id="onboarding-account-panel"
+                    role="tabpanel"
+                    aria-labelledby={`onboarding-tab-${accountTab}`}
+                    className={s.accountPanel}
+                    data-nav-group
+                  >
+                    {accountTab === 'alvanista' && (
+                      <div className={s.alvaPane}>
+                        {/* a mesma arte do site do ReEmu (site/screens/alvanista.webp) */}
+                        <img
+                          src={alvanistaArt}
+                          alt={t('onboarding.alvanistaArtAlt')}
+                          className={s.alvaArt}
+                        />
+                        <div className={s.accountCard}>
+                          <div className={s.accountText}>
+                            <div className={s.accountHeader}>
+                              <Body1Strong>{t('onboarding.alvanistaTitle')}</Body1Strong>
+                              {alvaCached.data?.connected && (
+                                <Badge appearance="filled" color="success">
+                                  {alvaCached.data.username
+                                    ? `@${alvaCached.data.username}`
+                                    : t('onboarding.connectedBadge')}
+                                </Badge>
+                              )}
+                            </div>
                             <Caption1 className={s.accountDesc}>
-                              {t('onboarding.alvanistaWaiting')}
+                              {t('onboarding.alvanistaDesc')}
                             </Caption1>
+                          </div>
+
+                          <div className={s.accountActions}>
+                            {alvaCached.data?.connected ? (
+                              <Caption1 className={s.accountDesc}>
+                                {t('onboarding.alvanistaConnectedHint')}
+                              </Caption1>
+                            ) : connectingAlva ? (
+                              <>
+                                <Caption1 className={s.accountDesc}>
+                                  {t('onboarding.alvanistaWaiting')}
+                                </Caption1>
+                                <Button
+                                  appearance="secondary"
+                                  className={btn.secondary}
+                                  onClick={cancelAlvanista}
+                                >
+                                  {t('common.cancel')}
+                                </Button>
+                              </>
+                            ) : (
+                              <AlvanistaButton onClick={connectAlvanista} />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {accountTab === 'ra' && (
+                      <div className={mergeClasses(s.accountCard, s.singleCard)}>
+                        <div className={s.accountText}>
+                          <div className={s.accountHeader}>
+                            <div className={s.accountTitleRow}>
+                              <TrophyRegular className={s.accountIcon} />
+                              <Body1Strong>{t('onboarding.raTitle')}</Body1Strong>
+                            </div>
+                            {raQuery.data?.connected && (
+                              <Badge appearance="filled" color="success">
+                                {raQuery.data.displayName ??
+                                  raQuery.data.username ??
+                                  t('onboarding.connectedBadge')}
+                              </Badge>
+                            )}
+                          </div>
+                          <Caption1 className={s.accountDesc}>{t('onboarding.raDesc')}</Caption1>
+                        </div>
+
+                        {raQuery.data?.connected ? (
+                          <Caption1 className={s.accountDesc}>
+                            {t('onboarding.raConnectedHint')}
+                          </Caption1>
+                        ) : (
+                          <form className={s.raForm} onSubmit={onRaSubmit}>
+                            <Input
+                              value={raUser}
+                              placeholder={t('onboarding.raUsernamePlaceholder')}
+                              aria-label={t('onboarding.raUsernamePlaceholder')}
+                              onChange={(_, d) => setRaUser(d.value)}
+                            />
+                            <Input
+                              type="password"
+                              value={raPass}
+                              placeholder={t('onboarding.raPasswordPlaceholder')}
+                              aria-label={t('onboarding.raPasswordPlaceholder')}
+                              onChange={(_, d) => setRaPass(d.value)}
+                            />
                             <Button
+                              type="submit"
                               appearance="secondary"
                               className={btn.secondary}
-                              onClick={cancelAlvanista}
+                              disabled={!raUser.trim() || !raPass || raSignIn.isPending}
                             >
-                              {t('common.cancel')}
+                              {t('onboarding.raConnectAction')}
                             </Button>
-                          </>
-                        ) : (
-                          <AlvanistaButton onClick={connectAlvanista} />
+                          </form>
                         )}
                       </div>
-                    </div>
+                    )}
 
-                    <div className={s.accountCard}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div className={s.accountHeader}>
-                          <div className={s.accountTitleRow}>
-                            <TrophyRegular className={s.accountIcon} />
-                            <Body1Strong>{t('onboarding.raTitle')}</Body1Strong>
+                    {accountTab === 'pc' && (
+                      <div className={mergeClasses(s.accountCard, s.singleCard)}>
+                        <div className={s.accountText}>
+                          <div className={s.accountHeader}>
+                            <div className={s.accountTitleRow}>
+                              <DesktopRegular className={s.accountIcon} />
+                              <Body1Strong>{t('onboarding.pcStoresTitle')}</Body1Strong>
+                            </div>
+                            {(pcGamesQuery.data?.games.length ?? 0) > 0 && (
+                              <Badge appearance="tint" color="informative">
+                                {t('onboarding.pcStoresFoundBadge', {
+                                  count: pcGamesQuery.data?.games.length ?? 0,
+                                })}
+                              </Badge>
+                            )}
                           </div>
-                          {raQuery.data?.connected && (
-                            <Badge appearance="filled" color="success">
-                              {raQuery.data.displayName ??
-                                raQuery.data.username ??
-                                t('onboarding.connectedBadge')}
-                            </Badge>
-                          )}
+                          <Caption1 className={s.accountDesc}>
+                            {t('onboarding.pcStoresDesc')}
+                          </Caption1>
                         </div>
-                        <Caption1 className={s.accountDesc}>{t('onboarding.raDesc')}</Caption1>
-                      </div>
 
-                      {raQuery.data?.connected ? (
-                        <Caption1 className={s.accountDesc}>
-                          {t('onboarding.raConnectedHint')}
-                        </Caption1>
-                      ) : (
-                        <form className={s.raForm} onSubmit={onRaSubmit}>
-                          <Input
-                            value={raUser}
-                            placeholder={t('onboarding.raUsernamePlaceholder')}
-                            aria-label={t('onboarding.raUsernamePlaceholder')}
-                            onChange={(_, d) => setRaUser(d.value)}
+                        <div className={s.accountActions}>
+                          <Switch
+                            checked={pcGamesQuery.data?.prefs.enabled ?? true}
+                            disabled={togglePcGames.isPending || pcGamesQuery.isLoading}
+                            label={t('onboarding.pcStoresToggle')}
+                            onChange={(_, d) => togglePcGames.mutate(d.checked)}
                           />
-                          <Input
-                            type="password"
-                            value={raPass}
-                            placeholder={t('onboarding.raPasswordPlaceholder')}
-                            aria-label={t('onboarding.raPasswordPlaceholder')}
-                            onChange={(_, d) => setRaPass(d.value)}
-                          />
-                          <Button
-                            type="submit"
-                            appearance="secondary"
-                            className={btn.secondary}
-                            disabled={!raUser.trim() || !raPass || raSignIn.isPending}
-                          >
-                            {t('onboarding.raConnectAction')}
-                          </Button>
-                        </form>
-                      )}
-                    </div>
-
-                    <div className={s.accountCard}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div className={s.accountHeader}>
-                          <div className={s.accountTitleRow}>
-                            <DesktopRegular className={s.accountIcon} />
-                            <Body1Strong>{t('onboarding.pcStoresTitle')}</Body1Strong>
-                          </div>
-                          {(pcGamesQuery.data?.games.length ?? 0) > 0 && (
-                            <Badge appearance="tint" color="informative">
-                              {t('onboarding.pcStoresFoundBadge', {
-                                count: pcGamesQuery.data?.games.length ?? 0,
-                              })}
-                            </Badge>
-                          )}
                         </div>
-                        <Caption1 className={s.accountDesc}>
-                          {t('onboarding.pcStoresDesc')}
-                        </Caption1>
                       </div>
-
-                      <div className={s.accountActions}>
-                        <Switch
-                          checked={pcGamesQuery.data?.prefs.enabled ?? true}
-                          disabled={togglePcGames.isPending || pcGamesQuery.isLoading}
-                          label={t('onboarding.pcStoresToggle')}
-                          onChange={(_, d) => togglePcGames.mutate(d.checked)}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
+                    </>
+                  )}
                 </DialogContent>
                 <DialogActions>
                   <Button
                     appearance="secondary"
                     size="large"
                     className={btn.secondary}
-                    onClick={() => go('profile')}
+                    onClick={() => go('cores')}
                   >
                     {t('common.back')}
                   </Button>
@@ -754,7 +913,7 @@ export function Onboarding() {
           ficava preso ao modal, e fora de um portal o modal cobria a barra. */}
       {!keyboard && (
         <Portal mountNode={{ className: s.hintsLayer }}>
-          <ButtonHints hints={hints} placement="bottom-center" />
+          <ButtonHints hints={hints} />
         </Portal>
       )}
     </>

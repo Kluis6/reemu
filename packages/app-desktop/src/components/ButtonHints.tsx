@@ -28,7 +28,7 @@ export function ButtonHints({
   placement = 'bottom-right',
 }: {
   hints: readonly Hint[]
-  placement?: 'bottom-right' | 'bottom-center' | 'inline'
+  placement?: 'bottom-right' | 'inline'
 }) {
   const s = useHintStyles()
   const connected = useGamepadStore((st) => st.devices.length > 0)
@@ -38,7 +38,6 @@ export function ButtonHints({
     <div className={mergeClasses(
       placement === 'inline' ? 'reemu-hints-inline' : 'reemu-hints',
       s.hints,
-      placement === 'bottom-center' && s.hintsCentered,
       placement === 'inline' && s.hintsInline,
     )}>
       {hints.map((h) => (

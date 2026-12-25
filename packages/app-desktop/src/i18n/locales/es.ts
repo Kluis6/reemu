@@ -592,11 +592,34 @@ const es: Messages = {
     hello: 'Bienvenido',
     chooseLanguage: 'Elige el idioma',
     continue: 'Continuar',
+    accessibilityText:
+      'Ajusta el tamaño, el contraste y el movimiento antes de continuar. Puedes cambiarlo después en Configuración › Accesibilidad.',
     profileTitle: '¿Cómo te llamamos?',
     profileText: 'Elige un nombre y un avatar.',
+    libraryTitle: '¿Dónde están tus juegos?',
+    libraryText:
+      'Agrega la carpeta de tus ROMs. ReEmu busca los juegos en las subcarpetas, en segundo plano, y los separa por plataforma. Puedes agregar otras después en Configuración › Biblioteca.',
+    libraryAdd: 'Agregar carpeta',
+    libraryFolders: 'Carpetas de la biblioteca',
+    libraryEmpty: 'Aún no agregaste ninguna carpeta.',
+    coresTitle: 'Elige los núcleos',
+    coresText:
+      'Los núcleos son los emuladores de cada plataforma. Marca los que quieras descargar: la descarga sigue mientras terminas. Puedes instalar otros después en Configuración › Emuladores › Núcleos.',
+    // i18next usa o _zero com count 0 (antes do plural da língua)
+    coresSelected_zero: 'Ninguno marcado',
+    coresSelected_one: '{{count}} marcado',
+    coresSelected_other: '{{count}} marcados',
+    coreInstalled: 'Instalado',
+    coresDownload_one: 'Descargar {{count}} y continuar',
+    coresDownload_other: 'Descargar {{count}} y continuar',
+    coresDownloading: 'Descargando núcleos ({{current}}/{{total}})…',
+    coresInstalled_one: '{{count}} núcleo instalado',
+    coresInstalled_other: '{{count}} núcleos instalados',
     accountsTitle: 'Conectar cuentas y tiendas (opcional)',
     accountsText:
       'Conecta tus cuentas ahora o salta este paso para configurarlas después en Configuración.',
+    accountsOffline:
+      'Sin conexión a internet. Conecta tus cuentas y tiendas después, en Configuración.',
     skipForNow: 'Saltar por ahora',
     connectedBadge: 'Conectado',
     alvanistaTitle: 'Alvanista',
@@ -614,6 +637,9 @@ const es: Messages = {
     pcStoresTitle: 'Tiendas de PC (Steam, Xbox, Epic, GOG)',
     pcStoresDesc:
       'Muestra tus juegos instalados localmente en la Biblioteca. Ningún dato de juegos de PC se envía al servidor sin tu permiso.',
+    pcStoresTab: 'Tiendas de PC',
+    alvanistaArtAlt:
+      'La mascota de Alvanista muestra un ranking, una colección de juegos y un feed con me gusta y comentarios',
     pcStoresToggle: 'Detectar juegos locales de PC',
     pcStoresFoundBadge: '{{count}} encontrados',
     welcomeUser: '¡Bienvenido, {{name}}!',
@@ -1028,7 +1054,7 @@ const es: Messages = {
     up: 'Carpeta superior',
     empty: 'Esta carpeta está vacía.',
     error: 'No se pudo abrir esta carpeta.',
-    chooseFolder: 'Elegir esta carpeta',
+    chooseFolder: 'Seleccionar carpeta',
   },
   dialogs: {
     pickBios: 'Elige el archivo de BIOS',

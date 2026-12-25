@@ -51,6 +51,10 @@ const useStyles = makeStyles({
     overflowWrap: "anywhere",
   },
   message: { padding: tokens.spacingVerticalL },
+  // Os botões ficam na coluna da direita da grade do `DialogBody` (metade da
+  // largura): com texto quebrando, "Escolher esta pasta" ia para duas linhas
+  // e ficava mais alto que o Cancelar. Uma linha só, como nos outros diálogos.
+  action: { whiteSpace: "nowrap" },
 });
 
 /** Navegador de arquivos usado com o controle, no lugar da janela do sistema. */
@@ -143,11 +147,16 @@ function Browser({
           </DialogContent>
           <DialogActions>
             {request.directory && (
-              <Button appearance="primary" disabled={dir === null} onClick={() => onDone(dir)}>
+              <Button
+                appearance="primary"
+                className={s.action}
+                disabled={dir === null}
+                onClick={() => onDone(dir)}
+              >
                 {t("filePicker.chooseFolder")}
               </Button>
             )}
-            <Button className={btn.secondary} onClick={() => onDone(null)}>
+            <Button className={mergeClasses(btn.secondary, s.action)} onClick={() => onDone(null)}>
               {t("common.cancel")}
             </Button>
           </DialogActions>

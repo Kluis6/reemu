@@ -45,7 +45,11 @@ const useStyles = makeStyles({
     minWidth: 'auto',
     width: '52px',
     height: '52px',
-    borderRadius: tokens.borderRadiusCircular,
+    // `!important`: no foco de teclado (`data-fui-focus-visible`, que o
+    // controle também liga no app) o Fluent põe o raio dele (4px) e o anel,
+    // que segue o raio do botão, virava um quadrado em volta do avatar
+    // (print do usuário, 2026-12-24).
+    borderRadius: `${tokens.borderRadiusCircular} !important`,
     // SEM overflow:hidden aqui — cortava o próprio anel de foco no
     // WebKitGTK (mesmo bug do GameCard). O SVG já se arredonda sozinho
     // (border-radius inline no <PresetAvatar>).
@@ -144,6 +148,7 @@ export function ProfileForm({
   showBio = true,
   onChange,
   layout = 'stack',
+  avatarSide = 'start',
   inputSize = 'medium',
   className,
 }: {
@@ -157,6 +162,11 @@ export function ProfileForm({
   /** `stack`: tudo numa coluna. `columns`: avatares de um lado e campos do
    *  outro (Configurações › Perfil e onboarding). */
   layout?: 'stack' | 'columns'
+  /** Em `columns`, de que lado ficam os avatares: `start` (Configurações ›
+   *  Perfil) ou `end`, com o nome à esquerda (onboarding, pedido do usuário).
+   *  A ordem no HTML segue a da tela, para o foco andar da esquerda para a
+   *  direita. */
+  avatarSide?: 'start' | 'end'
   /** Tamanho do campo de nome (`large` no onboarding, como os botões dele). */
   inputSize?: 'medium' | 'large'
   /** Classe extra na raiz (o onboarding estica o formulário na altura). */
@@ -289,27 +299,32 @@ export function ProfileForm({
     </>
   )
 
-  if (layout === 'columns')
-    return (
-      <div className={mergeClasses(s.columns, className)}>
-        <div className={s.avatarCol}>
-          <ProfileAvatar
-            profile={{ name, avatar }}
-            size={128}
-            nonce={nonce}
-            className={s.previewLg}
-          />
-          {/* sem o rótulo "Avatar" em cima (pedido do usuário): a lista é
-              um grupo com nome acessível, e a dica fica embaixo */}
-          <Field hint={t('profileForm.avatarHint')}>
-            <div role="group" aria-label={t('profileForm.avatar')}>
-              {choices}
-            </div>
-          </Field>
-        </div>
-        <div className={s.col}>{fields}</div>
+  if (layout === 'columns') {
+    const avatarCol = (
+      <div className={s.avatarCol}>
+        <ProfileAvatar
+          profile={{ name, avatar }}
+          size={128}
+          nonce={nonce}
+          className={s.previewLg}
+        />
+        {/* sem o rótulo "Avatar" em cima (pedido do usuário): a lista é
+            um grupo com nome acessível, e a dica fica embaixo */}
+        <Field hint={t('profileForm.avatarHint')}>
+          <div role="group" aria-label={t('profileForm.avatar')}>
+            {choices}
+          </div>
+        </Field>
       </div>
     )
+    const fieldsCol = <div className={s.col}>{fields}</div>
+    return (
+      <div className={mergeClasses(s.columns, className)}>
+        {avatarSide === 'end' ? fieldsCol : avatarCol}
+        {avatarSide === 'end' ? avatarCol : fieldsCol}
+      </div>
+    )
+  }
 
   return (
     <div className={mergeClasses(s.root, className)}>

@@ -21,6 +21,10 @@ const mocks = vi.hoisted(() => ({
   externalGamesSetPrefs: vi.fn<() => Promise<ExternalGamesStateDto>>(),
   wallpaperPresetId: vi.fn<() => Promise<string | null>>(),
   wallpaperUrl: vi.fn<() => Promise<string | null>>(),
+  pickFolder: vi.fn<() => Promise<string | null>>(),
+  scanLibrary: vi.fn<(path: string) => Promise<unknown>>(),
+  listCoreCatalog: vi.fn<() => Promise<unknown[]>>(),
+  downloadCore: vi.fn<(id: string) => Promise<void>>(),
 }))
 
 vi.mock('../lib/tauri', async (importOriginal) => {
@@ -36,6 +40,10 @@ vi.mock('../lib/tauri', async (importOriginal) => {
     externalGamesSetPrefs: mocks.externalGamesSetPrefs,
     wallpaperPresetId: mocks.wallpaperPresetId,
     wallpaperUrl: mocks.wallpaperUrl,
+    pickFolder: mocks.pickFolder,
+    scanLibrary: mocks.scanLibrary,
+    listCoreCatalog: mocks.listCoreCatalog,
+    downloadCore: mocks.downloadCore,
   }
 })
 
@@ -82,6 +90,32 @@ describe('Onboarding accounts step', () => {
       onboarded: false,
     })
     mocks.setProfile.mockResolvedValue(undefined)
+    mocks.pickFolder.mockResolvedValue('D:/ROMs')
+    // a varredura não termina no teste: o passo segue sem esperar por ela
+    mocks.scanLibrary.mockReturnValue(new Promise(() => {}))
+    mocks.listCoreCatalog.mockResolvedValue([
+      {
+        coreId: 'snes9x_libretro',
+        name: 'Snes9x',
+        systems: 'Super Nintendo',
+        license: 'Non-commercial',
+        installed: false,
+        hw: 'software',
+        renderers: [],
+        hasPrevious: false,
+      },
+      {
+        coreId: 'fceumm_libretro',
+        name: 'FCEUmm',
+        systems: 'NES / Famicom',
+        license: 'GPLv2',
+        installed: true,
+        hw: 'software',
+        renderers: [],
+        hasPrevious: false,
+      },
+    ])
+    mocks.downloadCore.mockResolvedValue(undefined)
     mocks.alvanistaCachedStatus.mockResolvedValue({
       connected: false,
       ended: false,
@@ -149,7 +183,7 @@ describe('Onboarding accounts step', () => {
   }
 
   it(
-    'avanca de Boas-vindas -> Perfil -> Contas e permite pular para Tudo pronto',
+    'avanca de Boas-vindas -> Acessibilidade -> Perfil -> Biblioteca -> Nucleos -> Contas e permite pular para Tudo pronto',
     { timeout: 15_000 },
     async () => {
     const qc = new QueryClient({
@@ -179,19 +213,63 @@ describe('Onboarding accounts step', () => {
 
     expect(document.body.textContent).toContain('Bem-vindo ao ReEmu')
 
-    // Passo 1 -> Passo 2 (Perfil)
+    // Passo 1 -> Acessibilidade (logo depois do idioma, XAG 112)
+    await act(async () => {
+      findButton(/^Continuar$/i).click()
+      await new Promise((r) => setTimeout(r, 380))
+    })
+    expect(document.body.textContent).toContain('Ajuste o tamanho, o contraste e o movimento')
+    expect(document.body.textContent).toContain('Alto contraste')
+    expect(document.body.textContent).toContain('Reduzir movimento')
+
+    // Acessibilidade -> Perfil
     await act(async () => {
       findButton(/^Continuar$/i).click()
       await new Promise((r) => setTimeout(r, 380))
     })
     expect(document.body.textContent).toContain('Como podemos te chamar?')
 
-    // Passo 2 -> Passo 3 (Contas)
+    // Perfil -> Biblioteca: adicionar a pasta lista só ela e troca o "Pular
+    // por agora" por "Continuar" sem esperar a varredura (segundo plano)
     await act(async () => {
       findButton(/^Continuar$/i).click()
       await new Promise((r) => setTimeout(r, 380))
     })
     expect(mocks.setProfile).toHaveBeenCalledWith('Edward', null, 'preset:1')
+    expect(document.body.textContent).toContain('Onde estão seus jogos?')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    expect(findButton(/^Pular por agora$/)).toBeTruthy()
+    await act(async () => {
+      findButton(/Adicionar pasta$/).click()
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    expect(mocks.scanLibrary).toHaveBeenCalledWith('D:/ROMs', expect.any(Function))
+    expect(document.body.textContent).toContain('D:/ROMs')
+    expect(document.body.textContent).not.toContain('Pular por agora')
+
+    // Biblioteca -> Núcleos: marcar o Snes9x e baixar ao continuar; o
+    // instalado (FCEUmm) só informa
+    await act(async () => {
+      findButton(/^Continuar$/i).click()
+      await new Promise((r) => setTimeout(r, 380))
+    })
+    expect(document.body.textContent).toContain('Escolha os núcleos')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    expect(document.body.textContent).toContain('Instalado')
+    await act(async () => {
+      findButton(/^Snes9x/).click()
+    })
+    expect(findButton(/^Snes9x/).getAttribute('aria-pressed')).toBe('true')
+    await act(async () => {
+      findButton(/^Baixar 1 e continuar$/).click()
+      await new Promise((r) => setTimeout(r, 380))
+    })
+    expect(mocks.downloadCore).toHaveBeenCalledWith('snes9x_libretro')
+    expect(mocks.downloadCore).toHaveBeenCalledTimes(1)
     expect(document.body.textContent).toContain('Conectar contas e lojas (opcional)')
     expect(document.body.textContent).toContain('Entrar com Alvanista')
     expect(document.body.textContent).toContain('RetroAchievements')
@@ -203,5 +281,48 @@ describe('Onboarding accounts step', () => {
     })
     expect(document.body.textContent).toContain('Bem-vindo, Edward!')
     expect(document.body.textContent).toContain('Tudo pronto para começar')
+  })
+
+  it('sem rede, pula o passo de contas e vai direto para Tudo pronto', { timeout: 15_000 }, async () => {
+    const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(
+        <FluentProvider theme={webDarkTheme}>
+          <QueryClientProvider client={qc}>
+            <MemoryRouter initialEntries={['/onboarding']}>
+              <Routes>
+                <Route path="/onboarding" element={<Onboarding />} />
+              </Routes>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </FluentProvider>,
+      )
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    unmount = async () => {
+      await act(async () => root.unmount())
+    }
+    // idioma -> acessibilidade -> perfil -> biblioteca -> núcleos
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40))
+      })
+      await act(async () => {
+        findButton(/^(Continuar|Pular por agora)$/i).click()
+        await new Promise((r) => setTimeout(r, 380))
+      })
+    }
+    expect(document.body.textContent).toContain('Escolha os núcleos')
+    await act(async () => {
+      findButton(/Pular por agora/i).click()
+      await new Promise((r) => setTimeout(r, 380))
+    })
+    expect(document.body.textContent).not.toContain('Conectar contas e lojas')
+    expect(document.body.textContent).toContain('Bem-vindo, Edward!')
+    online.mockRestore()
   })
 })
