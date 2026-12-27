@@ -19,8 +19,8 @@ fim). O plano está na última seção; o andamento de cada item fica no `TASKS.
 - **Atalhos do controle iguais aos da Microsoft** ("Gamepad and remote control
   interactions"): LT/RT página, LB/RB abas, Y busca, Menu contexto, View painel de
   navegação (barra lateral), "focus engagement" (A entra e B sai de slider e seletor).
-  O botão Voltar some no modo controle, como pede a mesma página ("se o B volta, não
-  mostre botão Voltar").
+  No ReEmu, a seta Voltar do cabeçalho some ao navegar pelo controle com a barra
+  de dicas ativa e reaparece ao usar mouse, toque ou teclado ou ao desconectar.
 - **Memória de foco por tela:** `useFocusMemory` devolve o foco ao card de onde se saiu.
 - **Lista longa:** a Biblioteca só desenha os cards visíveis (`VirtualGrid`); as
   prateleiras param em 40.
@@ -37,15 +37,15 @@ fim). O plano está na última seção; o andamento de cada item fica no `TASKS.
 | Estratégia padrão do XYFocus: **Projection** | `moveFocus` usa a distância entre centros com peso 2,5 no eixo cruzado: saltos estranhos entre itens de tamanhos diferentes | Dar prioridade a quem se sobrepõe no eixo cruzado; a distância só desempata |
 | Menus lineares dão a volta; grades não; opção para desligar (XAG 112) | Nunca dá a volta | Volta em listas lineares (`data-nav-loop`), com interruptor em Acessibilidade |
 | Ao abrir um diálogo, o foco vai ao 1º controle (XAG 113) | O modal "Onde aplicar o shader" abre com o foco no painel (pedido do dono, 2026-12-20) | Divergência consciente; o 1º toque vai ao 1º campo. Rever se a XAG for a regra |
-| Texto: 26 px a 1080p no console, 18 px no PC; escala até 200% (XAG 101) | Base 1280×720 × 1,5 em 1080p: corpo 14 epx = 21 px, legenda 12 epx = 18 px; o máximo ("Maior", 130%) dá 27 px | "Modo TV" começando em 130% e escala até 200% |
-| Acessibilidade alcançável desde a abertura (XAG 112) | Sem categoria de Acessibilidade; opções espalhadas por Aparência | Categoria própria, oferecida no onboarding |
+| Texto: 26 px a 1080p no console, 18 px no PC; escala até 200% (XAG 101) | Em 1080p, o corpo de 14 epx passa de 21 px no padrão para 42 px a 200%. A legenda de 12 epx passa de 18 para 36 px. | Validar a leitura na TV |
+| Acessibilidade alcançável desde a abertura (XAG 112) | Categoria própria nas Configurações e no primeiro acesso, após escolher o idioma | Conferir a navegação com controle físico |
 
 A XAG 101 mede a altura do corpo das letras, um pouco menor que o `font-size` do CSS:
 os números do ReEmu acima são um teto.
 
-A repetição do direcional é fixa (380 ms para começar, 150 ms entre repetições,
-`crates/input-desktop/src/gamepad.rs`). Acelerar depois de algumas repetições ajudaria
-nas listas longas — sugestão, **não está na documentação da Microsoft**.
+Por padrão, a navegação pelo controle começa a repetir após 380 ms, a cada 150 ms.
+Em Acessibilidade › Interação, a opção de acelerar reduz o intervalo para 75 ms
+após quatro repetições, até soltar a direção (`crates/input-desktop/src/gamepad.rs`).
 
 ## 2. Arquitetura da informação
 
@@ -66,11 +66,9 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
 
 - **Foco global no `index.css`:** 748 linhas e 78 `!important`. Causou os bugs de
   2026-12-20 (cantos dos cards somindo no foco, modal pulando para o topo, anel escondido
-  em Minha rede). O Fluent já tem `createFocusOutlineStyle` e
-  `createCustomFocusIndicatorStyle` (`@fluentui/react-tabster`), sem uso no app, e o
-  `keyborg.setVal(true)` (keyborg 3.498), que faria o Fluent tratar o controle como
-  teclado e desenhar o próprio foco. A API existe na versão instalada; o comportamento
-  com o controle **não foi testado**. Migrar aos poucos.
+  em Minha rede). Em 2026-12-27 o controle passou a ativar o Keyborg antes de mover
+  o foco. Os botões usam `createCustomFocusIndicatorStyle` do Fluent e os estilos
+  dos campos compostos acompanham o foco do Tabster.
 - **Telas grandes:** `Messages.tsx` (1.807 linhas), `RomDetail.tsx` (1.503) e
   `Achievements.tsx` (1.470) merecem ser divididas.
 
@@ -86,8 +84,8 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
   na fileira atual reduz o custo (Steam Deck, TVs).
 - **React Compiler:** estável segundo o react.dev; corta re-renderizações. Dependência
   nova (precisa de autorização) e exige seguir as "Rules of React".
-- **Medir a interface:** o portão cobre o jogo; falta medir abertura do app, tempo do
-  toque até o foco e fluidez da rolagem antes de otimizar.
+- **Medir a interface:** [referência no navegador](../perf/README.md#medir-a-interface)
+  para abertura da Início, foco e rolagem. Falta validar no app nativo com controle físico.
 
 ## 5. Segurança
 
@@ -145,11 +143,12 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
 - [x] Categoria Acessibilidade (2026-12-24), em `/settings/acessibilidade`: tamanho da
       interface (XAG 101) e alto contraste (XAG 102) em Visão; reduzir movimento (XAG 117);
       volta ao início nas listas (XAG 112). Tamanho e movimento saíram de Sistema › Opções.
-- [ ] Acessibilidade, o que falta: oferecer a categoria no onboarding (XAG 112 pede as
-      opções na primeira tela); repetição do direcional (380/150 ms em
-      `crates/input-desktop/src/gamepad.rs`, mexe no backend); texto até 200% (XAG 101): a
-      escala "Maior" (1,3) já dá 27 px no corpo em 1080p, acima dos 26 px de console, mas
-      200% (52 px) não cabe no layout de 1280×720 sem reorganizar as telas.
+- [x] Acessibilidade no primeiro acesso, logo depois da escolha do idioma. O primeiro
+      acesso e as Configurações usam o mesmo componente `AccessibilityOptions`.
+- [x] Aceleração opcional do direcional e do analógico esquerdo nos menus.
+- [x] Escalas de 150%, 175% e 200% (XAG 101). O zoom do WebView amplia também os
+      controles. A 200%, a referência de 1280×720 tem 640×360 epx e a janela mínima,
+      400×300 epx. O `scripts/ui-smoke.py` verifica as duas áreas e a rolagem do painel.
 - [x] Configurações em 6 grupos (2026-12-24, §9): Conta, Personalização, Acessibilidade,
       Dispositivos e conexões, Jogos e emuladores, Sistema. As rotas das categorias não mudaram.
 - [x] Configurações para baixo na barra lateral (2026-12-24): entre o sino e a energia, como o
@@ -160,9 +159,9 @@ nas listas longas — sugestão, **não está na documentação da Microsoft**.
 
 **Estruturais**
 
-- [ ] Foco do `index.css` para as ferramentas do Fluent (`react-tabster`, `keyborg`).
-- [ ] Estratégia de projeção no `moveFocus`.
-- [ ] Medições de desempenho da interface.
+- [x] Indicador de foco compartilhado via Fluent (`react-tabster`, `keyborg`).
+- [x] Projeção no `moveFocus`: priorizar itens alinhados, com diagonal como alternativa.
+- [x] Medições de desempenho da interface no navegador (`scripts/ui-perf.py`).
 - [ ] React Compiler (precisa de autorização para a dependência).
 
 ## 8. Dependências (checagem de 2026-12-24)

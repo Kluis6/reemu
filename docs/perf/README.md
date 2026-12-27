@@ -98,3 +98,38 @@ Medida em 2026-10-30, em `baseline.json`, no perfil `dev`, numa RTX 3060 com tel
 
 Repita com estes mesmos jogos. O jogo de cada cenário PPSSPP foi deduzido da ordem de
 abertura no log; confira ao medir de novo.
+
+## Medir a interface
+
+Gere o frontend de produção e sirva-o em uma porta separada do Tauri. Na raiz:
+
+```powershell
+pnpm --dir packages/app-desktop exec vite build
+pnpm --dir packages/app-desktop exec vite preview --host 127.0.0.1 --port 1433 --strictPort
+```
+
+Em outro terminal, com Chrome ou Edge e o pacote Python `websocket-client`:
+
+```powershell
+python scripts/ui-perf.py --runs 5
+```
+
+Cada execução abre um perfil novo em 1280×720 com GPU desativada e respostas
+locais do Tauri. O script mede a Início desde o começo da navegação até o primeiro
+card da prateleira e o registro do controle, mais dois quadros de animação.
+Em Núcleos, simula 40 comandos para baixo com pausa de 120 ms após cada envio
+e confere se o foco chegou à próxima linha do catálogo de 216 itens.
+O tempo de foco vai do evento `menu-nav` ao `focusin` do DOM. Para a rolagem,
+conta o intervalo desde o quadro anterior quando `scrollTop` muda.
+
+Referência local de 2026-12-27 em Windows, cinco execuções com o mesmo build:
+
+| Medição | Amostras | Mediana | P95 | Máximo |
+| --- | ---: | ---: | ---: | ---: |
+| Início | 5 | 326,6 ms | 337,8 ms | 337,8 ms |
+| Direcional até o foco | 200 | 5,3 ms | 9,5 ms | 90 ms |
+| Intervalo entre quadros durante a rolagem | 1.268 | 16,6 ms | 17,8 ms | 38,7 ms |
+
+Compare execuções na mesma máquina, com o mesmo navegador e carga semelhante.
+A abertura do processo nativo, a leitura do controle físico e a apresentação dos
+quadros na TV exigem medição no aparelho.

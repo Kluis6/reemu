@@ -27,7 +27,7 @@ Passos (`--step`, na ordem dada):
   emit:<evento>=<json>      dispara um evento do Tauri pros `listen` da tela
   nav:<pulso>               pulso do controle (`menu-nav`): up, down, left,
                             right, confirm, back, tabPrev, tabNext...
-  focus:<seletor CSS>       foca como o controle (marca `data-nav-focus`)
+  focus:<seletor CSS>       foca como o controle via Keyborg
   hover:<seletor CSS>       move o mouse pro centro do elemento
   click:<seletor CSS>       clica no elemento (`.click()`)
   text:<texto>              clica no 1º botão/aba/link cujo texto COMEÇA com
@@ -41,6 +41,7 @@ Precisa de `pip install websocket-client` e de Chrome ou Edge.
 """
 
 import argparse
+from contextlib import contextmanager
 import base64
 import importlib.util
 import json
@@ -81,15 +82,16 @@ window.__emit = (ev, payload) => (window.__listeners[ev] || []).forEach(h => win
 # Para cada elemento focável visível: foca como o controle e confere o anel
 # (outline >= 2 px no elemento ou no componente que o contém) e o brilho
 # (`::before` com box-shadow e display != none nesse mesmo host).
-AUDIT = r"""(() => {
-  document.documentElement.setAttribute('data-nav-focus','');
+GAMEPAD_FOCUS = "import('/src/lib/focusNav.ts').then(m => m.markNavFocus('gamepad'))"
+AUDIT = r"""(async () => {
+  await """ + GAMEPAD_FOCUS + r""";
   const sel = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
-  const els = [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest('[aria-hidden=true]'); });
+  const els = [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[aria-hidden=true]'); });
   const hosts = '.fui-Card, .fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox, .fui-SpinButton, .fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider, .fui-Carousel';
   const out = {};
   for (const e of els) {
     e.focus({preventScroll: true});
-    const cands = [e, e.closest(hosts)].filter(Boolean);
+    const cands = [e, e.closest(hosts), e.closest('.reemu-block')].filter(Boolean);
     let ring = false, glow = false;
     for (const h of cands) {
       const c = getComputedStyle(h);
@@ -107,6 +109,35 @@ AUDIT = r"""(() => {
   }
   return JSON.stringify(Object.entries(out).map(([k, v]) => [k, v.length, v.slice(0, 3)]));
 })()"""
+
+
+@contextmanager
+def open_page(init, w, h, port):
+    profile = tempfile.mkdtemp(prefix="reemu-ui-render-")
+    browser = subprocess.Popen(
+        [smoke.find_browser(), "--headless=new", "--disable-gpu", f"--remote-debugging-port={port}",
+         "--remote-allow-origins=*", f"--user-data-dir={profile}", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json"))
+                break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            raise SystemExit("o navegador não abriu a porta de depuração")
+        page = smoke.Page(smoke.websocket.create_connection(
+            next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"], suppress_origin=True))
+        page.call("Page.enable")
+        page.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        page.call("Page.addScriptToEvaluateOnNewDocument", source=init)
+        page.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+        yield page
+    finally:
+        browser.kill()
+        browser.wait()
+        shutil.rmtree(profile, ignore_errors=True)
 
 
 def main():
@@ -131,26 +162,7 @@ def main():
     )
     init = INIT % (smoke.MOCKS.replace("__THEME__", args.theme), extra, json.dumps(args.theme))
 
-    profile = tempfile.mkdtemp(prefix="reemu-ui-render-")
-    browser = subprocess.Popen(
-        [smoke.find_browser(), "--headless=new", "--disable-gpu", f"--remote-debugging-port={args.port}",
-         "--remote-allow-origins=*", f"--user-data-dir={profile}", "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(100):
-            try:
-                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{args.port}/json"))
-                break
-            except OSError:
-                time.sleep(0.2)
-        else:
-            raise SystemExit("o navegador não abriu a porta de depuração")
-        page = smoke.Page(smoke.websocket.create_connection(
-            next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"], suppress_origin=True))
-        page.call("Page.enable")
-        page.call("Emulation.setFocusEmulationEnabled", enabled=True)
-        page.call("Page.addScriptToEvaluateOnNewDocument", source=init)
-        page.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+    with open_page(init, w, h, args.port) as page:
         page.call("Page.navigate", url=f"{args.url}/#{args.route}")
 
         def center(selector):
@@ -175,8 +187,8 @@ def main():
                 page.eval(f"window.__emit('menu-nav', {json.dumps(arg)})")
                 time.sleep(0.4)
             elif kind == "focus":
-                page.eval("document.documentElement.setAttribute('data-nav-focus','');"
-                          f"document.querySelector({json.dumps(arg)})?.focus()")
+                page.eval(GAMEPAD_FOCUS)
+                page.eval(f"document.querySelector({json.dumps(arg)})?.focus()")
                 time.sleep(0.5)
             elif kind == "hover":
                 c = center(arg)
@@ -205,9 +217,6 @@ def main():
                     print(f"  {k:45} {n:3}  {ex}{mark}")
             else:
                 raise SystemExit(f"passo desconhecido: {step}")
-    finally:
-        browser.kill()
-        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":

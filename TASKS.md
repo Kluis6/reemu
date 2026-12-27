@@ -43,17 +43,24 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
       (`CARD_W` = 168 com `BASE_W`; antes a conta usava 1366 e cabiam 5).
 - [x] `done` — **Categoria Acessibilidade** (2026-12-24): tamanho da interface, alto contraste,
       reduzir movimento e volta ao início nas listas.
-- [ ] `todo` — **Acessibilidade, o que falta:** oferecer no onboarding (XAG 112); repetição do
-      direcional (backend, `gamepad.rs`); texto até 200% (XAG 101), que pede reorganizar as telas.
+- [x] `done` — **Acessibilidade no primeiro acesso e aceleração opcional do direcional** nos
+      menus. O direcional e o analógico esquerdo aceleram após quatro repetições.
+- [x] `done` — **Escala da interface até 200%** no primeiro acesso e em Acessibilidade.
+      A busca, os menus e as configurações se reorganizam em janelas pequenas.
+- [ ] `todo` — Validar a escala de 200% com controle físico em TV e nos diálogos durante o jogo.
+      No navegador, conferimos Acessibilidade, Mensagens e Shaders com margem simulada de 5%
+      em português, inglês e espanhol, em 640×360 e 400×300 epx.
 - [x] `done` — **Configurações em 6 grupos** (2026-12-24): `SETTINGS_GROUPS` em
       `layouts/settingsSections.tsx`; grades em `/settings/conta`, `/dispositivos` e `/jogos`.
 - [x] `done` — **Configurações para baixo na barra lateral** (2026-12-24), entre o sino e a energia.
 - [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
 - [x] `done` — **Auditoria das dependências npm no CI** (2026-12-24): job `npm (pnpm audit)`,
       `--audit-level high`, workspace inteiro (app e site).
-- [ ] `todo` — **Estruturais:** foco do `index.css` para `react-tabster`/`keyborg`; projeção
-      no `moveFocus`; medições de desempenho da interface; React Compiler (dependência
-      nova, precisa de autorização).
+- [x] `done` — **Navegação** (2026-12-27): foco compartilhado pelo Fluent e Keyborg,
+      projeção no `moveFocus` e seta Voltar conforme a entrada ativa.
+- [x] `done` — **Desempenho da interface:** abertura da Início, foco e rolagem no
+      navegador com controle simulado. [Roteiro e referência](docs/perf/README.md#medir-a-interface).
+- [ ] `todo` — **React Compiler** (dependência nova, precisa de autorização).
 - [ ] `todo` — **Atualizar dependências** (só com autorização): lista do que há e do risco
       em §8 do documento.
 
