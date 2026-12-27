@@ -314,7 +314,7 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
     textAlign: 'center',
   },
-  row: { display: 'flex', alignItems: 'flex-end', gap: tokens.spacingHorizontalXS, maxWidth: '100%' },
+  row: { display: 'flex', alignItems: 'flex-end', gap: tokens.spacingHorizontalS, maxWidth: '100%' },
   rowOwn: { flexDirection: 'row-reverse', alignSelf: 'flex-end' },
   rowOther: { alignSelf: 'flex-start' },
   bubble: {
@@ -410,7 +410,7 @@ const useStyles = makeStyles({
   },
   systemOpen: { alignSelf: 'flex-start', fontStyle: 'normal' },
   rowActions: { display: 'inline-flex', flexWrap: 'wrap', gap: '4px' },
-  rowTools: { display: 'inline-flex', alignItems: 'center', gap: '2px' },
+  rowTools: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
   replyStrip: {
     display: 'flex',
     alignItems: 'center',
@@ -480,6 +480,8 @@ const useStyles = makeStyles({
   composerMeta: {
     display: 'flex',
     justifyContent: 'space-between',
+    // Mantenha o contador junto da instrução, fora do canto ocupado pelo controle.
+    ':global(.reemu-app:has(.reemu-hints))': { justifyContent: 'flex-start' },
     gap: tokens.spacingHorizontalM,
     paddingInline: tokens.spacingHorizontalS,
     color: tokens.colorNeutralForeground3,
@@ -1776,7 +1778,7 @@ export function Messages() {
   const selected = isAlvaId(other) ? other : null
 
   return (
-    <div className={panel.root}>
+    <div className={panel.root} data-messages-panel="">
       <div className={panel.page}>
         {!access.ready || !access.chat ? (
           <div className={panel.card}>

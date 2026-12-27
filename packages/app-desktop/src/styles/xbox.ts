@@ -954,21 +954,26 @@ export const useHintStyles = makeStyles({
     // dicas (A) Selecionar / (B) Fechar continuarem visíveis em diálogos de tela cheia.
     zIndex: 1000001,
     pointerEvents: "none",
+    "@media (max-width: 760px), (max-height: 500px)": {
+      right: "10px",
+      bottom: "10px",
+      maxWidth: "calc(100vw - 20px)",
+      columnGap: "10px",
+      fontSize: "15px",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
+      rowGap: "4px",
+      height: "auto",
+      minHeight: "42px",
+      paddingBlock: "6px",
+    },
   },
-  // Variante no meio da tela, embaixo (onboarding: o modal ocupa o centro e
-  // o canto direito ficava colado nele — pedido do usuário).
-  hintsInline: {
-    position: "static",
-    height: "auto",
-    minHeight: "42px",
-    maxWidth: "100%",
-    marginInlineStart: "auto",
-    paddingBlock: "8px",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    rowGap: "8px",
+  hint: {
+    display: "flex",
+    alignItems: "center",
+    columnGap: "9px",
+    "@media (max-width: 760px)": { columnGap: "5px", whiteSpace: "nowrap" },
   },
-  hint: { display: "flex", alignItems: "center", columnGap: "9px" },
   glyph: {
     width: "26px",
     height: "26px",

@@ -19,27 +19,17 @@ export interface Hint {
   label: string
 }
 
-/** Barra de dicas de botão do controle, canto inferior direito (estilo Xbox)
- *  ou junto ao título da página. Só aparece com um controle conectado
+/** Barra de dicas do controle no canto inferior direito (estilo Xbox).
+ *  Só aparece com um controle conectado
  *  (`useGamepadStore`, o mesmo do ícone da topbar): sem controle, os glifos
  *  A/B/X/Y não servem pra nada. */
-export function ButtonHints({
-  hints,
-  placement = 'bottom-right',
-}: {
-  hints: readonly Hint[]
-  placement?: 'bottom-right' | 'inline'
-}) {
+export function ButtonHints({ hints }: { hints: readonly Hint[] }) {
   const s = useHintStyles()
   const connected = useGamepadStore((st) => st.devices.length > 0)
   if (!connected || hints.length === 0) return null
   const color: Partial<Record<Glyph, string>> = { A: s.a, B: s.b, X: s.x, Y: s.y }
   return (
-    <div className={mergeClasses(
-      placement === 'inline' ? 'reemu-hints-inline' : 'reemu-hints',
-      s.hints,
-      placement === 'inline' && s.hintsInline,
-    )}>
+    <div className={mergeClasses('reemu-hints', s.hints)}>
       {hints.map((h) => (
         <span key={h.glyph} className={s.hint}>
           {h.glyph === 'MENU' ? (

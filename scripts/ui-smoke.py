@@ -43,15 +43,18 @@ except ImportError:
     sys.exit("falta o pacote websocket-client: pip install websocket-client")
 
 # Tamanhos lógicos: padrão (1366x768), interface Grande e Maior num 16:9,
-# 4:3 e 1080p.
-SIZES = [(1366, 768), (1188, 668), (1051, 591), (1024, 768), (1920, 1080)]
+# 4:3, 1080p e zoom de 200% na referência e na janela mínima.
+SIZES = [(1366, 768), (1188, 668), (1051, 591), (1024, 768), (1920, 1080), (640, 360), (400, 300)]
 
 ROUTES = [
+    "/mensagens",
     "/settings",
+    "/settings/acessibilidade",
+    "/settings/biblioteca",
     "/settings/sistema",
     "/settings/sistema/opcoes",
     "/settings/sistema/hardware",
-    "/settings/emuladores/decoracoes/shaders",
+    "/settings/decoracoes/shaders",
     "/settings/controllers",
     "/settings/emuladores/bios",
     "/settings/emuladores/nucleos",
@@ -62,6 +65,7 @@ ROUTES = [
 MOCKS = r"""
 {
   get_profile: {name: 'Teste', bio: null, avatar: 'preset:1', onboarded: true},
+  get_nav_acceleration: false,
   get_theme_selection: '__THEME__',
   get_system_settings: {autostart: false, startFullscreen: true, minimizeToTray: false},
   get_hardware_info: {os: 'Windows 11', arch: 'x86_64', cpu: 'CPU de teste', cpuCores: 6,
@@ -92,6 +96,7 @@ MOCKS = r"""
 
 INIT = """
 const MOCKS = %s;
+if (location.hash === '#/mensagens') MOCKS.list_gamepads = [{guid: 'pad', name: 'Controle'}];
 window.__TAURI_INTERNALS__ = {
   transformCallback: () => 0,
   metadata: {currentWindow: {label: 'main'}, currentWebview: {label: 'main'}},
@@ -111,6 +116,24 @@ CHECKS = r"""
   if (!root || root.children.length === 0) out.push('app não abriu (raiz vazia)');
   const crash = document.querySelector('[data-app-error], [data-route-error]');
   if (crash) out.push('tela de erro: ' + (crash.textContent || '').slice(0, 80));
+  // Os atalhos flutuam no canto sem alterar o tamanho do painel de Mensagens.
+  if (path === '/mensagens') {
+    const bar = document.querySelector('.reemu-hints');
+    const hints = bar?.getBoundingClientRect();
+    const card = document.querySelector('[data-messages-panel]');
+    const panel = card?.getBoundingClientRect();
+    if (!hints || !panel) out.push('tela de mensagens ou dicas do controle ausentes');
+    else {
+      const margin = innerWidth <= 760 || innerHeight <= 500 ? 10 : 25;
+      if (Math.abs(innerWidth - hints.right - margin) > 1 || Math.abs(innerHeight - hints.bottom - margin) > 1)
+        out.push('dicas fora do canto inferior direito');
+      bar.classList.remove('reemu-hints');
+      const original = card.getBoundingClientRect();
+      bar.classList.add('reemu-hints');
+      if (Math.abs(panel.height - original.height) > 1 || Math.abs(panel.width - original.width) > 1)
+        out.push('dicas alteram o tamanho do painel de mensagens');
+    }
+  }
   // 1. Configurações: a página não rola (quem rola é o card de dentro).
   if (path.startsWith('/settings')) {
     const page = document.scrollingElement;
@@ -118,14 +141,22 @@ CHECKS = r"""
     // a área que rola do shell = 1º ancestral rolável do `nav` da página
     // (grade do hub ou caminho "Configurações › …"); o card de conteúdo rolar
     // por dentro é esperado e não entra aqui.
-    let el = document.querySelector('nav[aria-label]');
+    let el = document.querySelector('[data-nav-content] nav[aria-label]');
     while (el && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
     if (el && el.scrollHeight > el.clientHeight + 1) out.push('a área da página rola');
   }
-  // 2. Hub: a grade de cards cabe sem rolar.
+  // 2. No modo compacto o último card precisa caber ao fim da rolagem.
   if (path === '/settings') {
-    const g = document.querySelector('nav[aria-label]');
-    if (g && g.scrollHeight > g.clientHeight + 1) out.push('grade do hub rola');
+    const g = document.querySelector('[data-nav-content] nav:has(> a)');
+    if (!g) out.push('grade do hub ausente');
+    else if (g.scrollHeight > g.clientHeight + 1) {
+      if (innerWidth > 760 && innerHeight > 500) out.push('grade do hub rola');
+      g.scrollTop = g.scrollHeight;
+      const last = g.lastElementChild.getBoundingClientRect();
+      const box = g.getBoundingClientRect();
+      if (last.top < box.top || last.bottom > box.bottom + 1) out.push('último card inacessível');
+      g.scrollTop = 0;
+    }
   }
   // 3. Linhas com botões (Controles › Teclado, BIOS): nada passa da borda.
   for (const r of document.querySelectorAll('div')) {
@@ -141,9 +172,23 @@ CHECKS = r"""
       }
     }
   }
-  // 4. Prévia do shader: não passa do fundo da janela.
+  // 4. Quando as colunas empilham, a prévia deve caber ao rolar o painel.
   const prev = [...document.querySelectorAll('div')].find((d) => getComputedStyle(d).aspectRatio === '4 / 3');
-  if (prev && prev.getBoundingClientRect().bottom > innerHeight) out.push('prévia do shader passa da tela');
+  if (path === '/settings/decoracoes/shaders' && !prev) out.push('prévia do shader ausente');
+  if (prev) {
+    let pane = prev.parentElement;
+    while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+    if (pane && pane.scrollWidth > pane.clientWidth + 1) out.push('painel de shaders rola na horizontal');
+    const grid = prev.parentElement.parentElement;
+    if (pane && getComputedStyle(grid).gridTemplateColumns.split(' ').length === 1) {
+      pane.scrollTop = pane.scrollHeight;
+      const frame = prev.getBoundingClientRect();
+      const box = pane.getBoundingClientRect();
+      if (frame.top < box.top - 1 || frame.bottom > box.bottom + 1)
+        out.push('prévia do shader cortada no painel');
+      pane.scrollTop = 0;
+    } else if (prev.getBoundingClientRect().bottom > innerHeight) out.push('prévia do shader passa da tela');
+  }
   return [...new Set(out)];
 })()
 """
@@ -219,6 +264,9 @@ def main():
             page.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
                       deviceScaleFactor=1, mobile=False)
             for route in routes:
+                # Só mudar o hash reaproveita o documento e os mocks da rota
+                # anterior. Mensagens precisa carregar com o controle conectado.
+                page.call("Page.navigate", url="about:blank")
                 page.call("Page.navigate", url=f"{args.url}/#{route}")
                 # espera o 1º render (o Vite compila os módulos na 1ª rota; a
                 # raiz vazia depois disso é falha de verdade, conferida abaixo)

@@ -101,6 +101,10 @@ const useLocalStyles = makeStyles({
     textShadow: "var(--reemuWallpaperTextShadow, none)",
     fontFamily: "var(--reemuFontDisplay)",
     fontSize: tokens.fontSizeHero700,
+    "@media (max-width: 520px)": {
+      fontSize: tokens.fontSizeBase500,
+      paddingInline: 0,
+    },
     lineHeight: `${TARGET_MIN - 2}px`,
     fontWeight: tokens.fontWeightBold,
   },
@@ -278,12 +282,6 @@ export function AppShell() {
   // (Y) Buscar: sem a busca do topo, só onde a página tem busca própria
   // (`data-local-search` em Minha rede e no Radar).
   const hints = useNavHints(scrollRef, !settingsSurface && !onMessages);
-  const buttonHints = (
-    <ButtonHints
-      hints={search.keyboard ? [] : hints}
-      placement={onMessages ? "inline" : "bottom-right"}
-    />
-  );
   const backButton = (
     <Tooltip positioning={TOOLTIP_POSITION} content={t("shell.backTooltip")} relationship="label">
       <Button
@@ -402,18 +400,12 @@ export function AppShell() {
           <div className={l.topbarControls} ref={topbarControlsRef}>
             {!settingsSurface && !atRoot && backButton}
             {settingsSurface ? null : topbarTitle ? (
-              <>
-                {/* Sem a busca de jogos aqui: o título da página no lugar
-                    dela, e em Mensagens as dicas do controle ao lado. */}
-                {/* `key`: o título entra com o mesmo fade da página (`RouteTransition`). */}
-                <h1
-                  key={pathname}
-                  className={mergeClasses(l.topbarTitle, fade.layer, "reemu-on-wallpaper")}
-                >
-                  {t(topbarTitle)}
-                </h1>
-                {onMessages && buttonHints}
-              </>
+              <h1
+                key={pathname}
+                className={mergeClasses(l.topbarTitle, fade.layer, "reemu-on-wallpaper")}
+              >
+                {t(topbarTitle)}
+              </h1>
             ) : (
             <SearchBox
               ref={searchRef}
@@ -488,7 +480,7 @@ export function AppShell() {
         {loadingSettings && <div className={l.settingsLoading}><LoadingState /></div>}
       </div>
 
-      {!onMessages && buttonHints}
+      <ButtonHints hints={search.keyboard ? [] : hints} />
     </div>
   );
 }
