@@ -51,12 +51,14 @@ const gameCardSize = cardSizeCss;
 // (~12 epx) do destaque a 45%. Fora do card de jogo o brilho sai da borda do
 // elemento e tinge de leve o vão até o anel, como no Xbox; no card de jogo o
 // vão fica transparente (pedido do usuário) e o brilho vai num `::before`.
-// Esse `::before` fica a −4 px (raio + 4), no meio do traço do anel (de −3 a
+// Nos demais controles, o brilho fica a −4 px (raio + 4), no meio do traço do anel (de −3 a
 // −6), e não rente à borda externa dele: rente, com zoom ou DPI fracionado
 // sobrava meio pixel sem cor entre o anel e o brilho, uma linha clara em
 // volta do anel (print do usuário, 2026-11-06). O anel é opaco e cobre o
 // começo do brilho.
 const FOCUS_OFFSET = 3;
+const CARD_RING_WIDTH = 3;
+const CARD_RING_OUTSET = FOCUS_OFFSET + CARD_RING_WIDTH;
 const FOCUS_GLOW = `0 0 12px color-mix(in srgb, ${tokens.colorBrandStroke1} 45%, transparent)`;
 
 // Largura do scrollbar customizado da `.scroll` (`::-webkit-scrollbar`
@@ -759,42 +761,20 @@ export const useCardStyles = makeStyles({
     cursor: "pointer",
     textAlign: "left",
     color: "inherit",
-    // O <Card> do Fluent desenha o próprio "anel" de foco via `::after` COM
-    // BORDA (`[data-fui-focus-visible]`/`[data-fui-focus-within]`, ver
-    // @fluentui/react-card useCardStyles) — some daqui. O anel que fica é o
-    // `outline` global do `.app` (`& [tabindex]:focus`), o mesmo usado em
-    // todo o resto do app pra navegação por controle. `!important` porque o
-    // Card injeta essa regra DEPOIS da nossa (perde no empate de ordem).
-    "&[data-fui-focus-visible]::after, &[data-fui-focus-within]::after": {
-      border: "none !important",
-    },
-    "&:hover, &:focus-within, &:focus-visible": {
-      zIndex: 2,
-    },
-    // Foco do card de jogo = foco padrão do app (ver `FOCUS_GLOW`): anel de
-    // 3 px na cor de destaque, afastado 3 px, e um brilho curto por fora —
-    // calibrado nos prints do dashboard do Xbox (docs/historico.md,
-    // 2026-10-12; é o "Reveal Focus" da Microsoft, sem o pulso). Aqui o vão
-    // entre o card e o anel é TRANSPARENTE (pedido do usuário): o anel é
-    // `outline` (deixa o vão vazio e segue o raio do card no Chromium e no
-    // WebKit atual) e o brilho vai num `::before` do tamanho da borda externa
-    // do anel, porque `box-shadow` só pinta pra fora da caixa. Cabe na folga
-    // da prateleira (`SHELF_PAD`, 16). Sem a sombra do <Card> em repouso.
+    // O ::after do Fluent também recebe o brilho global. O card usa uma
+    // única caixa para a borda e a sombra, com os cantos concêntricos à capa.
+    "::after": { display: "none" },
     boxShadow: "none !important",
-    "&:hover, &:focus, &:focus-visible, &:focus-within": {
-      outlineWidth: "3px !important",
-      outlineStyle: "solid",
-      outlineColor: `${tokens.colorBrandStroke1} !important`,
-      outlineOffset: `${FOCUS_OFFSET}px !important`,
+    "&:hover, &:focus-within": {
+      zIndex: 2,
+      outline: "none !important",
     },
     "::before": {
       content: '""',
       position: "absolute",
-      inset: "-4px",
-      borderRadius: `calc(${tokens.borderRadiusLarge} + 4px)`,
-      boxShadow: FOCUS_GLOW,
-      opacity: 0,
-      transitionProperty: "opacity",
+      inset: `-${CARD_RING_OUTSET}px`,
+      borderRadius: `calc(${tokens.borderRadiusLarge} + ${CARD_RING_OUTSET}px)`,
+      transitionProperty: "box-shadow",
       transitionDuration: tokens.durationNormal,
       transitionTimingFunction: tokens.curveEasyEase,
       pointerEvents: "none",
@@ -802,9 +782,10 @@ export const useCardStyles = makeStyles({
     // O <Card> do Fluent põe `overflow: hidden` na raiz — cortava o brilho
     // (que fica fora da caixa). Quem recorta a arte/zoom é o `.art`.
     overflow: "visible !important",
-    "&:hover::before": { opacity: 1 },
-    "&:focus::before": { opacity: 1 },
-    "&:focus-within::before": { opacity: 1 },
+    "&:hover::before, &:focus-within::before": {
+      border: `${CARD_RING_WIDTH}px solid ${tokens.colorBrandStroke1}`,
+      boxShadow: FOCUS_GLOW,
+    },
     // o card focado clareia um pouco, como no Xbox (#303030 → #454545)
     "&:hover [data-art]::after, &:focus-within [data-art]::after": {
       opacity: 1,
