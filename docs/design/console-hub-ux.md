@@ -68,10 +68,11 @@ artes vibrantes e claras.
 
 ## 3. Navegação por Controle, Foco e Retorno
 
-1. **Saída garantida sem teclado:** toda tela secundária e todo `FullscreenDialog`
-   devem oferecer botão explícito `← Voltar` visível e focável, além de responder
-   a `Escape`, `Alt+SetaEsquerda` e ao botão `(B) Voltar` do controle via
-   `navigateBack(navigate)`.
+1. **Saída garantida sem teclado:** nas telas secundárias, o cabeçalho oculta a seta
+   quando o controle está em uso e a barra de dicas oferece `(B) Voltar`. A seta
+   reaparece ao usar mouse, toque ou teclado ou ao desconectar o último controle.
+   Cada `FullscreenDialog` oferece sua própria saída explícita. Testar também
+   `Escape`, `Alt+SetaEsquerda` e o botão `B` via `navigateBack(navigate)`.
 2. **Um cartão = um único `<button type="button">` (`hub.interactiveCard`):**
    - Em grades de jogos, Gamers, conquistas ou episódios, o cartão inteiro deve
      ser o elemento focável (`<button type="button" className={hub.interactiveCard}>`).
@@ -122,7 +123,7 @@ anatomia padrão de 4 blocos:
 - [ ] A tela continua 100% legível com um papel de parede claro/colorido ativo em todas as telas?
 - [ ] Nenhum `var(--reemuControlFill)` foi usado direto sobre o fundo da página?
 - [ ] O alinhamento lateral/superior bate com a topbar (sem padding duplicado)?
-- [ ] Todo fluxo tem botão `← Voltar` focável pelo controle além do `(B)` / `Esc`?
+- [ ] Todo fluxo permite voltar com `B` e `Esc` e oferece saída visível para o mouse?
 - [ ] Os cartões da grade são `<button type="button">` completos com `aria-label` descritivo?
 - [ ] A busca local tem `data-local-search=""` no `<SearchBox>` para funcionar com `(Y) Buscar`?
 - [ ] Textos adicionados em `pt-BR.ts`, `en.ts` e `es.ts`, sem travessão longo (`U+2014`)?

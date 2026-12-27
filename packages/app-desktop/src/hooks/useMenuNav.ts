@@ -2,12 +2,14 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   adjustEngaged,
+  bindNavFocus,
   closeTopmostOverlay,
   cycleTab,
   disengage,
   engage,
   engagedControl,
   isAdjustable,
+  markNavFocus,
   moveFocus,
   navigateBack,
   pageFocus,
@@ -81,6 +83,7 @@ function textField(el: Element | null): HTMLInputElement | HTMLTextAreaElement |
 }
 
 export function useMenuNav() {
+  useEffect(bindNavFocus, [])
   const navigate = useNavigate()
   const location = useLocation()
   const focus = useFocusStore((s) => s.focus)
@@ -224,14 +227,19 @@ export function useMenuNav() {
         scrollFocusedArea(nav === 'scrollUp' ? -1 : 1)
         return
       }
-      if (nav === lastKind && now - last < 90) return
+      // A repetição acelerada do direcional vem a cada 75 ms. O filtro de
+      // 90 ms dos botões descartaria um pulso sim, outro não.
+      const direction = nav === 'up' || nav === 'down' || nav === 'left' || nav === 'right'
+      if (nav === lastKind && now - last < (direction ? 50 : 90)) return
       last = now
       lastKind = nav
+      // A confirmação pode abrir um menu que move o foco por conta própria.
+      markNavFocus('gamepad')
       // Teclado na tela aberto: ele recebe os pulsos primeiro.
       const kbd = useSearchStore.getState().keyboardNav
       if (kbd && kbd(nav)) {
         if (nav === 'confirm') playUiSound('confirm')
-        else if (['up', 'down', 'left', 'right'].includes(nav)) playUiSound('move')
+        else if (direction) playUiSound('move')
         return
       }
 
@@ -239,8 +247,7 @@ export function useMenuNav() {
       // Som só fora do jogo: no menu de pausa ele continua, com o jogo parado.
       if (nav === 'confirm') playUiSound('confirm')
       else if (nav === 'back') playUiSound('back')
-      else if (nav === 'up' || nav === 'down' || nav === 'left' || nav === 'right')
-        playUiSound('move')
+      else if (direction) playUiSound('move')
 
       if (engagedControl()) {
         if (nav === 'left' || nav === 'down') adjustEngaged(-1)

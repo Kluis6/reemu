@@ -136,59 +136,13 @@ export const useShellStyles = makeStyles({
         "radial-gradient(760px 420px at 8% -8%, var(--reemuAccentSoft), transparent 70%)",
       pointerEvents: "none",
     },
-    // Anel de foco forte pra navegação por controle. `:focus` (não só
-    // `:focus-visible`): o pulso do gamepad vem de um evento Tauri, sem
-    // keydown, então o WebKitGTK não marca `:focus-visible` no `.focus()`
-    // programático — e o usuário não via onde estava o foco.
-    // Cor de marca (verde no tema padrão/claro) — igual ao destaque do item
-    // selecionado no dashboard Xbox de verdade, não um cinza neutro.
-    // Campos, switches, rádios, sliders e os portais do Fluent (menus,
-    // diálogos) ganham o mesmo anel pelo CSS global (`index.css`, seção
-    // "foco") — pedido do usuário, 2026-10-13: o foco padrão em todo
-    // componente focável.
-    "& a:focus, & [tabindex]:focus": {
-      outlineWidth: "3px",
-      outlineStyle: "solid",
-      outlineColor: tokens.colorBrandStroke1,
-      // Na rail ocupa 3 + 3 = 6 de cada lado do item de 50 e cabe nos 9
-      // que sobram dos 68.
-      outlineOffset: `${FOCUS_OFFSET}px`,
-      boxShadow: "none",
-    },
-    // Abas (`<Tab>` do Fluent): são `<button>` sem `tabindex`, então a regra
-    // de cima não pega — valia o anel do próprio Fluent, um `box-shadow`
-    // branco (`colorStrokeFocus2`) em vez da cor de destaque do tema. Mesmo
-    // anel do resto do app; o do Fluent sai.
-    "& .fui-Tab:focus": {
+    // Links, cards e abas da casca seguem o anel do Fluent.
+    "& :is(a, [tabindex], .fui-Tab)[data-fui-focus-visible]": {
       outlineWidth: "3px",
       outlineStyle: "solid",
       outlineColor: tokens.colorBrandStroke1,
       outlineOffset: `${FOCUS_OFFSET}px`,
       boxShadow: "none",
-    },
-    "& .fui-Tab[data-fui-focus-visible]": {
-      boxShadow: "none",
-    },
-    // Botões do Fluent: o foco de teclado deles (`[data-fui-focus-visible]`)
-    // é uma borda + `box-shadow` rente ao botão, sem afastamento. Troca pelo
-    // mesmo anel de cima. `!important`: a regra do Fluent é classe+atributo.
-    "& .fui-Button[data-fui-focus-visible]": {
-      // Griffel não aceita a abreviada `borderColor`; `shorthands` expande nas
-      // quatro bordas.
-      ...shorthands.borderColor("transparent !important"),
-      boxShadow: "none !important",
-      outline: `3px solid ${tokens.colorBrandStroke1} !important`,
-      outlineOffset: `${FOCUS_OFFSET}px !important`,
-    },
-    // Botões focados pelo CONTROLE (ou pelas setas): o `.focus()` da
-    // navegação não liga o `data-fui-focus-visible` do Fluent, então o anel
-    // vem daqui enquanto o `<html>` tem `data-nav-focus` (ver
-    // lib/focusNav.ts — sai no primeiro clique do mouse).
-    ":global(html[data-nav-focus]) & button:focus": {
-      ...shorthands.borderColor("transparent !important"),
-      boxShadow: "none !important",
-      outline: `3px solid ${tokens.colorBrandStroke1} !important`,
-      outlineOffset: `${FOCUS_OFFSET}px !important`,
     },
   },
 
@@ -1368,15 +1322,7 @@ export const useDetailStyles = makeStyles({
       borderRadius: tokens.borderRadiusLarge,
       "--reemuFocusRadius": tokens.borderRadiusLarge,
     },
-    // O `[tabindex]:focus` global do `.app` (useShellStyles) não cobre
-    // `<button>` puro (o `<Button>` do Fluent não recebe `tabindex` — só
-    // `a`/`input`/elementos com `tabindex` explícito ganham o anel dali).
-    // Mesmo par de regras já usado em `usePauseStyles.scrim` (que também
-    // precisa do seu próprio anel): apaga o "halo" nativo do Fluent
-    // (`boxShadow`/`border-color` via `[data-fui-focus-visible]` na própria
-    // raiz `.fui-Button`, não um `::after` como o Card) e desenha o anel
-    // padrão do reemu direto no `:focus` (não só `:focus-visible`: o pulso
-    // do gamepad foca via `.focus()` sem keydown).
+    // Preserve o raio e a borda das ações do destaque ao receber foco.
     "& .fui-Button[data-fui-focus-visible]": {
       // o raio de repouso daqui (o do botão é o padrão do Fluent, então a
       // regra do index.css o levaria ao Medium no foco)
@@ -1387,7 +1333,7 @@ export const useDetailStyles = makeStyles({
     // Hover igual ao foco, como no card de jogo (pedido do usuário): anel e
     // brilho também com o mouse em cima. O brilho é um `::before` do tamanho
     // da borda externa do anel (o mesmo do index.css, regra 4).
-    "& button:focus, & button:hover": {
+    "& button[data-fui-focus-visible], & button:hover": {
       outline: `3px solid ${tokens.colorBrandStroke1} !important`,
       outlineOffset: `${FOCUS_OFFSET}px !important`,
       boxShadow: "none !important",
@@ -1824,18 +1770,17 @@ const TAB_STATES = {
   },
 } as const;
 
-/** Menu de pausa da PlayScreen (fora do `.xb-app`, então tem seu próprio
- *  anel de foco pra navegação por controle). */
+/** Menu de pausa da PlayScreen. */
 export const usePauseStyles = makeStyles({
   // Superfície do OverlayDrawer do menu de pausa: 480 de largura (a variável
   // do Fluent, como a gaveta de Informações da página do jogo). O drawer
   // fica num portal fora do `.xb-app`, então traz o próprio anel de foco
-  // (`:focus`, não só `:focus-visible`: o controle foca via `.focus()`).
+  // pelo mesmo indicador do Tabster usado na janela principal.
   drawer: {
     ["--fui-Drawer--size" as string]: `min(480px, calc(100vw - ${2 * DRAWER_GAP}px))`,
     ...floatingDrawer("left"),
     color: tokens.colorNeutralForeground1,
-    "& a:focus, & button:focus": {
+    "& :is(a, button)[data-fui-focus-visible]": {
       outline: `3px solid ${tokens.colorBrandStroke1} !important`,
       outlineOffset: `${FOCUS_OFFSET}px !important`,
       boxShadow: "none !important",

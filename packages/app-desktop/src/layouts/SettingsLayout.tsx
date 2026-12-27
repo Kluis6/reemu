@@ -18,9 +18,7 @@ import { groupOfSection, hubGroup, SETTINGS_SECTIONS } from "./settingsSections"
 
 const useStyles = makeStyles({
   header: {
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    alignContent: "start",
+    display: "flex",
     // Com o caminho em duas linhas (janela estreita), o Voltar fica na
     // primeira, na altura dos controles da barra.
     alignItems: "start",
@@ -33,11 +31,26 @@ const useStyles = makeStyles({
     // relógio: 134 px medidos sem controle conectado, ~170 com ele): o
     // caminho quebra a linha antes de chegar nela.
     paddingRight: "200px",
+    "@media (max-width: 760px), (max-height: 500px)": {
+      minHeight: `${TARGET_MIN}px`,
+    },
+    "@media (min-width: 561px) and (max-width: 760px), (min-width: 561px) and (max-height: 500px)": {
+      paddingRight: "164px",
+    },
+    "@media (max-width: 560px)": {
+      paddingRight: 0,
+      paddingTop: "40px",
+    },
   },
-  back: { display: "flex" },
+  back: { display: "flex", flexShrink: 0 },
   crumbs: {
+    flexGrow: 1,
     minWidth: 0,
     "& ol": { flexWrap: "wrap", columnGap: tokens.spacingHorizontalS },
+    "@media (max-width: 760px), (max-height: 500px)": {
+      // Em pouco espaço, Voltar e o nome da página ficam sempre à vista.
+      "& ol > li:not(:last-child)": { display: "none" },
+    },
   },
   crumbButton: {
     fontSize: tokens.fontSizeHero700,
@@ -54,6 +67,10 @@ const useStyles = makeStyles({
       lineHeight: tokens.lineHeightBase600,
       whiteSpace: "normal",
       overflowWrap: "anywhere",
+    },
+    "@media (max-width: 760px), (max-height: 500px)": {
+      fontSize: tokens.fontSizeBase500,
+      lineHeight: tokens.lineHeightBase500,
     },
   },
   crumbButtonCompact: {
@@ -181,7 +198,7 @@ export function SettingsLayout() {
     <div className={panel.root}>
       <div className={panel.page}>
         <div className={styles.header}>
-          <div className={styles.back}>{shell?.backButton}</div>
+          <div className={mergeClasses("reemu-settings-back", styles.back)}>{shell?.backButton}</div>
           <Breadcrumb
             className={styles.crumbs}
             // Na raiz (`/settings`) o título é estático e o foco entra direto nos cards;

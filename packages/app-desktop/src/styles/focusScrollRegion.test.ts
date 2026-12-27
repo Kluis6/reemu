@@ -12,10 +12,8 @@ import indexCss from '../index.css?inline'
 // e não abre o atalho `overflow` em `overflow-y`), mas casa os seletores.
 // Então as regras saem do texto e o `matches` diz quais pegam o elemento
 // (com o seletor numa linha só: com quebra de linha o `matches` dele falha).
-//
-// Fica de fora o foco pelo controle (`html[data-nav-focus] ...` dentro de um
-// `:is()`): o happy-dom não casa seletor com combinador ali dentro, e o caso
-// passaria sem provar nada. As exceções da regra valem para os dois focos.
+// O atributo do Fluent permite simular também o foco programático depois de
+// um clique, quando o navegador pode deixar de casar :focus-visible.
 const RULES = [...indexCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map((m) => ({ selector: m[1].trim().replace(/\s+/g, ' '), body: m[2] }))
   .filter((r) => !r.selector.startsWith('@'))
@@ -44,13 +42,13 @@ describe('foco numa área rolável', () => {
   // Sem este controle os casos abaixo passariam também se a leitura das
   // regras ou o `matches` deixassem de funcionar.
   it('controle: um elemento focável comum ganha o overflow aberto e o brilho', () => {
-    const el = focused('<div tabindex="0"></div>')
+    const el = focused('<div data-fui-focus-visible tabindex="0"></div>')
     expect(hits(OPENS_OVERFLOW, el)).not.toEqual([])
     expect(hits(CREATES_BEFORE, el)).not.toEqual([])
   })
 
   it.each(['log', 'region', 'tabpanel'])('role="%s" continua rolando em foco', (role) => {
-    const el = focused(`<div role="${role}" tabindex="0"></div>`)
+    const el = focused(`<div data-fui-focus-visible role="${role}" tabindex="0"></div>`)
     expect(hits(OPENS_OVERFLOW, el)).toEqual([])
     expect(hits(CREATES_BEFORE, el)).toEqual([])
   })

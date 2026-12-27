@@ -1,3 +1,5 @@
+import { createKeyborg, disposeKeyborg, type Keyborg } from 'keyborg'
+
 export type NavDir = 'up' | 'down' | 'left' | 'right'
 
 const FOCUSABLE =
@@ -23,43 +25,51 @@ function navSkipped(el: HTMLElement): boolean {
   return ti === '-1'
 }
 
-/**
- * Marca no `<html>` que o foco está vindo da navegação (controle ou setas):
- * `data-nav-focus`. O `<Button>` do Fluent só desenha foco quando ele vem
- * do TECLADO (`data-fui-focus-visible`), e o `.focus()` daqui não conta —
- * o botão focado pelo controle ficava sem anel. Com a marca, o `.app`
- * (`useShellStyles`) mostra o anel padrão em `button:focus`, e o `index.css`
- * esconde cursor, hover e o botão Voltar. Sai ao mexer ou clicar com o mouse.
- */
+/** O modo de navegação controla o cursor e a restauração de foco entre telas. */
 export const NAV_FOCUS_ATTR = 'data-nav-focus'
-let navFocusListening = false
+let keyborg: Keyborg | undefined
 let lastPointerAt: { x: number; y: number } | null = null
-function markNavFocus() {
-  document.documentElement.setAttribute(NAV_FOCUS_ATTR, '')
+
+export function markNavFocus(source?: 'gamepad' | 'keyboard') {
+  // O pulso do controle chega sem keydown. Avisar o Keyborg antes de focar
+  // permite ao Tabster do Fluent desenhar o mesmo anel, inclusive nos portais.
+  keyborg?.setVal(true)
+  // A restauração de foco e os movimentos internos preservam a origem.
+  if (source || !inNavMode()) document.documentElement.setAttribute(NAV_FOCUS_ATTR, source ?? 'keyboard')
   lastPointerAt = null
-  if (navFocusListening) return
-  navFocusListening = true
+}
+
+export function bindNavFocus() {
+  const instance = createKeyborg(window)
+  keyborg = instance
+  if (inNavMode()) instance.setVal(true)
+  const listeners = new AbortController()
+  const options = { capture: true, passive: true, signal: listeners.signal }
   const leave = () => {
-    if (!document.documentElement.hasAttribute(NAV_FOCUS_ATTR)) return
+    if (!inNavMode()) return
+    instance.setVal(false)
     document.documentElement.removeAttribute(NAV_FOCUS_ATTR)
     notifyNavState()
   }
-  window.addEventListener('pointerdown', leave, { capture: true })
-  window.addEventListener('mousedown', leave, { capture: true })
-  window.addEventListener('touchstart', leave, { capture: true, passive: true })
-  window.addEventListener('wheel', leave, { capture: true, passive: true })
-  // Compara a posição: o sistema pode mandar um primeiro `pointermove` sintético
-  // sem deslocamento ao exibir a janela; qualquer deslocamento real sai do modo controle.
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      if (lastPointerAt && (lastPointerAt.x !== e.clientX || lastPointerAt.y !== e.clientY)) {
-        leave()
-      }
-      lastPointerAt = { x: e.clientX, y: e.clientY }
-    },
-    { capture: true },
-  )
+  window.addEventListener('pointerdown', leave, options)
+  window.addEventListener('mousedown', leave, options)
+  window.addEventListener('touchstart', leave, options)
+  window.addEventListener('wheel', leave, options)
+  window.addEventListener('keydown', (e) => {
+    // O próprio controle envia um Escape sintético para fechar menus.
+    if (e.isTrusted && inNavMode()) markNavFocus('keyboard')
+  }, options)
+  // O sistema pode mandar um primeiro movimento sintético ao exibir a janela.
+  window.addEventListener('pointermove', (e) => {
+    if (lastPointerAt && (lastPointerAt.x !== e.clientX || lastPointerAt.y !== e.clientY)) leave()
+    lastPointerAt = { x: e.clientX, y: e.clientY }
+  }, options)
+
+  return () => {
+    listeners.abort()
+    keyborg = undefined
+    disposeKeyborg(instance)
+  }
 }
 
 /** O foco está vindo do controle ou das setas? */
@@ -191,6 +201,7 @@ export function moveFocus(dir: NavDir) {
   const inRail = !!cur.closest('[data-nav-rail]')
   const pick = (list: HTMLElement[]) => {
     let best: HTMLElement | null = null
+    let bestAligned = false
     let bestScore = Infinity
     for (const el of list) {
       if (el === cur) continue
@@ -202,9 +213,16 @@ export function moveFocus(dir: NavDir) {
       const dy = r.top + r.height / 2 - cy
       const forward = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx
       if (forward <= 2) continue
-      const cross = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy)
+      // Projete o retângulo na direção do movimento. Basta uma parte na
+      // mesma fileira/coluna. Só encostar na borda ainda é uma diagonal.
+      const aligned = vertical
+        ? r.left < c.right && r.right > c.left
+        : r.top < c.bottom && r.bottom > c.top
+      if (bestAligned && !aligned) continue
+      const cross = vertical ? Math.abs(dx) : Math.abs(dy)
       const score = forward + cross * 2.5
-      if (score < bestScore) {
+      if ((aligned && !bestAligned) || score < bestScore) {
+        bestAligned = aligned
         bestScore = score
         best = el
       }

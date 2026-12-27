@@ -35,6 +35,36 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+describe('projeção do direcional', () => {
+  it.each([
+    ['down', '0,0,120,32', '120,40,10,10', '100,160,160,30'],
+    ['up', '0,160,120,32', '120,140,10,10', '100,0,160,30'],
+    ['right', '0,0,32,120', '40,120,10,10', '160,100,30,160'],
+    ['left', '160,0,32,120', '140,120,10,10', '0,100,30,160'],
+  ] as const)('%s prefere o alinhado mesmo com o centro mais longe', (dir, current, diagonal, aligned) => {
+    document.body.innerHTML = `
+      <button id="origem" data-box="${current}"></button>
+      <button id="diagonal" data-box="${diagonal}"></button>
+      <button id="alinhado" data-box="${aligned}"></button>`
+    document.getElementById('origem')!.focus()
+    moveFocus(dir)
+    expect(document.activeElement?.id).toBe('alinhado')
+  })
+
+  it('desempata pela distância e só usa a diagonal quando termina a coluna', () => {
+    document.body.innerHTML = `
+      <button id="origem" data-box="0,0"></button>
+      <button id="longe" data-box="0,90"></button>
+      <button id="perto" data-box="0,40"></button>
+      <button id="diagonal" data-box="50,120"></button>`
+    document.getElementById('origem')!.focus()
+    for (const id of ['perto', 'longe', 'diagonal']) {
+      moveFocus('down')
+      expect(document.activeElement?.id).toBe(id)
+    }
+  })
+})
+
 describe('camada aberta', () => {
   it('o foco não sai do modal para os itens atrás dele', () => {
     document.body.innerHTML = `

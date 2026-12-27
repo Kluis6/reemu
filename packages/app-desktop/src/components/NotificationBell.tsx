@@ -123,7 +123,7 @@ const useStyles = makeStyles({
     borderBottomColor: "transparent",
     borderLeftColor: "transparent",
     backgroundColor: "transparent",
-    ":focus-visible, :global(html[data-nav-focus]) &:focus": {
+    ":focus-visible, &[data-fui-focus-visible]": {
       backgroundColor: tokens.colorNeutralBackground3,
     },
     ":hover, :hover:active": {

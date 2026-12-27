@@ -127,7 +127,7 @@ kbd {
    variáveis CSS do `FluentProvider` (e dos nós de portal), então resolvem em
    qualquer elemento. `!important`: as regras do Fluent (Griffel) vêm depois. */
 
-/* 1. Foco de TECLADO desenhado pelo próprio Fluent: um `::after` com borda
+/* 1. Foco de teclado e controle desenhado pelo próprio Fluent: um `::after` com borda
    sob `[data-fui-focus-visible]` / `[data-fui-focus-within]`
    (`createFocusOutlineStyle`, @fluentui/react-tabster). Mesma caixa, outro
    anel: 3 px a 3 px do elemento, com o brilho. Os cards de jogo e de tema
@@ -146,17 +146,7 @@ kbd {
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent) !important;
 }
 
-/* Botão do Fluent no teclado: ele não usa o `::after` — troca a própria
-   borda e põe um `box-shadow` rente. Vale também nos portais. */
-.fui-Button[data-fui-focus-visible],
-.fui-MenuButton[data-fui-focus-visible],
-.fui-ToggleButton[data-fui-focus-visible] {
-  border-color: transparent !important;
-  outline: 3px solid var(--colorBrandStroke1) !important;
-  outline-offset: 3px !important;
-  box-shadow: none !important;
-}
-
+/* Botões: o Tabster aplica o indicador no gancho do Fluent (styles/buttonHooks.ts). */
 /* O Fluent troca o raio do botão no foco de teclado conforme o tamanho:
    `small` vai para `borderRadiusSmall` e `large` para `borderRadiusLarge`,
    mas em repouso os dois usam `borderRadiusMedium` (@fluentui/react-button
@@ -175,13 +165,8 @@ kbd {
   border-radius: var(--borderRadiusMedium);
 }
 
-/* 1b. Botões com o MESMO foco dos cards de jogo (pedido do usuário,
-   2026-10-29; o card está em `useGameCardStyles`/`FOCUS_GLOW`): anel de 3 px
-   afastado 3 px, vão transparente e um brilho por fora — no mouse em cima,
-   no foco de teclado e no foco pelo controle, como no card. O brilho é um
-   `::before` do tamanho da borda externa do anel (o `box-shadow` do próprio
-   botão pintaria o vão). `position: relative` com especificidade zero
-   (`:where`): o botão que o Griffel posiciona continua como está. */
+/* 1b. A geometria do brilho é fixa. O hover e o indicador do Tabster
+   (styles/buttonHooks.ts) mudam só a cor, como nos cards de jogo. */
 :where(.fui-Button, .fui-MenuButton, .fui-ToggleButton) {
   position: relative;
 }
@@ -211,8 +196,7 @@ kbd {
   pointer-events: none;
 }
 
-:is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):not(:disabled, [aria-disabled="true"]):is(:hover, [data-fui-focus-visible]),
-html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus {
+:is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):not(:disabled, [aria-disabled="true"]):hover {
   border-color: transparent !important;
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
@@ -220,51 +204,22 @@ html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus 
   overflow: visible !important;
 }
 
-:is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):not(:disabled, [aria-disabled="true"]):is(:hover, [data-fui-focus-visible])::before,
-html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  /* o raio do anel (outline a 3 px de distância, 3 de traço): o do botão + 4 (o brilho nasce 2 px por baixo do anel, ver `FOCUS_GLOW`).
-     Com `inherit` os cantos do brilho ficavam mais retos que os do anel. */
-  border-radius: calc(var(--reemuFocusRadius, var(--borderRadiusMedium)) + 4px);
+:is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):not(:disabled, [aria-disabled="true"]):hover::before {
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent);
   pointer-events: none;
 }
 
-/* 2. Foco pelo CONTROLE (ou setas): `moveFocus` marca o `<html>` com
-   `data-nav-focus` (lib/focusNav.ts) e o `.focus()` não liga os atributos
-   do Fluent. O anel vai no elemento focado — ou, quando o foco cai num
-   `<input>` escondido (switch, rádio, checkbox, slider, card selecionável),
-   no componente visível que o contém. Os cards de jogo têm o anel próprio
-   (vão transparente). */
-html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):not(.fui-Card, .fui-Dropdown__button, [role="tabpanel"]):focus,
-html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):focus-within,
-html[data-nav-focus] .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus) {
-  outline: 3px solid var(--colorBrandStroke1) !important;
-  outline-offset: 3px !important;
-  box-shadow: none !important;
-}
-
-/* 2b. Foco de TECLADO (`:focus-visible`) em botões e links que não são do
-   Fluent (linhas e cards-botão, chips): o mesmo anel do controle. Sem esta
-   regra eles ganhavam só o brilho (regra 4) e o contorno escuro padrão do
-   navegador (print do usuário, 2026-12-24, lista de núcleos do onboarding).
-   Os de fora são os mesmos do hover (regra 5): os do Fluent têm a 1b, e
-   itens de menu, carrossel e campos têm anel próprio. */
-:is(a[href], button, [role="button"], [role="tab"]):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
+/* Componente visível que contém o input focado. O bloco de opção
+   desenha o próprio anel no lugar do interruptor interno. */
+:is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(.reemu-block *):has([data-fui-focus-visible]),
+.fui-Card:not([role="button"]):has(> .fui-Card__checkbox[data-fui-focus-visible]),
+/* Controles nativos também podem receber o foco programático do direcional. */
+:is(a[href], button, [role="button"], [role="tab"], [tabindex]:not(i)):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
   .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
-  [role="menuitemcheckbox"], [role="option"], [role="treeitem"], [role="tabpanel"], .reemu-quiet-focus):focus-visible {
+  [role="menuitemcheckbox"], [role="option"], [role="treeitem"], [role="tabpanel"], .reemu-quiet-focus):is(:focus-visible, [data-fui-focus-visible]) {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
   box-shadow: none !important;
-}
-
-/* Botão do Fluent pelo controle: a borda some como no foco de teclado
-   (regra acima do 2) — antes a borda cinza ficava dentro do anel só no
-   controle (botões-pílula da página inicial, pedido do usuário). */
-html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus {
-  border-color: transparent !important;
 }
 
 /* Diálogos com as mesmas camadas do card das Configurações (`SettingsLayout`):
@@ -296,34 +251,23 @@ html[data-nav-focus] :is(.fui-Button, .fui-MenuButton, .fui-ToggleButton):focus 
   line-height: var(--lineHeightBase400);
 }
 
-/* 2b. Cabeçalho do `Accordion` (grupos do pacote de shaders, licenças): é um
-   `<button>` comum, de cantos retos. Pelo teclado o Fluent desenha o anel no
-   `::after` (regra 1, arredondado e com brilho); pelo controle caía na regra 2
-   e saía um anel RETO, sem brilho e sem fundo (print do usuário, 2026-11-14).
-   Agora os dois focos são iguais: cantos médios (o `outline` segue o raio), o
-   brilho do anel e, no foco e no hover, o fundo de item em destaque. */
+/* O anel do acordeão segue os cantos do botão. */
 .fui-AccordionHeader__button {
   border-radius: var(--borderRadiusMedium);
 }
 
 .fui-AccordionHeader__button:hover,
-.fui-AccordionHeader__button[data-fui-focus-visible],
-html[data-nav-focus] .fui-AccordionHeader__button:focus {
+.fui-AccordionHeader__button[data-fui-focus-visible] {
   background-color: var(--colorNeutralBackground1Hover);
 }
 
 /* mais específico que a regra 2, que zera o `box-shadow` com `!important` */
-html[data-nav-focus] .fui-AccordionHeader .fui-AccordionHeader__button.fui-AccordionHeader__button:focus {
+.fui-AccordionHeader .fui-AccordionHeader__button.fui-AccordionHeader__button[data-fui-focus-visible] {
   box-shadow: 0 0 12px color-mix(in srgb, var(--colorBrandStroke1) 45%, transparent) !important;
 }
 
-/* 3. Campos (texto, busca, área de texto, seletor): o anel em volta do
-   campo inteiro quando o foco é visível — num campo de texto o foco é
-   sempre visível (é onde se digita), e no controle entra pela regra 2 de
-   novo, aqui no componente. A borda e a barra de baixo do Fluent saem
-   com o anel (regra logo abaixo da borda dos campos). */
-:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):has(:focus-visible),
-html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):focus-within {
+/* 3. O anel envolve o campo que contém o controle focado. */
+:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):has(:is(:focus-visible, [data-fui-focus-visible])) {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
   box-shadow: none !important;
@@ -347,17 +291,13 @@ html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select,
    campo está com o anel (regra 3). O `Select` desenha a borda no `<select>`
    de dentro (`.fui-Select__select`). Botões e links com borda própria (chips,
    cards de save) seguem a mesma regra — os do Fluent já estão na 1b. */
-:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search):has(:focus-visible),
-html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search):focus-within,
-.fui-Select:has(:focus-visible) .fui-Select__select,
-html[data-nav-focus] .fui-Select:focus-within .fui-Select__select,
-:is(button, a[href], [tabindex]:not(i)):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton):focus-visible,
-html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):not(.fui-Card):focus {
+:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search):has(:is(:focus-visible, [data-fui-focus-visible])),
+.fui-Select:has(:is(:focus-visible, [data-fui-focus-visible])) .fui-Select__select,
+:is(button, a[href], [tabindex]:not(i)):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton):is(:focus-visible, [data-fui-focus-visible]) {
   border-color: transparent !important;
 }
 
-:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search, [data-fui-focus-within]):has(:focus-visible)::after,
-html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search, [data-fui-focus-within]):focus-within::after {
+:is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):not(.reemu-no-ring, .reemu-list-search, [data-fui-focus-within]):has(:is(:focus-visible, [data-fui-focus-visible]))::after {
   opacity: 0;
 }
 
@@ -369,18 +309,18 @@ html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select,
      encolhe pro conteúdo (sem mexer no layout: o conteúdo já é à esquerda).
    - Itens de menu/lista ficam dentro de uma caixa com `overflow` (o popover):
      o anel vai pra DENTRO do item (−3 px), senão era cortado. */
-html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):focus-within,
+:is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):has([data-fui-focus-visible]),
 .fui-Slider:has([data-nav-engaged]) {
   border-radius: var(--borderRadiusMedium);
 }
 
-html[data-nav-focus] .fui-Switch:focus-within {
+.fui-Switch:has([data-fui-focus-visible]) {
   width: fit-content;
 }
 
 /* `[tabindex]:not(.fui-Card)` só pra ganhar da regra geral do controle
    (mais específica que um `:is([role])`). */
-html[data-nav-focus] :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="treeitem"])[tabindex]:not(.fui-Card):focus {
+:is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="treeitem"])[tabindex]:not(.fui-Card)[data-fui-focus-visible] {
   outline-offset: -3px !important;
   box-shadow: none !important;
 }
@@ -413,14 +353,12 @@ html[data-nav-focus] :is([role="menuitem"], [role="menuitemradio"], [role="menui
    o que passa da borda (`overflow: hidden`). O anel padrão (3 px a 3 px, com
    o brilho) vai no PRÓPRIO carrossel, que não é cortado; o botão em si fica
    sem anel. */
-html[data-nav-focus] .fui-CarouselCard>button:not(.fui-Card):focus,
-.fui-CarouselCard>button:focus-visible {
+.fui-CarouselCard>button:is(:focus-visible, [data-fui-focus-visible]) {
   outline: none !important;
   box-shadow: none !important;
 }
 
-html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
-.fui-Carousel:has(.fui-CarouselCard > button:focus-visible) {
+.fui-Carousel:has(.fui-CarouselCard > button:is(:focus-visible, [data-fui-focus-visible])) {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
   box-shadow: none !important;
@@ -440,8 +378,7 @@ html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
 /* Painel que recebe o foco só para o anel não aparecer no 1º campo ao abrir
    (modal "Onde aplicar o shader"): o painel em si nunca mostra anel. Mais
    específica que a regra 2 (`[tabindex]:focus` no modo controle). */
-html .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus,
-html[data-nav-focus] .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus {
+html .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus {
   outline: none !important;
   box-shadow: var(--shadow64) !important;
 }
@@ -450,8 +387,7 @@ html[data-nav-focus] .reemu-quiet-focus.reemu-quiet-focus[tabindex]:focus {
 }
 
 /* Campos com `reemu-no-ring` dispensam o anel externo. */
-.reemu-no-ring:has(:focus-visible),
-html[data-nav-focus] .reemu-no-ring:focus-within {
+.reemu-no-ring:has(:is(:focus-visible, [data-fui-focus-visible])) {
   outline: none !important;
   box-shadow: none !important;
 }
@@ -472,7 +408,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
 /* 4. Botões do Fluent ficam de fora do `:focus-visible` genérico abaixo: o
    navegador marca como visível o foco que um drawer ou diálogo põe sozinho
    ao abrir, e o brilho aparecia sem o anel (que segue o atributo do Fluent).
-   O deles vem da regra 1b.
+   O gancho do Fluent cuida do brilho deles (styles/buttonHooks.ts).
 
    Brilho do foco POR FORA do anel, igual ao card de jogo (pedido do
    usuário, 2026-10-16: todos os focos iguais ao do card de jogo). O anel é
@@ -480,7 +416,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    externa do anel (−6 px), então o vão entre o elemento e o anel fica
    transparente — com `box-shadow` no próprio elemento o brilho pintava o
    vão. Vale onde o anel aparece: foco de teclado (`:focus-visible` e o
-   `data-fui-focus-visible` do Fluent), foco do controle (`data-nav-focus`),
+   `data-fui-focus-visible` do Fluent), para teclado e controle,
    links/`[tabindex]` e abas (o anel deles aparece em qualquer foco). Fica
    de fora quem tem anel próprio ou por dentro: card de jogo, itens de
    menu/lista, slide do carrossel. Também ficam de fora as áreas que rolam
@@ -492,12 +428,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    do `fixed` e ele subia para o topo da janela. `::before` livre nesses componentes
    (conferido no DOM); a posição relativa vai em `:where` (especificidade 0),
    então quem já é `absolute` continua `absolute`. */
-:where(.fui-Button[data-fui-focus-visible],
-  .fui-MenuButton[data-fui-focus-visible],
-  .fui-ToggleButton[data-fui-focus-visible],
-  :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
-  html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
-  :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus):not(.fui-Card, .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
+:where(:is(a[href], button, [tabindex]:not([tabindex="-1"]), .fui-Tab):is(:focus-visible, [data-fui-focus-visible]):not(.fui-Button, .fui-MenuButton, .fui-ToggleButton)):not(.fui-Card, .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button, .fui-CarouselButton) {
   position: relative;
@@ -511,35 +442,21 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    (`overflow: hidden` — o Button do Fluent, o Card, a Tab) o esconderia.
    Enquanto em foco, deixa aparecer (o texto já corta com reticências no
    próprio rótulo). */
-:is(.fui-Button[data-fui-focus-visible],
-  .fui-MenuButton[data-fui-focus-visible],
-  .fui-ToggleButton[data-fui-focus-visible],
-  :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
-  html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
-  :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus,
-  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):focus-within,
+:is(:is(a[href], button, [tabindex]:not([tabindex="-1"]), .fui-Tab):is(:focus-visible, [data-fui-focus-visible]):not(.fui-Button, .fui-MenuButton, .fui-ToggleButton),
+  :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):has([data-fui-focus-visible]),
   .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus),
-  :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
-  html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
-  html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
-  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
+  :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:is(:focus-visible, [data-fui-focus-visible])),
+  .fui-Carousel:has(.fui-CarouselCard > button:is(:focus-visible, [data-fui-focus-visible]))):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button) {
   overflow: visible !important;
 }
 
-:is(.fui-Button[data-fui-focus-visible],
-  .fui-MenuButton[data-fui-focus-visible],
-  .fui-ToggleButton[data-fui-focus-visible],
-  :is(a[href], button:not(.fui-Button, .fui-MenuButton, .fui-ToggleButton), [tabindex]:not([tabindex="-1"])):focus-visible,
-  html[data-nav-focus] :is(button, a[href], [tabindex]:not(i)):focus,
-  :is(a[href], [tabindex]:not([tabindex="-1"]), .fui-Tab):focus,
-  html[data-nav-focus] :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):focus-within,
+:is(:is(a[href], button, [tabindex]:not([tabindex="-1"]), .fui-Tab):is(:focus-visible, [data-fui-focus-visible]):not(.fui-Button, .fui-MenuButton, .fui-ToggleButton),
+  :is(.fui-Switch, .fui-Radio, .fui-Checkbox, .fui-Slider):not(:where(.reemu-block .fui-Switch)):has([data-fui-focus-visible]),
   .fui-Card:not([role="button"]):has(> .fui-Card__checkbox:focus),
-  :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:focus-visible),
-  html[data-nav-focus] :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):focus-within,
-  html[data-nav-focus] .fui-Carousel:has(.fui-CarouselCard > button:focus),
-  .fui-Carousel:has(.fui-CarouselCard > button:focus-visible)):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
+  :is(.fui-Input, .fui-Textarea, .fui-SearchBox, .fui-Select, .fui-Dropdown, .fui-Combobox):not(.reemu-no-ring):has(:is(:focus-visible, [data-fui-focus-visible])),
+  .fui-Carousel:has(.fui-CarouselCard > button:is(:focus-visible, [data-fui-focus-visible]))):not(.fui-Card[role="button"], .fui-Card__checkbox, input, textarea, select, .fui-Dropdown__button, [role="tabpanel"], [role="log"], [role="region"], .reemu-quiet-focus,
   [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"],
   [role="treeitem"], .fui-CarouselCard > button)::before {
   content: "";
@@ -564,8 +481,7 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
    - card selecionável (temas): anel no card;
    - itens de menu e lista: anel por dentro do item (o popover corta o de fora);
    - carrossel da Início: anel no carrossel.
-   Com o controle em uso (`data-nav-focus`) o `body` ignora o mouse, então o
-   hover não briga com o foco do controle. Desabilitado fica de fora. */
+   Os controles desabilitados ficam de fora. */
 :is(a[href], button, [role="button"], [role="tab"]):not(.fui-Card, .fui-Button, .fui-MenuButton, .fui-ToggleButton,
   .fui-Dropdown__button, .fui-CarouselCard > button, [role="menuitem"], [role="menuitemradio"],
   [role="menuitemcheckbox"], [role="option"], [role="treeitem"], :disabled, [aria-disabled="true"]):hover,
@@ -632,12 +548,23 @@ html[data-nav-focus] .reemu-no-ring:focus-within {
   pointer-events: none;
 }
 
-/* Controle em uso (`data-nav-focus`, ver lib/focusNav.ts): esconde só o cursor
-   até o mouse se mexer ou clicar; mantém `pointer-events` e o botão Voltar
-   visíveis para nunca bloquear cliques nem esconder como sair da tela. */
+/* Controle e setas escondem o cursor sem bloquear cliques. */
 html[data-nav-focus],
 html[data-nav-focus] * {
   cursor: none !important;
+}
+
+/* Com B disponível, o título da página ou o caminho de Configurações
+   ocupa o espaço da seta. A busca mantém sua posição. */
+html[data-nav-focus="gamepad"] .reemu-app:has(.reemu-hints) {
+  & .reemu-nav-back {
+    visibility: hidden;
+  }
+
+  & .reemu-settings-back,
+  & .reemu-nav-back:has(+ h1) {
+    display: none;
+  }
 }
 
 /* Seletor ou slider em ajuste com o controle (A entra, B sai). */
@@ -762,14 +689,12 @@ label,
 }
 
 /* Bloco de opção: o foco contorna o bloco inteiro, não o `Switch` de dentro. */
-.reemu-block:has(:focus-visible),
-html[data-nav-focus] .reemu-block:focus-within {
+.reemu-block:has(:is(:focus-visible, [data-fui-focus-visible])) {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: 3px !important;
 }
 
-.reemu-block :is(.fui-Switch, .fui-Slider):has(:focus-visible),
-html[data-nav-focus] .reemu-block :is(.fui-Switch, .fui-Slider):focus-within {
+.reemu-block :is(.fui-Switch, .fui-Slider):has(:is(:focus-visible, [data-fui-focus-visible])) {
   outline: none !important;
 }
 
@@ -779,8 +704,7 @@ html[data-nav-focus] .reemu-block :is(.fui-Switch, .fui-Slider):focus-within {
 }
 
 /* O botão Anexar fica dentro do campo e usa o anel na área clicável. */
-.fui-Button.reemu-chat-attach:not(:disabled):is(:hover, :focus-visible, [data-fui-focus-visible]),
-html[data-nav-focus] .fui-Button.reemu-chat-attach:not(:disabled):focus {
+.fui-Button.reemu-chat-attach:not(:disabled):is(:hover, :focus-visible, [data-fui-focus-visible]) {
   outline: 3px solid var(--colorBrandStroke1) !important;
   outline-offset: -3px !important;
 }
