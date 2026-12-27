@@ -85,8 +85,14 @@ const useStyles = makeStyles({
   fill: {
     height: `calc(100% + ${M.PAGE_PAD_B - M.SAFE_Y}px)`,
     marginBottom: `-${M.PAGE_PAD_B - M.SAFE_Y}px`,
+    [M.STACK_SHADERS]: { height: 'auto', marginBottom: 0 },
   },
-  columnsBox: { flexGrow: 1, minHeight: '200px', containerType: 'size' },
+  columnsBox: {
+    flexGrow: 1,
+    minHeight: '200px',
+    containerType: 'size',
+    [M.STACK_SHADERS]: { containerType: 'normal' },
+  },
   // Opções na 1ª coluna, prévia na 2ª, na altura inteira do card: a lista
   // rola por dentro e a prévia cobre o espaço que sobra (pedido do usuário).
   columns: {
@@ -95,6 +101,12 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'minmax(320px, 5fr) minmax(0, 6fr)',
     gridTemplateRows: 'minmax(0, 1fr)',
     columnGap: '48px',
+    [M.STACK_SHADERS]: {
+      height: 'auto',
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateRows: 'clamp(210px, 65vh, 400px) auto',
+      rowGap: tokens.spacingVerticalL,
+    },
   },
   // A altura da linha é a da prévia: as opções não contam (`contain: size`)
   // e esticam até ela, com a lista rolando dentro — terminam junto com a

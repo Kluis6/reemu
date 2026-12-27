@@ -121,10 +121,19 @@ describe('appearanceGroup', () => {
     expect(await exportAppearance()).toEqual(before)
   })
 
+  it('restaura todas as escalas de acessibilidade acima de 130% ao sincronizar', async () => {
+    await configured()
+    const doc = await exportAppearance()
+    for (const uiScale of [1.5, 1.75, 2]) {
+      await applyAppearance({ ...doc, uiScale })
+      expect((await exportAppearance()).uiScale).toBe(uiScale)
+    }
+  })
+
   it('valor que esta versão não oferece deixa o desta máquina', async () => {
     await configured()
     const before = await exportAppearance()
-    await applyAppearance({ ...before, uiScale: 1.5, overscan: 7, uiSounds: true })
+    await applyAppearance({ ...before, uiScale: 2.5, overscan: 7, uiSounds: true })
     expect(await exportAppearance()).toEqual({ ...before, uiSounds: true })
   })
 })

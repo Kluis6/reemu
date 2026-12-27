@@ -1,6 +1,6 @@
 /**
  * Métricas do "modo Xbox", em epx (pixel efetivo). Com a escala de
- * lib/uiScale.ts, 1 px do CSS = 1 epx e a tela lógica tem pelo menos
+ * lib/uiScale.ts, 1 px do CSS = 1 epx e, na escala padrão, a tela de referência tem
  * 1280×720 (`BASE_W` × `BASE_H`). Por isso os valores aqui são fixos:
  * crescem com a tela pelo zoom, nunca por `vw`.
  *
@@ -12,6 +12,9 @@
  */
 
 import { BASE_W } from "../lib/uiScale";
+
+/** A prévia e a lista de shaders passam a compartilhar a rolagem do painel. */
+export const STACK_SHADERS = "@media (max-width: 960px), (max-height: 500px)";
 
 /** Margem lateral do conteúdo: 47 epx dos dois lados, como os cards do
  *  Xbox (da rail até o 1º card e do último card até a borda). */

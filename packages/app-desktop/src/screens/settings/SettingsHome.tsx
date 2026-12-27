@@ -50,9 +50,14 @@ const useStyles = makeStyles({
     scrollbarWidth: "none",
     padding: `${RING}px`,
     margin: `-${RING}px`,
+    // A margem negativa não pode ultrapassar a folga do painel compacto.
+    "@media (max-width: 760px), (max-height: 500px)": {
+      margin: "-12px",
+      padding: "12px",
+      gridAutoRows: "auto",
+    },
     "@media (max-width: 640px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
-      gridAutoRows: cardRowHeight(1),
     },
   },
   // `<a>`: ganha o anel de foco global do app (controle/teclado). Card
@@ -121,6 +126,7 @@ const useStyles = makeStyles({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    "@media (max-width: 760px), (max-height: 500px)": { whiteSpace: "normal" },
   },
   title: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, minWidth: 0 },
   badge: { flexShrink: 0 },
@@ -128,6 +134,7 @@ const useStyles = makeStyles({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    "@media (max-width: 760px), (max-height: 500px)": { whiteSpace: "normal" },
   },
 });
 

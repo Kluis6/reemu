@@ -694,6 +694,8 @@ pub fn run() {
             system::set_run_ahead_settings,
             system::get_controller_driver,
             system::set_controller_driver,
+            system::get_nav_acceleration,
+            system::set_nav_acceleration,
             system::set_tray_labels,
             commands::shutdown_system,
             commands::restart_system,

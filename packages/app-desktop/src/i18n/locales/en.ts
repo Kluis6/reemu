@@ -134,11 +134,14 @@ const en: Messages = {
     uiScale: {
       title: 'Interface size',
       description:
-        'The interface already fits the screen with Xbox proportions. Compact for a desk monitor, Default for a TV, Large and Larger for viewing from farther away.',
+        'Enlarge text, icons and controls up to 200%. Larger sizes show fewer items at a time.',
       compact: 'Compact',
       default: 'Default',
       large: 'Large',
       larger: 'Larger',
+      extraLarge: 'Extra large',
+      huge: 'Huge',
+      maximum: 'Maximum',
     },
     theme: {
       title: 'Themes',
@@ -1210,6 +1213,8 @@ const en: Messages = {
     highContrast: 'High contrast',
     highContrastHint: 'Uses the high contrast theme. Turning it off brings back the theme you had before.',
     navLoop: 'Wrap around in lists',
+    navAcceleration: 'Speed up when holding a direction',
+    navAccelerationHint: 'In menus, hold the D-pad or left stick to move faster after four repeats.',
     navLoopHint: 'In menus and lists, moving past the last item goes to the first (and from the first to the last). Grids don’t wrap.',
   },
   system: {

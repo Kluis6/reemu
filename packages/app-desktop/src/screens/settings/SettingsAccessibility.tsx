@@ -1,9 +1,11 @@
 import { makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BlockGroup, SelectBlock, ToggleBlock } from "../../components/SettingBlock";
 import { getNavLoop, setNavLoop } from "../../lib/focusNav";
 import { isHighContrast, setHighContrast } from "../../lib/highContrast";
+import { getNavAcceleration, setNavAcceleration } from "../../lib/tauri";
 import { errorToast } from "../../lib/toast";
 import { getReduceMotion, setReduceMotion } from "../../lib/uiPrefs";
 import { getUiScale, setUiScale, UI_SCALES } from "../../lib/uiScale";
@@ -26,8 +28,7 @@ const useStyles = makeStyles({
  * - Visão: tamanho da interface (XAG 101, texto redimensionável), alto
  *   contraste (XAG 102) e reduzir movimento (XAG 117; no Windows, "efeitos
  *   visuais" fica em Visão);
- * - Interação: voltar ao início nas listas lineares, com opção de desligar
- *   (XAG 112).
+ * - Interação: volta ao início nas listas (XAG 112) e aceleração do direcional.
  * O tamanho da interface e "Reduzir movimento" ficavam em Sistema › Opções.
  */
 export function SettingsAccessibility() {
@@ -47,6 +48,17 @@ export function AccessibilityOptions({ className }: { className?: string }) {
   const [uiScale, setUiScaleState] = useState(getUiScale);
   const [reduceMotion, setReduceMotionState] = useState(getReduceMotion);
   const [navLoop, setNavLoopState] = useState(getNavLoop);
+  const qc = useQueryClient();
+  const acceleration = useQuery({
+    queryKey: ["nav-acceleration"],
+    queryFn: getNavAcceleration,
+    retry: false,
+  });
+  const saveAcceleration = useMutation({
+    mutationFn: setNavAcceleration,
+    onSuccess: (_, enabled) => qc.setQueryData(["nav-acceleration"], enabled),
+    onError: (e) => push(errorToast(e, "saveSystemSettings")),
+  });
 
   return (
     <div className={mergeClasses(s.root, className)}>
@@ -90,6 +102,16 @@ export function AccessibilityOptions({ className }: { className?: string }) {
           onChange={(on) => {
             setNavLoopState(on);
             setNavLoop(on);
+          }}
+        />
+        <ToggleBlock
+          label={t("accessibility.navAcceleration")}
+          description={t("accessibility.navAccelerationHint")}
+          checked={saveAcceleration.isPending ? saveAcceleration.variables : !!acceleration.data}
+          disabled={acceleration.data === undefined}
+          busy={saveAcceleration.isPending}
+          onChange={(enabled) => {
+            if (!saveAcceleration.isPending) saveAcceleration.mutate(enabled);
           }}
         />
       </BlockGroup>

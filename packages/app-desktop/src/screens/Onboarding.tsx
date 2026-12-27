@@ -114,10 +114,45 @@ const useStyles = makeStyles({
     // modal é centralizado, então a altura deixa 79px livres embaixo
     // (25 + 42 + 12 de folga) dos dois lados: 100vh - 2 × 79.
     height: 'min(760px, calc(100vh - 158px))',
+    '@media (max-height: 500px)': {
+      height: 'calc(100vh - 24px)',
+      maxHeight: 'none',
+      padding: tokens.spacingHorizontalM,
+      ':global(body:has(.reemu-hints))': {
+        height: 'calc(100vh - 76px)',
+        bottom: '52px',
+      },
+    },
     boxSizing: 'border-box',
     display: 'flex',
   },
-  body: { flexGrow: 1, gridTemplateRows: 'auto 1fr auto' },
+  body: {
+    flexGrow: 1,
+    minWidth: 0,
+    gridTemplateRows: 'auto minmax(0, 1fr) auto',
+    // O Fluent muda a grade e empilha as ações abaixo de 480 px.
+    // Mantenha o conteúdo entre o título e os botões ao mudar o zoom.
+    '@media (max-height: 500px), (max-width: 720px)': {
+      minHeight: 0,
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateAreas: '"title" "content" "actions"',
+      rowGap: tokens.spacingVerticalS,
+      '& > .fui-DialogTitle': { gridArea: 'title' },
+      '& > .fui-DialogContent': {
+        gridArea: 'content',
+        minHeight: 0,
+        overflowY: 'auto',
+        '& > *': { flexShrink: 0 },
+      },
+      '& > .fui-DialogActions': {
+        gridArea: 'actions',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        '& > button': { minWidth: '0 !important', width: 'auto' },
+      },
+    },
+  },
   content: {
     display: 'flex',
     flexDirection: 'column',
@@ -129,6 +164,10 @@ const useStyles = makeStyles({
   welcome: {
     display: 'grid',
     gridTemplateColumns: 'minmax(240px, 2fr) 3fr',
+    '@media (max-width: 720px), (max-height: 500px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      '& > :last-child': { display: 'none' },
+    },
     // o dobro do maior token (XXXL = 32): as colunas respiram (pedido do
     // usuário)
     columnGap: `calc(${tokens.spacingHorizontalXXXL} * 2)`,
@@ -138,7 +177,7 @@ const useStyles = makeStyles({
   langs: {
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: 'center',
+    justifyContent: 'safe center',
     rowGap: tokens.spacingVerticalM,
   },
   // "Escolha o idioma" mais afastado dos botões que da lista entre si

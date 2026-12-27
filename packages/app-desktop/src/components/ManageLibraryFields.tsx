@@ -36,6 +36,13 @@ const useStyles = makeStyles({
     alignItems: "center",
     columnGap: tokens.spacingHorizontalL,
     "& > :nth-child(3)": { textAlign: "right", whiteSpace: "nowrap" },
+    "@media (max-width: 800px)": {
+      gridTemplateColumns: "auto minmax(0, 1fr) auto auto",
+      rowGap: tokens.spacingVerticalS,
+      columnGap: tokens.spacingHorizontalS,
+      "& > :nth-child(2)": { overflowWrap: "anywhere" },
+      "& > :nth-child(4)": { gridRow: "2", gridColumn: "1 / -1", minWidth: 0 },
+    },
   },
   srcRow: {
     display: "flex",
@@ -83,14 +90,16 @@ const useStyles = makeStyles({
   // mesma linha (pedido do usuário, 2026-11-10)
   header: {
     display: "flex",
+    flexWrap: "wrap",
+    rowGap: tokens.spacingVerticalS,
     alignItems: "center",
     justifyContent: "space-between",
     columnGap: tokens.spacingHorizontalM,
     marginBottom: "12px",
   },
   // o traço da aba ativa começa na borda das faixas (ver SettingsLibrary)
-  tabs: { marginLeft: "-3px" },
-  headerActions: { display: "flex", columnGap: tokens.spacingHorizontalS },
+  tabs: { marginLeft: "-3px", flexWrap: "wrap" },
+  headerActions: { display: "flex", gap: tokens.spacingHorizontalS, flexWrap: "wrap" },
 });
 
 /**

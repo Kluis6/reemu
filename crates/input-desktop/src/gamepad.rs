@@ -11,6 +11,7 @@ use crate::{capture, held, mappings};
 use core_loader_desktop::{AnalogState, RetroPadState};
 use domain::input::{RawInputEvent, RetroPadButton};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Fora deste módulo do centro, o stick esquerdo conta como direção do d-pad.
@@ -20,6 +21,42 @@ const STICK_THRESHOLD: f32 = 0.5;
 /// intervalo entre repetições.
 const NAV_REPEAT_DELAY: Duration = Duration::from_millis(380);
 const NAV_REPEAT_EVERY: Duration = Duration::from_millis(150);
+const NAV_REPEAT_FAST: Duration = Duration::from_millis(75);
+static NAV_ACCELERATION: AtomicBool = AtomicBool::new(false);
+
+/// Preferência de navegação dos menus compartilhada com a thread de leitura.
+pub fn set_nav_acceleration(enabled: bool) {
+    NAV_ACCELERATION.store(enabled, Ordering::Relaxed);
+}
+
+#[derive(Default)]
+struct DirectionRepeat {
+    next: Option<Instant>,
+    repeats: u8,
+}
+
+impl DirectionRepeat {
+    fn pulse(&mut self, held: bool, now: Instant, accelerate: bool) -> bool {
+        if !held {
+            *self = Self::default();
+            return false;
+        }
+        let interval = match self.next {
+            None => NAV_REPEAT_DELAY,
+            Some(next) if now < next => return false,
+            Some(_) => {
+                self.repeats = self.repeats.saturating_add(1);
+                if accelerate && self.repeats >= 4 {
+                    NAV_REPEAT_FAST
+                } else {
+                    NAV_REPEAT_EVERY
+                }
+            }
+        };
+        self.next = Some(now + interval);
+        true
+    }
+}
 
 /// Rolagem pelo stick direito (pedido do usuário, 2026-11-14): fora desta
 /// fração do raio o stick rola a tela, um pulso por intervalo, mais rápido
@@ -277,9 +314,9 @@ pub struct GamepadPoller {
     hat: HashMap<PadId, (f32, f32)>,
     /// Último conjunto RetroPad aplicado por porta — pro diff de press/release.
     applied: HashMap<usize, HashSet<RetroPadButton>>,
-    /// Auto-repeat da navegação de menu: direção segurada → instante do
-    /// próximo pulso.
-    nav_repeat: HashMap<NavPulse, Instant>,
+    /// Cada direção do menu tem seu próprio atraso e ritmo de repetição.
+    nav_repeat: [DirectionRepeat; 4],
+    scroll_repeat: HashMap<NavPulse, Instant>,
     /// Estado anterior de A/B (confirm/back) — pulso só na borda de subida.
     nav_confirm_down: bool,
     nav_search_down: bool,
@@ -327,7 +364,8 @@ impl GamepadPoller {
             rstick: HashMap::new(),
             hat: HashMap::new(),
             applied: HashMap::new(),
-            nav_repeat: HashMap::new(),
+            nav_repeat: Default::default(),
+            scroll_repeat: HashMap::new(),
             nav_confirm_down: false,
             nav_search_down: false,
             nav_context_down: false,
@@ -354,26 +392,16 @@ impl GamepadPoller {
         }
         let mut out = Vec::new();
         let now = Instant::now();
-        for (idx, dir) in [
+        let accelerate = NAV_ACCELERATION.load(Ordering::Relaxed);
+        let directions = [
             (15u32, NavPulse::Up),
             (16, NavPulse::Down),
             (17, NavPulse::Left),
             (18, NavPulse::Right),
-        ] {
-            if held.contains(&idx) {
-                match self.nav_repeat.get(&dir) {
-                    None => {
-                        out.push(dir);
-                        self.nav_repeat.insert(dir, now + NAV_REPEAT_DELAY);
-                    }
-                    Some(&next) if now >= next => {
-                        out.push(dir);
-                        self.nav_repeat.insert(dir, now + NAV_REPEAT_EVERY);
-                    }
-                    _ => {}
-                }
-            } else {
-                self.nav_repeat.remove(&dir);
+        ];
+        for (repeat, (idx, dir)) in self.nav_repeat.iter_mut().zip(directions) {
+            if repeat.pulse(held.contains(&idx), now, accelerate) {
+                out.push(dir);
             }
         }
         let confirm = held.contains(&0);
@@ -441,14 +469,15 @@ impl GamepadPoller {
             (NavPulse::ScrollDown, ry <= -SCROLL_THRESHOLD),
         ] {
             if !active {
-                self.nav_repeat.remove(&dir);
+                self.scroll_repeat.remove(&dir);
                 continue;
             }
-            match self.nav_repeat.get(&dir) {
+            match self.scroll_repeat.get(&dir) {
                 Some(&next) if now < next => {}
                 _ => {
                     out.push(dir);
-                    self.nav_repeat.insert(dir, now + scroll_interval(ry.abs()));
+                    self.scroll_repeat
+                        .insert(dir, now + scroll_interval(ry.abs()));
                 }
             }
         }
@@ -682,6 +711,27 @@ impl GamepadPoller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direcao_acelera_so_depois_de_quatro_repeticoes_e_reinicia_ao_soltar() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for accelerate in [false, true] {
+            let mut dir = DirectionRepeat::default();
+            assert!(dir.pulse(true, start, accelerate));
+            for ms in [380, 530, 680, 830] {
+                assert!(!dir.pulse(true, at(ms - 1), accelerate));
+                assert!(dir.pulse(true, at(ms), accelerate));
+            }
+            assert_eq!(dir.pulse(true, at(905), accelerate), accelerate);
+            assert!(dir.pulse(true, at(980), accelerate));
+            assert!(!dir.pulse(false, at(990), accelerate));
+            assert!(dir.pulse(true, at(1000), accelerate));
+            assert!(!dir.pulse(true, at(1379), accelerate));
+            assert!(dir.pulse(true, at(1380), accelerate));
+            assert!(!dir.pulse(true, at(1455), accelerate));
+        }
+    }
 
     #[test]
     fn rolagem_mais_rapida_quanto_mais_inclinado() {

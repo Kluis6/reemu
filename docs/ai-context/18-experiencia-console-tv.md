@@ -242,7 +242,7 @@ na largura de 2000, barra lateral de 107, texto de ~22, controles de ~50.
 - **Margem da TV:** opcional, em tela cheia, de 0 (padrão), 2,5% ou 5%.
 - Nomes da barra lateral em tooltip ao receber foco.
 
-Ler de longe fica com "Tamanho da interface" (até 130%).
+Para ler de longe, use Acessibilidade › Tamanho da interface (até 200%).
 
 **Pronto quando:** as proporções baterem com as capturas e a tela se reorganizar em janelas
 pequenas.

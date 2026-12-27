@@ -135,11 +135,14 @@ const ptBR = {
     uiScale: {
       title: 'Tamanho da interface',
       description:
-        'A interface já se ajusta à tela nas proporções do Xbox. Compacto pra monitor na mesa, Padrão pra TV, Grande e Maior pra ver de mais longe.',
+        'Amplie textos, ícones e controles até 200%. Quanto maior a escala, menos itens aparecem por vez.',
       compact: 'Compacto',
       default: 'Padrão',
       large: 'Grande',
       larger: 'Maior',
+      extraLarge: 'Muito grande',
+      huge: 'Enorme',
+      maximum: 'Máximo',
     },
     theme: {
       title: 'Temas',
@@ -1212,6 +1215,8 @@ const ptBR = {
     highContrast: 'Alto contraste',
     highContrastHint: 'Usa o tema de alto contraste. Ao desligar, volta o tema que estava antes.',
     navLoop: 'Voltar ao início nas listas',
+    navAcceleration: 'Acelerar ao segurar uma direção',
+    navAccelerationHint: 'Nos menus, segure o direcional ou o analógico esquerdo para avançar mais rápido após quatro repetições.',
     navLoopHint: 'Nos menus e listas, passar do último item leva ao primeiro (e do primeiro ao último). Grades não dão a volta.',
   },
   system: {

@@ -13,6 +13,8 @@ import { Onboarding } from './Onboarding'
 
 const mocks = vi.hoisted(() => ({
   getProfile: vi.fn<() => Promise<Profile>>(),
+  getNavAcceleration: vi.fn(async () => false),
+  setNavAcceleration: vi.fn<(enabled: boolean) => Promise<void>>().mockResolvedValue(undefined),
   setProfile: vi.fn<(name: string, bio: string | null, avatar: string) => Promise<void>>(),
   alvanistaCachedStatus: vi.fn<() => Promise<AlvanistaStatus>>(),
   raStatus: vi.fn<() => Promise<RaStatus>>(),
@@ -32,6 +34,8 @@ vi.mock('../lib/tauri', async (importOriginal) => {
   return {
     ...actual,
     getProfile: mocks.getProfile,
+    getNavAcceleration: mocks.getNavAcceleration,
+    setNavAcceleration: mocks.setNavAcceleration,
     setProfile: mocks.setProfile,
     alvanistaCachedStatus: mocks.alvanistaCachedStatus,
     raStatus: mocks.raStatus,
@@ -221,6 +225,16 @@ describe('Onboarding accounts step', () => {
     expect(document.body.textContent).toContain('Ajuste o tamanho, o contraste e o movimento')
     expect(document.body.textContent).toContain('Alto contraste')
     expect(document.body.textContent).toContain('Reduzir movimento')
+    const acceleration = Array.from(document.querySelectorAll('label'))
+      .find((label) => label.textContent?.includes('Acelerar ao segurar uma direção'))
+      ?.querySelector('input')
+    await vi.waitFor(() => expect(acceleration?.disabled).toBe(false))
+    expect(acceleration?.checked).toBe(false)
+    await act(async () => {
+      acceleration!.click()
+    })
+    expect(mocks.setNavAcceleration.mock.calls[0]?.[0]).toBe(true)
+    await vi.waitFor(() => expect(acceleration?.checked).toBe(true))
 
     // Acessibilidade -> Perfil
     await act(async () => {

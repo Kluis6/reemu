@@ -9,12 +9,18 @@ export const usePagePanelStyles = makeStyles({
     height: `calc(100vh - var(--reemuOverscan, 0) * 1vh - var(--reemuPageTop, ${PAGE_TOP}px) - ${SAFE_Y}px)`,
     marginBottom: `-${PAGE_PAD_B - SAFE_Y}px`,
     minHeight: "240px",
+    "@media (max-height: 500px)": {
+      minHeight: 0,
+      height: `calc(100vh - var(--reemuPageTop) - var(--reemuInsetY) - var(--reemuScrollPadB))`,
+      marginBottom: 0,
+    },
   },
   page: {
     height: "100%",
     display: "flex",
     flexDirection: "column",
     rowGap: tokens.spacingVerticalXL,
+    "@media (max-height: 500px)": { rowGap: tokens.spacingVerticalM },
   },
   title: {
     margin: 0,
@@ -67,6 +73,9 @@ export const usePagePanelStyles = makeStyles({
     paddingRight: `calc(${tokens.spacingHorizontalXXL} - ${SCROLLBAR_W}px)`,
     // Permite rolar os últimos controles acima da barra de atalhos.
     paddingBottom: `${PAGE_PAD_B - SAFE_Y + 24}px`,
+    "@media (max-width: 760px), (max-height: 500px)": {
+      padding: "12px",
+    },
   },
   // Card geral que não rola: 24 px nos quatro lados e só a lista de dentro
   // rola (`useSettingsCatalogStyles`), com o cabeçalho parado. Padrão de
@@ -75,6 +84,7 @@ export const usePagePanelStyles = makeStyles({
   paneFixed: {
     minHeight: 0,
     overflow: "hidden",
+    "@media (max-height: 500px)": { overflowY: "auto" },
     scrollbarGutter: "auto",
     // A lista reserva `SCROLLBAR_W` para a barra; sem descontar aqui, o
     // conteúdo ficava a 30 px da borda direita.

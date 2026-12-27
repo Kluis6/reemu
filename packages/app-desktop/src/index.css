@@ -699,6 +699,48 @@ html .reemu-hints {
   transform: translate(calc(-1 * var(--reemuInsetX)), calc(-1 * var(--reemuInsetY)));
 }
 
+/* O zoom nativo de 200% deixa 640 × 360 na tela de referência. A barra e
+   o conteúdo compartilham as margens, inclusive com a área segura da TV. */
+@media (max-width: 760px), (max-height: 500px) {
+  html .reemu-app {
+    --reemuPageTop: calc(64px + var(--reemuInsetY));
+    --reemuScrollPadR: 10px;
+    --reemuScrollPadB: 16px;
+  }
+
+  html .reemu-app:has(.reemu-hints) {
+    --reemuScrollPadB: 62px;
+  }
+
+  html .reemu-app:has(.reemu-hints > :nth-child(4)) {
+    --reemuScrollPadB: 88px;
+  }
+
+  /* Em Mensagens o menu flutua sobre a página sem encolher o cartão. */
+  html [data-nav-content]:has([data-messages-panel]) {
+    --reemuScrollPadB: 16px;
+  }
+
+  html nav[data-nav-rail] {
+    overflow-y: auto;
+    padding-block: calc(10px + var(--reemuInsetY));
+    scroll-padding-block: calc(10px + var(--reemuInsetY));
+  }
+
+  html [data-nav-topbar] {
+    padding: calc(12px + var(--reemuInsetY)) calc(16px + var(--reemuInsetX)) 10px 16px;
+    column-gap: 8px;
+  }
+
+  html [data-nav-content] {
+    padding-left: 16px;
+  }
+
+  html [data-settings-surface] {
+    --reemuPageTop: calc(12px + var(--reemuInsetY));
+  }
+}
+
 /* Badge com ícone: na Segoe, o texto fica opticamente ~1 px abaixo do meio. Sobe o
    conteúdo com o padding e devolve o ícone ao centro. */
 .fui-Badge:has(.fui-Badge__icon) {

@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlobUrl } from '../hooks/useBlobUrl'
+import { STACK_SHADERS } from '../styles/metrics'
 import { renderShaderPreview, shaderPreviewSource, type PreviewScene } from '../lib/tauri'
 
 /** Tamanho em que o shader é renderizado (3× a cena de 320×240, 4:3). */
@@ -42,10 +43,12 @@ const useStyles = makeStyles({
   // coluna).
   rootFill: {
     width: `min(100%, calc((100cqh - ${BAR_SPACE}px) * 4 / 3))`,
+    [STACK_SHADERS]: { width: '100%' },
     minHeight: 0,
   },
   rootFillFooter: {
     width: `min(100%, calc((100cqh - ${BAR_SPACE + FOOTER_GAP + FOOTER_H}px) * 4 / 3))`,
+    [STACK_SHADERS]: { width: '100%' },
   },
   footer: {
     height: `${FOOTER_H}px`,
@@ -103,6 +106,8 @@ const useStyles = makeStyles({
   // "Shader ligado" e o `barAction` juntos, à direita da barra.
   barEnd: {
     display: 'flex',
+    flexWrap: 'wrap',
+    rowGap: tokens.spacingVerticalS,
     alignItems: 'center',
     columnGap: tokens.spacingHorizontalS,
     marginLeft: 'auto',
@@ -116,6 +121,10 @@ const useStyles = makeStyles({
     // a coluna inteira; a altura sai do 4:3
     width: '100%',
     aspectRatio: '4 / 3',
+    [STACK_SHADERS]: {
+      maxWidth: 'max(144px, calc((100vh - 200px) * 4 / 3))',
+      alignSelf: 'center',
+    },
     overflow: 'hidden',
     borderRadius: tokens.borderRadiusMedium,
     backgroundColor: '#000',

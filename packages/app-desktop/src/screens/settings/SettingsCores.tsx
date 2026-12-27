@@ -58,7 +58,10 @@ const useStyles = makeStyles({
   count: { marginLeft: 'auto', flexShrink: 0, color: tokens.colorNeutralForeground3 },
   // Grade da linha em `useCoreRowStyles`; aqui só a coluna dos botões na
   // janela estreita, com a largura das quatro ações.
-  row: { '@media (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${ACTIONS_W}` } },
+  row: {
+    '@media (min-width: 561px) and (max-width: 900px)': { gridTemplateColumns: `minmax(0, 1fr) ${ACTIONS_W}` },
+    '@media (max-width: 560px)': { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: tokens.spacingVerticalS },
+  },
   actions: {
     display: 'flex',
     justifyContent: 'flex-end',

@@ -49,6 +49,9 @@ const useStyles = makeStyles({
   // A primeira aba começa na borda da lista de baixo.
   tabs: {
     marginLeft: '0 !important',
+    flexShrink: 1,
+    minWidth: 0,
+    flexWrap: 'wrap',
     [compactHeader]: {
       '& .fui-Tab': {
         paddingLeft: tokens.spacingHorizontalXS,

@@ -10,13 +10,15 @@
 //
 // O efeito vem do zoom NATIVO do webview (`setZoom`): com
 // `zoom = min(largura / 1280, altura / 720)` (tamanho lógico da janela), 1 px
-// do CSS vale 1 epx e a viewport tem sempre pelo menos 1280×720 — 1080p dá
+// do CSS vale 1 epx e, na escala padrão, 1280×720 ou mais dão pelo menos
+// 1280×720 epx de área útil. Em 1080p o app usa
 // zoom 1,5, 4K dá 3. Os estilos usam valores fixos em px (=
 // epx, ver styles/metrics.ts), nunca `vw`. Telas mais largas que 16:9
 // (ultrawide) ou mais altas (16:10, 4:3) ganham espaço a mais na outra
 // dimensão, que o layout preenche (mais cards por fileira, mais linhas).
 //
-// A preferência em Configurações › Acessibilidade só multiplica esse zoom.
+// A preferência em Acessibilidade multiplica esse zoom. A 200%, a tela de
+// referência ocupa 640×360 epx e a janela mínima (800×600) ocupa 400×300.
 //
 // Janela menor que a tela lógica não encolhe: o zoom para em 1 e a tela se
 // reorganiza. Janela maior escala igual em tela cheia e em janela, como o app Xbox
@@ -36,6 +38,9 @@ export const UI_SCALES = [
   { value: 1, label: 'appearance.uiScale.default' },
   { value: 1.15, label: 'appearance.uiScale.large' },
   { value: 1.3, label: 'appearance.uiScale.larger' },
+  { value: 1.5, label: 'appearance.uiScale.extraLarge' },
+  { value: 1.75, label: 'appearance.uiScale.huge' },
+  { value: 2, label: 'appearance.uiScale.maximum' },
 ] as const
 
 const KEY = 'reemu.uiScale'
@@ -78,7 +83,7 @@ function applyOverscan() {
 }
 
 /** Zoom de uma janela de `w`×`h` px lógicos (já sem a escala de DPI do sistema):
- *  encaixa a tela lógica de 1366×768 epx quando ela cabe, sem encolher abaixo
+ *  encaixa a tela lógica de 1280×720 epx quando ela cabe, sem encolher abaixo
  *  dela, vezes a preferência. */
 export function fitZoom(w: number, h: number, user: number): number {
   const fit = Math.max(1, Math.min(w / BASE_W, h / BASE_H))

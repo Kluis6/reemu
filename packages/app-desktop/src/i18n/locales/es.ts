@@ -134,11 +134,14 @@ const es: Messages = {
     uiScale: {
       title: 'Tamaño de la interfaz',
       description:
-        'La interfaz ya se ajusta a la pantalla con las proporciones de Xbox. Compacto para un monitor en el escritorio, Predeterminado para la TV, Grande y Más grande para ver desde más lejos.',
+        'Amplía el texto, los iconos y los controles hasta el 200%. A mayor tamaño, se muestran menos elementos a la vez.',
       compact: 'Compacto',
       default: 'Predeterminado',
       large: 'Grande',
       larger: 'Más grande',
+      extraLarge: 'Muy grande',
+      huge: 'Enorme',
+      maximum: 'Máximo',
     },
     theme: {
       title: 'Temas',
@@ -1210,6 +1213,8 @@ const es: Messages = {
     highContrast: 'Alto contraste',
     highContrastHint: 'Usa el tema de alto contraste. Al desactivarlo, vuelve el tema que tenías antes.',
     navLoop: 'Volver al inicio en las listas',
+    navAcceleration: 'Acelerar al mantener una dirección',
+    navAccelerationHint: 'En los menús, mantén pulsada la cruceta o inclina el stick izquierdo para avanzar más rápido tras cuatro repeticiones.',
     navLoopHint: 'En los menús y listas, pasar del último elemento lleva al primero (y del primero al último). Las cuadrículas no dan la vuelta.',
   },
   system: {

@@ -198,6 +198,10 @@ export const useShellStyles = makeStyles({
     alignItems: "center",
     // Itens a cada 56 epx, avatar centrado em y = 31 (app Xbox, metrics.ts).
     rowGap: `${M.RAIL_GAP}px`,
+    // Com zoom alto, o sino, as Configurações e a energia continuam acessíveis.
+    overflowY: "auto",
+    scrollbarWidth: "none",
+    "@media (max-height: 500px)": { rowGap: "clamp(2px, calc(10vh - 34px), 4px)" },
     paddingTop: `${M.RAIL_TOP}px`,
     paddingBottom: `${M.RAIL_TOP}px`,
     borderRight: "none",
@@ -211,6 +215,8 @@ export const useShellStyles = makeStyles({
   },
   railSpacer: { flexGrow: 1 },
   railSep: {
+    "@media (max-height: 370px)": { display: "none" },
+    flexShrink: 0,
     width: "28px",
     height: "1px",
     backgroundColor: tokens.colorNeutralStroke1,
@@ -231,6 +237,10 @@ export const useShellStyles = makeStyles({
     // 50×46 epx, o retângulo do item ativo no app Xbox.
     width: `${M.RAIL_ITEM_W}px !important`,
     height: `${M.RAIL_ITEM_H}px !important`,
+    "@media (max-height: 500px)": {
+      height: "clamp(32px, calc(10vh - 2px), 36px) !important",
+      width: "44px !important",
+    },
     minWidth: "0 !important",
     maxWidth: "none !important",
     padding: "0 !important",
@@ -304,6 +314,7 @@ export const useShellStyles = makeStyles({
   // avatar continuar centrado em y = 31, e o 1º item segue em y = 64
   // (8 + 46 + rowGap 10).
   railBrand: {
+    "@media (max-height: 500px)": { marginTop: "0" },
     marginTop: "-7px",
     lineHeight: 0,
     // `<button>` sem `tabindex`: a regra global de `.app` não pega.
@@ -363,6 +374,7 @@ export const useShellStyles = makeStyles({
   // injeta width/height/padding próprios do tamanho "medium" depois da nossa
   // classe.
   navIconBtn: {
+    flexShrink: 0,
     borderRadius: tokens.borderRadiusLarge,
     // No foco de teclado (que o controle também liga) o Fluent volta o raio
     // para o dele (`borderRadiusMedium`); o mesmo raio aqui mantém a forma.
@@ -426,6 +438,15 @@ export const useShellStyles = makeStyles({
     // em janela estreita ela encolhe em vez de cobri-los.
     maxWidth: "calc(100% - 480px)",
     minWidth: "160px",
+    "@media (max-width: 760px)": {
+      position: "static",
+      transform: "none",
+      flex: "1 1 0",
+      minWidth: 0,
+      maxWidth: "none",
+      width: "0px",
+      "& input": { minWidth: 0 },
+    },
     backgroundColor: `${tokens.colorNeutralBackground2} !important`,
     ":hover:not(:focus-within)": {
       backgroundColor: `color-mix(in srgb, ${tokens.colorNeutralBackground2}, ${tokens.colorNeutralForeground1} 8%) !important`,
@@ -454,6 +475,7 @@ export const useShellStyles = makeStyles({
   // UI Variable (48 × 14). Em px da tela de referência: o zoom da interface
   // (`lib/uiScale.ts`) escala junto com o resto em outros tamanhos de tela.
   clock: {
+    "@media (max-width: 520px)": { display: "none" },
     // Centralizado pela caixa, a DIN fica acima do centro dos botões ao lado.
     position: "relative",
     top: "1px",

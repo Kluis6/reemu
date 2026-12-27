@@ -257,6 +257,9 @@ export const getControllerDriver = () =>
 /** Troca na hora (reinicia só a leitura dos controles) e salva. */
 export const setControllerDriver = (driver: ControllerDriver) =>
   invoke<void>('set_controller_driver', { driver })
+export const getNavAcceleration = () => invoke<boolean>('get_nav_acceleration')
+export const setNavAcceleration = (enabled: boolean) =>
+  invoke<void>('set_nav_acceleration', { enabled })
 /** Rótulos localizados do menu e status do ícone da bandeja. */
 export const setTrayLabels = (
   open: string,

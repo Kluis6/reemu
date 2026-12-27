@@ -60,8 +60,8 @@ que continuam valendo (alvo ≥ 32 epx, 6 cards por fileira).
     (desde 2026-12-24; antes a conta usava 1366 e cabiam 5 de ~208);
   - título de seção 24 semibold, 20 até os cards;
   - texto do corpo 14 (padrão do Fluent), o menor 12.
-- Preferência do usuário (Aparência › Tamanho da interface) multiplica o
-  zoom: Compacto 80%, Padrão 100%, Grande 115%, Maior 130%.
+- Em Acessibilidade › Tamanho da interface, o usuário multiplica o zoom
+  por 80%, 100% (padrão), 115%, 130%, 150%, 175% ou 200%.
 - Configurações seguem o Xbox: categorias numa lista vertical à esquerda.
 
 ## 1. Estrutura da tela

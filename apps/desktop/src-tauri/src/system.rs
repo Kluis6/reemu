@@ -41,6 +41,8 @@ pub struct SystemPrefs {
     /// Chave do `input_desktop::pad_source::Driver`; vazio/desconhecido =
     /// automático.
     pub controller_driver: String,
+    /// Acelera a navegação pelos menus ao segurar uma direção no controle.
+    pub nav_acceleration: bool,
     /// Rewind em tempo real ligado? Desligado por padrão (doc 17, fase 3).
     pub rewind_enabled: bool,
     /// Limite de RAM do buffer de rewind em MiB (`0` = padrão 128 MiB).
@@ -66,6 +68,7 @@ impl Default for SystemPrefs {
             close_to_tray: false,
             start_in_tray: false,
             controller_driver: String::new(),
+            nav_acceleration: false,
             rewind_enabled: false,
             rewind_budget_mb: 0,
             rewind_hotkey_seeded: false,
@@ -149,9 +152,12 @@ impl SystemState {
 
     fn update(&self, f: impl FnOnce(&mut SystemPrefs)) -> Result<(), String> {
         let mut prefs = self.prefs.lock().unwrap_or_else(|p| p.into_inner());
-        f(&mut prefs);
-        let json = serde_json::to_string_pretty(&*prefs).map_err(|e| e.to_string())?;
-        std::fs::write(&self.path, json).map_err(|e| format!("{}: {e}", self.path.display()))
+        let mut next = prefs.clone();
+        f(&mut next);
+        let json = serde_json::to_string_pretty(&next).map_err(|e| e.to_string())?;
+        std::fs::write(&self.path, json).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        *prefs = next;
+        Ok(())
     }
 }
 
@@ -163,6 +169,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>, data_dir: &Path) -> SystemPrefs {
         .ok()
         .and_then(|s| serde_json::from_str::<SystemPrefs>(&s).ok())
         .unwrap_or_default();
+    input_desktop::gamepad::set_nav_acceleration(prefs.nav_acceleration);
     app.manage(SystemState {
         prefs: Mutex::new(prefs.clone()),
         labels: Mutex::new(TrayLabels::default()),
@@ -453,6 +460,18 @@ pub fn set_controller_driver(state: State<'_, SystemState>, driver: String) -> R
     let d = Driver::from_key(&driver).ok_or_else(|| format!("driver desconhecido: {driver}"))?;
     pad_source::set_driver_on_main_thread(d)?;
     state.update(|p| p.controller_driver = d.key().to_string())
+}
+
+#[tauri::command]
+pub fn get_nav_acceleration(state: State<'_, SystemState>) -> bool {
+    state.prefs().nav_acceleration
+}
+
+#[tauri::command]
+pub fn set_nav_acceleration(state: State<'_, SystemState>, enabled: bool) -> Result<(), String> {
+    state.update(|p| p.nav_acceleration = enabled)?;
+    input_desktop::gamepad::set_nav_acceleration(enabled);
+    Ok(())
 }
 
 #[tauri::command]
@@ -757,6 +776,7 @@ mod tests {
     fn system_prefs_defaults_keep_existing_json_compatible() {
         let parsed: SystemPrefs = serde_json::from_str(r#"{"minimizeToTray":true}"#).unwrap();
         assert!(parsed.minimize_to_tray);
+        assert!(!parsed.nav_acceleration);
         assert!(!parsed.close_to_tray);
         assert!(!parsed.start_in_tray);
         assert!(parsed.netplay_show_hud);
