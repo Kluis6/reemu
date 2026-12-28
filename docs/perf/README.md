@@ -130,6 +130,25 @@ Referência local de 2026-12-27 em Windows, cinco execuções com o mesmo build:
 | Direcional até o foco | 200 | 5,3 ms | 9,5 ms | 90 ms |
 | Intervalo entre quadros durante a rolagem | 1.268 | 16,6 ms | 17,8 ms | 38,7 ms |
 
+### React Compiler no desktop
+
+Com o mesmo código de interface, o JavaScript inicial passou de 1.640,7 para
+1.721,6 kB (de 477,2 para 512,4 kB em gzip). Os limites da CI são 1.750 e 520 kB.
+
+Na primeira série de cinco execuções com o compilador, o foco teve um pico de
+174,6 ms. Para conferir, alternamos os dois builds na mesma máquina, três execuções
+por versão, com 120 movimentos por versão:
+
+| Medição | Sem compilador | Com compilador |
+| --- | ---: | ---: |
+| Início, mediana | 350,9 ms | 345,2 ms |
+| Direcional até o foco, P95 | 10 ms | 10 ms |
+| Direcional até o foco, máximo | 94,7 ms | 94 ms |
+| Intervalo entre quadros, mediana | 16,8 ms | 16,8 ms |
+
+O pico de 174,6 ms não se repetiu. Para medir o efeito da memoização, use o
+React Profiler em interações que atualizam os cards e compare o número de renderizações.
+
 Compare execuções na mesma máquina, com o mesmo navegador e carga semelhante.
 A abertura do processo nativo, a leitura do controle físico e a apresentação dos
 quadros na TV exigem medição no aparelho.

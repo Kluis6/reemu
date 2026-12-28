@@ -82,8 +82,8 @@ após quatro repetições, até soltar a direção (`crates/input-desktop/src/ga
 - **Cada toque no direcional lê a geometria de todos os focáveis**
   (`getBoundingClientRect` + `getComputedStyle` em `navCandidates`). Procurar primeiro
   na fileira atual reduz o custo (Steam Deck, TVs).
-- **React Compiler:** estável segundo o react.dev; corta re-renderizações. Dependência
-  nova (precisa de autorização) e exige seguir as "Rules of React".
+- **React Compiler:** ativo no app desktop via Babel e Vite. O compilador decide
+  quais componentes e hooks podem reutilizar resultados seguindo as regras do React.
 - **Medir a interface:** [referência no navegador](../perf/README.md#medir-a-interface)
   para abertura da Início, foco e rolagem. Falta validar no app nativo com controle físico.
 
@@ -162,7 +162,7 @@ após quatro repetições, até soltar a direção (`crates/input-desktop/src/ga
 - [x] Indicador de foco compartilhado via Fluent (`react-tabster`, `keyborg`).
 - [x] Projeção no `moveFocus`: priorizar itens alinhados, com diagonal como alternativa.
 - [x] Medições de desempenho da interface no navegador (`scripts/ui-perf.py`).
-- [ ] React Compiler (precisa de autorização para a dependência).
+- [x] React Compiler no app desktop (`packages/app-desktop/vite.config.ts`).
 
 ## 8. Dependências (checagem de 2026-12-24)
 

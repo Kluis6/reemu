@@ -60,7 +60,7 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
       projeção no `moveFocus` e seta Voltar conforme a entrada ativa.
 - [x] `done` — **Desempenho da interface:** abertura da Início, foco e rolagem no
       navegador com controle simulado. [Roteiro e referência](docs/perf/README.md#medir-a-interface).
-- [ ] `todo` — **React Compiler** (dependência nova, precisa de autorização).
+- [x] `done` — **React Compiler** no app desktop via Babel e Vite, com o runtime do React 19.
 - [ ] `todo` — **Atualizar dependências** (só com autorização): lista do que há e do risco
       em §8 do documento.
 
