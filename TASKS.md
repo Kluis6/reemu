@@ -53,7 +53,8 @@ segurança e dependências). Itens rápidos feitos em 2026-12-24 (§7 do documen
 - [x] `done` — **Configurações em 6 grupos** (2026-12-24): `SETTINGS_GROUPS` em
       `layouts/settingsSections.tsx`; grades em `/settings/conta`, `/dispositivos` e `/jogos`.
 - [x] `done` — **Configurações para baixo na barra lateral** (2026-12-24), entre o sino e a energia.
-- [ ] `todo` — **`AppManifest::commands`:** lista explícita dos comandos do Tauri.
+- [x] `done` — **`AppManifest::commands`:** registro único no desktop, permissões explícitas
+      da janela local `main` e testes do registro e do escopo de acesso.
 - [x] `done` — **Auditoria das dependências npm no CI** (2026-12-24): job `npm (pnpm audit)`,
       `--audit-level high`, workspace inteiro (app e site).
 - [x] `done` — **Navegação** (2026-12-27): foco compartilhado pelo Fluent e Keyborg,

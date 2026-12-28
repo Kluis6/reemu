@@ -89,10 +89,12 @@ após quatro repetições, até soltar a direção (`crates/input-desktop/src/ga
 
 ## 5. Segurança
 
-- **384 comandos IPC liberados para qualquer webview:** o `build.rs` não usa
-  `AppManifest::commands`, o caminho que o Tauri indica para restringir ("By default,
-  all commands that you registered in your app [...] are allowed to be used by all the
-  windows and webviews"). Custo: listar cada comando novo (dá para conferir num teste).
+- **Comandos IPC do desktop:** o registro em `src/ipc_commands.rs` alimenta o
+  `generate_handler!` e o `AppManifest::commands`. A janela local `main` recebe
+  permissões explícitas em `capabilities/default.json`. As páginas da mesma janela
+  compartilham esse acesso, inclusive às ações de energia. Ver
+  [capabilities do Tauri](https://v2.tauri.app/security/capabilities/) e
+  [AppManifest::commands](https://docs.rs/tauri-build/latest/tauri_build/struct.AppManifest.html#method.commands).
 - **Iframes do YouTube e da Twitch sem `sandbox`** (`CreatorVideoDialog.tsx`,
   `ArticleReader.tsx`). O Tauri avisa: "On Linux and Android, Tauri is unable to
   distinguish between requests from an embedded `<iframe>` and the window itself."
@@ -153,7 +155,8 @@ após quatro repetições, até soltar a direção (`crates/input-desktop/src/ga
       Dispositivos e conexões, Jogos e emuladores, Sistema. As rotas das categorias não mudaram.
 - [x] Configurações para baixo na barra lateral (2026-12-24): entre o sino e a energia, como o
       item de Configurações do NavigationView do Windows (o último do painel).
-- [ ] `AppManifest::commands` (lista explícita dos comandos).
+- [x] `AppManifest::commands` e permissões da janela principal. Testes em
+      `commands.test.ts` e `tests/command_acl.rs`.
 - [x] Auditoria das dependências npm no CI (job `npm (pnpm audit)`, falha a partir de
       "high"; 2026-12-24).
 
