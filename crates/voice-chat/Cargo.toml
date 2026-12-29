@@ -16,7 +16,7 @@ livekit = { version = "=0.13.0", default-features = false, features = ["native",
 # O SDK 0.13.0 troca mensagens de livekit-protocol 0.11 com livekit-signaling.
 # A partir de 0.4.2 a sinalizacao usa outro protocolo. Atualizar junto com o SDK.
 # Usamos SignalError para omitir o corpo da resposta do servidor nos erros.
-livekit-signaling = { version = "=0.4.1", default-features = false }
+livekit-signaling = { version = "=0.4.3", default-features = false }
 cpal = "0.18"
 audio-desktop = { path = "../audio-desktop" }
 ringbuf = "0.6"
