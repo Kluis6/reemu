@@ -66,7 +66,7 @@ open = { version = "5", features = ["shellexecute-on-windows"] }
 sha2 = "0.11"
 # Carimbo das pastas de backup do cloud save no relógio da pessoa (src/sync/engine.rs).
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.10"
 url = "2"
 
